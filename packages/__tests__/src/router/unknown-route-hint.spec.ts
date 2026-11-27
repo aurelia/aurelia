@@ -525,4 +525,177 @@ describe('router/unknown-route-hint.spec.ts', function () {
       });
     }
   });
+
+  // Two mistakes that fail silently, because something else answers for the name. A development build names them.
+  describe('a development build warns where a name of the parent is answered by something else', function () {
+    class WarningLog implements ISink {
+      public readonly lines: string[] = [];
+      public handleEvent(event: ILogEvent): void {
+        if (event.severity === LogLevel.warn) this.lines.push(String(event.message).split('\n')[0]);
+      }
+    }
+
+    // A section whose pages are opened by a parameter, next to a page that is named like one of its values.
+    function createEntriesApp(rootFallback: boolean) {
+      @customElement({ name: 'entry-page', template: 'entry ${key}' })
+      class Entry {
+        public key: string = '';
+        public loading(params: Params): void { this.key = params.key!; }
+      }
+      @customElement({ name: 'settings-page', template: 'settings' })
+      class Settings { }
+      @customElement({ name: 'missing-page', template: 'missing' })
+      class Missing { }
+      // Two pages without child routes.
+      @customElement({ name: 'note-page', template: 'note' })
+      class Note {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+      @customElement({ name: 'index-page', template: 'index' })
+      class Index {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+
+      @route({ routes: [{ path: 'index', component: Index }, { path: ':key', component: Entry }] })
+      @customElement({ name: 'entries-layout', template: 'entries <au-viewport></au-viewport>' })
+      class Entries {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+      @route({ routes: [{ path: 'note', component: Note }] })
+      @customElement({ name: 'notes-layout', template: 'notes <au-viewport></au-viewport>' })
+      class Notes {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+
+      @route({
+        routes: [
+          { path: 'entries', component: Entries },
+          { path: 'notes', component: Notes },
+          { path: 'settings', component: Settings },
+          { id: 'missing', path: 'missing', component: Missing },
+        ],
+        ...(rootFallback ? { fallback: 'missing' } : {}),
+      })
+      @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+      class App { }
+
+      return { App, Entries, Notes, Note, Index };
+    }
+
+    async function startEntriesApp(rootFallback: boolean) {
+      const { App, Entries, Notes, Note, Index } = createEntriesApp(rootFallback);
+      const ctx = TestContext.create();
+      const { container } = ctx;
+      container.register(TestRouterConfiguration.for(LogLevel.warn, [WarningLog]), RouterConfiguration);
+      const au = new Aurelia(container);
+      const host = ctx.createElement('div');
+      await au.app({ component: App, host }).start();
+      const router = container.get(IRouter);
+      const log = container.getAll(ISink).find(x => x instanceof WarningLog) as WarningLog;
+      return { au, host, router, log, Entries, Notes, Note, Index };
+    }
+
+    it('AUR3409: a parameter route takes a name that is a route of the parent', async function () {
+      const app = await startEntriesApp(false);
+      const { au, host, router, log } = app;
+      assert.strictEqual(await router.load('entries'), true);
+      const entries = CustomElement.for<InstanceType<typeof app.Entries>>(host.querySelector('entries-layout')!).viewModel;
+      log.lines.length = 0;
+
+      assert.strictEqual(await entries.contextRouter.load('settings'), true);
+
+      assert.html.textContent(host, 'entries entry settings', 'the name is shown as a parameter value');
+      assert.deepStrictEqual(log.lines, [
+        `AUR3409: 'settings' is shown by the route ':key' of 'entries-layout', which takes it as a parameter. It also matches a route in the routes list of 'app-root'; from 'entries-layout' that route is '../settings'.`,
+      ]);
+
+      await au.stop(true);
+    });
+
+    it('AUR3409 is not written for a value that is no route of an ancestor, and not for a path from the parent', async function () {
+      const app = await startEntriesApp(false);
+      const { au, host, router, log } = app;
+      assert.strictEqual(await router.load('entries'), true);
+      const entries = CustomElement.for<InstanceType<typeof app.Entries>>(host.querySelector('entries-layout')!).viewModel;
+      log.lines.length = 0;
+
+      assert.strictEqual(await entries.contextRouter.load('first'), true);
+      assert.html.textContent(host, 'entries entry first');
+      assert.strictEqual(await router.load('/entries/settings'), true);
+      assert.html.textContent(host, 'entries entry settings');
+      assert.strictEqual(await entries.contextRouter.load('../settings'), true);
+      assert.html.textContent(host, 'settings');
+
+      assert.deepStrictEqual(log.lines, []);
+
+      await au.stop(true);
+    });
+
+    it('AUR3410: a fallback answers for a name that is a route of the parent', async function () {
+      const app = await startEntriesApp(true);
+      const { au, host, router, log } = app;
+      assert.strictEqual(await router.load('notes'), true);
+      const notes = CustomElement.for<InstanceType<typeof app.Notes>>(host.querySelector('notes-layout')!).viewModel;
+      log.lines.length = 0;
+
+      assert.strictEqual(await notes.contextRouter.load('settings'), true);
+
+      assert.html.textContent(host, 'notes missing', 'the fallback is shown');
+      assert.deepStrictEqual(log.lines, [
+        `AUR3410: 'settings' matched no configured route at 'app-root/notes-layout', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'notes-layout' that route is '../settings'.`,
+      ]);
+
+      await au.stop(true);
+    });
+
+    it('AUR3410 is not written for a name that is no route of an ancestor', async function () {
+      const app = await startEntriesApp(true);
+      const { au, host, router, log } = app;
+      assert.strictEqual(await router.load('notes'), true);
+      const notes = CustomElement.for<InstanceType<typeof app.Notes>>(host.querySelector('notes-layout')!).viewModel;
+      log.lines.length = 0;
+
+      assert.strictEqual(await notes.contextRouter.load('nowhere'), true);
+
+      assert.html.textContent(host, 'notes missing');
+      assert.deepStrictEqual(log.lines, []);
+
+      await au.stop(true);
+    });
+
+    // A name written in a page without child routes is looked up among the routes of that page, and there are none.
+    // Nothing answers for it there, so there is nothing to warn about: the navigation fails, with or without a fallback.
+    it('a name written in a page without child routes is AUR3401, and AUR3174 where the page inherits a fallback, and no warning is written', async function () {
+      async function startAtNote(rootFallback: boolean) {
+        const app = await startEntriesApp(rootFallback);
+        const { au, host, router, log } = app;
+        assert.strictEqual(await router.load('notes/note'), true);
+        assert.html.textContent(host, 'notes note');
+        const note = CustomElement.for<InstanceType<typeof app.Note>>(host.querySelector('note-page')!).viewModel;
+        log.lines.length = 0;
+        return { au, host, log, note };
+      }
+
+      // Without a fallback the name is unknown, and the message names the spelling that reaches the route of the root.
+      let { au, host, log, note } = await startAtNote(false);
+      assert.strictEqual(
+        firstLine(await rejection(() => note.contextRouter.load('settings'))),
+        notFound('settings', 'app-root/notes-layout/note-page') + routeOfAncestor('settings', 'app-root', 'note-page', '../../settings'),
+      );
+      assert.html.textContent(host, 'notes note', 'without a fallback the page stays as it was');
+      assert.deepStrictEqual(log.lines, [], 'warnings without a fallback');
+      await au.stop(true);
+
+      // The fallback of the root is inherited by the page and is asked for the name. The page has no viewport to show
+      // it in, so the navigation fails on that. AUR3410 would say that the fallback is shown.
+      ({ au, host, log, note } = await startAtNote(true));
+      assert.strictEqual(
+        firstLine(await rejection(() => note.contextRouter.load('settings'))),
+        `AUR3174: Failed to resolve VR(viewport:'default',component:'missing-page') at:`,
+      );
+      assert.html.textContent(host, 'notes note', 'with an inherited fallback the page stays as it was');
+      assert.deepStrictEqual(log.lines, [], 'warnings with an inherited fallback');
+      await au.stop(true);
+    });
+  });
 });

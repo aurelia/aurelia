@@ -165,6 +165,23 @@ export class RouteContext {
     return this.parent === null;
   }
 
+  /**
+   * Whether nothing can be shown below this context: it is not the root, the child routes of its component are
+   * configured and there are none, none is still being resolved, and the component renders no viewport.
+   * A component with a `getRouteConfig` hook never counts: before the hook has answered, "no routes" cannot be told
+   * apart from "not asked yet".
+   *
+   * @internal
+   */
+  public get _isLeaf(): boolean {
+    const rcc = this.routeConfigContext;
+    return this.parent !== null
+      && rcc._childRoutesConfigured
+      && rcc.childRoutes.length === 0
+      && rcc.allResolved === null
+      && this._childViewportAgents.length === 0;
+  }
+
   /** @internal */ private _prevNode: RouteNode | null = null;
   /** @internal */ private _node: RouteNode | null = null;
   public get node(): RouteNode {

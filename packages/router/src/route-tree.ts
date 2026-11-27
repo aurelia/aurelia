@@ -627,6 +627,43 @@ function createNodeFromComponentInstruction(
     );
 }
 
+/**
+ * For the messages of a development build: the nearest ancestor of `ctx` in which `path` names a route, as
+ * [name of the component of that ancestor, the path that its route matched, the spelling that reaches it from `ctx`].
+ *
+ * A page that links to a sibling by its bare name is the most common case: the name is looked up among the child
+ * routes of the page, but the route is configured one level up and is reached with '../'. `path` is the name with the
+ * rest of its chain ('detail/42'), as the caller recognized it, so that a route with parameters is found too.
+ */
+function findRouteOfAncestor(
+  ctx: IRouteContext,
+  path: string,
+  authoredVi: ViewportInstruction | null,
+): [ancestor: string, path: string, spelling: string] | null {
+  // - Only an instruction of the navigation itself qualifies. It was resolved against this very context, so one
+  //   '../' per level is true for it. The rest of a longer path and the default of a viewport are resolved here
+  //   too, and '../' written there does not lead to a parent of this context.
+  // - Not with eager loading. Explaining must leave nothing behind, and there all contexts share one recognizer:
+  //   asked like this it answers for the root, and asked relative to an ancestor it memoizes under the combined
+  //   path, which a later navigation that splits the same path differently reads back. Without eager loading an
+  //   ancestor memoizes here what a navigation in that ancestor memoizes, and no lazy route is loaded.
+  // - A parameter route, a catch-all route and an empty path (with the whole path as its residue) match every
+  //   name. Only a route that begins with a fixed segment is a route that the path names.
+  // - The search must not replace what it explains. An ancestor can throw where this context did not, because a
+  //   parameter route decodes what it matches and a name such as '50%' does not decode.
+  try {
+    if (authoredVi !== null && !ctx.options.useEagerLoading && ctx.container.get(IRouter).currentTr.instructions.children.includes(authoredVi)) {
+      for (let ancestor = ctx.parent, up = '../'; ancestor !== null; ancestor = ancestor.parent, up += '../') {
+        const rr = ancestor.routeConfigContext.recognize(path)?.[0];
+        if (rr !== void 0 && /^[^:*/]/.test(rr.route.endpoint.route.path)) {
+          return [ancestor.routeConfigContext.component.name, rr.route.path, `${up}${rr.route.path}`];
+        }
+      }
+    }
+  } catch { /* no answer */ }
+  return null;
+}
+
 function createFallbackNode(
   vi: ViewportInstruction,
   node: RouteNode,
@@ -644,39 +681,20 @@ function createFallbackNode(
   const fallback = vpa !== null
     ? vpa.viewport._getFallback(vi, node, ctx)
     : ctx.routeConfigContext.config._getFallback(vi, node, ctx);
-  if (__DEV__ && fallback === null) {
+  if (__DEV__) {
     const component = ctx.routeConfigContext.component.name;
-    let hint = `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`;
-    // That question misleads in the most common case: a page links to a sibling by its bare name. The name is
-    // looked up among the child routes of the page, but the route is configured one level up and is reached
-    // with '../'. So look for the route where the path can reach it, and name that spelling instead. `path` is
-    // the name with the rest of its chain ('detail/42'), as the caller recognized it, so that a route with
-    // parameters is found too.
-    // - Only an instruction of the navigation itself qualifies. It was resolved against this very context, so
-    //   one '../' per level is true for it. The rest of a longer path and the default of a viewport end up
-    //   here too, and '../' written there does not lead to a parent of this context.
-    // - Not with eager loading. Explaining a failure must leave nothing behind, and there all contexts share
-    //   one recognizer: asked like this it answers for the root, and asked relative to an ancestor it memoizes
-    //   under the combined path, which a later navigation that splits the same path differently reads back.
-    //   Without eager loading an ancestor memoizes here what a navigation in that ancestor memoizes, and no
-    //   lazy route is loaded.
-    // - A parameter route, a catch-all route and an empty path (with the whole path as its residue) match
-    //   every name. Only a route that begins with a fixed segment is a route that the path names.
-    // - The search must not replace the error that it explains: the router recovers from an unknown route in
-    //   its own way. An ancestor can throw where this context did not, because a parameter route decodes what
-    //   it matches and a name such as '50%' does not decode.
-    try {
-      if (!ctx.options.useEagerLoading && ctx.container.get(IRouter).currentTr.instructions.children.includes(authoredVi)) {
-        for (let ancestor = ctx.parent, up = '../'; ancestor !== null; ancestor = ancestor.parent, up += '../') {
-          const rr = ancestor.routeConfigContext.recognize(path)?.[0];
-          if (rr !== void 0 && /^[^:*/]/.test(rr.route.endpoint.route.path)) {
-            hint = `'${rr.route.path}' matches a route in the routes list of '${ancestor.routeConfigContext.component.name}'; from '${component}' that route is '${up}${rr.route.path}'.`;
-            break;
-          }
-        }
-      }
-    } catch { /* the question stays */ }
-    throw new UnknownRouteError(getMessage(Events.instrNoFallback, name, ctx.routeConfigContext._friendlyPath, vp, hint));
+    const found = findRouteOfAncestor(ctx, path, authoredVi);
+    if (fallback === null) {
+      throw new UnknownRouteError(getMessage(Events.instrNoFallback, name, ctx.routeConfigContext._friendlyPath, vp, found === null
+        ? `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`
+        : `'${found[1]}' matches a route in the routes list of '${found[0]}'; from '${component}' that route is '${found[2]}'.`));
+    }
+    // The fallback answers, so nothing fails, and a link to a page of the parent shows the not-found page instead
+    // of an error. Say so before the fallback takes over.
+    // Not in a page without child routes: it has no viewport to show a fallback in, so the fallback that its route
+    // configuration has, mostly inherited from the root, fails there on the missing viewport (AUR3174) or as an
+    // unknown element (AUR3552), and "the fallback is shown" would be untrue.
+    if (found !== null && !ctx._isLeaf) log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, ctx.routeConfigContext._friendlyPath, found[0], component, found[2]));
   }
   // A production build prints the code and the parameters only. It has no hint, and keeps the parameters it always had.
   if (fallback === null) throw new UnknownRouteError(getMessage(Events.instrNoFallback, name, ctx.routeConfigContext._friendlyPath, vp, name, ctx.routeConfigContext.component.name));
@@ -742,6 +760,13 @@ function createConfiguredNode(
 ): RouteNode | Promise<RouteNode> {
   const ctx = node.context;
   const rt = node._tree;
+  if (__DEV__ && /^[:*]/.test(route.path) && typeof originalVi?.component.value === 'string') {
+    // A route that begins with a parameter matches every name, the name of a page of the parent included: a link to
+    // that page, written without '../', then shows this route with the name as its parameter value, and nothing
+    // fails. The same happens to the links of a page that gets its first child routes.
+    const found = findRouteOfAncestor(ctx, originalVi.component.value, originalVi);
+    if (found !== null) log.warn(getMessage(Events.instrParameterRouteTakesName, originalVi.component.value, route.path, ctx.routeConfigContext.component.name, found[0], ctx.routeConfigContext.component.name, found[2]));
+  }
   // a matched lazy route is resolved here - i.e. the factory such as `() => import('./x')` runs on first match
   return onResolve(route.handler instanceof LazyRoute ? route.handler._resolve() : route.handler, $handler => {
     route.handler = $handler;

@@ -177,6 +177,8 @@ export const enum Events {
   instrIncompatiblePathGenerationInstr = 3404,
   // 3405 to 3407 are kept free for the errors of route identity and the warning about sibling viewports.
   instrParentSegmentBeyondPath = 3408,
+  instrParameterRouteTakesName = 3409,
+  instrFallbackForRouteOfAncestor = 3410,
   // #endregion
   // #region navigation model
   nmNoEndpoint = 3450,
@@ -365,6 +367,8 @@ const eventMessageMap: Record<Events, string> = {
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
   [Events.instrIncompatiblePathGenerationInstr]: 'The given instruction is not compatible for eagerly generating path: %s',
   [Events.instrParentSegmentBeyondPath]: 'The path \'%s\' goes above its own start with \'..\'. Inside a path, \'..\' only removes the segment in front of it. To navigate from the parent route start the path with \'../\', to navigate from the application root start it with \'/\'.',
+  [Events.instrParameterRouteTakesName]: '\'%s\' is shown by the route \'%s\' of \'%s\', which takes it as a parameter. It also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
+  [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matched no configured route at \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
   // #endregion
 
   // #region navigation model

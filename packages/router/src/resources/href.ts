@@ -55,7 +55,9 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
     if (
       this._ctxRouter._options.useHref &&
       // Ensure the element is an anchor
-      this._el.nodeName === 'A'
+      this._el.nodeName === 'A' &&
+      // that the browser is not asked to download
+      !this._el.hasAttribute('download')
     ) {
       const windowName = resolve(IWindow).name;
       // Ensure the anchor targets the current window.

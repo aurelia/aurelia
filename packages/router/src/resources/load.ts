@@ -10,7 +10,7 @@ import { IRouteContext } from '../route-context';
 import { NavigationInstruction, Params, ViewportInstructionTree } from '../instructions';
 import { IRouterEvents } from '../router-events';
 import { ILocationManager } from '../location-manager';
-import { bmFromView, bmToView } from '../util';
+import { bmFromView, bmToView, opensInPlace } from '../util';
 import { IContextRouter } from '../context-router';
 import { Events, error } from '../events';
 
@@ -39,8 +39,10 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
 
   public constructor() {
     const el = this._el;
-    // Ensure the element is not explicitly marked as external.
-    this._isEnabled = !el.hasAttribute('external') && !el.hasAttribute('data-external');
+    // Ensure the element is not explicitly marked as external, and is not a link that its markup hands to the browser
+    // (`download`, or a `target` that names another window): without the click listener the browser follows the
+    // generated href by itself.
+    this._isEnabled = !el.hasAttribute('external') && !el.hasAttribute('data-external') && opensInPlace(el);
     this._activeClass = this._ctxRouter._options.activeClass;
   }
 

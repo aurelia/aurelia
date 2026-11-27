@@ -1,9 +1,34 @@
-import { isArray } from '@aurelia/kernel';
+import { isArray, resolve } from '@aurelia/kernel';
 import { Params } from './instructions';
 import type { RouteNode } from './route-tree';
-import { BindingMode } from '@aurelia/runtime-html';
+import { BindingMode, IWindow } from '@aurelia/runtime-html';
 
 export type UnwrapPromise<T> = T extends Promise<infer R> ? R : T;
+
+/**
+ * Whether the markup of a `load` element leaves its click to the router.
+ *
+ * `load` renders a real link, and `download` or a `target` that opens elsewhere asks the browser to save that link
+ * or to open it in another window or tab. The router must not take such a click, or the link navigates in the
+ * current page instead. A link opens in the window of the application without a target, with an empty target, with
+ * `_self` or the name of that window, and with `_top` or `_parent` unless the application runs in a frame.
+ *
+ * The markup is read once, while the attribute is constructed, as `href` does for its target: the window comes from
+ * the container (and only for the rare link that names a target), and a target that a binding sets later is not
+ * seen. Reading the target at the click would change links that work today, because a target bound to a nullish
+ * value is rendered as the text "undefined" or "null", which the browser takes for the name of another window.
+ *
+ * @internal
+ */
+export function opensInPlace(el: Element): boolean {
+  // `load` also works on buttons and other elements, where `download` and `target` mean nothing to the browser.
+  if (el.nodeName !== 'A') return true;
+  if (el.hasAttribute('download')) return false;
+  const target = el.getAttribute('target');
+  if (!target || target === '_self') return true;
+  const wnd = resolve(IWindow);
+  return target === wnd.name || target === '_top' && wnd.top === wnd || target === '_parent' && wnd.parent === wnd;
+}
 
 /** @internal */
 export class Batch {

@@ -138,7 +138,7 @@ export class RouterDebugPanel {
 
 When the router writes to the browser history, it stores a small managed state object containing an `au-nav-id` field (exported as `AuNavId`). This lets the router detect back/forward navigations later.
 
-If you want to persist additional metadata per history entry, extend the **current** entry using `window.history.replaceState`, and always merge with existing state so `au-nav-id` remains intact:
+To store data with the entry that a navigation creates, pass it as the `state` option (`router.load('items', { state: { source: 'menu' } })`); the router stores a copy next to `au-nav-id`. To add data to the current entry later, extend it with `window.history.replaceState`, and always merge with existing state so `au-nav-id` remains intact:
 
 ```ts
 import { IRouterEvents, type NavigationEndEvent } from '@aurelia/router';

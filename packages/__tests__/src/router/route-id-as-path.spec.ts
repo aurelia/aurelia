@@ -156,13 +156,15 @@ describe('router/route-id-as-path.spec.ts', function () {
        * 'summary' at the root.
        *
        * `fallback` gives the root a fallback, which the routes below it inherit. The other options add links to the
-       * templates, and `viewport` is the markup of the viewport of the root.
+       * templates, and `viewport` is the markup of the viewport of the root. With `itemsViewport` the items page
+       * renders a viewport: a path that is written in it then starts at the page itself, and not at the workspace.
        */
-      function createSite({ fallback = false, links = '', workspaceLinks = '', itemsLinks = '', viewport = '<au-viewport></au-viewport>' }: {
+      function createSite({ fallback = false, links = '', workspaceLinks = '', itemsLinks = '', itemsViewport = false, viewport = '<au-viewport></au-viewport>' }: {
         fallback?: boolean;
         links?: string;
         workspaceLinks?: string;
         itemsLinks?: string;
+        itemsViewport?: boolean;
         viewport?: string;
       } = {}) {
         @customElement({ name: 'start-page', template: 'start' })
@@ -195,8 +197,9 @@ describe('router/route-id-as-path.spec.ts', function () {
         class Overview { }
         @customElement({ name: 'reports-page', template: 'reports' })
         class Reports { }
-        // A page without child routes.
-        @customElement({ name: 'items-page', template: `items${itemsLinks}` })
+        // A page without child routes. A path that starts with a name and is written in it is resolved from the
+        // workspace, unless the page renders a viewport.
+        @customElement({ name: 'items-page', template: `items${itemsLinks}${itemsViewport ? '<au-viewport></au-viewport>' : ''}` })
         class Items {
           public readonly router: IRouter = resolve(IRouter);
           public readonly contextRouter: IContextRouter = resolve(IContextRouter);
@@ -243,7 +246,9 @@ describe('router/route-id-as-path.spec.ts', function () {
       const homeGist = gistOf('home', 'app-root', '\'/welcome\'', '{ route: \'home\' }');
       const settingsAtWorkspace = warning('settings-id', workspacePath, isIdOf(workspacePath, 'settings'), pathOrId('settings', 'settings-id'));
       const settingsGist = gistOf('settings-id', workspacePath, '\'settings\'', '{ route: \'settings-id\' }');
-      const settingsFromItems = warning('settings-id', itemsPath, isIdOf(workspacePath, 'settings'), pathOrId('../settings', 'settings-id'));
+      // Written in the items page, the path is resolved from the workspace. The path that the warning gives is for
+      // whoever wrote the path, so it starts at the page.
+      const settingsFromItems = warning('settings-id', workspacePath, isIdOf(workspacePath, 'settings'), pathOrId('../settings', 'settings-id'));
       // A path that comes with params is told what the path alone is told.
       const userAtRoot = warning('user', 'app-root', isIdOf('app-root', 'users/:id'), idOrPathWithValues('user', '/users/:id', '{ id: ... }'));
       const userGist = gistOf('user', 'app-root', '{ route: \'user\', params: { id: ... } }', '{ path: \'/users/:id\', params: { id: ... } }');
@@ -336,16 +341,16 @@ describe('router/route-id-as-path.spec.ts', function () {
             ['IRouter.load with the page as context', (items, path) => items.router.load(path, { context: items })],
           ] as [how: string, load: (items: Component, path: NavigationInstruction) => boolean | Promise<boolean>][]) {
             it(`AUR3413: a path in a page that is the route id of a route of the parent - ${how}`, async function () {
-              const { au, host, items, log } = await openItems({ fallback });
+              const { au, host, router, vm, items, log } = await openItems({ fallback });
 
-              // The page has no viewport to show a fallback in, so the fallback that it inherits is not asked: the
-              // navigation fails with a fallback as it does without one.
-              assert.strictEqual(firstLine(await rejection(() => load(items, 'settings-id'))), notFound('settings-id', itemsPath) + isNoPath(gistOf('settings-id', workspacePath, '\'../settings\'', '{ route: \'settings-id\' }')));
-              assert.html.textContent(host, 'workspace items', 'the page stays');
+              // The page has no child routes, so the path is resolved from the workspace that hosts it, and names no
+              // route there. A fallback is shown by the workspace, which has a viewport for it.
+              await miss(host, () => load(items, 'settings-id'), 'settings-id', workspacePath, 'workspace not found', 'workspace items', gistOf('settings-id', workspacePath, '\'../settings\'', '{ route: \'settings-id\' }'));
               assert.deepStrictEqual(log, [settingsFromItems]);
 
-              // The path of the route starts with one ../ for each level up.
-              assert.strictEqual(await load(items, '../settings'), true);
+              // The path of the route starts with one ../ for each level up from the page.
+              if (fallback) assert.strictEqual(await router.load('workspace/items'), true);
+              assert.strictEqual(await load(vm<Component>('items-page'), '../settings'), true);
               assert.html.textContent(host, 'workspace settings');
 
               await au.stop(true);
@@ -353,15 +358,17 @@ describe('router/route-id-as-path.spec.ts', function () {
           }
 
           it('AUR3413: a path in a page that is the route id of a route of the root, two levels up', async function () {
-            const { au, host, items, log } = await openItems({ fallback });
+            const { au, host, router, vm, items, log } = await openItems({ fallback });
 
-            // No fallback is asked in a page without child routes, so this is the error with a fallback as well.
-            await assert.rejects(() => items.contextRouter.load('home') as Promise<boolean>, /AUR3401: Neither the route 'home' matched any configured route at 'app-root\/workspace-layout\/items-page'/);
+            // The path is resolved from the workspace, and the route id is found one level above that. The path that
+            // the warning gives starts at the page, two levels below the root.
+            await miss(host, () => items.contextRouter.load('home'), 'home', workspacePath, 'workspace not found', 'workspace items', gistOf('home', 'app-root', '\'../../welcome\'', '{ route: \'home\' }'));
             assert.deepStrictEqual(log, [
-              warning('home', itemsPath, isIdOf('app-root', 'welcome'), pathOrId('../../welcome', 'home')),
+              warning('home', workspacePath, isIdOf('app-root', 'welcome'), pathOrId('../../welcome', 'home')),
             ]);
 
-            assert.strictEqual(await items.contextRouter.load('../../welcome'), true);
+            if (fallback) assert.strictEqual(await router.load('workspace/items'), true);
+            assert.strictEqual(await vm<Component>('items-page').contextRouter.load('../../welcome'), true);
             assert.html.textContent(host, 'welcome');
 
             await au.stop(true);
@@ -462,13 +469,15 @@ describe('router/route-id-as-path.spec.ts', function () {
             });
           }
 
-          it('AUR3413 is written for the navigation of a click where the route id is that of a route of the parent of the page, which the link does not look at', async function () {
+          it('AUR3413 is written when a link in a page gets a path that is the route id of a route of the parent, and again for the navigation of a click', async function () {
             const { au, host, click, log } = await openItems({ fallback, itemsLinks: '<a load="settings-id"></a>' });
-            assert.deepStrictEqual(log, [], 'when the link is bound');
+            // The path of the link is resolved from the workspace that hosts the page, so the link looks at the routes
+            // of the workspace.
+            assert.deepStrictEqual(log, [settingsFromItems], 'when the link is bound');
 
             await click('items-page a');
-            assert.html.textContent(host, 'workspace items');
-            assert.deepStrictEqual(log, [settingsFromItems]);
+            assert.html.textContent(host, fallback ? 'workspace not found' : 'workspace items');
+            assert.deepStrictEqual(log, [settingsFromItems, settingsFromItems], 'after the click');
 
             await au.stop(true);
           });
@@ -1020,7 +1029,9 @@ describe('router/route-id-as-path.spec.ts', function () {
         });
 
         it('AUR3413 gives the path alone where a nearer parent has a route with that route path, which a route id would find first', async function () {
-          const { au, host, items, log } = await openItems();
+          // The items page renders a viewport, so the path starts at the page. Without one it would be resolved from
+          // the workspace, where it names a route.
+          const { au, host, items, log } = await openItems({ itemsViewport: true });
 
           // The workspace has the route path 'reports', and the root has the route id 'reports' for another route.
           assert.strictEqual(
@@ -1047,7 +1058,8 @@ describe('router/route-id-as-path.spec.ts', function () {
           @route({ id: 'monthly' })
           @customElement({ name: 'reports-page', template: 'reports' })
           class Reports { }
-          @customElement({ name: 'items-page', template: 'items' })
+          // The page renders a viewport, so a path that is written in it starts at the page.
+          @customElement({ name: 'items-page', template: 'items<au-viewport></au-viewport>' })
           class Items {
             public readonly contextRouter: IContextRouter = resolve(IContextRouter);
           }

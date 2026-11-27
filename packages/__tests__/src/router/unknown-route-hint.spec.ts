@@ -34,7 +34,9 @@ describe('router/unknown-route-hint.spec.ts', function () {
   const itemsPath = 'app-root/workspace-layout/items-page';
 
   // A root with a few pages and a section, and a section with pages of its own.
-  // The items page has no child routes. Everything that it can link to is a route of one of its ancestors.
+  // The items page has one child route. Everything else that it can link to is a route of one of its ancestors.
+  // (A page without child routes resolves a path that starts with a name from the component that hosts it: that is
+  // page-without-child-routes.spec.ts.)
   function createApp() {
     @customElement({ name: 'home-page', template: 'home' })
     class Home { }
@@ -55,9 +57,13 @@ describe('router/unknown-route-hint.spec.ts', function () {
       public loading(params: Params): void { this.key = params.key!; }
     }
 
+    @customElement({ name: 'notes-page', template: 'notes' })
+    class Notes { }
+
+    @route({ routes: [{ path: 'notes', component: Notes }] })
     @customElement({
       name: 'items-page',
-      template: `items${['load', 'href'].map(attr => ['settings', '../settings'].map(path => `<a data-link="${attr}:${path}" ${attr}="${path}"></a>`).join('')).join('')}`,
+      template: `items${['load', 'href'].map(attr => ['settings', '../settings'].map(path => `<a data-link="${attr}:${path}" ${attr}="${path}"></a>`).join('')).join('')}<au-viewport></au-viewport>`,
     })
     class Items {
       public readonly contextRouter: IContextRouter = resolve(IContextRouter);
@@ -225,7 +231,10 @@ describe('router/unknown-route-hint.spec.ts', function () {
     });
 
     it('AUR3401 names the nearest ancestor that has the route', async function () {
-      @customElement({ name: 'items-page', template: 'items' })
+      @customElement({ name: 'notes-page', template: 'notes' })
+      class Notes { }
+      @route({ routes: [{ path: 'notes', component: Notes }] })
+      @customElement({ name: 'items-page', template: 'items<au-viewport></au-viewport>' })
       class Items {
         public readonly contextRouter: IContextRouter = resolve(IContextRouter);
       }
@@ -679,9 +688,13 @@ describe('router/unknown-route-hint.spec.ts', function () {
 
         describe('with useEagerLoading', function () {
           // With eager loading all components share one route table, so a name is looked up in it for a message in the
-          // way that leaves nothing behind for later navigations.
+          // way that leaves nothing behind for later navigations. The items page has one child route, as the items
+          // page of the tests above has.
           function createEagerApp(withStartPage: boolean) {
-            @customElement({ name: 'items-page', template: 'items' })
+            @customElement({ name: 'notes-page', template: 'notes' })
+            class Notes { }
+            @route({ routes: [{ path: 'notes', component: Notes }] })
+            @customElement({ name: 'items-page', template: 'items<au-viewport></au-viewport>' })
             class Items {
               public readonly contextRouter: IContextRouter = resolve(IContextRouter);
             }
@@ -751,7 +764,8 @@ describe('router/unknown-route-hint.spec.ts', function () {
             });
           }
 
-          it('AUR3401 names the absolute path of a route of the root when the router loads eagerly', async function () {
+          it('AUR3401 is for the component that hosts the page, and names the absolute path of a route of the root, when the router loads eagerly', async function () {
+            // A page without child routes.
             @customElement({ name: 'items-page', template: 'items' })
             class Items {
               public readonly contextRouter: IContextRouter = resolve(IContextRouter);
@@ -776,9 +790,11 @@ describe('router/unknown-route-hint.spec.ts', function () {
             assert.strictEqual(await router.load('workspace/items'), true);
             const items = CustomElement.for<Items>(host.querySelector('items-page')!).viewModel;
 
+            // The page has no child routes, so the name is resolved from the workspace that hosts it, which has no
+            // such route either.
             const message = await rejection(() => items.contextRouter.load('reports'));
 
-            assert.strictEqual(firstLine(message), notFound('reports', itemsPath) + routeOfAncestorAt('reports', 'app-root', '/reports'));
+            assert.strictEqual(firstLine(message), notFound('reports', 'app-root/workspace-layout') + routeOfAncestorAt('reports', 'app-root', '/reports'));
             assert.html.textContent(host, 'workspace items');
 
             assert.strictEqual(await items.contextRouter.load(absolutePathIn(message)!), true);
@@ -802,7 +818,11 @@ describe('router/unknown-route-hint.spec.ts', function () {
           it('AUR3401 leaves no answer in the shared route table that a later navigation would read: such a navigation leads where it leads without the error', async function () {
             @customElement({ name: 'notes-page', template: 'notes' })
             class Notes { }
-            @customElement({ name: 'list-page', template: 'list' })
+            @customElement({ name: 'entry-page', template: 'entry' })
+            class Entry { }
+            // The list has one child route, so a name that is written in it is a route of its own.
+            @route({ routes: [{ path: 'entry', component: Entry }] })
+            @customElement({ name: 'list-page', template: 'list<au-viewport></au-viewport>' })
             class List {
               public readonly contextRouter: IContextRouter = resolve(IContextRouter);
             }
@@ -1278,7 +1298,8 @@ describe('router/unknown-route-hint.spec.ts', function () {
       class Settings { }
       @customElement({ name: 'missing-page', template: 'missing' })
       class Missing { }
-      // Two pages without child routes.
+      // Two pages without child routes. A path that starts with a name and is written in them is resolved from the
+      // component that hosts them.
       @customElement({ name: 'note-page', template: 'note' })
       class Note {
         public readonly contextRouter: IContextRouter = resolve(IContextRouter);
@@ -1380,6 +1401,63 @@ describe('router/unknown-route-hint.spec.ts', function () {
       await au.stop(true);
     });
 
+    // The same two mistakes, written in a page without child routes. Its names are resolved from the component that
+    // hosts it, so the warnings name that component as the place where the name was read. The paths that they give
+    // are for whoever wrote the name, so they are counted from the page.
+    it('AUR3409: the parameter route of the hosting component takes a name written in a page without child routes', async function () {
+      const app = await startEntriesApp(false);
+      const { au, host, router, log } = app;
+      const index = async () => {
+        assert.strictEqual(await router.load('entries/index'), true);
+        assert.html.textContent(host, 'entries index');
+        return CustomElement.for<InstanceType<typeof app.Index>>(host.querySelector('index-page')!).viewModel;
+      };
+      const page = await index();
+      log.lines.length = 0;
+
+      assert.strictEqual(await page.contextRouter.load('settings'), true);
+
+      assert.html.textContent(host, 'entries entry settings', 'the name is shown as a parameter value');
+      assert.deepStrictEqual(log.lines, [
+        `AUR3409: 'settings' opens the route with the route path ':key' in 'app-root/entries-layout': that route takes it as the value of its parameter. 'settings' also matches a route in the routes list of 'app-root'; from 'index-page' that route is '../../settings'. To keep opening the route with the route path ':key' without this warning, write the path with the value in 'params' (load="path: ../:key; params.bind: { key: 'settings' }" in a template, { path: '../:key', params: { key: 'settings' } } in code).`,
+      ]);
+
+      // Written in the page, the first path opens the route of the root, and the second keeps the parameter route
+      // and says that it is meant: nothing more is written.
+      assert.strictEqual(await (await index()).contextRouter.load('../../settings'), true);
+      assert.html.textContent(host, 'settings');
+      assert.strictEqual(await (await index()).contextRouter.load({ path: '../:key', params: { key: 'settings' } }), true);
+      assert.html.textContent(host, 'entries entry settings');
+      assert.strictEqual(log.lines.length, 1);
+
+      await au.stop(true);
+    });
+
+    it('AUR3410: the fallback of the hosting component answers for a name written in a page without child routes', async function () {
+      const app = await startEntriesApp(true);
+      const { au, host, router, log } = app;
+      const note = async () => {
+        assert.strictEqual(await router.load('notes/note'), true);
+        assert.html.textContent(host, 'notes note');
+        return CustomElement.for<InstanceType<typeof app.Note>>(host.querySelector('note-page')!).viewModel;
+      };
+      const page = await note();
+      log.lines.length = 0;
+
+      assert.strictEqual(await page.contextRouter.load('settings'), true);
+
+      assert.html.textContent(host, 'notes missing', 'the fallback is shown');
+      assert.deepStrictEqual(log.lines, [
+        `AUR3410: 'settings' matches no route path in 'app-root/notes-layout', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'note-page' that route is '../../settings'.`,
+      ]);
+
+      // Written in the page, that path opens the route of the root.
+      assert.strictEqual(await (await note()).contextRouter.load('../../settings'), true);
+      assert.html.textContent(host, 'settings');
+
+      await au.stop(true);
+    });
+
     it('AUR3410 is not written for a name that is no route of an ancestor', async function () {
       const app = await startEntriesApp(true);
       const { au, host, router, log } = app;
@@ -1395,9 +1473,9 @@ describe('router/unknown-route-hint.spec.ts', function () {
       await au.stop(true);
     });
 
-    // A name written in a page without child routes is looked up among the routes of that page, and there are none.
-    // Nothing answers for it there, so there is nothing to warn about: the navigation fails, with or without a fallback.
-    it('a name written in a page without child routes is AUR3401, also where the page inherits a fallback, and no warning is written', async function () {
+    // A name written in a page without child routes is resolved from the component that hosts the page. A name that
+    // this component does not have is unknown there, or its fallback answers for it, which is what AUR3410 names.
+    it('a name that the hosting component does not have, written in a page without child routes, is AUR3401 for that component, or is answered by its fallback with AUR3410', async function () {
       async function startAtNote(rootFallback: boolean) {
         const app = await startEntriesApp(rootFallback);
         const { au, host, router, log } = app;
@@ -1408,25 +1486,25 @@ describe('router/unknown-route-hint.spec.ts', function () {
         return { au, host, log, note };
       }
 
-      // Without a fallback the name is unknown, and the message names the spelling that reaches the route of the root.
+      // Without a fallback the name is unknown in the hosting component, and the message names the path that reaches
+      // the route of the root from the page.
       let { au, host, log, note } = await startAtNote(false);
       assert.strictEqual(
         firstLine(await rejection(() => note.contextRouter.load('settings'))),
-        notFound('settings', 'app-root/notes-layout/note-page') + routeOfAncestor('settings', 'app-root', 'note-page', '../../settings'),
+        notFound('settings', 'app-root/notes-layout') + routeOfAncestor('settings', 'app-root', 'note-page', '../../settings'),
       );
       assert.html.textContent(host, 'notes note', 'without a fallback the page stays as it was');
       assert.deepStrictEqual(log.lines, [], 'warnings without a fallback');
       await au.stop(true);
 
-      // The fallback of the root is inherited by the page, but it is not asked for the name: the page has no viewport
-      // to show it in. So the name is unknown here as well, and the message names the same spelling.
+      // The fallback of the root is inherited by the hosting component, which has a viewport to show it in. Nothing
+      // fails, and the warning names the route of the root.
       ({ au, host, log, note } = await startAtNote(true));
-      assert.strictEqual(
-        firstLine(await rejection(() => note.contextRouter.load('settings'))),
-        notFound('settings', 'app-root/notes-layout/note-page') + routeOfAncestor('settings', 'app-root', 'note-page', '../../settings'),
-      );
-      assert.html.textContent(host, 'notes note', 'with an inherited fallback the page stays as it was');
-      assert.deepStrictEqual(log.lines, [], 'warnings with an inherited fallback');
+      assert.strictEqual(await note.contextRouter.load('settings'), true, 'with an inherited fallback the navigation succeeds');
+      assert.html.textContent(host, 'notes missing', 'with an inherited fallback the fallback is shown');
+      assert.deepStrictEqual(log.lines, [
+        `AUR3410: 'settings' matches no route path in 'app-root/notes-layout', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'note-page' that route is '../../settings'.`,
+      ], 'warnings with an inherited fallback');
       await au.stop(true);
     });
   });
@@ -2238,12 +2316,15 @@ describe('router/unknown-route-hint.spec.ts', function () {
       type Asker = { readonly router: IRouter; readonly contextRouter: IContextRouter; readonly context: IRouteContext };
 
       // A root with a start page and a workspace. The route of the notes has a route id that is no route path. The
-      // items page of the workspace has no child routes, and is where the calls are made:
+      // items page of the workspace has one child route, and is where the calls are made:
       //
       //     app-root            start | workspace
       //       workspace-layout  items | settings | notes (route id notes-id)
+      //         items-page      detail
       //
       // The items page has two links to the notes: one with a path, and one with the route id.
+      // (A page without child routes resolves a path that starts with a name from the component that hosts it: that
+      // is page-without-child-routes.spec.ts, which also asks the routing context of such a page directly.)
       function createNotebook() {
         @customElement({ name: 'start-page', template: 'start' })
         class Start { }
@@ -2251,7 +2332,10 @@ describe('router/unknown-route-hint.spec.ts', function () {
         class Settings { }
         @customElement({ name: 'notes-page', template: 'notes' })
         class Notes { }
-        @customElement({ name: 'items-page', template: 'items<a id="path" load="../notes"></a><a id="id" load="route: notes-id"></a>' })
+        @customElement({ name: 'detail-page', template: 'detail' })
+        class Detail { }
+        @route({ routes: [{ path: 'detail', component: Detail }] })
+        @customElement({ name: 'items-page', template: 'items<a id="path" load="../notes"></a><a id="id" load="route: notes-id"></a><au-viewport></au-viewport>' })
         class Items {
           public readonly router: IRouter = resolve(IRouter);
           public readonly contextRouter: IContextRouter = resolve(IContextRouter);

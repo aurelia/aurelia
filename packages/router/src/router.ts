@@ -779,6 +779,9 @@ export class Router {
    * the one in which the route is found. A string that is only a query or only a fragment gives the path of the page
    * that is shown, from the root, with that query or fragment.
    *
+   * In a page without child routes, a path that starts with a name is resolved in the context of the component that
+   * hosts the page, so the generated path is relative to that context.
+   *
    * A path from the root has no slash before it, and no origin. In hash mode it has `/#/` before it.
    *
    * Examples:

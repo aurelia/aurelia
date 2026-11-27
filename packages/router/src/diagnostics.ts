@@ -6,7 +6,7 @@
  * comes last.
  */
 
-import { emptyArray, emptyObject, type IIndexable, ILogger, isPromise } from '@aurelia/kernel';
+import { emptyArray, emptyObject, type IIndexable, ILogger, isArray, isPromise } from '@aurelia/kernel';
 import { type ConfigurableRoute, type Parameter, RESIDUE } from '@aurelia/route-recognizer';
 import { CustomElement, type CustomElementDefinition, IPlatform, isCustomElementController, isCustomElementViewModel } from '@aurelia/runtime-html';
 
@@ -2139,7 +2139,7 @@ function isRouteIdOfSeveralRoutes(ctx: IRouteContext, id: string): boolean {
 }
 
 // Shared by several messages: lists, the parameters of a route path, the forms of a spelling, a warning written once,
-// the routing context that a call was given for
+// the routing context that a call was given for, the prefix of a path that was resolved from the hosting component
 
 /**
  * The items as a sentence lists them: 'a'; 'a' and 'b'; 'a', 'b', and 'c'. Each item is in single quotes unless
@@ -2327,4 +2327,23 @@ export function findGivenContext(option: unknown, asked: IRouteContext): IRouteC
   } catch {
     return asked;
   }
+}
+
+/**
+ * Development only: notes for the messages that the paths of a call were resolved from the component that hosts
+ * the page which the call was given for (`contextToResolveFrom`). `prefixes` has what stood before the path of
+ * each of the `instructions` (`ViewportInstructionTree._prefixes`).
+ *
+ * Each path of such a call is read one level above the page, as it is with `../` before it, so that becomes its
+ * prefix in the note. A message that gives a path to write in the place of one of these paths puts that prefix
+ * back. Without it, such a path would lead to its route only while it starts with a name, which moves it again:
+ * the path to a route of a component further up starts with `../`, and the path to the route with the empty route
+ * path names nothing.
+ *
+ * @internal
+ */
+export function noteResolvedFromHost(instructions: NavigationInstruction | readonly NavigationInstruction[], prefixes: string[]): void {
+  (isArray(instructions) ? instructions : [instructions]).forEach((instruction, i) => {
+    if (typeof instruction === 'string' || isPathInstruction(instruction)) prefixes[i] = '../';
+  });
 }

@@ -135,9 +135,9 @@ describe('router/page-sibling-navigation.spec.ts', function () {
         await au.stop(true);
       });
 
-      // The two spellings the tutorial used before. They are kept as a record of why the tutorial changed: the
-      // application-level router resolves a relative string from the root unless a context is given, and a bare
-      // name written in a page is looked up among that page's own child routes.
+      // The two spellings the tutorial used before. The application-level router resolves a relative string from the
+      // root unless a context is given. A bare name written in a page without child routes is resolved from the
+      // component that hosts the page.
       it('the application-level router without a context resolves "../overview" from the root, where no such route exists', async function () {
         const { au, host, router, vm } = await $start();
         await router.load('projects/new');
@@ -149,28 +149,30 @@ describe('router/page-sibling-navigation.spec.ts', function () {
         await au.stop(true);
       });
 
-      it('a bare name with the page as the context is looked up among the page\'s own child routes', async function () {
-        const { au, host, router, vm } = await $start();
+      it('a bare name with the page as the context is the sibling page, because the page has no child routes', async function () {
+        const { au, host, router, vm, assertAddress } = await $start();
         await router.load('projects/overview');
 
         const overview = vm<ProjectsOverview>('projects-overview');
-        await assert.rejects(() => overview.router.load('overview', { context: overview, queryParams: { q: 'gamma' } }) as Promise<boolean>, /AUR3401/);
+        assert.strictEqual(await overview.router.load('overview', { context: overview, queryParams: { q: 'gamma' } }), true, 'navigated');
         assert.html.textContent(host, 'projects overview', 'still on the overview');
+        assertAddress('/projects/overview?q=gamma', 'the address carries the query');
 
         await au.stop(true);
       });
 
-      // The page has no routes of its own, so a name without ../ names none: it is not the route that shows the page.
-      it('isActive in a page without child routes answers false for the name of the page itself, which is a route of its layout; with ../ it answers true', async function () {
+      // The page has no routes of its own, so a name without ../ is resolved from the layout that hosts the page: it is
+      // the route that shows the page, as it is with ../.
+      it('isActive in a page without child routes answers true for the name of the page itself, which is a route of its layout, as it does with ../', async function () {
         const { au, router, vm } = await $start();
         await router.load('projects/overview');
 
         const overview = vm<ProjectsOverview>('projects-overview');
         assert.deepStrictEqual(
           [overview.contextRouter.isActive('overview'), overview.contextRouter.isActive('./overview'), overview.contextRouter.isActive(['overview'])],
-          [false, false, false],
+          [true, true, true],
         );
-        assert.strictEqual(overview.router.isActive('overview', overview), false, 'IRouter.isActive with the page as its context');
+        assert.strictEqual(overview.router.isActive('overview', overview), true, 'IRouter.isActive with the page as its context');
         assert.strictEqual(overview.contextRouter.isActive('../overview'), true);
         assert.strictEqual(overview.router.isActive('../overview', overview), true);
 

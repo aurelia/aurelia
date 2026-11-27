@@ -59,7 +59,7 @@ import {
 } from './options';
 import { IViewport } from './resources/viewport';
 import { noRoutes, resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig, RouteIdSource, RouteType } from './route';
-import { type RouteNode } from './route-tree';
+import { findNode, type RouteNode } from './route-tree';
 import {
   emptyQuery,
   IRouter,
@@ -87,8 +87,9 @@ import { ViewportAgent, type ViewportRequest } from './viewport-agent';
 import { Events, debug, error, getMessage, logAndThrow, trace, warn } from './events';
 import { ILocationManager } from './location-manager';
 import { ContextRouter, IContextRouter } from './context-router';
+import type { IUrlParser } from './url-parser';
 // The last import on purpose: diagnostics.ts imports the modules of this cycle, and they are evaluated in the order of these lines.
-import { describeUnknownTarget, findGivenContext, findUnusedKeys, findUnvalued, warnOfKeysNotRead, warnOfRouteIdPaths, warnOfRouteIdsAsRoutePaths } from './diagnostics';
+import { describeUnknownTarget, findGivenContext, findUnusedKeys, findUnvalued, noteResolvedFromHost, warnOfKeysNotRead, warnOfRouteIdPaths, warnOfRouteIdsAsRoutePaths } from './diagnostics';
 
 export interface IRouteContext extends RouteContext { }
 export const IRouteContext = /*@__PURE__*/DI.createInterface<IRouteContext>('IRouteContext');
@@ -364,6 +365,98 @@ export function fillPath(path: string, params: Params, readAsAddress: (path: str
   }
   const filled = segments.join('/');
   return { path: syntax === null ? filled : syntax._writePath(pattern, filled), query: Object.fromEntries(Object.entries(params).filter(([key]) => !taken.has(key))) };
+}
+
+/**
+ * Whether `instruction` is a path that names something: a string, or an object with a path, of which a segment is
+ * left when the path is read as it is read for its instruction (`ViewportInstructionTree.create`). `instruction` is
+ * what the prefix of the path left of it, and `parser` is the URL parser of the router.
+ *
+ * The parser takes the path out of the text: what comes before a query and a fragment, and in hash mode, for a text
+ * that has a `#`, what comes after the first `#`. Then the dot segments of that path are resolved. So the empty
+ * path, `.`, `./`, `settings/..` and `?page=2` name nothing, and in hash mode neither does `settings#`.
+ *
+ * Where an object has the values for the parameters of its path (`{ path, params }`), the path counts with those
+ * values in it. A parameter that gets no value and needs none leaves no segment: `{ path: ':id?', params: {} }`
+ * names nothing, and `{ path: ':id', params: { id: 'settings' } }` names `settings`. Without `params` the path
+ * counts as it is written.
+ *
+ * An instruction that names a route by its route id or by its component is no path, and names nothing here.
+ */
+function namesSegment(instruction: NavigationInstruction, parser: IUrlParser): boolean {
+  // The path of `text`, with its dot segments resolved.
+  const read = (text: string): string => {
+    const segments: string[] = [];
+    for (const segment of parser.parse(text).path.split('/')) {
+      if (segment === '..') {
+        segments.pop();
+      } else if (segment !== '.') {
+        segments.push(segment);
+      }
+    }
+    return segments.join('/');
+  };
+
+  let path: string;
+  try {
+    if (typeof instruction === 'string') {
+      path = read(instruction);
+    } else if (!isPathInstruction(instruction)) {
+      return false;
+    } else if (!Object.prototype.hasOwnProperty.call(instruction, 'params')) {
+      path = read(instruction.path);
+    } else {
+      path = fillPath(instruction.path, instruction.params ?? emptyObject, read, null).path;
+    }
+  } catch {
+    // The path cannot be read, or cannot be written with the values that it was given. That is an error of the
+    // path wherever it starts, and it is raised where the path is read for its instruction.
+    return false;
+  }
+  return path.split('/').some(segment => segment.length > 0);
+}
+
+/**
+ * The routing context from which a call with `instructions`, given for `context`, is resolved: `context` itself, or
+ * the routing context of the component that hosts `context`. `instructions` are the instructions of the call as
+ * their prefixes left them.
+ *
+ * A page without child routes (`RouteContext._isLeaf`) can show nothing below itself, so a path that starts with a
+ * name cannot mean a route of that page. Written in such a page, the path is resolved from the component that hosts
+ * the page instead, where the name is a sibling page: `settings` is then what `../settings` is. Whoever asks gets
+ * that reading: a navigation, a link for its href and for whether it is active, `isActive`, and a path generator.
+ * It is decided once for a call, because the instructions of a call share one routing context.
+ *
+ * The caller asks only where two things hold (`RouteContext.createViewportInstructions`):
+ *
+ * - The call does not start with an instruction that names a route by its route id or by its component. The
+ * routing context of such a call is the one in which that route is found, looked up from the page upward, and the
+ * paths after that instruction are not read for this.
+ * - No path selected a routing context itself, with `/` or `../`.
+ *
+ * Three more are tested here, in this order:
+ *
+ * - The routing context is that of a page without child routes. A routing context that is asked directly can be
+ * handed a component in the place of one, which is resolved only when the instructions are created
+ * (`ViewportInstructionTree.create`): that is no such page here, and its call is left as it is.
+ * - That page is shown. A page that has been left keeps its own routing context: a late call from it must not start
+ * to navigate.
+ * - A path of the call names something (`namesSegment`). One that names nothing keeps meaning the page: the empty
+ * path, `.`, `./`, and a path of which its dot segments or the values for its parameters leave nothing.
+ *
+ * A string that is only a query or only a fragment is not asked about by itself: it keeps the page that is shown,
+ * which the caller has seen to before. Where its text is asked about, in an array or after `./`, it names nothing.
+ *
+ * A development build notes for its messages that the call was resolved from the hosting component
+ * (`noteResolvedFromHost`). `prefixes` is that note: what stood before the path of each of the instructions.
+ */
+function contextToResolveFrom(context: IRouteContext, instructions: NavigationInstruction | readonly NavigationInstruction[], router: IRouter, prefixes: string[]): IRouteContext | null {
+  const isResolvedFromHost = context._isLeaf
+    && findNode(router.routeTree.root, context) !== null
+    && (isArray(instructions) ? instructions : [instructions]).some(instruction => namesSegment(instruction, router.options._urlParser));
+  if (!isResolvedFromHost) return context;
+  if (__DEV__) noteResolvedFromHost(instructions, prefixes);
+  return context.parent;
 }
 
 /**
@@ -837,6 +930,9 @@ export class RouteContext {
    * starts with `../` or `/` the context that the prefix selects, and for a route id or a component that
    * a parent has, the context of that parent. A string that is only a query or only a fragment gives the path of
    * the page that is shown, from the root, with that query or fragment.
+   *
+   * In a page without child routes, a path that starts with a name is resolved in the context of the component that
+   * hosts the page, so the generated path is relative to that context.
    */
   public generateRelativePath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): string | Promise<string> {
     validateEagerInstructions(instructionOrInstructions);
@@ -873,6 +969,14 @@ export class RouteContext {
    * stands: its route is looked up downstream, from the selected context
    * upward, and the context in which it is found becomes the context of the
    * tree.
+   *
+   * A path that starts with a name, with or without `./` before it, starts at
+   * the routes of the given context. There is one exception: in a page
+   * without child routes, while that page is shown, such a path starts at the
+   * routes of the component that hosts the page, as it does with `../`. That
+   * is decided once for the instructions of a call. It does not hold for a
+   * call whose first instruction names a route or a component: the paths of
+   * such a call start where that route is found.
    *
    * A string that is only a query (`?page=2`) or only a fragment (`#top`), and
    * an object whose path is one, names no route and selects no context. Its
@@ -973,6 +1077,10 @@ export class RouteContext {
     const processedInstructions = !isArray(instructionOrInstructions)
       ? normalizeInstruction.call(this, instructionOrInstructions)
       : instructionOrInstructions.map(instruction => normalizeInstruction.call(this, instruction));
+
+    // In a page without child routes, a path that starts with a name is resolved from the component that hosts
+    // the page (`contextToResolveFrom`), unless the call names a route first or a prefix has selected a context.
+    if (!contextIsLookedUp && !hasRebasedContext) context = contextToResolveFrom(context!, processedInstructions, this._router, prefixes);
 
     const routerOptions = this._router.options;
     const instructions = ViewportInstructionTree.create(

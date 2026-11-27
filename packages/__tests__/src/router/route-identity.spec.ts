@@ -5072,10 +5072,12 @@ describe('router/route-identity.spec.ts', function () {
           it('a path that goes above its own start: where it starts, and how a path starts at the parent route or at the root', async function () {
             const app = await openAtMembers();
 
+            // The members page has no child routes, so a path that names something is resolved from the users layout
+            // that hosts it. That is where this path starts, and where it goes above its start.
             const err = await rejection(() => app.members.contextRouter.load('settings/../../about-us'));
             assert.strictEqual(
               textOf(err),
-              `AUR3408: The path 'settings/../../about-us', which starts at 'app-root/users-page/members-page', ${aboveItsStart} To start at the parent route, begin the path with '../'; to start at the application root, begin it with '/'.`,
+              `AUR3408: The path 'settings/../../about-us', which starts at 'app-root/users-page', ${aboveItsStart} To start at the parent route, begin the path with '../'; to start at the application root, begin it with '/'.`,
             );
             assertNothingHappened(app, 'users members', 'users/members');
 

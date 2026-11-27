@@ -2054,7 +2054,10 @@ describe('router/resources/href.spec.ts', function () {
         });
 
         it('a link has nothing to report where the next navigation is taking its page away already', async function () {
-          const app = await open({ members: '<a href="details"></a>' });
+          // The members page renders a viewport, so a name that is written in it is a route of its own, and the link
+          // starts at that page. In a page without child routes the name would start at the component that hosts the
+          // page, which stays when the page goes.
+          const app = await open({ members: '<a href="details"></a><au-viewport></au-viewport>' });
           // The navigation that answers the one to the members page takes that page away, and takes a while to do so.
           app.pages.membersLinger = true;
           let answered = false;
@@ -2074,8 +2077,10 @@ describe('router/resources/href.spec.ts', function () {
         });
 
         it('a link whose routing context is not on the page any more has no href, says so once, and leaves the navigation as it is', async function () {
-          // The link is in a view that the members page shows outside of itself, and starts at that page.
-          const app = await open({ at: 'users/members' });
+          // The link is in a view that the members page shows outside of itself, and starts at that page: the page
+          // renders a viewport, so a name that is written with its routing context is a route of its own. In a page
+          // without child routes the name would start at the component that hosts the page, which stays.
+          const app = await open({ at: 'users/members', members: '<au-viewport></au-viewport>' });
           const view = await app.compose('<a href="details"></a>', app.component<IMembers>('members-page'));
           const link = view.querySelector('a')!;
           assert.strictEqual(link.getAttribute('href'), address('users/members/details'));

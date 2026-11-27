@@ -105,6 +105,9 @@ export interface IViewportInstruction {
    * those routes is not looked up among the parents. As an object it can name
    * the viewport to go to, and it can stand in an array next to other instructions.
    *
+   * In a page without child routes, a path that starts with a name starts at the routes of the component that hosts
+   * the page, as such a string does.
+   *
    * With `params`, each segment of the path that is written like a parameter of a route path (`:name`,
    * `:name?`, `*name`) is replaced by the value of that name, escaped. A required parameter without a value is an
    * error, and what the path does not take of `params` goes to the query. Without `params` the path is taken as it
@@ -398,7 +401,13 @@ export interface IWrittenPrefixes {
    * route of a parent, selected another one.
    */
   readonly context: IRouteContext;
-  /** For each instruction, what stood before its path: `/`, a run of `../`, or nothing. */
+  /**
+   * For each instruction, what stood before its path: `/`, a run of `../`, or nothing.
+   *
+   * A path of a call that was resolved from the component that hosts a page without child routes counts as written
+   * with `../`, whatever stood before it: it was read one level above the routing context that the instructions
+   * were given for, as it is with that prefix.
+   */
   readonly prefixes: readonly string[];
   /**
    * The path whose run of `../` the router followed to select the routing context, as it was written, or `null`

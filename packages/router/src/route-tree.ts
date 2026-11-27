@@ -782,8 +782,10 @@ function hasSameQuery(a: Readonly<URLSearchParams>, b: Readonly<URLSearchParams>
 
 /**
  * The route node of `context`, at `node` or below it, or `null` where none of those nodes has that context.
+ *
+ * @internal
  */
-function findNode(node: RouteNode, context: IRouteContext): RouteNode | null {
+export function findNode(node: RouteNode, context: IRouteContext): RouteNode | null {
   if (node.context === context) return node;
   for (const child of node.children) {
     const found = findNode(child, context);

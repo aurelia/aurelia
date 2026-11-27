@@ -862,7 +862,11 @@ function updateNode(
   (node as Writable<RouteNode>).fragment = vit.fragment;
 
   if (!node.context.routeConfigContext.isRoot) {
-    node.context.vpa._scheduleUpdate(node._tree.options, node);
+    // These nodes already exist and the navigation does not name them: they keep what they show, whatever plan it
+    // asks for. Its own plan would re-run their hooks ('invoke-lifecycles') or recreate a parent whose children are
+    // already scheduled in it ('replace': AUR3352). No plan (null) is not enough either: a component that an earlier
+    // 'none' left showing other parameters would get its configured plan and be reloaded or replaced.
+    node.context.vpa._scheduleUpdate('none', node);
   }
   if (node.context === ctx) {
     // Do an in-place update (remove children and re-add them by compiling the instructions into nodes)

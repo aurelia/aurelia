@@ -1242,7 +1242,9 @@ export class RouteConfigContext {
             errors.push(`The value '${value}' for the parameter '${key}' does not satisfy the pattern '${param.pattern}'.`);
             return null;
           }
-          consumed[key] = value;
+          // RecognizedRoute decodes its parameters. Give it what goes into the path: a raw value is decoded once too
+          // often ('100%' throws).
+          consumed[key] = value = encodeURIComponent(value);
         }
 
         const pattern = param.isStar
@@ -1251,7 +1253,7 @@ export class RouteConfigContext {
             ? `:${key}?`
             : `:${key}`;
 
-        path = path.replace(pattern, encodeURIComponent(value));
+        path = path.replace(pattern, value);
       }
       const consumedKeys = Object.keys(consumed);
       const query = Object.fromEntries(Object.entries(params).filter(([key]) => !consumedKeys.includes(key)));

@@ -28,6 +28,7 @@ import { Events, getMessage } from './events';
 import { State } from './viewport-agent';
 import { IUrlParser } from './url-parser';
 import { RouteNode } from './route-tree';
+import type { ManagedState } from './router-events';
 import { RecognizedRoute } from '@aurelia/route-recognizer';
 
 export const defaultViewportName = 'default';
@@ -255,6 +256,17 @@ function stringifyParams(params: Readonly<Params> | null): string {
 }
 
 export class ViewportInstructionTree {
+  /**
+   * The state of the history entry that belongs to these instructions: what the router wrote for them, or the state
+   * of another entry of the same routes that the browser went to afterwards.
+   * When a later navigation fails and the router restores these instructions, their entry gets this state back.
+   * It stays with the instructions, because the router can also fall back to instructions that were never on
+   * screen, such as those of a request that a guard cancelled, and those must not get the state of another page.
+   *
+   * @internal
+   */
+  public _entryState?: ManagedState;
+
   public constructor(
     public readonly options: NavigationOptions,
     public readonly isAbsolute: boolean,

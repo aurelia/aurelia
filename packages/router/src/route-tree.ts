@@ -412,7 +412,11 @@ export function createAndAppendNodes(
         default: {
           log.trace(`createAndAppendNodes invoking createNode`);
           const ctx = node.context;
-          const originalInstruction = (vi as ViewportInstruction<ITypedNavigationInstruction_string>)._clone();
+          // The route node completes a copy (path, viewport, recognized route, children); the instruction that was passed
+          // in stays as authored. Router#_enqueue compares a location event with the instructions of the last transition
+          // to tell whether it only announces the published address, and a link passes its instructions on every click.
+          const originalInstruction = vi as ViewportInstruction<ITypedNavigationInstruction_string>;
+          vi = originalInstruction._clone();
           let rr = vi.recognizedRoute;
           // early return; we already have a recognized route, don't bother with the rest.
           if (rr !== null) return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
@@ -452,7 +456,7 @@ export function createAndAppendNodes(
           }
 
           let collapse: number = 0;
-          let path = vi.component.value;
+          let path = originalInstruction.component.value;
           let cur = vi;
           const collapsedChlidren: ViewportInstruction[] = [];
           while (cur.children.length === 1) {
@@ -513,7 +517,7 @@ export function createAndAppendNodes(
             const handler = rr?.route.endpoint.route.handler;
             const routes = handler instanceof LazyRoute ? handler._config?.routes : isPromise(handler) ? null : handler?.routes;
             if (rr === null || routes?.length === 0) {
-              return createFallbackNode(vi, node, log, path);
+              return createFallbackNode(vi, node, log, path, originalInstruction);
             }
             // rr is not null and the component has child routes: fall through to the normal path.
           }
@@ -628,6 +632,8 @@ function createFallbackNode(
   node: RouteNode,
   log: ILogger,
   path: string,
+  // `vi` is the copy that the route node completes; this is the instruction as it was passed in.
+  authoredVi: ViewportInstruction,
 ): void | Promise<void> {
   const name = vi.component.value;
   const ctx = node.context;
@@ -660,7 +666,7 @@ function createFallbackNode(
     //   its own way. An ancestor can throw where this context did not, because a parameter route decodes what
     //   it matches and a name such as '50%' does not decode.
     try {
-      if (!ctx.options.useEagerLoading && ctx.container.get(IRouter).currentTr.instructions.children.includes(vi)) {
+      if (!ctx.options.useEagerLoading && ctx.container.get(IRouter).currentTr.instructions.children.includes(authoredVi)) {
         for (let ancestor = ctx.parent, up = '../'; ancestor !== null; ancestor = ancestor.parent, up += '../') {
           const rr = ancestor.routeConfigContext.recognize(path)?.[0];
           if (rr !== void 0 && /^[^:*/]/.test(rr.route.endpoint.route.path)) {

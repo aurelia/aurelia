@@ -207,6 +207,7 @@ describe('router/path-strings.spec.ts', function () {
             { path: 'old-pair/:first/:second', redirectTo: 'pair/:second/:first' },
             { path: 'old-optional/:first?/end', redirectTo: 'pair/:first?/end' },
             { path: 'old-literal', redirectTo: 'items/a+b' },
+            { path: 'old-fixed/:key', redirectTo: 'pair/all/:key' },
           ],
         })
         @customElement({ name: 'app-root', template: `${links}${viewports}` })
@@ -578,6 +579,18 @@ describe('router/path-strings.spec.ts', function () {
           });
         }
 
+        it('an unknown address gets the fallback and stays as it is, also when Back returns to it', async function () {
+          const { host, tab, router, navigated } = await start({ at: 'nowhere/at/all', fallback: 'missing' });
+          assert.html.textContent(host, 'not found');
+          assert.strictEqual(tab.href, address('nowhere/at/all'));
+
+          await router.load('overview');
+          await navigated(() => tab.back());
+
+          assert.html.textContent(host, 'not found');
+          assert.strictEqual(tab.href, address('nowhere/at/all'));
+        });
+
         // What a matched route leaves of a path is a path as well, at every level.
         for (const [byId, byPath, shown] of [
           ['settings/profile', 'settings/account', 'settings account'],
@@ -595,12 +608,46 @@ describe('router/path-strings.spec.ts', function () {
         }
       });
 
+      // Only a string became a path. An object keeps the lookup it had, which a later step makes strict.
+      describe('an instruction object is not a path', function () {
+        it('its component, its children and what a matched route leaves of its component may be route ids', async function () {
+          const { host, tab, router } = await start();
+
+          assert.strictEqual(await router.load({ component: 'reports' }), true);
+          assert.html.textContent(host, 'archive', 'the route whose id is reports');
+
+          assert.strictEqual(await router.load({ component: 'settings', children: ['profile'] }), true);
+          assert.html.textContent(host, 'settings account', 'a child given by its id');
+
+          assert.strictEqual(await router.load({ component: 'settings/privacy/cookies' }), true);
+          assert.html.textContent(host, 'settings privacy tracking', 'ids in what the matched route leaves over');
+          assert.strictEqual(tab.href, address('settings/privacy/tracking'));
+        });
+      });
+
       describe('configuration keeps its own lookup', function () {
         it('a viewport default may be a route id', async function () {
           const { host, tab } = await start({ startPage: false, viewports: '<au-viewport default="summary"></au-viewport>' });
 
           assert.html.textContent(host, 'overview');
           assert.strictEqual(tab.href, address('overview'));
+        });
+
+        // The word `reports` is one route's id and another route's path: the two configuration strings differ on it.
+        it('a viewport default prefers the route with that path over the route with that id', async function () {
+          const { host, tab } = await start({ startPage: false, viewports: '<au-viewport default="reports"></au-viewport>' });
+
+          assert.html.textContent(host, 'reports');
+          assert.strictEqual(tab.href, address('reports'));
+        });
+
+        it('a fallback prefers the route with that id over the route with that path', async function () {
+          const { host, tab, router } = await start({ fallback: 'reports' });
+
+          assert.strictEqual(await router.load('nowhere'), true);
+
+          assert.html.textContent(host, 'archive');
+          assert.strictEqual(tab.href, address('nowhere'));
         });
 
         it('a viewport default may name a child route by its id', async function () {
@@ -669,6 +716,17 @@ describe('router/path-strings.spec.ts', function () {
 
           assert.html.textContent(host, 'detail [a+b]');
           assert.strictEqual(tab.href, address('items/a+b'));
+        });
+
+        // As before, values move by position, not by name: a parameter of redirectTo is only filled where the
+        // redirecting path has a parameter at the same position.
+        it('a parameter of redirectTo stays as text where the redirecting path has no parameter at that position', async function () {
+          const { host, tab, router } = await start();
+
+          assert.strictEqual(await router.load('old-fixed/7'), true);
+
+          assert.html.textContent(host, 'detail [all|:key]');
+          assert.strictEqual(tab.href, address('pair/all/:key'));
         });
       });
 

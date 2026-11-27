@@ -89,6 +89,19 @@ export class BrowserLocationManager {
     return this.removeBaseHref(`${pathname}${normalizeQuery(search)}${hash}`);
   }
 
+  /**
+   * The application path of the current address, for the router's own reading of the address bar at startup.
+   *
+   * It is the `getPath` reading, which has removed the deployment base already. The router reads it without passing
+   * it through the public `load`, which would remove the base a second time. A location manager without this method
+   * (`ServerLocationManager`, or a custom one that does not extend this class) keeps the `load(getPath())` reading.
+   *
+   * @internal
+   */
+  public _getRoutePath(): string {
+    return this.getPath();
+  }
+
   public addBaseHref(path: string): string {
     let fullPath: string;
 
@@ -137,10 +150,11 @@ export function normalizePath(path: string): string {
     end = '';
   }
 
-  if (start.endsWith('/')) {
-    start = start.slice(0, -1);
-  } else if (start.endsWith('/index.html')) {
-    start = start.slice(0, -11 /* '/index.html'.length */);
+  // Repeat until nothing is left to strip, so that normalizing twice equals normalizing once. Startup passed the
+  // address through here twice and `router.load` once: `/items/index.html/` opened `items` from the address bar,
+  // while `load` looked for a route `items/index.html`.
+  while (start.endsWith('/') || start.endsWith('/index.html')) {
+    start = start.slice(0, start.endsWith('/') ? -1 : -11 /* '/index.html'.length */);
   }
 
   return `${start}${end}`;

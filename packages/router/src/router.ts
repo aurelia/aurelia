@@ -13,6 +13,8 @@ import { type ViewportAgent } from './viewport-agent';
 import { INavigationOptions, NavigationOptions, type RouterOptions, IRouterOptions } from './options';
 import { Events, debug, error, getMessage, trace } from './events';
 import { queueAsyncTask } from '@aurelia/runtime';
+import { RouteExpression } from './route-expression';
+import { pathUrlParser } from './url-parser';
 
 /** @internal */
 export const emptyQuery = Object.freeze(new URLSearchParams());
@@ -252,13 +254,42 @@ export class Router {
     });
 
     if (!this._navigated && performInitialNavigation) {
-      return this.load(this._locationMgr.getPath(), { historyStrategy: this.options.historyStrategy !== 'none' ? 'replace' : 'none' });
+      const options = { historyStrategy: this.options.historyStrategy !== 'none' ? 'replace' : 'none' } as const;
+      const instructions = this._createUrlInstructions(this._locationMgr._getRoutePath?.(), options);
+      return instructions === null
+        ? this.load(this._locationMgr.getPath(), options)
+        // The cast is safe: an 'api' transition never takes the synchronous exit of `_enqueue`.
+        : this._enqueue(instructions, 'api', null, null) as Promise<boolean>;
     }
   }
 
   public stop(): void {
     this._locationMgr.stopListening();
     this._locationChangeSubscription?.dispose();
+  }
+
+  /**
+   * Create the instructions for the initial address that the browser supplied.
+   *
+   * Such an address is not an authored instruction and must not pass through the public `load`. `load` removes the
+   * deployment base from its input; the location manager has removed it already, so a first route segment that
+   * equals the base was removed as well (`/app/app/items` under `<base href="/app/">` opened `items`).
+   * Location events never passed through `load`, so Back to such an address already opened the right page.
+   *
+   * Returns `null` when the previous reading must stay in charge: a location manager that does not supply the
+   * application path, an application that replaced the URL parser and with it the format of its addresses, and
+   * hash mode, which keeps reading the address through `load`.
+   *
+   * @internal
+   */
+  private _createUrlInstructions(path: string | undefined, options: INavigationOptions): ViewportInstructionTree | null {
+    const routerOptions = this.options;
+    if (path === void 0 || routerOptions.useUrlFragmentHash || routerOptions._urlParser !== pathUrlParser) return null;
+    // Extra leading slashes used to disappear on the way through `load` (`/app//items` opened `items`).
+    // Drop them here, so that such an address keeps opening.
+    return RouteExpression.parse(pathUrlParser.parse(path.replace(/^\/+/, ''))).toInstructionTree(
+      NavigationOptions.create(routerOptions, { ...options, context: this._ctx }),
+    );
   }
 
   /**

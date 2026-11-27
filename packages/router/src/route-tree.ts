@@ -467,8 +467,14 @@ export function createAndAppendNodes(
           }
 
           let childrenRoutes: $RecognizedRoute[];
+          // With `useEagerLoading` the recognizer can answer "nothing matches below this parent" with an empty list
+          // instead of null, because a lookup relative to a parent is served from its cache of whole paths. Both mean
+          // that no route matched. Left undefined, `rr` passes for a match further down and fails there with a
+          // TypeError. The empty default of a parent's viewport gets that answer once the parent's own path has been
+          // recognized, and a path always is (no route id short-cuts it any more): without the default, a route with
+          // child routes could not be opened by its path.
           // eslint-disable-next-line prefer-const
-          ([rr, ...childrenRoutes] = ctx.routeConfigContext.recognize(path, false, node.pathFromRoot) ?? ([null] as unknown as $RecognizedRoute[]));
+          ([rr = null, ...childrenRoutes] = ctx.routeConfigContext.recognize(path, false, node.pathFromRoot) ?? []);
           log.trace('createNode recognized route: %s', rr);
           const residue = rr?.residue ?? null;
           log.trace('createNode residue:', residue);

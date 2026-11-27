@@ -381,7 +381,8 @@ export class ViewportInstructionTree {
               children[i] = eagerVi.vi;
               mergeURLSearchParams(query, eagerVi.query, false);
             } else {
-              // A string element is a path, exactly like a scalar string.
+              // A string element is a path as well. As before, it is taken as it stands: unlike a scalar string it
+              // is not split into path, query and fragment, and its dot segments stay.
               children[i] = ViewportInstruction.create(instruction);
             }
           }

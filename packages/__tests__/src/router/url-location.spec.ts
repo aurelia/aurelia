@@ -2,6 +2,7 @@ import { IRegistry, LogLevel, LoggerConfiguration, Registration, resolve, Writab
 import { tasksSettled } from '@aurelia/runtime';
 import { AppTask, Aurelia, customElement, IHistory, ILocation, IWindow } from '@aurelia/runtime-html';
 import {
+  ICurrentRoute,
   ILocationManager,
   INavigationOptions,
   IRouter,
@@ -32,6 +33,12 @@ class BrowserTab {
   private readonly entries: { url: URL; state: unknown }[];
   private index: number = 0;
   private readonly listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
+
+  /**
+   * Some hosts announce the history writes of their applications: single-spa patches `pushState` and
+   * `replaceState` and dispatches a synthetic `popstate` when a write changed the address.
+   */
+  public announceWrites: boolean = false;
 
   /** `window`, as far as the router uses it. A `<base href>` shows up as `document.baseURI`. */
   public readonly window: {
@@ -78,11 +85,19 @@ class BrowserTab {
   public pushState(state: unknown, _title: string, url: string): void {
     const from = this.url;
     this.entries.splice(++this.index, Infinity, { url: new URL(url, from), state });
+    this.written(from);
   }
 
   public replaceState(state: unknown, _title: string, url: string): void {
     const from = this.url;
     this.entries[this.index] = { url: new URL(url, from), state };
+    this.written(from);
+  }
+
+  private written(from: URL): void {
+    if (this.announceWrites && from.href !== this.href) {
+      this.dispatch(new this.wnd.PopStateEvent('popstate', { state: this.state }));
+    }
   }
 
   public go(delta: number): void {
@@ -93,6 +108,7 @@ class BrowserTab {
     this.arrived(from);
   }
   public back(): void { this.go(-1); }
+  public forward(): void { this.go(1); }
 
   /**
    * The user edits the hash in the address bar, or follows a plain `#...` link: a new entry in the same document.
@@ -142,8 +158,12 @@ describe('router/url-location.spec.ts', function () {
     @customElement({ name: 'home-page', template: 'home' })
     class Home { }
 
-    @customElement({ name: 'items-page', template: 'items' })
-    class Items { }
+    // A list whose paging, filter and open panel live in the query and fragment. Changing only those keeps the
+    // component and runs no hooks, so the page reads them from the current route, as the documentation suggests.
+    @customElement({ name: 'items-page', template: 'items ${current.query}' })
+    class Items {
+      public readonly current: ICurrentRoute = resolve(ICurrentRoute);
+    }
 
     @customElement({ name: 'detail-page', template: 'detail ${id}|${query}|${fragment}' })
     class Detail {
@@ -164,6 +184,24 @@ describe('router/url-location.spec.ts', function () {
     @customElement({ name: 'reports-page', template: 'reports' })
     class Reports { }
 
+    // A page below a parent route: two components share one address. Each shows the query that its loading hook saw.
+    @customElement({ name: 'workspace-items-page', template: 'workspace-items ${query}' })
+    class WorkspaceItems {
+      public query: string = '';
+      public loading(_params: Params, next: RouteNode): void {
+        this.query = next.queryParams.toString();
+      }
+    }
+
+    @route({ routes: [{ path: 'items', component: WorkspaceItems }] })
+    @customElement({ name: 'workspace-page', template: 'workspace ${query} <au-viewport></au-viewport>' })
+    class Workspace {
+      public query: string = '';
+      public loading(_params: Params, next: RouteNode): void {
+        this.query = next.queryParams.toString();
+      }
+    }
+
     @route({
       routes: [
         { path: '', component: Home },
@@ -171,9 +209,16 @@ describe('router/url-location.spec.ts', function () {
         { path: 'items/:id', component: Detail },
         { path: 'app/items', component: AppItems },
         { path: 'reports', component: Reports },
+        { path: 'workspace', component: Workspace },
       ],
     })
-    @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+    @customElement({
+      name: 'app-root',
+      // Pager links without text, so that the rendered text stays the page.
+      template: '<a id="page-1" href="items?page=1"></a>'
+        + '<a id="page-2" href="items?page=2"></a>'
+        + '<au-viewport></au-viewport>',
+    })
     class Root { }
 
     const ctx = TestContext.create();
@@ -198,11 +243,19 @@ describe('router/url-location.spec.ts', function () {
     }
     running.push(au);
 
+    const router = container.get(IRouter);
+    const events = container.get(IRouterEvents);
+    const starts: string[] = [];
+    events.subscribe('au:router:navigation-start', e => { starts.push(e.trigger); });
     return {
       host,
       container,
       browser,
-      router: container.get(IRouter),
+      router,
+      events,
+      current: container.get(ICurrentRoute),
+      /** The trigger of every transition that started after the application opened. */
+      starts,
       /** The rendered page, as the user reads it. */
       get page(): string { return (host.textContent ?? '').replace(/\s+/g, ' ').trim(); },
     };
@@ -379,6 +432,215 @@ describe('router/url-location.spec.ts', function () {
         assert.strictEqual(app.browser.address, published);
       });
     }
+  });
+
+  describe('history entries of one page', function () {
+    for (const hash of [false, true]) {
+      const mode = hash ? 'hash' : 'path';
+      const home = hash ? '/app/#/' : '/app/';
+      const items = hash ? '/app/#/items' : '/app/items';
+
+      it(`restores the earlier query on Back and the later one on Forward (${mode})`, async function () {
+        const app = await open({ address: home, hash });
+        // Paging and filtering change the query, not the page.
+        await app.router.load('items', { queryParams: { page: '1' } });
+        await app.router.load('items', { queryParams: { page: '2' } });
+        assert.strictEqual(app.page, 'items page=2');
+        assert.strictEqual(app.browser.address, `${items}?page=2`);
+
+        app.browser.back();
+        await settled();
+        assert.strictEqual(app.browser.address, `${items}?page=1`);
+        assert.strictEqual(app.page, 'items page=1', 'after Back');
+
+        app.browser.forward();
+        await settled();
+        assert.strictEqual(app.browser.address, `${items}?page=2`);
+        assert.strictEqual(app.page, 'items page=2', 'after Forward');
+      });
+
+      it(`restores the query of the pager link the user followed before (${mode})`, async function () {
+        const app = await open({ address: home, hash });
+        app.host.querySelector<HTMLAnchorElement>('#page-1')!.click();
+        await settled();
+        app.host.querySelector<HTMLAnchorElement>('#page-2')!.click();
+        await settled();
+        assert.strictEqual(app.page, 'items page=2');
+        assert.strictEqual(app.browser.address, `${items}?page=2`);
+
+        app.browser.back();
+        await settled();
+        assert.strictEqual(app.browser.address, `${items}?page=1`);
+        assert.strictEqual(app.page, 'items page=1');
+      });
+
+      it(`restores the earlier fragment on Back (${mode})`, async function () {
+        const app = await open({ address: home, hash });
+        // The fragment selects a panel of the page.
+        await app.router.load('items', { fragment: 'summary' });
+        await app.router.load('items', { fragment: 'notes' });
+        assert.strictEqual(app.browser.address, `${items}#notes`);
+        assert.match(app.current.url, /#notes$/);
+
+        app.browser.back();
+        await settled();
+        assert.strictEqual(app.browser.address, `${items}#summary`);
+        assert.match(app.current.url, /#summary$/, 'the current route follows the address bar');
+        assert.deepStrictEqual(app.starts, ['api', 'api', hash ? 'hashchange' : 'popstate']);
+      });
+
+      it(`processes one API navigation once (${mode})`, async function () {
+        const app = await open({ address: home, hash });
+        const locationChanges: string[] = [];
+        app.events.subscribe('au:router:location-change', e => { locationChanges.push(e.url); });
+
+        await app.router.load('items', { queryParams: { page: '2' } });
+        await settled();
+
+        assert.strictEqual(app.page, 'items page=2');
+        assert.deepStrictEqual(app.starts, ['api']);
+        assert.deepStrictEqual(locationChanges, [], 'publishing an address emits no browser event');
+      });
+
+      it(`keeps the component and its loading hook on Back to another query (${mode})`, async function () {
+        const app = await open({ address: home, hash });
+        await app.router.load('items/7', { queryParams: { page: '1' } });
+        await app.router.load('items/7', { queryParams: { page: '2' } });
+        // plan 'none': the second load runs no hook either, so Detail still shows page=1
+        assert.strictEqual(app.page, 'detail 7|page=1|');
+
+        app.browser.back();
+        await settled();
+        app.browser.forward();
+        await settled();
+
+        const t = hash ? 'hashchange' : 'popstate';
+        assert.strictEqual(app.browser.address, `${items}/7?page=2`);
+        assert.strictEqual(app.current.query.toString(), 'page=2');
+        assert.strictEqual(app.page, 'detail 7|page=1|', 'loading is not called again');
+        assert.deepStrictEqual(app.starts, ['api', 'api', t, t]);
+      });
+
+      it(`keeps the components of a child route and their loading hooks on Back to another query (unchanged, ${mode})`, async function () {
+        const app = await open({ address: home, hash });
+        // The address of a page below a parent route. Back and Forward between its queries are followed. The parent
+        // and the page stay, and their loading hooks are not called again.
+        await app.router.load('workspace/items', { queryParams: { page: '1' } });
+        await app.router.load('workspace/items', { queryParams: { page: '2' } });
+        // plan 'none': the second load does not call the loading hooks either, so both components still show page=1
+        assert.strictEqual(app.page, 'workspace page=1 workspace-items page=1');
+
+        app.browser.back();
+        await settled();
+        assert.strictEqual(app.browser.address, `${home}workspace/items?page=1`);
+        assert.strictEqual(app.current.query.toString(), 'page=1', 'the current route after Back');
+
+        app.browser.forward();
+        await settled();
+
+        const t = hash ? 'hashchange' : 'popstate';
+        assert.strictEqual(app.browser.address, `${home}workspace/items?page=2`);
+        assert.strictEqual(app.current.query.toString(), 'page=2', 'the current route after Forward');
+        assert.strictEqual(app.page, 'workspace page=1 workspace-items page=1', 'loading is not called again');
+        assert.deepStrictEqual(app.starts, ['api', 'api', t, t]);
+      });
+    }
+
+    it('follows the user when only the query in the hash changes', async function () {
+      const app = await open({ address: '/app/#/', hash: true });
+      await app.router.load('items', { queryParams: { page: '2' } });
+      // The user edits the hash in the address bar or follows a plain link. In hash mode that is a navigation,
+      // although the new entry carries no router state.
+      app.browser.enterHash('#/items?page=3');
+      await settled();
+
+      assert.strictEqual(app.page, 'items page=3');
+      assert.strictEqual(app.browser.address, '/app/#/items?page=3');
+      assert.deepStrictEqual(app.starts, ['api', 'hashchange']);
+    });
+
+    it('leaves a link to an element of the page to the browser', async function () {
+      const app = await open({ address: '/app/items?page=2' });
+      // `<a href="#notes">` in content the router does not manage: the browser scrolls and adds an entry by itself.
+      app.browser.enterHash('#notes');
+      await settled();
+
+      assert.strictEqual(app.page, 'items page=2');
+      assert.strictEqual(app.browser.address, '/app/items?page=2#notes');
+      assert.deepStrictEqual(app.starts, [], 'no transition for a navigation inside the page');
+    });
+
+    it('leaves a history entry that the application wrote itself to the application', async function () {
+      const app = await open({ address: '/app/' });
+      await app.router.load('items');
+      // "Using History API Directly" in the developer guide: a component of the page keeps one entry per wizard
+      // step with `history.pushState` and restores the step in its own `popstate` listener.
+      let step = 1;
+      app.browser.window.addEventListener('popstate', (e: Event) => {
+        step = ((e as PopStateEvent).state as { step?: number } | null)?.step ?? 1;
+      });
+      const goNext = () => { app.browser.pushState({ step: ++step }, '', `${app.browser.pathname}?step=${step}`); };
+      goNext();
+      goNext();
+
+      app.browser.back();
+      await settled();
+      assert.strictEqual(step, 2, 'Back');
+      app.browser.back();
+      await settled();
+      assert.strictEqual(step, 1, 'Back to the entry of the router');
+      app.browser.forward();
+      await settled();
+
+      assert.strictEqual(step, 2, 'the entry still carries the state that the application stored');
+      assert.strictEqual(app.browser.address, '/app/items?step=2');
+      assert.deepStrictEqual(app.starts, ['api'], 'no transition for an entry of the application');
+    });
+
+    it('does not navigate again when the host announces the address the router just published', async function () {
+      const app = await open({ address: '/app/' });
+      // A micro-frontend shell that announces the history writes of its applications.
+      app.browser.announceWrites = true;
+      const locationChanges: string[] = [];
+      app.events.subscribe('au:router:location-change', e => { locationChanges.push(e.url); });
+
+      await app.router.load('items', { queryParams: { page: '2' }, fragment: 'notes' });
+      await settled();
+
+      assert.strictEqual(app.page, 'items page=2');
+      assert.strictEqual(app.browser.address, '/app/items?page=2#notes');
+      assert.strictEqual(locationChanges.length, 1, 'the announcement reached the router');
+      assert.deepStrictEqual(app.starts, ['api']);
+    });
+
+    it('does not navigate again on Back to an entry with the address the router just published', async function () {
+      const app = await open({ address: '/app/' });
+      // The same link followed twice leaves two identical entries.
+      await app.router.load('items', { queryParams: { page: '2' } });
+      await app.router.load('items', { queryParams: { page: '2' } });
+      assert.strictEqual(app.browser.length, 3);
+
+      app.browser.back();
+      await settled();
+
+      assert.strictEqual(app.page, 'items page=2');
+      assert.strictEqual(app.browser.address, '/app/items?page=2');
+      assert.deepStrictEqual(app.starts, ['api', 'api']);
+    });
+
+    it('follows an entry that the application wrote with a copy of the router state', async function () {
+      const app = await open({ address: '/app/' });
+      await app.router.load('items');
+      // The copied state carries the router's entry id, so the entry counts as the router's.
+      app.browser.pushState({ ...(app.browser.state as object) }, '', '/app/items?filter=a');
+      app.browser.pushState({ ...(app.browser.state as object) }, '', '/app/items?filter=b');
+      app.browser.back();
+      await settled();
+
+      assert.strictEqual(app.browser.address, '/app/items?filter=a');
+      assert.strictEqual(app.page, 'items filter=a');
+      assert.deepStrictEqual(app.starts, ['api', 'popstate']);
+    });
   });
 
   describe('one spelling, one page', function () {

@@ -210,7 +210,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
   }
 
   syncQueryToUrl(): void {
-    void this.router.load('overview', {
+    void this.router.load('../overview', {
       context: this,
       queryParams: this.searchQuery ? { q: this.searchQuery } : {}
     });

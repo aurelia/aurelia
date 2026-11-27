@@ -1336,7 +1336,11 @@ function createFallbackNode(
     ? null
     : vpa !== null
       ? vpa.viewport._getFallback(vi, node, ctx)
-      : ctx.routeConfigContext.config._getFallback(vi, node, ctx);
+      // A page without child routes and without a viewport can show nothing below itself, a fallback included.
+      // So the fallback that its route configuration has, mostly inherited from the root, does not answer for it:
+      // that fails on the missing viewport (AUR3174) or as an unknown element (AUR3552) and hides the mistake,
+      // which mostly is a path to a sibling page written without '../'.
+      : ctx._isLeaf ? null : ctx.routeConfigContext.config._getFallback(vi, node, ctx);
   if (__DEV__) explainUnknownRoute(log, node, authoredVi, path, vp, fallback !== null);
   if (fallback === null) {
     // A production build prints the code and the parameters only. It has no hint, and the parameters that earlier

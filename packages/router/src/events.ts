@@ -357,7 +357,8 @@ const eventMessageMap: Record<Events, string> = {
 
   // #region instruction
   [Events.instrInvalid]: 'Invalid component %s: must be either a class, a custom element ViewModel, or a (partial) custom element definition',
-  [Events.instrNoFallback]: 'Neither the route \'%s\' matched any configured route at \'%s\' nor a fallback is configured for the viewport \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
+  // The last %s is the hint. createFallbackNode (route-tree.ts) writes it: which hint is true depends on the routes of the ancestors.
+  [Events.instrNoFallback]: 'Neither the route \'%s\' matched any configured route at \'%s\' nor a fallback is configured for the viewport \'%s\' - %s',
   [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route or registered component name at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
   [Events.instrIncompatiblePathGenerationInstr]: 'The given instruction is not compatible for eagerly generating path: %s',
@@ -434,7 +435,12 @@ export function getMessage(event: Events, ...optionalParameters: unknown[]) {
     let message = eventMessageMap[event];
     let offset = 0;
     while (message.includes('%s') || offset < optionalParameters.length) {
-      message = message.replace('%s', String(optionalParameters[offset++]));
+      // Read here, not inside the function below: once the placeholders are used up the function is no longer
+      // called, and the loop still has to get past the remaining parameters.
+      const value = String(optionalParameters[offset++]);
+      // A function, because a replacement string is not taken literally: `$'`, `$&`, `` $` `` and `$$` in it are
+      // patterns. A parameter that quotes a route name ending in `$` (the AUR3401 hint) would lose text.
+      message = message.replace('%s', () => value);
     }
     return `AUR${event}: ${message}\n\nFor more information, see: ${link}`;
   }

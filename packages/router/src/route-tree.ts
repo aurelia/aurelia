@@ -499,7 +499,7 @@ export function createAndAppendNodes(
             const handler = rr?.route.endpoint.route.handler;
             const routes = handler instanceof LazyRoute ? handler._config?.routes : isPromise(handler) ? null : handler?.routes;
             if (rr === null || routes?.length === 0) {
-              return createFallbackNode(vi, node, log);
+              return createFallbackNode(vi, node, log, path);
             }
             // rr is not null and the component has child routes: fall through to the normal path.
           }
@@ -613,6 +613,7 @@ function createFallbackNode(
   vi: ViewportInstruction,
   node: RouteNode,
   log: ILogger,
+  path: string,
 ): void | Promise<void> {
   const name = vi.component.value;
   const ctx = node.context;
@@ -623,6 +624,41 @@ function createFallbackNode(
   const fallback = vpa !== null
     ? vpa.viewport._getFallback(vi, node, ctx)
     : ctx.routeConfigContext.config._getFallback(vi, node, ctx);
+  if (__DEV__ && fallback === null) {
+    const component = ctx.routeConfigContext.component.name;
+    let hint = `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`;
+    // That question misleads in the most common case: a page links to a sibling by its bare name. The name is
+    // looked up among the child routes of the page, but the route is configured one level up and is reached
+    // with '../'. So look for the route where the path can reach it, and name that spelling instead. `path` is
+    // the name with the rest of its chain ('detail/42'), as the caller recognized it, so that a route with
+    // parameters is found too.
+    // - Only an instruction of the navigation itself qualifies. It was resolved against this very context, so
+    //   one '../' per level is true for it. The rest of a longer path and the default of a viewport end up
+    //   here too, and '../' written there does not lead to a parent of this context.
+    // - Not with eager loading. Explaining a failure must leave nothing behind, and there all contexts share
+    //   one recognizer: asked like this it answers for the root, and asked relative to an ancestor it memoizes
+    //   under the combined path, which a later navigation that splits the same path differently reads back.
+    //   Without eager loading an ancestor memoizes here what a navigation in that ancestor memoizes, and no
+    //   lazy route is loaded.
+    // - A parameter route, a catch-all route and an empty path (with the whole path as its residue) match
+    //   every name. Only a route that begins with a fixed segment is a route that the path names.
+    // - The search must not replace the error that it explains: the router recovers from an unknown route in
+    //   its own way. An ancestor can throw where this context did not, because a parameter route decodes what
+    //   it matches and a name such as '50%' does not decode.
+    try {
+      if (!ctx.options.useEagerLoading && ctx.container.get(IRouter).currentTr.instructions.children.includes(vi)) {
+        for (let ancestor = ctx.parent, up = '../'; ancestor !== null; ancestor = ancestor.parent, up += '../') {
+          const rr = ancestor.routeConfigContext.recognize(path)?.[0];
+          if (rr !== void 0 && /^[^:*/]/.test(rr.route.endpoint.route.path)) {
+            hint = `'${rr.route.path}' matches a route in the routes list of '${ancestor.routeConfigContext.component.name}'; from '${component}' that route is '${up}${rr.route.path}'.`;
+            break;
+          }
+        }
+      }
+    } catch { /* the question stays */ }
+    throw new UnknownRouteError(getMessage(Events.instrNoFallback, name, ctx.routeConfigContext._friendlyPath, vp, hint));
+  }
+  // A production build prints the code and the parameters only. It has no hint, and keeps the parameters it always had.
   if (fallback === null) throw new UnknownRouteError(getMessage(Events.instrNoFallback, name, ctx.routeConfigContext._friendlyPath, vp, name, ctx.routeConfigContext.component.name));
 
   if (typeof fallback === 'string') {

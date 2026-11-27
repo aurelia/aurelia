@@ -1,6 +1,7 @@
-import { IRouter, IRouteViewModel, Params, route, RouteNode } from '@aurelia/router';
-import { customElement } from '@aurelia/runtime-html';
-import { assert } from '@aurelia/testing';
+import { resolve } from '@aurelia/kernel';
+import { IChildRouteConfig, IContextRouter, IRouter, IRouteViewModel, Params, route, RouteNode, RouteType } from '@aurelia/router';
+import { CustomElement, customElement, ILocation } from '@aurelia/runtime-html';
+import { assert, MockBrowserHistoryLocation } from '@aurelia/testing';
 import { start } from './_shared/create-fixture.js';
 import { tasksSettled } from '@aurelia/runtime';
 
@@ -409,6 +410,204 @@ describe('router/eager-loading.spec.ts', function () {
     assert.html.textContent(host, 'l11 l21', 'after clicking link back to l11');
 
     await au.stop(true);
+  });
+
+  it('opens a route that has a parameter and child routes on its own', async function () {
+    @customElement({ name: 'tasks-page', template: 'tasks' })
+    class Tasks { }
+
+    @route({ routes: [{ path: 'tasks', component: Tasks }] })
+    @customElement({ name: 'project-layout', template: 'project ${id} <au-viewport></au-viewport>' })
+    class Project implements IRouteViewModel {
+      public id: string | undefined;
+      public loading(params: Params, _next: RouteNode, _current: RouteNode): void | Promise<void> {
+        this.id = params.id;
+      }
+    }
+
+    @route({ routes: [{ path: 'project/:id', component: Project }] })
+    @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+    class App { }
+
+    const { au, container, host } = await start({ appRoot: App, useEagerLoading });
+    const router = container.get(IRouter);
+
+    // the address ends at the project: the lookup of the empty path below it finds nothing, and its viewport
+    // stays empty
+    assert.strictEqual(await router.load('project/7'), true);
+    assert.html.textContent(host, 'project 7', 'project on its own');
+
+    assert.strictEqual(await router.load('project/7/tasks'), true);
+    assert.html.textContent(host, 'project 7 tasks', 'project with a page');
+
+    assert.strictEqual(await router.load('project/8'), true);
+    assert.html.textContent(host, 'project 8', 'another project on its own');
+
+    await au.stop(true);
+  });
+
+  // A section of an app with pages of its own. With eager loading all routes share one route table, in which a name
+  // that is resolved below the section is looked up starting from the section itself.
+  describe('name that the parent route does not have', function () {
+    const notFoundAtWorkspace = (name: string) =>
+      new RegExp(`AUR3401: Neither the route '${name}' matched any configured route at 'app-root/workspace-layout'`);
+
+    type Setup = {
+      /** Added to the route configuration of the root. */
+      root?: { fallback: string };
+      /** Added to the route configuration of the workspace. */
+      workspace?: { fallback: string };
+      /** The route of the workspace, as the root configures it. */
+      workspaceRoute?: (component: RouteType) => IChildRouteConfig;
+    };
+
+    async function startAtItems({ root, workspace, workspaceRoute = component => ({ path: 'workspace', component }) }: Setup = {}) {
+      @customElement({ name: 'home-page', template: 'home' })
+      class Home { }
+      @customElement({ name: 'reports-page', template: 'reports' })
+      class Reports { }
+      @customElement({ name: 'not-found-page', template: 'not found' })
+      class NotFound { }
+      @customElement({ name: 'items-page', template: 'items' })
+      class Items {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+      @customElement({ name: 'settings-page', template: 'settings' })
+      class Settings { }
+      @customElement({ name: 'missing-page', template: 'missing' })
+      class Missing { }
+
+      @route({
+        routes: [
+          { path: 'items', component: Items },
+          { path: 'settings', component: Settings },
+          { path: 'missing', component: Missing },
+        ],
+        ...workspace,
+      })
+      @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
+      class Workspace { }
+
+      @route({
+        routes: [
+          { path: 'home', component: Home },
+          { path: 'reports', component: Reports },
+          workspaceRoute(Workspace),
+          { path: 'not-found', component: NotFound },
+        ],
+        ...root,
+      })
+      @customElement({ name: 'app-root', template: '<au-viewport default="home"></au-viewport>' })
+      class App { }
+
+      const { au, container, host } = await start({ appRoot: App, useEagerLoading });
+      const router = container.get(IRouter);
+      const location = container.get(ILocation) as unknown as MockBrowserHistoryLocation;
+
+      assert.strictEqual(await router.load('workspace/items'), true);
+      const items = CustomElement.for<Items>(host.querySelector('items-page')!).viewModel;
+      const assertAtItems = (message: string) => {
+        assert.html.textContent(host, 'workspace items', `${message} - page`);
+        assert.match(location.path, /\/workspace\/items$/, `${message} - address`);
+      };
+      assertAtItems('start');
+
+      return { au, host, router, location, items, assertAtItems };
+    }
+
+    for (const name of ['nowhere', 'reports']) {
+      const owner = name === 'reports' ? 'only the root has' : 'no route has';
+
+      it(`rejects a name that ${owner}, written as '../${name}' in a page, and stays on the page`, async function () {
+        const { au, host, items, assertAtItems } = await startAtItems();
+
+        await assert.rejects(() => items.contextRouter.load(`../${name}`), notFoundAtWorkspace(name));
+        assertAtItems('first attempt');
+
+        await assert.rejects(() => items.contextRouter.load(`../${name}`), notFoundAtWorkspace(name));
+        assertAtItems('second attempt');
+
+        assert.strictEqual(await items.contextRouter.load('../settings'), true);
+        assert.html.textContent(host, 'workspace settings', 'a sibling page still opens');
+
+        await au.stop(true);
+      });
+
+      it(`rejects an address that ends with a name that ${owner}, 'workspace/${name}', and stays on the page`, async function () {
+        const { au, host, router, items, assertAtItems } = await startAtItems();
+
+        await assert.rejects(() => router.load(`workspace/${name}`), notFoundAtWorkspace(name));
+        assertAtItems('address');
+
+        // the route table remembers the routes of an address that it has looked up; the answer for the name below
+        // the workspace must not depend on that
+        await assert.rejects(() => items.contextRouter.load(`../${name}`), notFoundAtWorkspace(name));
+        assertAtItems('page');
+
+        assert.strictEqual(await router.load('workspace/settings'), true);
+        assert.html.textContent(host, 'workspace settings', 'a sibling page still opens');
+
+        await au.stop(true);
+      });
+    }
+
+    it('rejects a name that no route has when more of a path follows it', async function () {
+      const { au, router, items, assertAtItems } = await startAtItems();
+
+      await assert.rejects(() => items.contextRouter.load('../nowhere/settings'), notFoundAtWorkspace('nowhere'));
+      assertAtItems('page');
+
+      await assert.rejects(() => router.load('workspace/nowhere/settings'), notFoundAtWorkspace('nowhere'));
+      assertAtItems('address');
+
+      await au.stop(true);
+    });
+
+    for (const [owner, setup, page] of [
+      ['the parent', { workspace: { fallback: 'missing' } }, 'workspace missing'],
+      ['the root, inherited by the parent', { root: { fallback: 'not-found' } }, 'workspace not found'],
+    ] as const) {
+      it(`shows the fallback of ${owner} for a name that no route has`, async function () {
+        const { au, host, router, location, items } = await startAtItems(setup);
+
+        assert.strictEqual(await items.contextRouter.load('../nowhere'), true);
+        assert.html.textContent(host, page, 'written in a page - page');
+        assert.match(location.path, /\/workspace\/nowhere$/, 'written in a page - address');
+
+        assert.strictEqual(await router.load('workspace/items'), true);
+        assert.html.textContent(host, 'workspace items', 'back at the items page');
+
+        assert.strictEqual(await router.load('workspace/elsewhere'), true);
+        assert.html.textContent(host, page, 'address - page');
+        assert.match(location.path, /\/workspace\/elsewhere$/, 'address - address');
+
+        await au.stop(true);
+      });
+    }
+
+    // The fallback page shows where the name was looked up: directly in the one workspace, in each of these shapes.
+    for (const [shape, workspaceRoute] of [
+      [
+        // stand-in for `component: () => import('./workspace-layout')`
+        'is imported lazily',
+        (component: RouteType): IChildRouteConfig => ({ path: 'workspace', component: (() => Promise.resolve({ default: component })) as unknown as RouteType }),
+      ],
+      [
+        // the name fits the parameter of the second path, but that path is the workspace itself and not a page of it
+        'has a second path with a parameter',
+        (component: RouteType): IChildRouteConfig => ({ path: ['workspace', 'workspace/:id'], component }),
+      ],
+    ] as const) {
+      it(`shows the fallback of a parent that ${shape} for a name that no route has`, async function () {
+        const { au, host, location, items } = await startAtItems({ workspace: { fallback: 'missing' }, workspaceRoute });
+
+        assert.strictEqual(await items.contextRouter.load('../nowhere'), true);
+        assert.html.textContent(host, 'workspace missing', 'page');
+        assert.match(location.path, /\/workspace\/nowhere$/, 'address');
+
+        await au.stop(true);
+      });
+    }
   });
 
 });

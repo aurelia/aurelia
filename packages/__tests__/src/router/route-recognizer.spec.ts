@@ -3112,6 +3112,91 @@ describe('router/route-recognizer.spec.ts', function () {
       assert.deepEqual(results?.[0].params, { id: '88' }, 'round#8.2 - params#2');
     });
 
+    it('relative to a parent, does not return the parent itself', function () {
+      const recognizer = new RouteRecognizer();
+
+      const parentWithTwoPaths = Symbol.for('au:rr:parent:two-paths');
+      recognizer.add({ path: 'pt', handler: parentWithTwoPaths }, true);
+      recognizer.add({ path: 'pt/:id', handler: parentWithTwoPaths }, true);
+
+      const lazyParent = Symbol.for('au:rr:parent:lazy');
+      recognizer.add({ path: 'pl', handler: lazyParent }, true);
+
+      const child = Symbol.for('au:rr:child');
+      recognizer.add({ path: 'child', handler: child }, true, 'pt');
+      recognizer.add({ path: 'child', handler: child }, true, 'pt/:id');
+      recognizer.add({ path: 'child', handler: child }, true, 'pl');
+
+      const parentPath1 = recognizer.recognize('pt');
+      const parentPath2 = recognizer.recognize('pt/42');
+      const parentPath3 = recognizer.recognize('pl');
+      // The router replaces the handler of the endpoint that matched once a lazily imported component is resolved.
+      // The residual endpoint of that route keeps the handler it was added with.
+      parentPath3[0].endpoint.route.handler = Symbol.for('au:rr:parent:lazy:resolved');
+
+      // the residual endpoint of the parent takes the path, and that is the parent itself
+      assert.strictEqual(recognizer.recognize('unknown', parentPath3), null, 'round#1 - residual endpoint, handler replaced');
+      assert.strictEqual(recognizer.recognize('unknown/more', parentPath2), null, 'round#2 - residual endpoint');
+      // the path fits the second path of the parent, and that is the parent itself as well
+      assert.strictEqual(recognizer.recognize('unknown', parentPath1), null, 'round#3 - second path');
+      // nothing is asked for below the parent
+      assert.strictEqual(recognizer.recognize('', parentPath2), null, 'round#4 - empty path');
+
+      // the whole paths are recognized as if the lookups above had not happened
+      let results = recognizer.recognize('pl/unknown');
+      assert.strictEqual(results?.length, 1, 'round#5 - length');
+      assert.equal(results?.[0].endpoint.route.handler, lazyParent, 'round#5 - handler');
+      assert.equal(results?.[0].path, 'pl', 'round#5 - path');
+      assert.deepEqual(results?.[0].params, { [RESIDUE]: 'unknown' }, 'round#5 - params');
+
+      results = recognizer.recognize('pt/unknown');
+      assert.strictEqual(results?.length, 1, 'round#6 - length');
+      assert.equal(results?.[0].endpoint.route.handler, parentWithTwoPaths, 'round#6 - handler');
+      assert.equal(results?.[0].path, 'pt/unknown', 'round#6 - path');
+      assert.deepEqual(results?.[0].params, { id: 'unknown' }, 'round#6 - params');
+
+      // and the answers below the parent do not change now that the whole paths are known
+      assert.strictEqual(recognizer.recognize('unknown', parentPath3), null, 'round#7 - residual endpoint, whole path known');
+      assert.strictEqual(recognizer.recognize('unknown', parentPath1), null, 'round#8 - second path, whole path known');
+
+      // the routes below the parent
+      results = recognizer.recognize('child', parentPath1);
+      assert.strictEqual(results?.length, 1, 'round#9 - length');
+      assert.equal(results?.[0].endpoint.route.handler, child, 'round#9 - handler');
+      assert.equal(results?.[0].path, 'child', 'round#9 - path');
+
+      results = recognizer.recognize('child/more', parentPath3);
+      assert.strictEqual(results?.length, 1, 'round#10 - length');
+      assert.equal(results?.[0].endpoint.route.handler, child, 'round#10 - handler');
+      assert.equal(results?.[0].path, 'child', 'round#10 - path');
+      assert.deepEqual(results?.[0].params, { [RESIDUE]: 'more' }, 'round#10 - params');
+    });
+
+    it('relative to a parent, does not return a child that was added with the handler of its parent', function () {
+      const recognizer = new RouteRecognizer();
+
+      const parentAndChild = Symbol.for('au:rr:parent:shared');
+      recognizer.add({ path: 'ph', handler: parentAndChild }, true);
+      recognizer.add({ path: 'child', handler: parentAndChild }, true, 'ph');
+
+      const childOfItsOwn = Symbol.for('au:rr:child:own');
+      recognizer.add({ path: 'own', handler: childOfItsOwn }, true, 'ph');
+
+      const parentPath = recognizer.recognize('ph');
+
+      // This is the price of identifying the parent by its handler as well as by its endpoints: a child that was added
+      // with the handler object of its parent is taken for the parent itself. The router gives every child route a
+      // configuration of its own as its handler, so it never adds such a child.
+      assert.strictEqual(recognizer.recognize('child', parentPath), null, 'round#1 - child with the handler of its parent');
+      assert.strictEqual(recognizer.recognize('child/more', parentPath), null, 'round#2 - the same child with a residue');
+
+      // a child with a handler of its own is returned
+      const results = recognizer.recognize('own', parentPath);
+      assert.strictEqual(results?.length, 1, 'round#3 - length');
+      assert.equal(results?.[0].endpoint.route.handler, childOfItsOwn, 'round#3 - handler');
+      assert.equal(results?.[0].path, 'own', 'round#3 - path');
+    });
+
     it('sibling with empty route', function () {
       const recognizer = new RouteRecognizer();
 

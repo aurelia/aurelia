@@ -90,7 +90,11 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
   }
 
   public valueChanged(newValue: unknown): void {
-    const treatAsExternal = this._resolveIsExternal(newValue);
+    // A fragment-only value on an element that is not a link (`<use href="#icon">`, a gradient reference) names something
+    // in the same document. Resolved as a route it points at a page, and in hash mode it even reads as a route, so it is
+    // written back as authored. Links are HTML `<a>`, SVG `<a>` (lower case), `<area>` and custom elements (a hyphen).
+    const treatAsExternal = typeof newValue === 'string' && newValue.charCodeAt(0) === 35 /* # */ && !/^(?:A|a|AREA)$|-/.test(this._el.nodeName)
+      || this._resolveIsExternal(newValue);
     this._treatAsExternal = treatAsExternal;
     if (newValue == null) {
       this._instructions = null;

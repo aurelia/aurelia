@@ -119,7 +119,9 @@ function isEagerInstruction(val: NavigationInstruction | EagerInstruction): val 
 }
 
 export function createEagerInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]) {
-  if (!isArray(instructionOrInstructions)) instructionOrInstructions = [instructionOrInstructions];
+  // The loop below replaces every entry with its normalized form. Do that in an array of our own: the caller's
+  // array may be frozen, or be reused afterwards (for example to `load` the instructions a link was generated for).
+  instructionOrInstructions = isArray(instructionOrInstructions) ? instructionOrInstructions.slice() : [instructionOrInstructions];
 
   const numInstr = (instructionOrInstructions as NavigationInstruction[]).length;
   for (let i = 0; i < numInstr; ++i) {
@@ -590,7 +592,7 @@ export class RouteContext {
   /**
    * Generates a path that is relative to the this context.
    */
-  public generateRelativePath(instructionOrInstructions: NavigationInstruction | NavigationInstruction[]): string | Promise<string> {
+  public generateRelativePath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): string | Promise<string> {
     return onResolve(
       this.createViewportInstructions(createEagerInstructions(instructionOrInstructions), null, null, true),
       // Note that even though this method is for generating relative paths, one can still generate a rooted path using this method.

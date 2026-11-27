@@ -368,7 +368,9 @@ export class RouteTree {
       this.fragment,
       this.root._clone(),
     );
-    clone.root._setTree(this);
+    // Bind the cloned nodes to the clone: a navigation from a child context reads its options through `node._tree`
+    // and merges generated query into it. Only a root navigation rebinds them later (Router#_run).
+    clone.root._setTree(clone);
     return clone;
   }
 
@@ -842,6 +844,6 @@ function appendNode(
   return onResolve(childNode, $childNode => {
     log.trace(`appendNode($childNode:%s)`, $childNode);
     node._appendChild($childNode);
-    return $childNode.context.vpa._scheduleUpdate(node._tree.options, $childNode);
+    return $childNode.context.vpa._scheduleUpdate(node._tree.options.transitionPlan, $childNode);
   });
 }

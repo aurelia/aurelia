@@ -102,7 +102,7 @@ export class ContextRouter {
    * @param instructionOrInstructions - The navigation instruction(s) to generate the path for.
    * @param context - The context to use for relative navigation. If not provided, the root context is used.
    */
-  public generatePath(instructionOrInstructions: NavigationInstruction | NavigationInstruction[]): string | Promise<string> {
+  public generatePath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): string | Promise<string> {
     return this._router.generatePath(instructionOrInstructions, this._context);
   }
 

@@ -414,7 +414,7 @@ export class Router {
    * @param instructionOrInstructions - The navigation instruction(s) to generate the path for.
    * @param context - The context to use for relative navigation. If not provided, the root context is used.
    */
-  public generatePath(instructionOrInstructions: NavigationInstruction | NavigationInstruction[], context?: RouteContextLike): string | Promise<string> {
+  public generatePath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], context?: RouteContextLike): string | Promise<string> {
     return onResolve(
       this.createViewportInstructions(createEagerInstructions(instructionOrInstructions), { context: context ?? this._ctx }, null, true),
       vit => vit.toUrl(true, this.options._urlParser, (vit.options.context as IRouteContext).isRoot),

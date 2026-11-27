@@ -13,7 +13,6 @@ import { type ViewportAgent } from './viewport-agent';
 import { INavigationOptions, NavigationOptions, type RouterOptions, IRouterOptions } from './options';
 import { Events, debug, error, getMessage, trace } from './events';
 import { queueAsyncTask } from '@aurelia/runtime';
-import { RouteExpression } from './route-expression';
 import { pathUrlParser } from './url-parser';
 
 /** @internal */
@@ -322,8 +321,13 @@ export class Router {
     if (path === void 0 || routerOptions.useUrlFragmentHash || routerOptions._urlParser !== pathUrlParser) return null;
     // Extra leading slashes used to disappear on the way through `load` (`/app//items` opened `items`).
     // Drop them here, so that such an address keeps opening.
-    return RouteExpression.parse(pathUrlParser.parse(path.replace(/^\/+/, ''))).toInstructionTree(
+    // The address is read like any other string: as a plain application path, at the root.
+    return ViewportInstructionTree.create(
+      path.replace(/^\/+/, ''),
+      routerOptions,
       NavigationOptions.create(routerOptions, { ...options, context: this._ctx }),
+      this._ctx,
+      null,
     );
   }
 

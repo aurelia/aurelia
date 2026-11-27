@@ -622,11 +622,11 @@ export class RouteContext {
 
     let context: IRouteContext | null = (options?.context ?? this) as IRouteContext | null;
     // Preserve the router's existing single-context behavior for an instruction
-    // array. At most one `../` prefix run traverses from that shared context;
-    // after the tree has been rebased, later `../` prefixes are consumed without
-    // further traversal. A `/` prefix always selects application root for the
-    // shared tree. Independently relative entries would require a separate
-    // multi-viewport semantics decision.
+    // array. At most one run of parent prefixes traverses from that shared
+    // context; after the tree has been rebased, later parent prefixes are
+    // consumed without further traversal. A `/` prefix always selects application
+    // root for the shared tree. Independently relative entries would require a
+    // separate multi-viewport semantics decision.
     let hasRebasedContext = false;
 
     // Instructions are public, caller-owned values. Context normalization may
@@ -658,33 +658,66 @@ export class RouteContext {
       let $instruction = isVpInstr ? (instr as IViewportInstruction).component : instr;
       if (typeof $instruction === 'string') {
         // These prefixes select route contexts; they are not a general URI
-        // dot-segment algorithm. `/` always selects the application root, a run
-        // of `../` selects parent contexts unless this shared tree has already
-        // been rebased, and `./` or no prefix keeps the current context. Route
-        // recognition remains in the authoritative route pipeline after this
-        // lexical context selection.
+        // dot-segment algorithm. `/` always selects the application root. A run of
+        // parent prefixes, also behind one `./`, selects parent contexts unless this
+        // shared tree has already been rebased. A parent prefix is `..` followed by
+        // `/`, by the end of the string, or (scalar strings only) by `?` or `#`.
+        // Otherwise `./` or no prefix keeps the current context. Route recognition
+        // remains in the authoritative route pipeline after this lexical context
+        // selection. Path generation and an object with children consume a
+        // leading run of `../` only, see below.
         if (hadRootPrefixBeforeBaseRemoval || $instruction.startsWith('/')) {
           context = this.root;
           hasRebasedContext = true;
           if ($instruction.startsWith('/')) {
             $instruction = $instruction.slice(1);
           }
-        } else if ($instruction.startsWith('../') && context !== null) {
+        } else {
+          if (context == null) logAndThrow(new Error(getMessage(Events.rcNoContextStringComponent)), this._logger);
+          let rest: string = $instruction.startsWith('./') ? $instruction.slice(2) : $instruction;
+          // Select the parent context here, before the route tree schedules
+          // updates for the current branch, also behind a `./`. Otherwise a
+          // final `..` (also what path normalization leaves of the string `../`)
+          // reaches the route tree as a component, after the viewport of the
+          // current page was scheduled for a no-op update. The tree can only
+          // cancel that update: the address moves to the parent while the page
+          // stays rendered and its unload hooks are skipped.
           // Consume every leading parent prefix even after traversal reaches
           // root. Leaking an excess `../` into the serialized URL would make
           // native/reloaded navigation disagree with intercepted navigation.
-          while (($instruction as string).startsWith('../')) {
-            $instruction = ($instruction as string).slice(3);
-            if (!hasRebasedContext) {
+          // A prefix run traverses as a whole, or not at all once this shared
+          // tree has been rebased, so decide that before the run rebases it.
+          const traverse = !hasRebasedContext;
+          // Path generation, the only internal caller that passes `traverseChildren: true`,
+          // consumes a leading run of `../` and nothing else: nothing behind a `./` and no
+          // final `..`, so that the paths it returns stay as they were. A caller of the
+          // public overload that passes `true` gets the same.
+          const generating = traverseChildren === true;
+          // An object that carries children is read the same way: the route tree resolves
+          // the children of a `..` in the parent, while an empty component would look them
+          // up below the parent's default child.
+          const leadingOnly = generating || isVpInstr && ((instr as IViewportInstruction).children?.length ?? 0) > 0;
+          const skip = leadingOnly && rest !== $instruction;
+          while (!skip && rest.startsWith('..') && (
+            rest[2] === '/'
+            || !leadingOnly && (
+              rest.length === 2
+              // The URL parser splits a query and fragment off a scalar string
+              // only. In hash mode a scalar string that contains `#` keeps a bare
+              // parent prefix in front of it: there the text after the first `#`
+              // is the route.
+              || (rest[2] === '?' || rest[2] === '#')
+              && typeof instructionOrInstructions === 'string'
+              && !(this._router.options.useUrlFragmentHash && rest.includes('#'))
+            )
+          )) {
+            rest = rest.slice(rest[2] === '/' ? 3 : 2);
+            if (traverse) {
               context = context.parent ?? context;
             }
+            hasRebasedContext = true;
           }
-          hasRebasedContext = true;
-        } else {
-          if (context == null) logAndThrow(new Error(getMessage(Events.rcNoContextStringComponent)), this._logger);
-          if ($instruction.startsWith('./')) {
-            $instruction = $instruction.slice(2);
-          }
+          $instruction = rest;
         }
       }
       if (isVpInstr) {

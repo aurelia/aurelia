@@ -220,13 +220,6 @@ describe('router/structured-url-roundtrip.spec.ts', function () {
             await assertReopens(app, page, path);
           });
         }
-
-        it(`reopens ${JSON.stringify(value)} written in the parameter list of an instruction string`, async function () {
-          const app = await start(deployment);
-
-          assert.strictEqual(await app.router.load(`detail(id=${encodeURIComponent(value)})`), true);
-          await assertReopens(app, page, path);
-        });
       }
 
       // Parameters that the route does not declare are published in the query.
@@ -312,7 +305,7 @@ describe('router/structured-url-roundtrip.spec.ts', function () {
           const link = await app.router.generatePath(instructions);
           assert.strictEqual(link, generated(path), 'generated path');
 
-          assert.strictEqual(await app.router.load(link), true);
+          assert.strictEqual(await app.router.load(instructions), true);
           await assertReopens(app, `page ${shown({ id: '1+1' })} page ${shown({ id: 'item@example.org' })}`, path);
         });
 

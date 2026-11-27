@@ -425,7 +425,7 @@ describe('router/lazy-routes.spec.ts', function () {
     assert.strictEqual(reportsCalls, 0, 'reports factory called by resolve()');
     assert.strictEqual(secretCalls, 0, 'secret factory called by resolve()');
 
-    assert.strictEqual(await router.load('admin-id'), true, 'router.load(\'admin-id\')');
+    assert.strictEqual(await router.load({ component: 'admin-id' }), true, 'router.load({ component: \'admin-id\' })');
     await tasksSettled();
     assert.html.textContent(host, 'admin', 'admin rendered');
     assert.strictEqual(adminRoute!.isActive, true, 'admin nav entry is active');
@@ -461,7 +461,7 @@ describe('router/lazy-routes.spec.ts', function () {
     assert.strictEqual(adminCalls, 0, 'admin factory called at startup');
     assert.strictEqual(reportsCalls, 0, 'reports factory called at startup');
 
-    assert.strictEqual(await router.load('admin-id'), true, 'router.load(\'admin-id\')');
+    assert.strictEqual(await router.load({ component: 'admin-id' }), true, 'router.load({ component: \'admin-id\' })');
     await tasksSettled();
     assert.html.textContent(host, 'admin', 'admin rendered');
     assert.strictEqual(adminCalls, 1, 'admin factory call count');
@@ -615,7 +615,7 @@ describe('router/lazy-routes.spec.ts', function () {
         if (behavior === 'native href') {
           assert.strictEqual(typeLink.getAttribute('href'), idLink.getAttribute('href'), 'native/modified clicks use the configured path');
         } else {
-          await container.get(IRouter).load('admin-id');
+          await container.get(IRouter).load({ component: 'admin-id' });
           await tasksSettled();
           assert.html.textContent(host, 'admin', 'route loaded');
           assert.strictEqual(idLink.classList.contains('selected'), true, 'parent-id active control');

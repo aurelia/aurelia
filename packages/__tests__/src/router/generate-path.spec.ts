@@ -611,7 +611,7 @@ describe('router/generate-path.spec.ts', function () {
         let path = await router.generatePath([C2, { component: C3, params: { id: 1 } }]);
         assert.strictEqual(path, expected, 'round#1 - generatePath([C2, { component: C3, params: { id: 1 } }])');
 
-        await router.load(path);
+        await router.load(['c-2', 'foo/1']);
         assert.html.textContent(host, 'c2 c3 1', 'round#1 - load(path)');
 
         // round#2
@@ -619,7 +619,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'bar', params: { id: 2 } }, C1]);
         assert.strictEqual(path, expected, 'round#2 - generatePath([{ component: \'bar\', params: { id: 2 } }, C1])');
 
-        await router.load(path);
+        await router.load(['foo/2', 'c-1']);
         assert.html.textContent(host, 'c3 2 c1', 'round#2 - load(path)');
 
         // round#3 - named viewports
@@ -627,7 +627,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'c-2', viewport: 'vp2' }, { component: C3, params: { id: 3 }, viewport: 'vp1' }]);
         assert.strictEqual(path, expected, 'round#3 - generatePath([{ component: C2, viewport: \'vp2\' }, { component: C3, params: { id: 3 }, viewport: \'vp1\' }])');
 
-        await router.load(path);
+        await router.load([{ component: 'c-2', viewport: 'vp2' }, { component: 'foo/3', viewport: 'vp1' }]);
         assert.html.textContent(host, 'c3 3 c2', 'round#3 - load(path)');
 
         // round#4 - named viewports
@@ -635,7 +635,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'bar', params: { id: 4 }, viewport: 'vp1' }, { component: C1, viewport: 'vp2' }]);
         assert.strictEqual(path, expected, 'round#4 - generatePath([{ component: \'bar\', params: { id: 4 }, viewport: \'vp1\' }, { component: C1, viewport: \'vp2\' }])');
 
-        await router.load(path);
+        await router.load([{ component: 'foo/4', viewport: 'vp1' }, { component: 'c-1', viewport: 'vp2' }]);
         assert.html.textContent(host, 'c3 4 c1', 'round#4 - load(path)');
 
         // round#5 - query string
@@ -643,7 +643,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'bar', params: { id: 5, bar: 'baz' }, viewport: 'vp2' }, { component: C2, viewport: 'vp1', params: { fizz: 'qux' } }]);
         assert.strictEqual(path, expected, 'round#5 - generatePath([{ component: \'bar\', params: { id: 5, bar: \'baz\' }, viewport: \'vp2\' }, { component: C2, viewport: \'vp1\', params: { fizz: \'qux\' } }])');
 
-        await router.load(path);
+        await router.load([{ component: 'foo/5', viewport: 'vp2' }, { component: 'c-2', viewport: 'vp1' }], { queryParams: { bar: 'baz', fizz: 'qux' } });
         assert.html.textContent(host, 'c2 c3 5 bar=baz&fizz=qux', 'round#5 - load(path)');
 
         await au.stop(true);
@@ -686,7 +686,7 @@ describe('router/generate-path.spec.ts', function () {
         let path = await router.generatePath([{ component: P2, viewport: 'vp2' }, { component: P1, viewport: 'vp1' }]);
         assert.strictEqual(path, expected, 'round#1 - generatePath([{ component: P2, viewport: \'vp2\' }, { component: P1, viewport: \'vp1\' }])');
 
-        await router.load(path);
+        await router.load([{ component: 'p2', viewport: 'vp2' }, { component: 'p1', viewport: 'vp1' }]);
         assert.html.textContent(host, 'p1 p2', 'round#1 - load(path)');
 
         // round #2
@@ -694,7 +694,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: P1, children: [{ component: 'c3', params: { id: 1 } }], viewport: 'vp1' }, { component: P2, children: ['c2'], viewport: 'vp2' }]);
         assert.strictEqual(path, expected, 'round#2 - generatePath([{ component: P1, children: [{ component: C3, params: { id: 1 } }], viewport: \'vp1\' }, { component: P2, children: [C2], viewport: \'vp2\' }])');
 
-        await router.load(path);
+        await router.load([{ component: 'p1', viewport: 'vp1', children: ['foo/1'] }, { component: 'p2', viewport: 'vp2', children: ['c2'] }]);
         assert.html.textContent(host, 'p1 c3 1 p2 c2', 'round#2 - load(path)');
 
         // round #3
@@ -702,7 +702,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'p2', children: [{ component: C4, params: { id1: 2, id2: 3 } }], viewport: 'vp1' }, { component: 'p1', children: [C1], viewport: 'vp2' }]);
         assert.strictEqual(path, expected, 'round#3 - generatePath([{ component: \'p-2\', children: [{ component: C4, params: { id1: 2, id2: 3 } }], viewport: \'vp1\' }, { component: \'p-1\', children: [C1], viewport: \'vp2\' }])');
 
-        await router.load(path);
+        await router.load([{ component: 'p2', viewport: 'vp1', children: ['bar/2/3'] }, { component: 'p1', viewport: 'vp2', children: ['c1'] }]);
         assert.html.textContent(host, 'p2 c4 2 3 p1 c1', 'round#3 - load(path)');
 
         await au.stop(true);

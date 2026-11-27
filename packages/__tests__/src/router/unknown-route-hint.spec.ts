@@ -291,7 +291,7 @@ describe('router/unknown-route-hint.spec.ts', function () {
 
       assert.strictEqual(
         firstLine(message),
-        notFound('detail', itemsPath) + routeOfAncestor('detail/42', 'workspace-layout', 'items-page', '../detail/42'),
+        notFound('detail/42', itemsPath) + routeOfAncestor('detail/42', 'workspace-layout', 'items-page', '../detail/42'),
       );
       assertStillAtItems(host, location);
 
@@ -310,7 +310,7 @@ describe('router/unknown-route-hint.spec.ts', function () {
 
       assert.strictEqual(
         firstLine(message),
-        notFound('settings', itemsPath) + routeOfAncestor('settings', 'workspace-layout', 'items-page', '../settings'),
+        notFound('settings/more', itemsPath) + routeOfAncestor('settings', 'workspace-layout', 'items-page', '../settings'),
       );
       assertStillAtItems(host, location);
 
@@ -460,10 +460,10 @@ describe('router/unknown-route-hint.spec.ts', function () {
       assert.html.textContent(host, 'home');
 
       // with both viewports filled the workspace opens; a navigation of the workspace itself then needs the default again
-      assert.strictEqual(await router.load('workspace/(items@main+settings@side)'), true);
+      assert.strictEqual(await router.load({ component: 'workspace', children: [{ component: 'items', viewport: 'main' }, { component: 'settings', viewport: 'side' }] }), true);
       assert.html.textContent(host, 'workspace itemssettings');
       const workspace = CustomElement.for<Workspace>(host.querySelector('workspace-layout')!).viewModel;
-      assert.strictEqual(firstLine(await rejection(() => workspace.contextRouter.load('items@main'))), expected);
+      assert.strictEqual(firstLine(await rejection(() => workspace.contextRouter.load({ component: 'items', viewport: 'main' }))), expected);
       assert.html.textContent(host, 'workspace itemssettings');
 
       await au.stop(true);

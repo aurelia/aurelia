@@ -288,7 +288,7 @@ describe('router/resources/href.spec.ts', function () {
     await au.stop(true);
   });
 
-  it('supports routing instruction with parenthesized parameters', async function () {
+  it('supports routing instruction with parameters in the path', async function () {
     @route('c1/:id1/:id2?')
     @customElement({ name: 'c-1', template: 'c1 ${id1} ${id2}' })
     class C1 implements IRouteViewModel {
@@ -301,7 +301,7 @@ describe('router/resources/href.spec.ts', function () {
     }
 
     @route({ routes: [{ id: 'c1', component: C1 }] })
-    @customElement({ name: 'ro-ot', template: '<a href="c1(id1=1)"></a> <a href="c1(id1=2,id2=3)"></a> <au-viewport></au-viewport>' })
+    @customElement({ name: 'ro-ot', template: '<a href="c1/1"></a> <a href="c1/2/3"></a> <au-viewport></au-viewport>' })
     class Root { }
 
     const { au, host } = await start({ appRoot: Root });

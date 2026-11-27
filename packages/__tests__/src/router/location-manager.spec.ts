@@ -271,11 +271,11 @@ describe('router/location-manager.spec.ts', function () {
           });
 
         // first make some navigation
-        await router.load('c1+c2');
+        await router.load(['c1', 'c2']);
         assert.html.textContent(host, 'c1 c2', 'nav1');
         assert.deepStrictEqual(eventLog, [], 'nav1 event log');
 
-        await router.load('c2+c1');
+        await router.load(['c2', 'c1']);
         assert.html.textContent(host, 'c2 c1', 'nav2');
         assert.deepStrictEqual(eventLog, [], 'nav2 event log');
 
@@ -386,11 +386,11 @@ describe('router/location-manager.spec.ts', function () {
           });
 
         // first make some navigation
-        await router.load('c1+c2');
+        await router.load(['c1', 'c2']);
         assert.html.textContent(host, 'c1 gc11 c2 gc21', 'nav1');
         assert.deepStrictEqual(eventLog, [], 'nav1 event log');
 
-        await router.load('c2/gc-22+c1/gc-12');
+        await router.load(['c2/gc-22', 'c1/gc-12']);
         assert.html.textContent(host, 'c2 gc22 c1 gc12', 'nav2');
         assert.deepStrictEqual(eventLog, [], 'nav2 event log');
 

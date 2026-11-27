@@ -434,7 +434,10 @@ describe('router/context-parent-navigation.spec.ts', function () {
         const { au, host, container } = await start({ appRoot: App, useHash, registrations: [windowRegistration] });
         const current = container.get(ICurrentRoute);
         const history = container.get<MockBrowserHistoryLocation>(IHistory);
-        await container.get(IRouter).load('workspace/(items+panel@side)+summary@other');
+        await container.get(IRouter).load([
+          { component: 'workspace', children: ['items', { component: 'panel', viewport: 'side' }] },
+          { component: 'summary', viewport: 'other' },
+        ]);
         assert.html.textContent(host, 'root workspace itemspanelsummary');
 
         return { au, host, current, history, unloaded, page: CustomElement.for<Items>(host.querySelector('items-view')!).viewModel };

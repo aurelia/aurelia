@@ -130,10 +130,10 @@ describe('router/eager-loading.spec.ts', function () {
 
     assert.html.textContent(host, '', 'init');
 
-    await router.load('parent/(child1/123+child2/456)');
+    await router.load({ component: 'parent', children: ['child1/123', 'child2/456'] });
     assert.html.textContent(host, 'parent child1 123 child2 456', 'round#1');
 
-    await router.load('parent/789/(child1/321@vp2+child2/654@vp1)');
+    await router.load({ component: 'parent/789', children: [{ component: 'child1/321', viewport: 'vp2' }, { component: 'child2/654', viewport: 'vp1' }] });
     assert.html.textContent(host, 'parent 789 child2 654 child1 321', 'round#2');
 
     await au.stop(true);
@@ -259,13 +259,13 @@ describe('router/eager-loading.spec.ts', function () {
 
     assert.html.textContent(host, '', 'init');
 
-    await router.load('parent/(child-one/(grandchild-one+grandchild-two)+child-two/(grandchild-one+grandchild-two))');
+    await router.load({ component: 'parent', children: [{ component: 'child-one', children: ['grandchild-one', 'grandchild-two'] }, { component: 'child-two', children: ['grandchild-one', 'grandchild-two'] }] });
     assert.html.textContent(host, 'parent child-one grandchild-one grandchild-two child-two grandchild-one grandchild-two', 'round#1 optional parameters omitted');
 
-    await router.load('parent/alpha/(child-two/beta@vp1/(grandchild-one/111@vp2+grandchild-two/222@vp1)+child-one/gamma@vp2/(grandchild-one/333@vp2+grandchild-two/444@vp1))');
+    await router.load({ component: 'parent/alpha', children: [{ component: 'child-two/beta', viewport: 'vp1', children: [{ component: 'grandchild-one/111', viewport: 'vp2' }, { component: 'grandchild-two/222', viewport: 'vp1' }] }, { component: 'child-one/gamma', viewport: 'vp2', children: [{ component: 'grandchild-one/333', viewport: 'vp2' }, { component: 'grandchild-two/444', viewport: 'vp1' }] }] });
     assert.html.textContent(host, 'parent alpha child-two beta grandchild-two 222 grandchild-one 111 child-one gamma grandchild-two 444 grandchild-one 333', 'round#2 children swapped between viewports');
 
-    await router.load('parent/(child-two/(grandchild-one/777+grandchild-two)+child-one/delta/(grandchild-two+grandchild-one/888))');
+    await router.load({ component: 'parent', children: [{ component: 'child-two', children: ['grandchild-one/777', 'grandchild-two'] }, { component: 'child-one/delta', children: ['grandchild-two', 'grandchild-one/888'] }] });
     assert.html.textContent(host, 'parent child-two grandchild-one 777 grandchild-two child-one delta grandchild-two grandchild-one 888', 'round#3 mixed optional params');
 
     await au.stop(true);
@@ -554,10 +554,10 @@ describe('router/eager-loading.spec.ts', function () {
     it('rejects a name that no route has when more of a path follows it', async function () {
       const { au, router, items, assertAtItems } = await startAtItems();
 
-      await assert.rejects(() => items.contextRouter.load('../nowhere/settings'), notFoundAtWorkspace('nowhere'));
+      await assert.rejects(() => items.contextRouter.load('../nowhere/settings'), notFoundAtWorkspace('nowhere/settings'));
       assertAtItems('page');
 
-      await assert.rejects(() => router.load('workspace/nowhere/settings'), notFoundAtWorkspace('nowhere'));
+      await assert.rejects(() => router.load('workspace/nowhere/settings'), notFoundAtWorkspace('nowhere/settings'));
       assertAtItems('address');
 
       await au.stop(true);

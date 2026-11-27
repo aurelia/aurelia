@@ -1051,34 +1051,34 @@ describe('router/resources/load.spec.ts', function () {
       'using route-id',
       [
         `
-    <a load="r1">C1</a>
-    <a load="r2">C2</a>
+    <a load.bind="{ component: 'r1' }">C1</a>
+    <a load.bind="{ component: 'r2' }">C2</a>
     <au-viewport></au-viewport>`,
         `c1
-    <a load="r1">gc11</a>
-    <a load="r2">gc12</a>
-    <a load="route: r2; context.bind: parentCtx">c2</a>
+    <a load.bind="{ component: 'r1' }">gc11</a>
+    <a load.bind="{ component: 'r2' }">gc12</a>
+    <a load="route.bind: { component: 'r2' }; context.bind: parentCtx">c2</a>
     <au-viewport></au-viewport>`,
         `c2
-    <a load="r1">gc21</a>
-    <a load="r2">gc22</a>
-    <a load="route: r1; context.bind: parentCtx">c1</a>
+    <a load.bind="{ component: 'r1' }">gc21</a>
+    <a load.bind="{ component: 'r2' }">gc22</a>
+    <a load="route.bind: { component: 'r1' }; context.bind: parentCtx">c1</a>
     <au-viewport></au-viewport>`
       ],
       [
         [
-          { href: 'r1' },
-          { href: 'r2' },
-          { href: 'c1/r1' },
-          { href: 'c1/r2' },
-          { href: 'r2' },
+          { href: 'c1' },
+          { href: 'c2' },
+          { href: 'c1/gc11' },
+          { href: 'c1/gc12' },
+          { href: 'c2' },
         ],
         [
-          { href: 'r1' },
-          { href: 'r2' },
-          { href: 'c2/r1' },
-          { href: 'c2/r2' },
-          { href: 'r1' },
+          { href: 'c1' },
+          { href: 'c2' },
+          { href: 'c2/gc21' },
+          { href: 'c2/gc22' },
+          { href: 'c1' },
         ]
       ]
     );
@@ -1213,14 +1213,14 @@ describe('router/resources/load.spec.ts', function () {
     <a load="c2">C2</a>
     <au-viewport></au-viewport>`,
         `c1
-    <a load="gc11+gc12">gc11+gc12</a>
-    <a load="gc12+gc13">gc12+gc13</a>
-    <a load="gc13+gc11">gc13+gc11</a>
+    <a load.bind="['gc11', 'gc12']">gc11+gc12</a>
+    <a load.bind="['gc12', 'gc13']">gc12+gc13</a>
+    <a load.bind="['gc13', 'gc11']">gc13+gc11</a>
     <au-viewport default.bind="null"></au-viewport><au-viewport default.bind="null"></au-viewport>`,
         `c2
-    <a load="gc21+gc22">gc21+gc22</a>
-    <a load="gc22+gc23">gc22+gc23</a>
-    <a load="gc23+gc21">gc23+gc21</a>
+    <a load.bind="['gc21', 'gc22']">gc21+gc22</a>
+    <a load.bind="['gc22', 'gc23']">gc22+gc23</a>
+    <a load.bind="['gc23', 'gc21']">gc23+gc21</a>
     <au-viewport default.bind="null"></au-viewport><au-viewport default.bind="null"></au-viewport>`
       ],
       [
@@ -1244,34 +1244,34 @@ describe('router/resources/load.spec.ts', function () {
       'using route-id',
       [
         `
-    <a load="r1">C1</a>
-    <a load="r2">C2</a>
+    <a load.bind="{ component: 'r1' }">C1</a>
+    <a load.bind="{ component: 'r2' }">C2</a>
     <au-viewport></au-viewport>`,
         `c1
-    <a load="r1+r2">gc11+gc12</a>
-    <a load="r2+r3">gc12+gc13</a>
-    <a load="r3+r1">gc13+gc11</a>
+    <a load.bind="[{ component: 'r1' }, { component: 'r2' }]">gc11+gc12</a>
+    <a load.bind="[{ component: 'r2' }, { component: 'r3' }]">gc12+gc13</a>
+    <a load.bind="[{ component: 'r3' }, { component: 'r1' }]">gc13+gc11</a>
     <au-viewport default.bind="null"></au-viewport><au-viewport default.bind="null"></au-viewport>`,
         `c2
-    <a load="r1+r2">gc21+gc22</a>
-    <a load="r2+r3">gc22+gc23</a>
-    <a load="r3+r1">gc23+gc21</a>
+    <a load.bind="[{ component: 'r1' }, { component: 'r2' }]">gc21+gc22</a>
+    <a load.bind="[{ component: 'r2' }, { component: 'r3' }]">gc22+gc23</a>
+    <a load.bind="[{ component: 'r3' }, { component: 'r1' }]">gc23+gc21</a>
     <au-viewport default.bind="null"></au-viewport><au-viewport default.bind="null"></au-viewport>`
       ],
       [
         [
-          { href: 'r1' },
-          { href: 'r2' },
-          { href: 'c1/r1+r2' },
-          { href: 'c1/r2+r3' },
-          { href: 'c1/r3+r1' },
+          { href: 'c1' },
+          { href: 'c2' },
+          { href: 'c1/gc11+gc12' },
+          { href: 'c1/gc12+gc13' },
+          { href: 'c1/gc13+gc11' },
         ],
         [
-          { href: 'r1' },
-          { href: 'r2' },
-          { href: 'c2/r1+r2' },
-          { href: 'c2/r2+r3' },
-          { href: 'c2/r3+r1' },
+          { href: 'c1' },
+          { href: 'c2' },
+          { href: 'c2/gc21+gc22' },
+          { href: 'c2/gc22+gc23' },
+          { href: 'c2/gc23+gc21' },
         ]
       ]
     );
@@ -1413,7 +1413,7 @@ describe('router/resources/load.spec.ts', function () {
     }
 
     @route({ routes: [{ id: 'c1', component: C1 }] })
-    @customElement({ name: 'ro-ot', template: '<a load="c1(id1=1)"></a> <a load="c1(id1=2,id2=3)"></a> <au-viewport></au-viewport>' })
+    @customElement({ name: 'ro-ot', template: `<a load.bind="{ component: 'c1', params: { id1: '1' } }"></a> <a load.bind="{ component: 'c1', params: { id1: '2', id2: '3' } }"></a> <au-viewport></au-viewport>` })
     class Root { }
 
     const { au, host } = await start({ appRoot: Root });

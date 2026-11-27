@@ -27,7 +27,7 @@ function assertComponentsVisible(host: HTMLElement, spec: CSpec, msg: string = '
 }
 function assertIsActive(
   router: IRouter,
-  instruction: NavigationInstruction,
+  instruction: NavigationInstruction | readonly NavigationInstruction[],
   context: IRouteContext,
   expected: boolean,
   assertId: number,
@@ -314,17 +314,17 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assert.html.textContent(host, '', 'init');
 
-    await router.load('c1+c2');
+    await router.load(['c1', 'c2']);
     assert.html.textContent(host, 'c1 c2', 'init');
 
     const ctx = router.routeTree.root.context;
 
-    assertIsActive(router, 'c1+c2', ctx, true, 1);
-    assertIsActive(router, 'c1@$1+c2@$2', ctx, true, 2);
-    assertIsActive(router, 'c2@$1+c1@$2', ctx, false, 3);
-    assertIsActive(router, 'c1@$2+c2@$1', ctx, false, 4);
-    assertIsActive(router, 'c2+c1', ctx, false, 5);
-    assertIsActive(router, 'c2$2+c1$1', ctx, false, 6); // the contains check is not order-invariant.
+    assertIsActive(router, ['c1', 'c2'], ctx, true, 1);
+    assertIsActive(router, [{ component: 'c1', viewport: '$1' }, { component: 'c2', viewport: '$2' }], ctx, true, 2);
+    assertIsActive(router, [{ component: 'c2', viewport: '$1' }, { component: 'c1', viewport: '$2' }], ctx, false, 3);
+    assertIsActive(router, [{ component: 'c1', viewport: '$2' }, { component: 'c2', viewport: '$1' }], ctx, false, 4);
+    assertIsActive(router, ['c2', 'c1'], ctx, false, 5);
+    assertIsActive(router, ['c2$2', 'c1$1'], ctx, false, 6); // the contains check is not order-invariant.
 
     await au.stop(true);
   });
@@ -461,11 +461,17 @@ describe('router/smoke-tests.spec.ts', function () {
     await tearDown();
   });
 
-  it(`root2 can load a01+a02 as a string`, async function () {
+  it(`root2 reads a01+a02 as a string as one path`, async function () {
     const { router, host, tearDown } = await createFixture(Root2, Z);
 
-    await router.load(`a01+a02`);
-    assertComponentsVisible(host, [Root2, A01, A02]);
+    // '+' has no meaning in a path: the string is one path that matches no route.
+    try {
+      await router.load(`a01+a02`);
+      assert.fail('expected error');
+    } catch (er) {
+      assert.match((er as Error).message, /AUR3401.+'a01\+a02'/);
+    }
+    assertComponentsVisible(host, [Root2]);
 
     await tearDown();
   });
@@ -500,10 +506,10 @@ describe('router/smoke-tests.spec.ts', function () {
   it(`root2 can load a01+a02,a02+a01 in order`, async function () {
     const { router, host, tearDown } = await createFixture(Root2, Z);
 
-    await router.load(`a01+a02`);
+    await router.load([`a01`, `a02`]);
     assertComponentsVisible(host, [Root2, A01, A02]);
 
-    await router.load(`a02+a01`);
+    await router.load([`a02`, `a01`]);
     assertComponentsVisible(host, [Root2, A02, A01]);
 
     await tearDown();
@@ -512,7 +518,7 @@ describe('router/smoke-tests.spec.ts', function () {
   it(`root2 can load a12/a11/a01+a12/a01,a11/a12/a01+a12/a11/a01,a11/a12/a02+a12/a11/a01 in order with context`, async function () {
     const { router, host, tearDown } = await createFixture(Root2, Z);
 
-    await router.load(`a12/a11/a01+a12/a01`);
+    await router.load([`a12/a11/a01`, `a12/a01`]);
     assertComponentsVisible(host, [Root2, [A12, [A11, [A01]]], [A12, [A01]]], '#1');
 
     let context = router.routeTree.root.children[1].context;
@@ -615,7 +621,7 @@ describe('router/smoke-tests.spec.ts', function () {
     it(`root2 can load ${key21}`, async function () {
       const { router, host, tearDown } = await createFixture(Root2, Z);
 
-      await router.load(key21);
+      await router.load(key21.split('+'));
       assertComponentsVisible(host, [Root2, value21]);
 
       await tearDown();
@@ -628,10 +634,10 @@ describe('router/smoke-tests.spec.ts', function () {
       it(`root2 can load ${key21prev},${key21} in order`, async function () {
         const { router, host, tearDown } = await createFixture(Root2, Z);
 
-        await router.load(key21prev);
+        await router.load(key21prev.split('+'));
         assertComponentsVisible(host, [Root2, value21prev]);
 
-        await router.load(key21);
+        await router.load(key21.split('+'));
         assertComponentsVisible(host, [Root2, value21]);
 
         await tearDown();
@@ -640,10 +646,10 @@ describe('router/smoke-tests.spec.ts', function () {
       it(`root2 can load ${key21},${key21prev} in order`, async function () {
         const { router, host, tearDown } = await createFixture(Root2, Z);
 
-        await router.load(key21);
+        await router.load(key21.split('+'));
         assertComponentsVisible(host, [Root2, value21]);
 
-        await router.load(key21prev);
+        await router.load(key21prev.split('+'));
         assertComponentsVisible(host, [Root2, value21prev]);
 
         await tearDown();
@@ -709,7 +715,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A]], '1');
 
-    await router.load('b@b');
+    await router.load({ component: 'b', viewport: 'b' });
 
     assertComponentsVisible(host, [Root, [A, B]], '2');
 
@@ -717,11 +723,11 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A]], '3');
 
-    await router.load('a@a+b@b');
+    await router.load([{ component: 'a', viewport: 'a' }, { component: 'b', viewport: 'b' }]);
 
     assertComponentsVisible(host, [Root, [A, B]], '4');
 
-    await router.load('b@a');
+    await router.load({ component: 'b', viewport: 'a' });
 
     assertComponentsVisible(host, [Root, [B]], '5');
 
@@ -729,7 +735,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A]], '6');
 
-    await router.load('b@a+a@b');
+    await router.load([{ component: 'b', viewport: 'a' }, { component: 'a', viewport: 'b' }]);
 
     assertComponentsVisible(host, [Root, [B, A]], '7');
 
@@ -771,7 +777,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A, [B]]], '1');
 
-    await router.load('a/c@c');
+    await router.load({ component: 'a', children: [{ component: 'c', viewport: 'c' }] });
 
     assertComponentsVisible(host, [Root, [A, [B, C]]], '2');
 
@@ -779,11 +785,11 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A, [B]]], '3');
 
-    await router.load('a/(b@b+c@c)');
+    await router.load({ component: 'a', children: [{ component: 'b', viewport: 'b' }, { component: 'c', viewport: 'c' }] });
 
     assertComponentsVisible(host, [Root, [A, [B, C]]], '4');
 
-    await router.load('a/c@b');
+    await router.load({ component: 'a', children: [{ component: 'c', viewport: 'b' }] });
 
     assertComponentsVisible(host, [Root, [A, [C]]], '5');
 
@@ -791,7 +797,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A, [B]]], '6');
 
-    await router.load('a/(c@b+b@c)');
+    await router.load({ component: 'a', children: [{ component: 'c', viewport: 'b' }, { component: 'b', viewport: 'c' }] });
 
     assertComponentsVisible(host, [Root, [A, [C, B]]], '7');
 
@@ -875,7 +881,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
       assertComponentsVisible(host, [Root]);
 
-      await router.load('b+c');
+      await router.load(['b', 'c']);
 
       assertComponentsVisible(host, [Root, [A, A]]);
 
@@ -1006,15 +1012,15 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root]);
 
-    await router.load('a/ac02+b/u');
+    await router.load(['a/ac02', 'b/u']);
 
     assertComponentsVisible(host, [Root, [A, [Ac02]], [B, [Bc02]]]);
 
-    await router.load('a/u+b/bc01');
+    await router.load(['a/u', 'b/bc01']);
 
     assertComponentsVisible(host, [Root, [A, [Ac01]], [B, [Bc01]]]);
 
-    await router.load('a/u+b/u');
+    await router.load(['a/u', 'b/u']);
 
     assertComponentsVisible(host, [Root, [A, [Ac01]], [B, [Bc02]]]);
 
@@ -1046,7 +1052,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root]);
 
-    await router.load('u1@1+u2@2');
+    await router.load([{ component: 'u1', viewport: '1' }, { component: 'u2', viewport: '2' }]);
 
     assertComponentsVisible(host, [Root, [A, B]]);
 
@@ -2240,8 +2246,8 @@ describe('router/smoke-tests.spec.ts', function () {
 
     const { au, container } = await start({ appRoot: Root });
     const router = container.get(IRouter);
-    await router.load('a1/a/b1/b+a2/c/b2/d');
-    await router.load('a1/1/b1/2+a2/3/b2/4');
+    await router.load(['a1/a/b1/b', 'a2/c/b2/d']);
+    await router.load(['a1/1/b1/2', 'a2/3/b2/4']);
 
     assert.deepStrictEqual(
       [
@@ -4784,12 +4790,9 @@ describe('router/smoke-tests.spec.ts', function () {
     assert.html.textContent(host, 'p2 21');
     assert.match(location.path, /p2\/21$/);
 
-    try {
-      await router.load('bar');
-      assert.fail('Expected error for non-simple redirect.');
-    } catch (e) {
-      assert.match((e as Error).message, /AUR3502/, 'Expected error due to unexpected path segment.');
-    }
+    // A redirect target is a path: '+' has no meaning in it, so 'p2/43+p2/44' is recognized by 'p2/:id?' with the id '43+p2'.
+    await router.load('bar');
+    assert.html.textContent(host, 'p2 43+p2');
 
     await au.stop(true);
   });
@@ -5013,7 +5016,7 @@ describe('router/smoke-tests.spec.ts', function () {
       }
 
       // path that cannot be eagerly resolved
-      assert.strictEqual(await router.load('foo/11+bar/21?b=3'), true);
+      assert.strictEqual(await router.load(['foo/11', 'bar/21'], { queryParams: { b: '3' } }), true);
       BaseRouteViewModel.assertAndClear('params5', ['foo', [{ id: '11' }, new URLSearchParams({ b: '3' })]], ['bar', [{ id: '21' }, new URLSearchParams({ b: '3' })]]);
 
       await au.stop(true);
@@ -5215,7 +5218,7 @@ describe('router/smoke-tests.spec.ts', function () {
           },
         ]
       })
-      @customElement({ name: 'ro-ot', template: '<a load="ce1@$1+ce2@$2"></a><a load="ce1/2@$1+ce2/1@$2"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
+      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ component: \'ce1/2\', viewport: \'$1\' }, { component: \'ce2/1\', viewport: \'$2\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
       class Root { }
 
       const { au, host } = await start({ appRoot: Root, registrations: [CeOne] });
@@ -5320,7 +5323,7 @@ describe('router/smoke-tests.spec.ts', function () {
           },
         ]
       })
-      @customElement({ name: 'ro-ot', template: '<a load="ce1@$1+ce2@$2"></a><a load="ce1/2@$1+ce2/1@$2"></a><a load="ce1/2@$2+ce2/1@$1"></a><a load="ce1/3@$2+ce2/1@$1"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
+      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ component: \'ce1/2\', viewport: \'$1\' }, { component: \'ce2/1\', viewport: \'$2\' }]"></a><a load.bind="[{ component: \'ce1/2\', viewport: \'$2\' }, { component: \'ce2/1\', viewport: \'$1\' }]"></a><a load.bind="[{ component: \'ce1/3\', viewport: \'$2\' }, { component: \'ce2/1\', viewport: \'$1\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
       class Root { }
 
       const { au, host } = await start({ appRoot: Root, registrations: [CeOne] });
@@ -5538,7 +5541,7 @@ describe('router/smoke-tests.spec.ts', function () {
           },
         ]
       })
-      @customElement({ name: 'ro-ot', template: '<a load="ce1@$1+ce2@$2"></a><a load="ce1/2@$1+ce2/1@$2"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
+      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ component: \'ce1/2\', viewport: \'$1\' }, { component: \'ce2/1\', viewport: \'$2\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
       class Root { }
 
       const { au, container, host } = await start({ appRoot: Root, registrations: [CeOne] });
@@ -6802,10 +6805,10 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assert.html.textContent(host, '', 'init');
 
-    await router.load('c1(id1=1)');
+    await router.load({ component: 'c1', params: { id1: '1' } });
     assert.html.textContent(host, 'c1 1', 'round#1');
 
-    await router.load('c1(id1=2,id2=3)');
+    await router.load({ component: 'c1', params: { id1: '2', id2: '3' } });
     assert.html.textContent(host, 'c1 2 3', 'round#2');
 
     await au.stop(true);
@@ -6906,7 +6909,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assert.html.textContent(host, '');
 
-    await router.load('c1(foo%2Fbar=fizzbuzz)');
+    await router.load({ component: 'c1', params: { 'foo%2Fbar': 'fizzbuzz' } });
     assert.html.textContent(host, 'c1 fizzbuzz');
 
     await router.load({ component: 'c1', params: { 'foo%2Fbar': 'awesome possum' } });
@@ -6995,9 +6998,9 @@ describe('router/smoke-tests.spec.ts', function () {
     const { au, container, host } = await start({ appRoot: Root });
     const router = container.get(IRouter);
 
-    await assertElement('c1', 'C-1', 'c1');
-    await assertElement('c2', 'C-2', 'c2');
-    await assertElement('c3', 'C-3', 'c3');
+    await assertElement('c-1', 'C-1', 'c1');
+    await assertElement('c-2', 'C-2', 'c2');
+    await assertElement('c-3', 'C-3', 'c3');
 
     await au.stop(true);
     assert.html.innerEqual(host, '');
@@ -7047,14 +7050,14 @@ describe('router/smoke-tests.spec.ts', function () {
     const { au, container, host } = await start({ appRoot: Root });
     const router = container.get(IRouter);
 
-    await assertElement('c1+c2', [['C-1', 'c1'], ['C-2', 'c2']]);
-    await assertElement('c2+c3', [['C-2', 'c2'], ['C-3', 'c3']]);
-    await assertElement('c3+c1', [['C-3', 'c3'], ['C-1', 'c1']]);
+    await assertElement(['c-1', 'c-2'], [['C-1', 'c1'], ['C-2', 'c2']]);
+    await assertElement(['c-2', 'c-3'], [['C-2', 'c2'], ['C-3', 'c3']]);
+    await assertElement(['c-3', 'c-1'], [['C-3', 'c3'], ['C-1', 'c1']]);
 
     await au.stop(true);
     assert.html.innerEqual(host, '');
 
-    async function assertElement(route: string, expectations: [tagName: string, content: string][]): Promise<void> {
+    async function assertElement(route: readonly string[], expectations: [tagName: string, content: string][]): Promise<void> {
       await router.load(route);
 
       const vps = Array.from(host.querySelectorAll('au-viewport'));
@@ -7207,7 +7210,7 @@ describe('router/smoke-tests.spec.ts', function () {
     const router = container.get(IRouter);
 
     await assertElement(
-      'p-1/(c-11+c-12)+p-2/(c-21+c-22)',
+      [{ component: 'p-1', children: ['c-11', 'c-12'] }, { component: 'p-2', children: ['c-21', 'c-22'] }],
       [
         new Expectation(
           'P-1',
@@ -7228,7 +7231,7 @@ describe('router/smoke-tests.spec.ts', function () {
       ]
     );
     await assertElement(
-      'p-2/(c-22+c-21)+p-1/(c-12+c-11)',
+      [{ component: 'p-2', children: ['c-22', 'c-21'] }, { component: 'p-1', children: ['c-12', 'c-11'] }],
       [
         new Expectation(
           'P-2',
@@ -7252,7 +7255,7 @@ describe('router/smoke-tests.spec.ts', function () {
     await au.stop(true);
     assert.html.innerEqual(host, '');
 
-    async function assertElement(route: string, expectations: Expectation[]): Promise<void> {
+    async function assertElement(route: readonly NavigationInstruction[], expectations: Expectation[]): Promise<void> {
       await router.load(route);
 
       const vps = Array.from(host.querySelectorAll(':scope>au-viewport'));

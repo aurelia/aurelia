@@ -10,7 +10,7 @@ import type { IRouteContext } from './route-context';
 import type { TransitionPlan } from './options';
 import type { Transition } from './router';
 import { Batch, mergeDistinct } from './util';
-import { ViewportInstruction, defaultViewportName } from './instructions';
+import { InstructionKind, ViewportInstruction, defaultViewportName } from './instructions';
 import { Events, getMessage, trace } from './events';
 
 export class ViewportRequest {
@@ -313,7 +313,7 @@ export class ViewportAgent {
                   const vp = vpa.viewport;
                   const component = vp.default;
                   if (component === null) return acc;
-                  acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction.create({ component, viewport: vp.name, })));
+                  acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction._create({ component, viewport: vp.name, }, InstructionKind.viewportDefault)));
                   return acc;
                 }, ([] as (void | Promise<void>)[]))),
               ),
@@ -698,7 +698,7 @@ export class ViewportAgent {
                 const vp = vpa.viewport;
                 const component = vp.default;
                 if (component === null) return acc;
-                acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction.create({ component, viewport: vp.name, })));
+                acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction._create({ component, viewport: vp.name, }, InstructionKind.viewportDefault)));
                 return acc;
               }, ([] as (void | Promise<void>)[]))
             ),

@@ -22,7 +22,6 @@ import { RouteType } from './route';
 import { type $RecognizedRoute, IRouteContext, RouteContext } from './route-context';
 import { expectType, isPartialCustomElementDefinition, isPartialViewportInstruction, shallowEquals } from './validation';
 import { INavigationOptions, NavigationOptions, type RouterOptions } from './options';
-import { RouteExpression } from './route-expression';
 import { mergeURLSearchParams, tryStringify } from './util';
 import { Events, getMessage } from './events';
 import { State } from './viewport-agent';
@@ -94,6 +93,42 @@ export interface IViewportInstruction {
   readonly recognizedRoute: $RecognizedRoute | null;
 }
 
+_START_CONST_ENUM();
+/**
+ * How the text of a `ViewportInstruction` is resolved when its route node is created.
+ *
+ * The same text used to mean different things depending on the container it arrived in (a string, an array, an
+ * object, a URL). The kind is decided once, where the instruction is created, and travels with the instruction and
+ * with everything that is derived from it.
+ *
+ * @internal
+ */
+export const enum InstructionKind {
+  /**
+   * An object (`{ component }`), a component type, definition or instance, and the `children` of such an object.
+   * Looked up as before: by route id and by path.
+   */
+  route,
+  /**
+   * A string. It is an address, so it is matched against the configured paths only and never against route ids.
+   * What the matched route leaves of it is a path too.
+   */
+  path,
+  /**
+   * Text that keeps the lookup by route id and by path, because configurations rely on it.
+   * In use for what the matched route leaves of a viewport's `default`.
+   */
+  configuration,
+  /**
+   * The instruction that the router creates from a viewport's `default`. It resolves like `configuration`.
+   * It is a kind of its own so that a component that merely fills a default can be told apart from one that was
+   * navigated to, which the address needs to know. Only the instruction can carry that from one transition to the
+   * next: a navigation that is rolled back rebuilds the route tree from instructions.
+   */
+  viewportDefault,
+}
+_END_CONST_ENUM();
+
 export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_T = ITypedNavigationInstruction_Component> implements IExtendedViewportInstruction {
   private constructor(
     public readonly open: number,
@@ -103,14 +138,23 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
     public readonly viewport: string | null,
     public readonly params: Readonly<Params> | null,
     public readonly children: ViewportInstruction[],
+    /** @internal */
+    public readonly _kind: InstructionKind,
   ) { }
 
   public static create(instruction: NavigationInstruction | IExtendedViewportInstruction): ViewportInstruction {
+    // A bare string is an address. Every other form names a route or a component.
+    return ViewportInstruction._create(instruction, typeof instruction === 'string' ? InstructionKind.path : InstructionKind.route);
+  }
+
+  /** @internal */
+  public static _create(instruction: NavigationInstruction | IExtendedViewportInstruction, kind: InstructionKind): ViewportInstruction {
     if (instruction instanceof ViewportInstruction) return instruction as ViewportInstruction; // eslint is being really weird here
 
     if (isPartialViewportInstruction(instruction)) {
       const component = TypedNavigationInstruction.create(instruction.component);
-      const children = instruction.children?.map(ViewportInstruction.create) ?? [];
+      // A child is resolved like its parent. In particular, a string under an object is not an address.
+      const children = instruction.children?.map(child => ViewportInstruction._create(child, kind)) ?? [];
 
       return new ViewportInstruction(
         instruction.open ?? 0,
@@ -120,11 +164,12 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
         instruction.viewport ?? null,
         Object.freeze(instruction.params ?? null),
         children,
+        kind,
       );
     }
 
     const typedInstruction = TypedNavigationInstruction.create(instruction) as ITypedNavigationInstruction_Component;
-    return new ViewportInstruction(0, 0, null, typedInstruction, null, null, []);
+    return new ViewportInstruction(0, 0, null, typedInstruction, null, null, [], kind);
   }
 
   public contains(other: ViewportInstruction): boolean {
@@ -183,6 +228,7 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
       this.viewport,
       this.params,
       [...this.children],
+      this._kind,
     ) as this;
   }
 
@@ -335,6 +381,7 @@ export class ViewportInstructionTree {
               children[i] = eagerVi.vi;
               mergeURLSearchParams(query, eagerVi.query, false);
             } else {
+              // A string element is a path, exactly like a scalar string.
               children[i] = ViewportInstruction.create(instruction);
             }
           }
@@ -344,8 +391,40 @@ export class ViewportInstructionTree {
     }
 
     if (typeof instructionOrInstructions === 'string') {
-      const expr = RouteExpression.parse(routerOptions._urlParser.parse(instructionOrInstructions));
-      return expr.toInstructionTree(options as NavigationOptions);
+      // A string is an application path. Apart from the `?` and `#` that the URL parser takes off, only `/` has a
+      // meaning in it: `+ @ ( ) ! , ; ' ~ & =` are ordinary characters, as they are in the address bar. The whole
+      // path stays in one instruction; route recognition splits it into the matched route and the rest.
+      // The URL parser has to stay in front: in hash mode it is what reads `x#/y` as the path `/y`.
+      const url = routerOptions._urlParser.parse(instructionOrInstructions);
+      let path = url.path;
+      const isAbsolute = path.startsWith('/');
+      if (isAbsolute) path = path.slice(1);
+      if (path.includes('.')) {
+        // Remove `.` and `..` segments here, by text, as a browser does for the path of an address (but not for a
+        // hash). Left in, a `..` is only met after the segments in front of it have become route nodes, and moving
+        // up from there tears down the branch that is being built (AUR3352).
+        // A `..` with nothing in front of it is dropped at the application root, where nothing is above. In any
+        // other context it would have to select the parent context, which only a leading `../` does, before the
+        // string gets here. What is left over is a mistake in the string and is not guessed away.
+        const atRoot = isAbsolute || !hasContext || context.isRoot;
+        const segments: string[] = [];
+        for (const segment of path.split('/')) {
+          if (segment === '..') {
+            if (segments.length === 0 && !atRoot) throw new Error(getMessage(Events.instrParentSegmentBeyondPath, instructionOrInstructions));
+            segments.pop();
+          } else if (segment !== '.') {
+            segments.push(segment);
+          }
+        }
+        path = segments.join('/');
+      }
+      return new ViewportInstructionTree(
+        options as NavigationOptions,
+        isAbsolute,
+        [ViewportInstruction.create(path)],
+        mergeURLSearchParams(url.query, (options as NavigationOptions).queryParams, true),
+        url.fragment ?? (options as NavigationOptions).fragment,
+      );
     }
 
     return onResolve(

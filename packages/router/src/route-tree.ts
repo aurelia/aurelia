@@ -17,6 +17,7 @@ import {
   CustomElementDefinition,
 } from '@aurelia/runtime-html';
 import {
+  InstructionKind,
   ITypedNavigationInstruction_Component,
   ITypedNavigationInstruction_ResolvedComponent,
   ITypedNavigationInstruction_string,
@@ -35,11 +36,6 @@ import {
   type RouteTableEntry,
 } from './route-context';
 import {
-  RouteExpression,
-  type ScopedSegmentExpression,
-  type SegmentExpression,
-} from './route-expression';
-import {
   emptyQuery,
   IRouter,
   UnknownRouteError,
@@ -53,7 +49,6 @@ import {
 } from './viewport-agent';
 import { resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig } from './route';
 import { Events, getMessage } from './events';
-import { pathUrlParser } from './url-parser';
 
 export interface IRouteNodeInitializationOptions {
   path: string;
@@ -422,14 +417,25 @@ export function createAndAppendNodes(
           // early return; we already have a recognized route, don't bother with the rest.
           if (rr !== null) return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
 
+          // A path is an address. It is matched against the configured paths only, so both lookups by route id
+          // below are skipped for it: an id must neither shadow another route's path nor make a route reachable
+          // under a second address.
+          const kind = vi._kind;
+          const isPath = kind === InstructionKind.path;
+          // What the matched route leaves over is resolved in the child context by the same rule. Only the
+          // instruction that the router created from a viewport's `default` keeps that mark for itself.
+          const residueKind = kind === InstructionKind.viewportDefault ? InstructionKind.configuration : kind;
+
           // if there are children, then then it might be the case that the parameters are put in the children, and that case it is best to go the default flow.
           // However, when that's not the case, then we perhaps try to lookup the route-id.
           // This is another early termination.
-          if (vi.children.length === 0) {
+          if (!isPath && vi.children.length === 0) {
             const result = ctx.routeConfigContext._generateViewportInstruction(vi, node.instruction?.recognizedRoute?.route.endpoint.route.path ?? null) as PathGenerationResult | null;
             if (result !== null) {
               node._tree._mergeQuery(result.query);
               const newVi = result.vi;
+              // The route node keeps this instruction instead of `vi`, so it has to carry the kind on.
+              (newVi as Writable<ViewportInstruction>)._kind = kind;
               (newVi.children as NavigationInstruction[]).push(...vi.children);
               return appendNode(
                 log,
@@ -471,7 +477,7 @@ export function createAndAppendNodes(
           // empty-path route matched via its residual endpoint): always try route-id lookup first.
           if (rr == null || residue === path) {
             // check if a route-id is used
-            const eagerResult = ctx.routeConfigContext._generateViewportInstruction(
+            const eagerResult = isPath ? null : ctx.routeConfigContext._generateViewportInstruction(
               {
                 component: vi.component.value,
                 params: vi.params ?? emptyObject,
@@ -483,6 +489,8 @@ export function createAndAppendNodes(
               node.instruction?.recognizedRoute?.route.endpoint.route.path ?? null
             ) as PathGenerationResult | null;
             if (eagerResult !== null) {
+              // As above: this instruction replaces `vi` in the route node.
+              (eagerResult.vi as Writable<ViewportInstruction>)._kind = kind;
               node._tree._mergeQuery(eagerResult.query);
               return appendNode(log, node, createConfiguredNode(
                 log,
@@ -537,12 +545,12 @@ export function createAndAppendNodes(
                 }
               }
 
-              childVi = ViewportInstruction.create({
+              childVi = ViewportInstruction._create({
                 recognizedRoute,
                 component,
-                children: childVi != null ? [childVi] : hasRecognizedRouteResidue ? [ViewportInstruction.create(recognizedRouteResidue)] : [],
+                children: childVi != null ? [childVi] : hasRecognizedRouteResidue ? [ViewportInstruction._create(recognizedRouteResidue, residueKind)] : [],
                 viewport,
-              });
+              }, residueKind);
             }
             (vi as Writable<ViewportInstruction>).children = vi.children.filter(c => c.component.type !== NavigationInstructionType.string);
             vi.children.unshift(childVi!);
@@ -558,7 +566,7 @@ export function createAndAppendNodes(
               (vi as Writable<ViewportInstruction>).children = child.children;
             }
             if (addResidue) {
-              vi.children.unshift(ViewportInstruction.create(residue!));
+              vi.children.unshift(ViewportInstruction._create(residue!, residueKind));
             }
           }
           (vi as Writable<ViewportInstruction>).recognizedRoute = rr;
@@ -776,81 +784,18 @@ function createConfiguredNode(
         });
     }
 
-    // Migrate parameters to the redirect
-    const origPath = RouteExpression.parse(pathUrlParser.parse(route.path));
-    const redirPath = RouteExpression.parse(pathUrlParser.parse($handler.redirectTo));
-    let origCur: ScopedSegmentExpression | SegmentExpression;
-    let redirCur: ScopedSegmentExpression | SegmentExpression;
-    const newSegs: string[] = [];
-    switch (origPath.root.kind) {
-      case 'ScopedSegment':
-      case 'Segment':
-        origCur = origPath.root;
-        break;
-      default:
-        throw new Error(getMessage(Events.exprUnexpectedKind, origPath.root.kind));
-    }
-    switch (redirPath.root.kind) {
-      case 'ScopedSegment':
-      case 'Segment':
-        redirCur = redirPath.root;
-        break;
-      default:
-        throw new Error(getMessage(Events.exprUnexpectedKind, redirPath.root.kind));
-    }
-
-    let origSeg: SegmentExpression | null;
-    let redirSeg: SegmentExpression | null;
-    let origDone: boolean = false;
-    let redirDone: boolean = false;
-    while (!(origDone && redirDone)) {
-      if (origDone) {
-        origSeg = null;
-      } else if (origCur.kind === 'Segment') {
-        origSeg = origCur;
-        origDone = true;
-      } else if (origCur.left.kind === 'Segment') {
-        origSeg = origCur.left;
-        switch (origCur.right.kind) {
-          case 'ScopedSegment':
-          case 'Segment':
-            origCur = origCur.right;
-            break;
-          default:
-            throw new Error(getMessage(Events.exprUnexpectedKind, origCur.right.kind));
-        }
-      } else {
-        throw new Error(getMessage(Events.exprUnexpectedKind, origCur.left.kind));
-      }
-      if (redirDone) {
-        redirSeg = null;
-      } else if (redirCur.kind === 'Segment') {
-        redirSeg = redirCur;
-        redirDone = true;
-      } else if (redirCur.left.kind === 'Segment') {
-        redirSeg = redirCur.left;
-        switch (redirCur.right.kind) {
-          case 'ScopedSegment':
-          case 'Segment':
-            redirCur = redirCur.right;
-            break;
-          default:
-            throw new Error(getMessage(Events.exprUnexpectedKind, redirCur.right.kind));
-        }
-      } else {
-        throw new Error(getMessage(Events.exprUnexpectedKind, redirCur.left.kind));
-      }
-
-      if (redirSeg !== null) {
-        if (redirSeg.component.isDynamic && (origSeg?.component.isDynamic ?? false)) {
-          newSegs.push(rr.route.params[redirSeg.component.parameterName] as string);
-        } else {
-          newSegs.push(redirSeg.component.name);
-        }
-      }
-    }
-
-    const newPath = newSegs.filter(Boolean).join('/');
+    // Migrate parameters to the redirect.
+    // The matched path and `redirectTo` are both path patterns of this route table: `/` separates the segments, and
+    // a segment that starts with `:` or `*` is a parameter whose name ends, as in the route recognizer, before the
+    // optional marker `?` or a constraint `{{...}}`. The patterns are paired by position: a parameter of the redirect
+    // gets its value only where the matched pattern has a parameter as well, otherwise its text is kept.
+    // The instruction grammar must not be used for this: `+ ( ) @` and others are syntax there, which made every
+    // constraint that contains one of them an error.
+    const origSegs = route.path.split('/').filter(Boolean);
+    const newPath = $handler.redirectTo.split('/').filter(Boolean).map((seg, i) => {
+      const name = /^[:*]([^?{]+)/.exec(seg)?.[1];
+      return name !== void 0 && i < origSegs.length && /^[:*]/.test(origSegs[i]) ? rr.route.params[name] : seg;
+    }).filter(Boolean).join('/');
 
     const redirRR = ctx.routeConfigContext.recognize(newPath);
     if (redirRR === null) throw new UnknownRouteError(getMessage(Events.instrUnknownRedirect, newPath, ctx.routeConfigContext._friendlyPath, newPath, ctx.routeConfigContext.component.name));
@@ -858,14 +803,15 @@ function createConfiguredNode(
     return createConfiguredNode(
       log,
       node,
-      ViewportInstruction.create({
+      // The redirect takes the place of the instruction that matched, so it keeps that instruction's kind.
+      ViewportInstruction._create({
         recognizedRoute: redirRR[0],
         component: newPath,
         children: vi.children,
         viewport: vi.viewport,
         open: vi.open,
         close: vi.close,
-      }) as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>,
+      }, vi._kind) as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>,
       redirRR[0],
       originalVi,
     );

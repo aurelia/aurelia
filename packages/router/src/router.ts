@@ -7,7 +7,7 @@ import { ILocationManager } from './location-manager';
 import { RouteConfig, RouteType } from './route';
 import { IRouteViewModel } from './component-agent';
 import { RouteTree, RouteNode, createAndAppendNodes } from './route-tree';
-import { IViewportInstruction, NavigationInstruction, RouteContextLike, ViewportInstructionTree, ViewportInstruction } from './instructions';
+import { InstructionKind, IViewportInstruction, NavigationInstruction, RouteContextLike, ViewportInstructionTree, ViewportInstruction } from './instructions';
 import { Batch, mergeDistinct, UnwrapPromise } from './util';
 import { type ViewportAgent } from './viewport-agent';
 import { INavigationOptions, NavigationOptions, type RouterOptions, IRouterOptions } from './options';
@@ -961,7 +961,7 @@ function updateNode(
         const vp = vpa.viewport;
         const component = vp.default;
         if (component === null) return acc;
-        acc.push(createAndAppendNodes(log, node, ViewportInstruction.create({ component, viewport: vp.name, })));
+        acc.push(createAndAppendNodes(log, node, ViewportInstruction._create({ component, viewport: vp.name, }, InstructionKind.viewportDefault)));
         return acc;
       }, [] as (void | Promise<void>)[]))
     );

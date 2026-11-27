@@ -483,8 +483,23 @@ export class Router {
     const lastTr = this.currentTr;
     const logger = this._logger;
 
-    if (trigger !== 'api' && lastTr.trigger === 'api' && lastTr.instructions.equals(instructions)) {
-      // User-triggered navigation that results in `replaceState` with the same URL. The API call already triggered the navigation; event is ignored.
+    if (
+      trigger !== 'api'
+      && lastTr.trigger === 'api'
+      && lastTr.instructions.equals(instructions)
+      && (
+        (!this.options.useUrlFragmentHash && state === null)
+        || (
+          lastTr.instructions.fragment === instructions.fragment
+          && lastTr.instructions.queryParams.toString() === instructions.queryParams.toString()
+        )
+      )
+    ) {
+      // A browser event after an API navigation to the same routes is ignored when it shows the query and fragment
+      // that the API navigation published (the host announces the router's own write, Back to a duplicate entry),
+      // or, outside hash mode, when its entry has no router state: the browser (a link to an element of the page)
+      // or the application (`history.pushState`) wrote it, and it stays with its owner. A hash-mode event never
+      // carries router state (`hashchange` has none), so every changed query or fragment in the hash is followed.
       if (__DEV__) debug(logger, Events.rtrIgnoringIdenticalNav, trigger);
       return true;
     }

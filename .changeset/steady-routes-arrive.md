@@ -1,0 +1,21 @@
+---
+"@aurelia/router": patch
+---
+
+Fix router bugs in guard redirects, links, navigation to the parent route and from inside a routed page, Back and Forward, the `state` option, and URL handling.
+
+- A `canLoad` guard that redirects to a route that cannot be resolved, or to a page that fails to load, ends the navigation: `load()` rejects and the current page stays. Before, with the default router options, the guard was called again without end.
+- An HTML `a` element with `load` and a `target` that opens another window or tab, or with `download`, is left to the browser, as `href` links with a `target` already were. An `href` link with `download` is left to the browser as well.
+- `generatePath`, `generateRelativePath` and `generateRootedPath` no longer modify the array they are given. `generatePath` and `generateRelativePath` accept readonly arrays.
+- A route parameter passed to `load` or to a `load` link reaches the component as it was passed: a value that contains `%` no longer throws `URIError`, and `a%20b` is no longer decoded to `a b`. An app that encodes values itself before passing them now receives the encoded text, as it already did after a reload in history mode. `generatePath` no longer throws for such a value either.
+- In history mode, under a `<base href>` such as `/app/`, an address whose first route segment equals the base (`/app/app/items`) opens that route when the page is opened directly or reloaded. Before, the base was removed twice and `items` was opened.
+- `/items/index.html/` and `/items//` open `items` when opened directly and through `load` alike. Before, `load` removed only one trailing `/` or `/index.html`, so `load('items/index.html/')` looked up `items/index.html`.
+- The router no longer treats a fragment-only `href` on an element that is not a link, such as `<use href="#icon">` in an SVG, as a route. Before, such icons showed nothing once the router was registered.
+- A link or `load` call inside a routed page (also `load` with a `context`, and `IContextRouter.load`) uses the `transitionPlan` passed to it, or the route's configured plan, instead of the plan of the previous navigation. Before, after a navigation with `transitionPlan: 'replace'`, such links failed with AUR3352.
+- Such a navigation leaves the parent page and the pages in sibling viewports as they are, without running their hooks.
+- A navigation from inside a routed page with a string that carries parameters, such as `item(id=2,sort=name)`, puts the parameters that the path of the route does not use into the address as query parameters (`?sort=name`), as a navigation from the root already did.
+- A link or navigation to the parent route (`../`, `..`, `./..`, also two levels up or with a query) leaves the current page through its `canUnload` and unload hooks instead of leaving it on screen, and such a link renders the parent's address.
+- In a development build, when a page names a route that belongs to a parent, AUR3401 suggests the path that reaches it, such as `../settings`, instead of asking whether the route is missing from the page's routes list.
+- In history mode, an address whose fragment contains a `?`, such as `/items/#notes?expanded`, opens its route instead of failing, and the fragment arrives as written.
+- Back and Forward between history entries of the same route that differ only in query or fragment update the current route and fire the navigation events also for a page that was opened with a string such as `items`, through `load` or a link. Before, they were ignored there; pages opened with a longer path, an object or a component class were followed already. The components stay and their loading hooks do not run. A page below the first level is asked `canUnload`, as it is when `load` opens the same route with another query.
+- The `state` option of `router.load` is stored with the history entry again. In history mode it is there after Back and Forward; in hash mode it lasts until the router follows a Back or Forward to the entry. When a navigation fails and the router returns to the previous page, the entry it writes for that page gets that page's own state. Before, it got a bare id after a failed `load`, and in history mode the state of the entry that could not be opened after a failed Back or Forward.

@@ -102,6 +102,15 @@ export class BrowserLocationManager {
     return this.getPath();
   }
 
+  /**
+   * The state of the history entry that the browser is on.
+   *
+   * @internal
+   */
+  public _getState(): unknown {
+    return this._history.state;
+  }
+
   public addBaseHref(path: string): string {
     let fullPath: string;
 

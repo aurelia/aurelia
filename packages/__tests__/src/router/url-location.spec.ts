@@ -414,6 +414,48 @@ describe('router/url-location.spec.ts', function () {
         assert.strictEqual(app.page, 'items', requestUrl);
       }
     });
+
+    it('ends the path at the fragment when the fragment contains a question mark', async function () {
+      // `/items/#notes?expanded`: the path is `/items/`; everything after `#` is the fragment.
+      const app = await open({ address: '/app/items/#notes?expanded' });
+
+      assert.strictEqual(app.page, 'items');
+      assert.strictEqual(app.browser.address, '/app/items#notes%3Fexpanded');
+    });
+
+    it('leaves a slash inside the fragment alone', async function () {
+      const app = await open({ address: '/app/items/7#notes/?expanded' });
+
+      assert.strictEqual(app.page, 'detail 7||notes/?expanded');
+      assert.strictEqual(app.browser.address, '/app/items/7#notes%2F%3Fexpanded');
+    });
+
+    it('router.load ends the path at the fragment when the fragment contains a question mark', async function () {
+      const app = await open({ address: '/app/' });
+      await app.router.load('items/7/#notes?expanded');
+
+      assert.strictEqual(app.page, 'detail 7||notes?expanded');
+      assert.strictEqual(app.browser.address, '/app/items/7#notes%3Fexpanded');
+    });
+
+    it('opens the default route for index.html followed by a fragment with a question mark', async function () {
+      const app = await open({ address: '/app/index.html#notes?x=1' });
+
+      assert.strictEqual(app.page, 'home');
+      assert.strictEqual(app.router.routeTree.fragment, 'notes?x=1');
+    });
+
+    it('ServerLocationManager ends the path at a fragment that contains a question mark', async function () {
+      const requestUrl = '/app/items/#notes?expanded';
+      const app = await open({
+        address: requestUrl,
+        registrations: [Registration.instance(ILocationManager, new ServerLocationManager(requestUrl, '/app/'))],
+      });
+
+      assert.strictEqual(app.page, 'items');
+      assert.strictEqual(app.router.routeTree.fragment, 'notes?expanded');
+      assert.strictEqual(app.router.routeTree.queryParams.toString(), '');
+    });
   });
 
   describe('applications that replaced a part of the location pipeline', function () {

@@ -506,25 +506,36 @@ export class Router {
       }
     }
 
+    // Only a guard redirect continues on the promise of another transition: the one that the guard cancelled
+    // (`failedTr`). That promise already has the handlers below, and a failure must be handled once: handling it per
+    // transition cancels the navigation twice, which issues its redirect or its restoration twice. Nothing awaits the
+    // result of the redirect itself either, so that result must not reject.
+    if (promise === failedTr?.promise) return promise.catch(() => false);
+
     return nextTr.promise!.then(ret => {
       if (__DEV__) debug(logger, Events.rtrTrSucceeded, nextTr);
       return ret;
     }).catch(err => {
-      error(logger, Events.rtrTrFailed, nextTr, err);
-      if (nextTr.erredWithUnknownRoute) {
-        this._cancelNavigation(nextTr);
+      // The transition that failed is `nextTr`, or the last guard redirect that continued on its promise. Such a
+      // redirect has to restore what `nextTr` would have restored. Its own previous instructions are those of the
+      // cancelled transition, which were never committed: restoring them runs the guard, and so the redirect, again.
+      const tr = this.currentTr.promise === promise ? this.currentTr : nextTr;
+      (tr as Writable<Transition>).prevInstructions = nextTr.prevInstructions;
+      error(logger, Events.rtrTrFailed, tr, err);
+      if (tr.erredWithUnknownRoute) {
+        this._cancelNavigation(tr);
       } else {
         this._isNavigating = false;
-        this._events.publish(new NavigationErrorEvent(nextTr.id, nextTr.instructions, err));
+        this._events.publish(new NavigationErrorEvent(tr.id, tr.instructions, err));
         if (restorePrevRT) {
-          this._cancelNavigation(nextTr);
+          this._cancelNavigation(tr);
         } else {
           const $nextTr = this._nextTr;
           // because the navigation failed it makes sense to restore the previous route-tree so that with next navigation, lifecycle hooks are correctly invoked.
           if ($nextTr !== null) {
-            ($nextTr as Writable<Transition>).previousRouteTree = nextTr.previousRouteTree;
+            ($nextTr as Writable<Transition>).previousRouteTree = tr.previousRouteTree;
           } else {
-            this._routeTree = nextTr.previousRouteTree;
+            this._routeTree = tr.previousRouteTree;
           }
         }
       }

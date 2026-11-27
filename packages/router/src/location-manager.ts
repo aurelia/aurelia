@@ -128,21 +128,28 @@ export class BrowserLocationManager {
       path = path.slice(1);
     }
 
-    return normalizePath(path);
+    return normalizePath(path, this._useUrlFragmentHash);
   }
 }
 
 /**
  * Strip trailing `/index.html` and trailing `/` from the path, if present.
  *
+ * The path ends at the first `?` or `#`, whichever comes first: in `/items/#notes?expanded` the `?` is part of the
+ * fragment. `queryFirst` keeps the earlier order (`?` before `#`) for the hash-mode strings of `removeBaseHref`,
+ * in which a `#` starts the route rather than a fragment (`/#/items?page=1#notes`). Ending the path at that `#`
+ * strips the slash in front of it; `load` then removes the leading `#`, and the route's own fragment is read as the
+ * route. In hash mode the router still reads the address bar through `load`.
+ *
  * @internal
  */
-export function normalizePath(path: string): string {
+export function normalizePath(path: string, queryFirst?: boolean): string {
   let start: string;
   let end: string;
-  let index: number;
+  let index = queryFirst ? path.indexOf('?') : -1;
+  if (index < 0) index = path.search(/[?#]/);
 
-  if ((index = path.indexOf('?')) >= 0 || (index = path.indexOf('#')) >= 0) {
+  if (index >= 0) {
     start = path.slice(0, index);
     end = path.slice(index);
   } else {

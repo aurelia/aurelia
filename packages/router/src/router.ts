@@ -6,7 +6,7 @@ import { IRouterEvents, NavigationStartEvent, NavigationEndEvent, NavigationCanc
 import { ILocationManager } from './location-manager';
 import { RouteConfig, RouteType } from './route';
 import { IRouteViewModel } from './component-agent';
-import { RouteTree, RouteNode, createAndAppendNodes } from './route-tree';
+import { RouteTree, RouteNode, createAndAppendNodes, describeUnwrittenViewports } from './route-tree';
 import { InstructionKind, IViewportInstruction, NavigationInstruction, RouteContextLike, ViewportInstructionTree, ViewportInstruction } from './instructions';
 import { Batch, mergeDistinct, UnwrapPromise } from './util';
 import { type ViewportAgent } from './viewport-agent';
@@ -502,6 +502,56 @@ export class Router {
   }
 
   /**
+   * Whether a browser event after an API navigation only repeats that navigation, so that following it would be a
+   * second navigation to what is on screen already. Such an event comes from a host that announces the router's own
+   * write to the history, from Back to a duplicate of the entry, or from an entry that the browser or the
+   * application put on top of the page.
+   *
+   * The event is compared with the address that the navigation wrote. The instructions of the navigation will not
+   * do for that: an event knows the address only, and the address can have less than what was navigated to and is
+   * on screen, such as the first of two sibling viewports. Followed as a request, such an address would remove what
+   * it does not carry.
+   *
+   * There is no written address to compare with when the navigation did not end: a guard refused it, or it is still
+   * running. Then the event is compared with the instructions that the navigation was asked for.
+   *
+   * The same comparison is made for an event that carries the router state of another history entry than the entry
+   * of the navigation (`ViewportInstructionTree._entryState`): the user went Back or Forward to it. That entry can
+   * have the same address and have shown something else, so the address says nothing about it. The two entries are
+   * duplicates only when the navigation was asked for exactly what the address says.
+   *
+   * The query and the fragment have to be the same as well. The exception is an entry without router state outside
+   * hash mode: the browser (a link to an element of the page) or the application (`history.pushState`) wrote it,
+   * and it stays with its owner. A hash-mode event never carries router state (`hashchange` has none), so every
+   * changed query or fragment in the hash is followed.
+   *
+   * @internal
+   */
+  private _repeatsLastNavigation(lastTr: Transition, instructions: ViewportInstructionTree, state: ManagedState | null): boolean {
+    const written = lastTr.finalInstructions;
+    // Until a navigation ends, its final instructions are the instructions that it was asked for.
+    const ended = written !== lastTr.instructions;
+    const isOtherEntry = state !== null && state[AuNavId] !== written._entryState?.[AuNavId];
+    const byAddress = ended && !isOtherEntry;
+    const reference = byAddress ? written : lastTr.instructions;
+    const useHash = this.options.useUrlFragmentHash;
+    // A browser percent-encodes some characters of an address that it is given, such as a space and every character
+    // outside ASCII, so an event can spell the path that the router wrote in another way. Two paths that are not
+    // the same text are compared as the browser spells them where they stand in an address: in its path, or in its
+    // fragment in hash mode.
+    const asReported = (path: string): string => {
+      const url = new URL(`http://localhost/${useHash ? '#' : ''}${path}`);
+      return useHash ? url.hash : url.pathname;
+    };
+    const isSamePath = (a: string, b: string): boolean => a === b || asReported(a) === asReported(b);
+    return (byAddress ? isSamePath(written._path!, instructions.toPath()) : reference.equals(instructions))
+      && (
+        (!useHash && state === null)
+        || (reference.fragment === instructions.fragment && reference.queryParams.toString() === instructions.queryParams.toString())
+      );
+  }
+
+  /**
    * Enqueue an instruction tree to be processed as soon as possible.
    *
    * Will wait for any existing in-flight transition to finish, otherwise starts immediately.
@@ -522,23 +572,7 @@ export class Router {
     const lastTr = this.currentTr;
     const logger = this._logger;
 
-    if (
-      trigger !== 'api'
-      && lastTr.trigger === 'api'
-      && lastTr.instructions.equals(instructions)
-      && (
-        (!this.options.useUrlFragmentHash && state === null)
-        || (
-          lastTr.instructions.fragment === instructions.fragment
-          && lastTr.instructions.queryParams.toString() === instructions.queryParams.toString()
-        )
-      )
-    ) {
-      // A browser event after an API navigation to the same routes is ignored when it shows the query and fragment
-      // that the API navigation published (the host announces the router's own write, Back to a duplicate entry),
-      // or, outside hash mode, when its entry has no router state: the browser (a link to an element of the page)
-      // or the application (`history.pushState`) wrote it, and it stays with its owner. A hash-mode event never
-      // carries router state (`hashchange` has none), so every changed query or fragment in the hash is followed.
+    if (trigger !== 'api' && lastTr.trigger === 'api' && this._repeatsLastNavigation(lastTr, instructions, state)) {
       if (__DEV__) debug(logger, Events.rtrIgnoringIdenticalNav, trigger);
       // An ignored event that carries router state shows that the browser is now on another entry of the same routes.
       // The state of that entry is remembered, for when a later navigation fails and these instructions are restored.
@@ -768,6 +802,15 @@ export class Router {
         this._instructions = tr.finalInstructions = tr.routeTree._finalizeInstructions();
         this._isNavigating = false;
 
+        const historyStrategy = tr.options._getHistoryStrategy(tr.finalInstructions);
+        if (__DEV__ && historyStrategy !== 'none') {
+          // What is on screen and not in the address is gone when the address is opened again. That is easy to
+          // overlook while the application runs, so it is said once for every navigation that writes such an address.
+          // A navigation with the history strategy 'none' writes no address, so there is none to report on.
+          const unwritten = describeUnwrittenViewports(tr.routeTree.root);
+          if (unwritten.length > 0) this._logger.warn(getMessage(Events.instrViewportsNotInAddress, `/${this._instructions.toPath()}`, unwritten));
+        }
+
         // apply history state
         const newUrl = tr.finalInstructions.toUrl(true, this.options._urlParser, true);
         // An entry that the browser visits, or that a failed navigation restores, gets its own state back. Any other
@@ -778,7 +821,7 @@ export class Router {
           : toManagedState(tr.managedState, tr.id);
         // What is written is remembered with the instructions (`_entryState`), for when a later navigation fails and
         // these instructions are restored.
-        switch (tr.options._getHistoryStrategy(tr.finalInstructions)) {
+        switch (historyStrategy) {
           case 'none':
             // do nothing
             break;

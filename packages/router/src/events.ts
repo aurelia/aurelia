@@ -175,10 +175,12 @@ export const enum Events {
   instrUnknownRedirect = 3402,
   instrInvalidUrlComponentOperation = 3403,
   instrIncompatiblePathGenerationInstr = 3404,
-  // 3405 to 3407 are kept free for the errors of route identity and the warning about sibling viewports.
+  // 3405 and 3406 are kept free for the errors of route identity.
+  instrViewportsNotInAddress = 3407,
   instrParentSegmentBeyondPath = 3408,
   instrParameterRouteTakesName = 3409,
   instrFallbackForRouteOfAncestor = 3410,
+  instrInstructionsNotInPath = 3411,
   // #endregion
   // #region navigation model
   nmNoEndpoint = 3450,
@@ -366,9 +368,13 @@ const eventMessageMap: Record<Events, string> = {
   [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route or registered component name at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
   [Events.instrIncompatiblePathGenerationInstr]: 'The given instruction is not compatible for eagerly generating path: %s',
+  // The last %s is a line for each viewport. describeUnwrittenViewports (route-tree.ts) writes them: what keeps a component in the address depends on its siblings.
+  [Events.instrViewportsNotInAddress]: 'The address \'%s\' does not carry everything that is on screen. An address is a plain path: it has one route for each level of nested viewports and no viewport names. What it leaves out is not there after a reload, in a bookmark or on Back:%s',
   [Events.instrParentSegmentBeyondPath]: 'The path \'%s\' goes above its own start with \'..\'. Inside a path, \'..\' only removes the segment in front of it. To navigate from the parent route start the path with \'../\', to navigate from the application root start it with \'/\'.',
   [Events.instrParameterRouteTakesName]: '\'%s\' is shown by the route \'%s\' of \'%s\', which takes it as a parameter. It also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
   [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matched no configured route at \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
+  // The last %s says what is left out, and why. describeUnwritten (instructions.ts) writes it: it is a different thing for several targets and for parameters.
+  [Events.instrInstructionsNotInPath]: 'The path \'%s\' leaves out %s',
   // #endregion
 
   // #region navigation model

@@ -1,8 +1,8 @@
 import {
   Constructable,
   emptyObject,
+  ILogger,
   IModule,
-  isArrayIndex,
   isObjectOrFunction,
   onResolve,
   onResolveAll,
@@ -232,12 +232,20 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
     ) as this;
   }
 
+  /**
+   * Writes this instruction as a path: the path of its route and, with `recursive`, behind a `/` the path of what
+   * is below it. An instruction has the names of viewports at most, not the viewports themselves, so of several
+   * children it writes the first that has text.
+   *
+   * This is not always the address of the navigation that an instruction was taken from. The address is written
+   * for the whole tree of that navigation (`ViewportInstructionTree.toPath` and `toUrl`), where the viewports are
+   * known, and of several children it can carry another one than the first.
+   */
   public toUrlComponent(recursive: boolean = true): string {
-    const component = this.recognizedRoute?.route.path ?? this.component.toUrlComponent();
-    const vp = this.viewport;
-    const viewport = component.length === 0 || vp === null || vp.length === 0 || vp === defaultViewportName ? '' : `@${vp}`;
-    const thisPart = `${'('.repeat(this.open)}${component}${stringifyParams(this.params)}${viewport}${')'.repeat(this.close)}`;
-    const childPart = recursive ? this.children.map(x => x.toUrlComponent()).join('+') : '';
+    // The text is a path and nothing else. The viewport, `open` and `close`, and parameters that no route pattern
+    // took stay on the instruction, for whatever compares instructions or loads them again, and are not written.
+    const thisPart = this.recognizedRoute?.route.path ?? this.component.toUrlComponent();
+    const childPart = recursive ? writeOne(this.children) : '';
     return thisPart.length > 0
       ? childPart.length > 0
         ? `${thisPart}/${childPart}`
@@ -256,49 +264,61 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
 }
 
 /**
- * Note on the parenthesized parameters:
- * We will land on this branch if and only if the component cannot be eagerly recognized (in the RouteContext#generateViewportInstruction) AND the parameters are also provided.
- * When the routes are eagerly recognized, then there is no parameters left at this point and everything is already packed in the generated path as well as in the recognized route.
- * Thus, in normal scenarios the users will never land here.
- *
- * Whenever, they are using a hand composed (string) path, then in that case there is no question of having parameters at this point, rather the given path is recognized in the createAndAppendNodes.
- * It might be a rare edge case where users provide half the parameters in the string path and half as form of parameters; example: `load="route: r1/id1; params.bind: {id2}"`.
- * We might not want to officially support such cases.
- *
- * However, as the route recognition is inherently lazy (think about child routes, whose routing configuration are not resolved till a child routing context is created, or
- * the usage of instance level getRouteConfig), the component cannot be recognized fully eagerly. Thus, it is difficult at this point to correctly handle parameters as defined by the path templates defined for the component.
- * This artifact is kept here for the purpose of fallback.
- *
- * We can think about a stricter mode where we throw error if any params remains unconsumed at this point.
- * Or simply ignore the params while creating the URL. However, that does not feel right at all.
+ * Writes the path for the instructions of one routing context. A path has room for one route there. Instructions
+ * have not been placed in viewports, so nothing can choose among them: the first that has text is written.
+ * Where a navigation has placed them, the route tree chooses, and writes the path itself
+ * (`ViewportInstructionTree._path`).
  */
-function stringifyParams(params: Readonly<Params> | null): string {
-  if (params === null) return '';
-  const keys = Object.keys(params);
-  const numKeys = keys.length;
-  if (numKeys === 0) return '';
-  const values = Array<string>(numKeys);
-  const indexKeys: number[] = [];
-  const namedKeys: string[] = [];
-  for (const key of keys) {
-    if (isArrayIndex(key)) {
-      indexKeys.push(Number(key));
-    } else {
-      namedKeys.push(key);
-    }
+function writeOne(instructions: readonly ViewportInstruction[]): string {
+  for (const instruction of instructions) {
+    const text = instruction.toUrlComponent();
+    if (text.length > 0) return text;
   }
+  return '';
+}
 
-  for (let i = 0; i < numKeys; ++i) {
-    const indexKeyIdx = indexKeys.indexOf(i);
-    if (indexKeyIdx > -1) {
-      values[i] = params[i] as string;
-      indexKeys.splice(indexKeyIdx, 1);
-    } else {
-      const namedKey = namedKeys.shift()!;
-      values[i] = `${namedKey}=${params[namedKey]}`;
+/**
+ * Development only (AUR3411): what the path that `writeOne` writes for these instructions leaves out of them, with
+ * the reason, or `null` when it leaves out nothing.
+ *
+ * This is about instructions that someone asked a path for: a link for its href, an application for a generated
+ * path. What the address of a navigation leaves out is on screen, and the router reports that once for the
+ * navigation (AUR3407).
+ */
+function describeUnwritten(instructions: readonly ViewportInstruction[]): string | null {
+  for (let i = 0, ii = instructions.length; i < ii; ++i) {
+    const instruction = instructions[i];
+    // `writeOne` asked the instructions up to here for their text as well, so none of them throws.
+    if (instruction.toUrlComponent().length === 0) continue;
+
+    // An instruction without text, such as the route with the empty path, asks for nothing that a path could say.
+    const others = instructions.slice(i + 1).map(nameOf).filter(name => name.length > 0);
+    if (others.length > 0) {
+      return `${others.map(name => `'${name}'`).join(', ')}: a path has one route for each level of nested viewports, so of several instructions for one level it takes the first that has text. A link still loads all of them on a click; its href, like a path from generatePath, opens the first only. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into addresses.`;
     }
+    // An instruction that was resolved to a route has its parameters in the path and in the query already.
+    const params = instruction.recognizedRoute === null && instruction.params !== null ? Object.entries(instruction.params) : [];
+    if (params.length > 0) {
+      // Each value is written as it stands: JSON would drop a parameter that has no value, and a required parameter
+      // without a value is one of the reasons why no route took them.
+      return `the parameters ${params.map(([key, value]) => `${key}=${String(value)}`).join(', ')} of '${instruction.toUrlComponent(false)}': a parameter is written where the path of a route has it, and what the path does not have goes to the query. Here no route takes them, because the instruction was not resolved to one: its component has to be the id or the component of a route that is configured where the path is generated, and every required parameter needs a value.`;
+    }
+    return describeUnwritten(instruction.children);
   }
-  return `(${values.join(',')})`;
+  return null;
+}
+
+/**
+ * Development only: the name by which a message calls an instruction that a path leaves out. That is the text which
+ * a path would have for it. A component that cannot be written as text, such as an instance, is a target all the
+ * same and gets the name that the router prints for it.
+ */
+function nameOf(instruction: ViewportInstruction): string {
+  try {
+    return instruction.toUrlComponent();
+  } catch {
+    return String(instruction.component);
+  }
 }
 
 export class ViewportInstructionTree {
@@ -312,6 +332,17 @@ export class ViewportInstructionTree {
    * @internal
    */
   public _entryState?: ManagedState;
+
+  /**
+   * The path of the address, for the instructions that a navigation ended with. It is written once, when their
+   * route tree is finalized (`RouteTree._finalizeInstructions`): which of several siblings a plain path carries
+   * depends on the viewports that show them, and those are known there and then only.
+   * The path stays with this tree, and the instructions hold nothing of what was decided for it. So an instruction
+   * that an application passes on to another navigation, a link or a path generation is written there as authored.
+   *
+   * @internal
+   */
+  public _path?: string;
 
   public constructor(
     public readonly options: NavigationOptions,
@@ -508,7 +539,19 @@ export class ViewportInstructionTree {
   }
 
   public toPath(): string {
-    return this.children.map(x => x.toUrlComponent()).join('+');
+    if (this._path !== void 0) return this._path;
+    const path = writeOne(this.children);
+    if (__DEV__) {
+      // The instructions of a link or of a path generation can ask for more than a path can say, and the path is all
+      // that their caller gets. Instructions without a route context were not created by a router, so there is no
+      // logger to reach.
+      const ctx = this.options.context;
+      if (ctx instanceof RouteContext) {
+        const unwritten = describeUnwritten(this.children);
+        if (unwritten !== null) ctx.container.get(ILogger).scopeTo('ViewportInstructionTree').warn(getMessage(Events.instrInstructionsNotInPath, path, unwritten));
+      }
+    }
+    return path;
   }
 
   // Should not be adjust for DEV as it is also used of logging in production build.

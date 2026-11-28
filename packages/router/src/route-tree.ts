@@ -71,6 +71,13 @@ export interface IRouteNodeInitializationOptions {
 export class RouteNode {
   /** @internal */ public _tree!: RouteTree;
   /** @internal */ public _version: number = 1;
+  /**
+   * Whether the address carries the route of this node. It is decided among the children of the parent node, when
+   * the instructions of the tree are finalized.
+   *
+   * @internal
+   */
+  public _written: Written = Written.no;
 
   public get root(): RouteNode {
     return this._tree.root;
@@ -227,6 +234,11 @@ export class RouteNode {
     return titleParts.length === 0 ? null : titleParts.join(separator);
   }
 
+  /**
+   * The path of the routes from the root down to this node, each written as an address writes a route: its path,
+   * without a viewport name. For a route that the address leaves out, such as the second of two sibling viewports,
+   * this is the path that opens the route by itself, and no part of the address.
+   */
   public computeAbsolutePath(): string {
     if (this.context.routeConfigContext.isRoot) {
       return '';
@@ -251,7 +263,7 @@ export class RouteNode {
   /** @internal */
   public _finalizeInstruction(): ViewportInstruction {
     this._isInstructionsFinalized = true;
-    const children = this.children.map(x => x._finalizeInstruction());
+    const children = finalizeChildren(this);
     const instruction = this.instruction!._clone();
     instruction.children.splice(0, instruction.children.length, ...children);
     return (this as Writable<this>).instruction = instruction;
@@ -371,13 +383,16 @@ export class RouteTree {
 
   /** @internal */
   public _finalizeInstructions(): ViewportInstructionTree {
-    return new ViewportInstructionTree(
+    const instructions = new ViewportInstructionTree(
       this.options,
       true,
-      this.root.children.map(x => x._finalizeInstruction()),
+      finalizeChildren(this.root),
       this.queryParams,
       this.fragment,
     );
+    // The path is written here, where the viewports are known, and the instructions keep it.
+    instructions._path = writeNode(this.root);
+    return instructions;
   }
 
   /** @internal */
@@ -388,6 +403,191 @@ export class RouteTree {
   public toString(): string {
     return this.root.toString();
   }
+}
+
+_START_CONST_ENUM();
+/**
+ * Whether the address carries the route of a `RouteNode`.
+ *
+ * An address is a plain path: it has room for one route in each routing context and names no viewport. Which child
+ * of a route node it carries is decided where the viewports are known, when the instructions of the route tree are
+ * finalized (`finalizeChildren`). The decision is made among the children of one route node: what is below a child
+ * that is not written is not in the address either, whatever is recorded for it.
+ *
+ * The outcome is kept in the route tree, and not on the instructions that the tree hands out: an application can
+ * pass each of those on to another navigation, a link or a path generation, where what was decided here means
+ * nothing. The instructions get the path that follows from the decisions (`ViewportInstructionTree._path`).
+ */
+const enum Written {
+  /** Not written, and nothing is missing: opening the address shows the route again without any text for it. */
+  no,
+  /** The one child of its routing context that the address carries. */
+  yes,
+  /**
+   * Not written either, and opening the address does not bring this one back: it is state that a plain path has no
+   * place for, so it is lost when the page is opened from its address. A development build reports it
+   * (`describeUnwrittenViewports`).
+   */
+  lost,
+}
+_END_CONST_ENUM();
+
+/**
+ * Finalizes the instructions of the children of `node` and decides which of the children the address carries.
+ *
+ * An address is a plain path: one route for each routing context, and no viewport name. A child can be written only
+ * when its path leads back to it, that is when opening the address puts its route into the viewport that shows it
+ * now. An address is opened with all viewports free, so that is the first viewport, in the order in which they
+ * registered, that accepts the viewport of the route configuration and the component. Where the component is now
+ * can have other reasons: the instruction named a viewport, or a sibling had taken the first one.
+ *
+ * Of the children that their path leads back to, one is written. A child that opening the address shows again
+ * without any text (`isRecreated`) stands back. It is written when nothing else is, which keeps an address such as
+ * `/home` for `default="home"`. Among equals the first viewport wins.
+ *
+ * Every other child that opening the address does not show again is state that a plain path cannot carry. That is
+ * a child with text which is not the one written, and also a child without text, such as the route with the empty
+ * path, where nothing shows it again: no address can name it. It is marked as such, and a development build reports
+ * it (AUR3407).
+ */
+function finalizeChildren(node: RouteNode): ViewportInstruction[] {
+  const children = node.children;
+  // The levels below are decided first: the text of a child has what the address carries below that child.
+  const instructions = children.map(x => x._finalizeInstruction());
+  if (instructions.length === 0) return instructions;
+
+  const agents = node.context.getAvailableViewportAgents();
+  let written: RouteNode | null = null;
+  let writtenDefault: RouteNode | null = null;
+  let shownByEmptyAddress: RouteNode | null = null;
+  for (const agent of agents) {
+    const child = children.find(x => x.context.vpa === agent);
+    if (child === void 0) continue;
+
+    // The route node was requested with the viewport of the instruction, if it named one. An address does not, so
+    // ask with what the route configures.
+    const req = new ViewportRequest(configOf(child).viewport, child.component.name);
+    const leadsBack = agents.find(x => x._handles(req)) === agent;
+    const recreated = isRecreated(child, false);
+    if (writeNode(child).length === 0) {
+      // A child without text cannot be written: an address has nothing to say about a route with the empty path.
+      // Unless the `default` of its viewport shows it again, it is state as well, with one exception below.
+      if (!recreated) {
+        child._written = Written.lost;
+        if (leadsBack) shownByEmptyAddress ??= child;
+      }
+      continue;
+    }
+    if (recreated) {
+      if (leadsBack) writtenDefault ??= child;
+      continue;
+    }
+    // Unless it is the child that is written, the address does not carry it.
+    child._written = Written.lost;
+    if (leadsBack) written ??= child;
+  }
+  written ??= writtenDefault;
+  if (written !== null) {
+    written._written = Written.yes;
+  } else if (shownByEmptyAddress !== null && node.context.isRoot) {
+    // An address without any text asks the root for the route with the empty path. That route takes the viewport
+    // that it leads to, whatever the `default` of that viewport names, so nothing is missing. Below the root
+    // nothing asks for such a route: a viewport there is filled from its `default`.
+    shownByEmptyAddress._written = Written.no;
+  }
+  return instructions;
+}
+
+/**
+ * The text that the address has for `node`, once the children of `node` are decided: the path of its own route and,
+ * behind a `/`, the text of the child that the address carries. The root has no route, so its text is that of its
+ * child.
+ */
+function writeNode(node: RouteNode): string {
+  const thisPart = node.instruction?.toUrlComponent(false) ?? '';
+  const written = node.children.find(x => x._written === Written.yes);
+  const childPart = written === void 0 ? '' : writeNode(written);
+  return thisPart.length > 0
+    ? childPart.length > 0
+      ? `${thisPart}/${childPart}`
+      : thisPart
+    : childPart;
+}
+
+/**
+ * Whether opening an address that has no text for `node` shows the route of `node` again, with everything below it
+ * that has text.
+ *
+ * That is so for a route that the `default` of its viewport created. It is also so for a route that was navigated
+ * to, when that `default` names it anyway: by the same path, by the id of the route or by the class of its
+ * component. An id and a class come without parameter values, so they only name a route that has none.
+ * In both cases nothing below the route may need the address either: every child that has text has to come back in
+ * the same way. A route that a `default` created is state like any other once something below it was navigated to.
+ * A child without text does not count for this. The text of `node` could not carry it, so `node` is no more state
+ * with it than without it; where such a child does not come back, it is state of its own (`finalizeChildren`).
+ *
+ * `isRest` is set while the children of a route that came from a `default` are asked. A child of the
+ * `configuration` kind is then what that route left of the `default`, such as `tools` of `default="side/tools"`,
+ * and comes back with it.
+ */
+function isRecreated(node: RouteNode, isRest: boolean): boolean {
+  const instruction = node.instruction!;
+  const kind = instruction._kind;
+  const fromDefault = kind === InstructionKind.viewportDefault || (isRest && kind === InstructionKind.configuration);
+  // The `default` of a viewport is declared as a string. A binding can give it a component class as well.
+  const named: unknown = node.context.vpa.viewport.default;
+  return (
+    fromDefault
+    || named === instruction.toUrlComponent(false)
+    || ((named === configOf(node).id || named === node.component.Type) && Object.values(node.params).every(x => x === void 0))
+  ) && node.children.every(x => writeNode(x).length === 0 || isRecreated(x, fromDefault));
+}
+
+/**
+ * The configuration of the route that `node` shows. A fallback has no recognized route; its context has its
+ * configuration.
+ */
+function configOf(node: RouteNode): RouteConfig {
+  return (node.instruction!.recognizedRoute?.route.endpoint.route.handler ?? node.context.routeConfigContext.config) as RouteConfig;
+}
+
+/**
+ * Development only (AUR3407): a line for each viewport below `node` whose component the address does not carry,
+ * with what would keep that component. What such a component shows in viewports of its own gets no line: it is gone
+ * with the component, and nothing that could be said about those viewports alone would keep it.
+ *
+ * @internal
+ */
+export function describeUnwrittenViewports(node: RouteNode): string {
+  const ctx = node.context;
+  const children = node.children;
+  const agents = ctx.getAvailableViewportAgents();
+  // The address has room for one route of this context. While it carries none that needs the address, a route gets
+  // in by configuring its viewport, provided that the name is enough to find the viewport again.
+  let hasRoom = !children.some(x => x._written === Written.yes && !isRecreated(x, false));
+  let lines = '';
+  for (const agent of agents) {
+    const child = children.find(x => x.context.vpa === agent);
+    if (child === void 0 || child._written !== Written.lost) continue;
+
+    const name = agent.viewport.name;
+    const component = child.component.name;
+    let remedy: string;
+    if (writeNode(child).length === 0) {
+      // No configuration of a viewport gives text to a route that has none.
+      remedy = 'its route is shown by an empty path, so no address can name it, and opening the address fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.';
+    } else if (hasRoom && agents.find(x => x._handles(new ViewportRequest(name, component))) === agent) {
+      hasRoom = false;
+      remedy = `configure viewport: '${name}' on the route of that component. Its path then leads into this viewport, so the address can carry it.`;
+    } else {
+      remedy = 'a plain path cannot carry it. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into the address.';
+    }
+    lines += `\n- viewport '${name}' of '${ctx.routeConfigContext._friendlyPath}', showing '${component}': ${remedy}`;
+  }
+  for (const child of children) {
+    if (child._written !== Written.lost) lines += describeUnwrittenViewports(child);
+  }
+  return lines;
 }
 
 export function createAndAppendNodes(
@@ -413,8 +613,8 @@ export function createAndAppendNodes(
           log.trace(`createAndAppendNodes invoking createNode`);
           const ctx = node.context;
           // The route node completes a copy (path, viewport, recognized route, children); the instruction that was passed
-          // in stays as authored. Router#_enqueue compares a location event with the instructions of the last transition
-          // to tell whether it only announces the published address, and a link passes its instructions on every click.
+          // in stays as authored. A link passes its instructions on every click, and the events of a navigation hand
+          // them to the application as what was asked for.
           const originalInstruction = vi as ViewportInstruction<ITypedNavigationInstruction_string>;
           vi = originalInstruction._clone();
           let rr = vi.recognizedRoute;
@@ -616,6 +816,9 @@ function createNodeFromComponentInstruction(
       ),
       result => {
         const { vi: newVi, query } = result!;
+        // As for a string: this instruction replaces `vi` in the route node, so it has to carry the kind on. The
+        // `default` of a viewport can be bound to a component class.
+        (newVi as Writable<ViewportInstruction>)._kind = vi._kind;
         node._tree._mergeQuery(query);
         return appendNode(log, node, createConfiguredNode(
           log,

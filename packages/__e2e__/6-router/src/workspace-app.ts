@@ -27,7 +27,14 @@ class Item {
     <nav>
       <a id="overview" load="workspace">Overview</a>
       <a id="load-b" load="items/b">Item b</a>
+      <a id="load-b-blank" load="items/b" target="_blank">Item b in a new tab</a>
+      <a id="load-b-self" load="items/b" target="_self">Item b in this tab</a>
+      <a id="href-b" href="items/b">Item b</a>
+      <a id="href-b-blank" href="items/b" target="_blank">Item b in a new tab</a>
+      <a id="href-b-self" href="items/b" target="_self">Item b in this tab</a>
     </nav>
+    <input id="item-id" value.bind="itemId">
+    <button id="open-item" click.trigger="openItem()">Open item</button>
     <button id="filter-next" click.trigger="filter('next')">Next filter</button>
     <button id="panel-notes" click.trigger="openPanel('notes')">Notes</button>
     <button id="panel-files" click.trigger="openPanel('files')">Files</button>
@@ -41,7 +48,7 @@ class Workspace {
   static routes = [
     { path: '', component: Home },
     { path: 'items', component: Items },
-    { path: 'items/:id', component: Item },
+    { id: 'item', path: 'items/:id', component: Item },
     // Named like the deployment prefix on purpose: its address is `/workspace/workspace`.
     { path: 'workspace', component: Overview },
   ];
@@ -50,6 +57,7 @@ class Workspace {
   // A change of the query alone keeps the routed component and does not rerun its hooks,
   // so the filter is read from the current route.
   readonly current = resolve(ICurrentRoute);
+  itemId = '';
   panel = 'summary';
   navigations = 0;
 
@@ -61,6 +69,11 @@ class Workspace {
       // whenever an entry is visited, show the panel that was stored with it.
       this.panel = (event.managedState?.panel ?? 'summary') as string;
     });
+  }
+
+  openItem() {
+    // The id is typed in by the user. It is passed as data, so that writing it into the address is the router's job.
+    return this.router.load({ component: 'item', params: { id: this.itemId } });
   }
 
   filter(filter: string) {

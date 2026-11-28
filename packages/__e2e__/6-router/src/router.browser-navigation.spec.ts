@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { addCoverage } from '../../playwright-coverage';
 
 /**
- * In these tests the browser navigates, not the router API: Back and Forward, and an address
- * that is opened directly or reloaded.
+ * In these tests the browser navigates, not the router API: Back and Forward, an address
+ * that is opened directly or reloaded, and a link that the browser opens in another tab.
  * The router has to show what the visited history entry and its address stand for.
  *
  * The application is workspace-app.ts. The dev server answers for it below two deployment
@@ -155,6 +155,43 @@ test.describe('router.browser-navigation', () => {
           await expect(page).toHaveURL(`${baseURL}${app}items`);
         });
       }
+
+      // Hash addresses run only "draft-100". In hash mode the router decodes the whole fragment before it decodes
+      // the route parameter, so on Back a "%" in a parameter is decoded twice and throws URIError (#2498).
+      for (const id of hash ? ['draft-100'] : ['draft-100', '100%']) {
+        test(`the route parameter "${id}" survives navigation, reload and Back`, async ({ page, baseURL }) => {
+          await page.goto(app);
+          await expect(page.locator('#page')).toHaveText('home');
+          const home = page.url();
+
+          await page.locator('#item-id').fill(id);
+          await page.locator('#open-item').click();
+          await expect(page.locator('#page')).toHaveText(`items/${id}`);
+          await expect(page).not.toHaveURL(home);
+          // The address carries the value encoded once: "100%" is written as "100%25".
+          await expect(page).toHaveURL(`${baseURL}${app}items/${encodeURIComponent(id)}`);
+
+          // The address that the router published has to open the same page again.
+          const address = page.url();
+          await page.reload();
+          await expect(page.locator('#page')).toHaveText(`items/${id}`);
+          await expect(page).toHaveURL(address);
+
+          // So has the history entry that it left behind.
+          await page.locator('#overview').click();
+          await expect(page.locator('#page')).toHaveText('workspace');
+          await page.goBack();
+          await expect(page.locator('#page')).toHaveText(`items/${id}`);
+          await expect(page).toHaveURL(address);
+        });
+      }
+
+      test('a Ctrl/Cmd click on a link opens its destination in a new tab', async ({ page, baseURL }) => {
+        await page.goto(`${app}items/a`);
+        await expect(page.locator('#page')).toHaveText('items/a');
+
+        await expectItemBInNewTab(page, `${baseURL}${app}items/b`, () => page.locator('#load-b').click({ modifiers: ['ControlOrMeta'] }));
+      });
     });
   }
 
@@ -198,4 +235,64 @@ test.describe('router.browser-navigation', () => {
       await expect(page).toHaveURL(`${baseURL}/workspace/workspace`);
     });
   });
+
+  test.describe('links that the browser opens in another tab', () => {
+
+    for (const attribute of ['load', 'href']) {
+      test(`a ${attribute} link with target="_blank" opens its destination in a new tab`, async ({ page, baseURL }) => {
+        await page.goto('/workspace/items/a');
+        await expect(page.locator('#page')).toHaveText('items/a');
+
+        await expectItemBInNewTab(page, `${baseURL}/workspace/items/b`, () => page.locator(`#${attribute}-b-blank`).click());
+      });
+
+      test(`a ${attribute} link with target="_self" stays in its tab below <base target="_blank">`, async ({ page, baseURL }) => {
+        await serveWithBaseTarget(page);
+        await page.goto('/workspace/items/a');
+        await expect(page.locator('#page')).toHaveText('items/a');
+        await expect(page.locator('base')).toHaveAttribute('target', '_blank');
+
+        await page.locator(`#${attribute}-b-self`).click();
+        await expect(page.locator('#page')).toHaveText('items/b');
+        await expect(page).toHaveURL(`${baseURL}/workspace/items/b`);
+        expect(page.context().pages()).toHaveLength(1);
+        // The router navigated in place. Left to the browser, such a link also stays in its tab,
+        // but it loads the document again, and the page starts counting at 1.
+        await expect(page.locator('#navigations')).toHaveText('2');
+      });
+    }
+  });
 });
+
+/**
+ * Runs `open` on a page that shows item a, and expects that the browser then shows item b
+ * in a second tab while the first tab stays as it was.
+ *
+ * The number of tabs is polled instead of awaiting the context's `page` event, so that a
+ * click which the router handled in place fails with the tab count and not with a test timeout.
+ */
+async function expectItemBInNewTab(page: Page, address: string, open: () => Promise<void>) {
+  const tabs = () => page.context().pages();
+  const current = page.url();
+
+  await open();
+  await expect.poll(() => tabs().length).toBe(2);
+  const tab = tabs()[1];
+  await expect(tab.locator('#page')).toHaveText('items/b');
+  await expect(tab).toHaveURL(address);
+
+  await expect(page.locator('#page')).toHaveText('items/a');
+  await expect(page).toHaveURL(current);
+}
+
+/**
+ * Serves the application's document with `<base target="_blank">`, like a host page whose
+ * links open in new tabs unless they say otherwise. Only documents that this page requests
+ * are changed; a tab that it opens receives the ordinary document.
+ */
+async function serveWithBaseTarget(page: Page) {
+  await page.route(url => url.pathname.startsWith('/workspace/'), async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('<base ', '<base target="_blank" ') });
+  });
+}

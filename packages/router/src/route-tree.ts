@@ -1,4 +1,5 @@
 import {
+  emptyArray,
   emptyObject,
   type ILogger,
   isArray,
@@ -41,10 +42,12 @@ import {
   UnknownRouteError,
 } from './router';
 import {
+  type ILegacyUrlSyntax,
   type NavigationOptions,
 } from './options';
 import { mergeURLSearchParams } from './util';
 import {
+  type ViewportAgent,
   ViewportRequest,
 } from './viewport-agent';
 import { resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig } from './route';
@@ -244,7 +247,7 @@ export class RouteNode {
       return '';
     }
     const parentPath = this.context.parent!.node.computeAbsolutePath();
-    const thisPath = this.instruction!.toUrlComponent(false);
+    const thisPath = ownText(this);
     return parentPath.length > 0
       ? thisPath.length > 0
         ? `${parentPath}/${thisPath}`
@@ -356,6 +359,17 @@ export class RouteNode {
 }
 
 export class RouteTree {
+  /**
+   * Whether the router gave up the navigation that this tree was built for: what the legacy syntax read from an
+   * address did not resolve, and the address is read as a plain path instead (`Router._readPlainly`). A part of the
+   * tree can still be on its way then, such as a route whose component is being imported. It is dropped when it
+   * arrives (`appendNode`), and a failure of the navigation is no longer reported (`Transition._handleError`), so
+   * that neither gets in the way of the plain reading.
+   *
+   * @internal
+   */
+  public _isAbandoned: boolean = false;
+
   public constructor(
     public readonly options: NavigationOptions,
     public readonly queryParams: Readonly<URLSearchParams>,
@@ -391,7 +405,8 @@ export class RouteTree {
       this.fragment,
     );
     // The path is written here, where the viewports are known, and the instructions keep it.
-    instructions._path = writeNode(this.root);
+    const syntax = syntaxOf(this.root);
+    instructions._path = syntax === null ? writeNode(this.root) : syntax._write(carried(this.root), emptyArray, true);
     return instructions;
   }
 
@@ -414,6 +429,9 @@ _START_CONST_ENUM();
  * finalized (`finalizeChildren`). The decision is made among the children of one route node: what is below a child
  * that is not written is not in the address either, whatever is recorded for it.
  *
+ * Where the application registered `LegacyUrlSyntax`, the address is an expression of that syntax instead. It has
+ * room for the children of all viewports of a routing context, and can name the viewport of a child.
+ *
  * The outcome is kept in the route tree, and not on the instructions that the tree hands out: an application can
  * pass each of those on to another navigation, a link or a path generation, where what was decided here means
  * nothing. The instructions get the path that follows from the decisions (`ViewportInstructionTree._path`).
@@ -421,10 +439,12 @@ _START_CONST_ENUM();
 const enum Written {
   /** Not written, and nothing is missing: opening the address shows the route again without any text for it. */
   no,
-  /** The one child of its routing context that the address carries. */
+  /** Written. In a plain path that is one child of its routing context. */
   yes,
+  /** Written with the name of its viewport behind it, which only the legacy syntax can do. */
+  named,
   /**
-   * Not written either, and opening the address does not bring this one back: it is state that a plain path has no
+   * Not written either, and opening the address does not bring this one back: it is state that the address has no
    * place for, so it is lost when the page is opened from its address. A development build reports it
    * (`describeUnwrittenViewports`).
    */
@@ -449,6 +469,18 @@ _END_CONST_ENUM();
  * a child with text which is not the one written, and also a child without text, such as the route with the empty
  * path, where nothing shows it again: no address can name it. It is marked as such, and a development build reports
  * it (AUR3407).
+ *
+ * Where the address is written in the legacy syntax (`usesLegacySyntax`), it carries more: every child that has
+ * text and that opening the address does not show again anyway, in the order in which the viewports registered.
+ * Opening such an address hands the viewports out in that order: the first route goes to the first viewport that
+ * accepts it, the next one to the first that is still free. So a child is written without the name of its viewport
+ * where its place among the written children leads back to it, and with the name where only the name does. A child
+ * that neither of them leads back to stays out of the address: it is state that this syntax cannot carry either.
+ *
+ * A route whose component is loaded on demand (`RouteConfig._isLoadedOnDemand`) takes its viewport only when the
+ * component has arrived, and nothing says that the routes behind it in the address are placed after that. So its
+ * viewport does not count as filled for them: their place, or else their name, has to lead to their own viewport
+ * with that one still free.
  */
 function finalizeChildren(node: RouteNode): ViewportInstruction[] {
   const children = node.children;
@@ -457,6 +489,9 @@ function finalizeChildren(node: RouteNode): ViewportInstruction[] {
   if (instructions.length === 0) return instructions;
 
   const agents = node.context.getAvailableViewportAgents();
+  const legacy = usesLegacySyntax(node);
+  // The viewports that are certain to be filled by the time that opening the address places the next child.
+  const taken: ViewportAgent[] = [];
   let written: RouteNode | null = null;
   let writtenDefault: RouteNode | null = null;
   let shownByEmptyAddress: RouteNode | null = null;
@@ -464,10 +499,14 @@ function finalizeChildren(node: RouteNode): ViewportInstruction[] {
     const child = children.find(x => x.context.vpa === agent);
     if (child === void 0) continue;
 
+    // Whether a request for `viewport` ends in the viewport of the child when the address is opened.
+    const leadsTo = (viewport: string): boolean => {
+      const req = new ViewportRequest(viewport, child.component.name);
+      return agents.find(x => !taken.includes(x) && x._handles(req)) === agent;
+    };
     // The route node was requested with the viewport of the instruction, if it named one. An address does not, so
     // ask with what the route configures.
-    const req = new ViewportRequest(configOf(child).viewport, child.component.name);
-    const leadsBack = agents.find(x => x._handles(req)) === agent;
+    const leadsBack = leadsTo(configOf(child).viewport);
     const recreated = isRecreated(child, false);
     if (writeNode(child).length === 0) {
       // A child without text cannot be written: an address has nothing to say about a route with the empty path.
@@ -482,18 +521,124 @@ function finalizeChildren(node: RouteNode): ViewportInstruction[] {
       if (leadsBack) writtenDefault ??= child;
       continue;
     }
-    // Unless it is the child that is written, the address does not carry it.
+    // Unless it is written, the address does not carry it.
     child._written = Written.lost;
-    if (leadsBack) written ??= child;
+    if (!legacy) {
+      // A plain path has the first child that its path leads back to.
+      if (leadsBack && written === null) {
+        written = child;
+        child._written = Written.yes;
+      }
+      continue;
+    }
+    // The name of a viewport stands behind the path of the route that is in it, so a route with the empty path has
+    // no text for it, and only its place can lead back to it. And `default` is no name to write: it stands for any
+    // viewport, as no name does.
+    const name = agent.viewport.name;
+    if (leadsBack || (hasOwnText(child) && name !== defaultViewportName && leadsTo(name))) {
+      written ??= child;
+      child._written = leadsBack ? Written.yes : Written.named;
+      // A component that is loaded on demand can arrive after the routes behind this one were placed.
+      if (!configOf(child)._isLoadedOnDemand) taken.push(agent);
+    }
   }
-  written ??= writtenDefault;
-  if (written !== null) {
-    written._written = Written.yes;
-  } else if (shownByEmptyAddress !== null && node.context.isRoot) {
-    // An address without any text asks the root for the route with the empty path. That route takes the viewport
-    // that it leads to, whatever the `default` of that viewport names, so nothing is missing. Below the root
-    // nothing asks for such a route: a viewport there is filled from its `default`.
-    shownByEmptyAddress._written = Written.no;
+  if (written === null) {
+    if (writtenDefault !== null) {
+      writtenDefault._written = Written.yes;
+    } else if (shownByEmptyAddress !== null && node.context.isRoot) {
+      // An address without any text asks the root for the route with the empty path. That route takes the viewport
+      // that it leads to, whatever the `default` of that viewport names, so nothing is missing. Below the root
+      // nothing asks for such a route: a viewport there is filled from its `default`.
+      shownByEmptyAddress._written = Written.no;
+    }
+  }
+  return instructions;
+}
+
+/**
+ * Whether the address has the children of `node` in the legacy syntax: with room for the children of all viewports
+ * of `node`, and with the names of viewports. That is so where the application registered `LegacyUrlSyntax`, with
+ * two exceptions. In both the address has what a plain path has: one route for each level, and no viewport name. The
+ * syntax still writes that path. It is also what reads the address first, so a parameter value has to be spelled as
+ * the syntax reads it back.
+ *
+ * The first is a page in which a fallback answered (`findFallback`), and it holds for the whole address. The syntax
+ * asks no fallback when it reads an address: an address with a part that names no route is read as a plain path, from
+ * its first character on, and what the syntax wrote next to that part would be gone.
+ *
+ * The second is at a route with the empty path and below it. The syntax has no text for such a route, and finds it
+ * through the path of a route below it. Two routes below it would be read as two of it, each with one of them, and
+ * the name of a viewport behind a route below it as the name of its own viewport. What is grouped further down is not
+ * read where it was written either.
+ */
+function usesLegacySyntax(node: RouteNode): boolean {
+  if (syntaxOf(node) === null || findFallback(node.root) !== null) return false;
+  // The root has no route, and so no instruction.
+  for (; node.instruction !== null; node = node.context.parent!.node) {
+    if (!hasOwnText(node)) return false;
+  }
+  return true;
+}
+
+/**
+ * The legacy syntax for addresses, where the application registered `LegacyUrlSyntax`.
+ */
+function syntaxOf(node: RouteNode): ILegacyUrlSyntax | null {
+  // A routing context hands out the options of the router with the type of what an application passes in, where
+  // every member is optional.
+  return node.context.options._legacyUrlSyntax ?? null;
+}
+
+/**
+ * The first route node, at `node` or below it, for which a fallback answered: what was asked for there named no
+ * route. The instruction of such a node has the text that was asked for, and no route that it was resolved to.
+ */
+function findFallback(node: RouteNode): RouteNode | null {
+  if (node.instruction?.recognizedRoute === null) return node;
+  for (const child of node.children) {
+    const found = findFallback(child);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/** Whether the route of `node` has text in an address, unlike the route with the empty path. */
+function hasOwnText(node: RouteNode): boolean {
+  return node.instruction!.toUrlComponent(false).length > 0;
+}
+
+/**
+ * The text that an address has for the route of `node` alone: its path, without the name of a viewport and without
+ * what is below it. The legacy syntax spells some characters of a parameter value in its own way, so it writes the
+ * text where the application registered it.
+ */
+function ownText(node: RouteNode): string {
+  const instruction = node.instruction!;
+  const syntax = syntaxOf(node);
+  if (syntax === null) return instruction.toUrlComponent(false);
+
+  const alone = instruction._clone();
+  (alone as Writable<ViewportInstruction>).viewport = null;
+  (alone as Writable<ViewportInstruction>).children = [];
+  return syntax._write([alone], emptyArray, true);
+}
+
+/**
+ * The instructions for what the address carries below `node`, for the legacy syntax to write: for each child that
+ * is written a copy of its instruction, which names its viewport only where the address has to, and has below it
+ * what the address carries below that child. They come in the order in which the viewports registered, which is the
+ * order in which opening the address hands the viewports out.
+ */
+function carried(node: RouteNode): ViewportInstruction[] {
+  const instructions: ViewportInstruction[] = [];
+  for (const agent of node.context.getAvailableViewportAgents()) {
+    const child = node.children.find(x => x.context.vpa === agent);
+    if (child === void 0 || (child._written !== Written.yes && child._written !== Written.named)) continue;
+
+    const instruction = child.instruction!._clone();
+    (instruction as Writable<ViewportInstruction>).viewport = child._written === Written.named ? agent.viewport.name : null;
+    (instruction as Writable<ViewportInstruction>).children = carried(child);
+    instructions.push(instruction);
   }
   return instructions;
 }
@@ -502,6 +647,10 @@ function finalizeChildren(node: RouteNode): ViewportInstruction[] {
  * The text that the address has for `node`, once the children of `node` are decided: the path of its own route and,
  * behind a `/`, the text of the child that the address carries. The root has no route, so its text is that of its
  * child.
+ *
+ * This is the text of a plain path. Where the legacy syntax writes the address (`carried`), it still tells whether
+ * the address has any text for a route: more than one child, or a child with the name of its viewport, is written
+ * only below a route that has text of its own.
  */
 function writeNode(node: RouteNode): string {
   const thisPart = node.instruction?.toUrlComponent(false) ?? '';
@@ -562,7 +711,8 @@ export function describeUnwrittenViewports(node: RouteNode): string {
   const ctx = node.context;
   const children = node.children;
   const agents = ctx.getAvailableViewportAgents();
-  // The address has room for one route of this context. While it carries none that needs the address, a route gets
+  const legacy = usesLegacySyntax(node);
+  // A plain path has room for one route of this context. While it carries none that needs the address, a route gets
   // in by configuring its viewport, provided that the name is enough to find the viewport again.
   let hasRoom = !children.some(x => x._written === Written.yes && !isRecreated(x, false));
   let lines = '';
@@ -573,14 +723,26 @@ export function describeUnwrittenViewports(node: RouteNode): string {
     const name = agent.viewport.name;
     const component = child.component.name;
     let remedy: string;
-    if (writeNode(child).length === 0) {
-      // No configuration of a viewport gives text to a route that has none.
+    if (writeNode(child).length === 0 || (legacy && !hasOwnText(child))) {
+      // No configuration of a viewport gives text to a route that has none. The legacy syntax writes such a route
+      // through what is below it, and would need text of the route itself to name its viewport.
       remedy = 'its route is shown by an empty path, so no address can name it, and opening the address fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.';
     } else if (hasRoom && agents.find(x => x._handles(new ViewportRequest(name, component))) === agent) {
       hasRoom = false;
       remedy = `configure viewport: '${name}' on the route of that component. Its path then leads into this viewport, so the address can carry it.`;
-    } else {
+    } else if (syntaxOf(node) === null) {
       remedy = 'a plain path cannot carry it. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into the address.';
+    } else if (legacy) {
+      // The syntax has room for the route. What is missing is a way to say where it goes.
+      remedy = 'the address cannot name its viewport: the viewport has no name, or an earlier viewport has the same one. Give the viewport a name of its own.';
+    } else {
+      // The syntax is registered, and the address is a plain path here all the same (`usesLegacySyntax`): a fallback
+      // answered somewhere in this page, for the text that the line names, or this is below a route with the empty
+      // path.
+      const unknown = findFallback(node.root)?.instruction!.toUrlComponent(false);
+      remedy = unknown !== void 0
+        ? `a fallback is shown for '${unknown}', which names no route. An address with such a part is read as a plain path, also with LegacyUrlSyntax, so it has room for one route for each level of nested viewports. Give '${unknown}' a route to keep this viewport in the address.`
+        : 'it is below a route with the empty path, where an address has room for one route, also with LegacyUrlSyntax. Give that route a path that has text.';
     }
     lines += `\n- viewport '${name}' of '${ctx.routeConfigContext._friendlyPath}', showing '${component}': ${remedy}`;
   }
@@ -867,6 +1029,24 @@ function findRouteOfAncestor(
   return null;
 }
 
+/**
+ * Whether `vi`, an instruction for a child of `node`, is a part of the address that the navigation reads with the
+ * legacy syntax (`ViewportInstructionTree._plain`).
+ *
+ * Every part of such an address has the `configuration` kind, and so has the instruction of every route node above
+ * it, up to the root. What the `default` of a viewport names is no part of the address, although it is resolved in
+ * the same navigation: its instruction has a kind of its own, and what a route leaves of it is below the route node
+ * of that kind.
+ */
+function isPartOfLegacyAddress(vi: ViewportInstruction, node: RouteNode): boolean {
+  if (syntaxOf(node) === null) return false;
+  let kind = vi._kind;
+  for (let parent = node; kind === InstructionKind.configuration && parent.instruction !== null; parent = parent.context.parent!.node) {
+    kind = parent.instruction._kind;
+  }
+  return kind === InstructionKind.configuration && node.context.container.get(IRouter).currentTr.instructions._plain !== void 0;
+}
+
 function createFallbackNode(
   vi: ViewportInstruction,
   node: RouteNode,
@@ -881,9 +1061,14 @@ function createFallbackNode(
   let vp = vi.viewport;
   if (vp === null || vp.length === 0) vp = defaultViewportName;
   const vpa = ctx.getFallbackViewportAgent(vp);
-  const fallback = vpa !== null
-    ? vpa.viewport._getFallback(vi, node, ctx)
-    : ctx.routeConfigContext.config._getFallback(vi, node, ctx);
+  // What the legacy syntax made of an address is an attempt. When a part of it names no route, the address is read
+  // as a plain path, and a fallback is asked there, for that path as a whole. Asked here, it would answer for a part
+  // that the address does not have as a plain path.
+  const fallback = isPartOfLegacyAddress(vi, node)
+    ? null
+    : vpa !== null
+      ? vpa.viewport._getFallback(vi, node, ctx)
+      : ctx.routeConfigContext.config._getFallback(vi, node, ctx);
   if (__DEV__) {
     const component = ctx.routeConfigContext.component.name;
     const found = findRouteOfAncestor(ctx, path, authoredVi);
@@ -997,7 +1182,7 @@ function createConfiguredNode(
             childCtx => {
 
               log.trace('createConfiguredNode setting the context node');
-              const $node = childCtx.node = RouteNode.create({
+              const $node = RouteNode.create({
                 path: rr.route.endpoint.route.path,
                 finalPath: route.path,
                 context: childCtx,
@@ -1013,6 +1198,9 @@ function createConfiguredNode(
                 // Note: at this point, the residue from the recognized route should be converted to VI children. Hence the residues are not added back to the RouteNode.
                 residue: vi.children.slice(),
               });
+              // The navigation can have been given up while the component was on its way (`RouteTree._isAbandoned`).
+              // The context is then left as it is: it may show the route of the navigation that followed by now.
+              if (!rt._isAbandoned) childCtx.node = $node;
               $node._setTree(node._tree);
 
               log.trace(`createConfiguredNode(vi:%s) -> %s`, vi, $node);
@@ -1064,6 +1252,10 @@ function appendNode(
   childNode: RouteNode | Promise<RouteNode>,
 ): void | Promise<void> {
   return onResolve(childNode, $childNode => {
+    // The component of a route can arrive after its navigation was given up (`RouteTree._isAbandoned`). The
+    // viewport must not take it then: it would stay scheduled for a navigation that is over, and the navigation that
+    // followed could not use it.
+    if (node._tree._isAbandoned) return;
     log.trace(`appendNode($childNode:%s)`, $childNode);
     node._appendChild($childNode);
     return $childNode.context.vpa._scheduleUpdate(node._tree.options.transitionPlan, $childNode);

@@ -6,7 +6,7 @@
 // const paramTerminal = ['=', ',', ')'];
 
 import { Events, getMessage } from './events';
-import { ViewportInstructionTree, ViewportInstruction, Params } from './instructions';
+import { InstructionKind, ViewportInstructionTree, ViewportInstruction, Params } from './instructions';
 import { type NavigationOptions } from './options';
 import { ParsedUrl } from './url-parser';
 import { mergeURLSearchParams } from './util';
@@ -386,13 +386,15 @@ export class SegmentExpression {
   /** @internal */
   public _toInstructions(open: number, close: number): ViewportInstruction[] {
     return [
-      ViewportInstruction.create({
+      // A segment of this syntax is the id of a route or a path, as it always was. The instruction keeps the lookup
+      // by both, for itself and for what the matched route leaves of it.
+      ViewportInstruction._create({
         component: this.component.name,
         params: this.component.parameterList._toObject(),
         viewport: this.viewport.name,
         open,
         close,
-      }),
+      }, InstructionKind.configuration),
     ];
   }
 }
@@ -584,7 +586,9 @@ export class ParameterExpression {
   }
 }
 
-export const AST = Object.freeze({
+// Marked as free of side effects: a bundler that cannot tell that of `Object.freeze` keeps this object, and with it
+// the whole grammar, in an application that uses neither.
+export const AST = /*@__PURE__*/ Object.freeze({
   RouteExpression,
   CompositeSegmentExpression,
   ScopedSegmentExpression,

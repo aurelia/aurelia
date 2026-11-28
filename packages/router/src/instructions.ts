@@ -1,5 +1,6 @@
 import {
   Constructable,
+  emptyArray,
   emptyObject,
   ILogger,
   IModule,
@@ -116,7 +117,8 @@ export const enum InstructionKind {
   path,
   /**
    * Text that keeps the lookup by route id and by path, because configurations rely on it.
-   * In use for what the matched route leaves of a viewport's `default`.
+   * In use for what the matched route leaves of a viewport's `default`, and for the segments of the instruction
+   * syntax, which `LegacyUrlSyntax` reads from an address.
    */
   configuration,
   /**
@@ -278,32 +280,41 @@ function writeOne(instructions: readonly ViewportInstruction[]): string {
 }
 
 /**
- * Development only (AUR3411): what the path that `writeOne` writes for these instructions leaves out of them, with
- * the reason, or `null` when it leaves out nothing.
+ * Development only (AUR3411): what the path that was written for these instructions leaves out of them, with the
+ * reason, or `null` when it leaves out nothing. `legacy` says who wrote the path: `writeOne`, or the legacy syntax,
+ * which writes every instruction.
  *
  * This is about instructions that someone asked a path for: a link for its href, an application for a generated
  * path. What the address of a navigation leaves out is on screen, and the router reports that once for the
  * navigation (AUR3407).
  */
-function describeUnwritten(instructions: readonly ViewportInstruction[]): string | null {
+function describeUnwritten(instructions: readonly ViewportInstruction[], legacy: boolean): string | null {
   for (let i = 0, ii = instructions.length; i < ii; ++i) {
     const instruction = instructions[i];
-    // `writeOne` asked the instructions up to here for their text as well, so none of them throws.
+    // Whoever wrote the path asked the instructions up to here for their text as well, so none of them throws.
+    // That text has what is below an instruction too, so one without text has nothing below it to look at either.
     if (instruction.toUrlComponent().length === 0) continue;
 
-    // An instruction without text, such as the route with the empty path, asks for nothing that a path could say.
-    const others = instructions.slice(i + 1).map(nameOf).filter(name => name.length > 0);
-    if (others.length > 0) {
-      return `${others.map(name => `'${name}'`).join(', ')}: a path has one route for each level of nested viewports, so of several instructions for one level it takes the first that has text. A link still loads all of them on a click; its href, like a path from generatePath, opens the first only. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into addresses.`;
+    if (!legacy) {
+      // An instruction without text, such as the route with the empty path, asks for nothing that a path could say.
+      const others = instructions.slice(i + 1).map(nameOf).filter(name => name.length > 0);
+      if (others.length > 0) {
+        return `${others.map(name => `'${name}'`).join(', ')}: a path has one route for each level of nested viewports, so of several instructions for one level it takes the first that has text. A link still loads all of them on a click; its href, like a path from generatePath, opens the first only. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into addresses.`;
+      }
     }
-    // An instruction that was resolved to a route has its parameters in the path and in the query already.
-    const params = instruction.recognizedRoute === null && instruction.params !== null ? Object.entries(instruction.params) : [];
+    // An instruction that was resolved to a route has its parameters in the path and in the query already. And the
+    // legacy syntax writes the parameters back that it read itself (the `configuration` kind), as a parameter list.
+    const params = instruction.recognizedRoute === null && instruction.params !== null && !(legacy && instruction._kind === InstructionKind.configuration)
+      ? Object.entries(instruction.params)
+      : [];
     if (params.length > 0) {
       // Each value is written as it stands: JSON would drop a parameter that has no value, and a required parameter
       // without a value is one of the reasons why no route took them.
       return `the parameters ${params.map(([key, value]) => `${key}=${String(value)}`).join(', ')} of '${instruction.toUrlComponent(false)}': a parameter is written where the path of a route has it, and what the path does not have goes to the query. Here no route takes them, because the instruction was not resolved to one: its component has to be the id or the component of a route that is configured where the path is generated, and every required parameter needs a value.`;
     }
-    return describeUnwritten(instruction.children);
+    const below = describeUnwritten(instruction.children, legacy);
+    // A plain path has nothing of the instructions behind this one. The legacy syntax has them, so look at them too.
+    if (!legacy || below !== null) return below;
   }
   return null;
 }
@@ -336,13 +347,24 @@ export class ViewportInstructionTree {
   /**
    * The path of the address, for the instructions that a navigation ended with. It is written once, when their
    * route tree is finalized (`RouteTree._finalizeInstructions`): which of several siblings a plain path carries
-   * depends on the viewports that show them, and those are known there and then only.
+   * depends on the viewports that show them, and so does where the legacy syntax has to name a viewport. The
+   * viewports are known there and then only.
    * The path stays with this tree, and the instructions hold nothing of what was decided for it. So an instruction
    * that an application passes on to another navigation, a link or a path generation is written there as authored.
    *
    * @internal
    */
   public _path?: string;
+
+  /**
+   * The plain reading of an address, on the instructions that `LegacyUrlSyntax` read from the same address.
+   * The two belong together. An address means what the legacy syntax makes of it only where that resolves to routes
+   * and viewports; where it does not, the router navigates to the plain reading (`Router._readPlainly`). And what
+   * is compared with the text of an address is the plain reading, which has that text.
+   *
+   * @internal
+   */
+  public _plain?: ViewportInstructionTree;
 
   public constructor(
     public readonly options: NavigationOptions,
@@ -508,10 +530,10 @@ export class ViewportInstructionTree {
   }
 
   public toUrl(isFinalInstruction: boolean, parser: IUrlParser, isRooted: boolean): string {
-    let parentPath = '';
+    // The instructions of the routes above the context of these instructions, outermost first.
+    const parents: ViewportInstruction[] = [];
 
     if (!isFinalInstruction) {
-      const parentPaths: string[] = [];
       let ctx: IRouteContext | null = this.options.context as IRouteContext | null;
       if (ctx != null && !(ctx instanceof RouteContext)) throw new Error('Invalid operation; incompatible navigation context.');
 
@@ -520,38 +542,53 @@ export class ViewportInstructionTree {
         const node = vpa._currState === State.currIsActive ? vpa._currNode : vpa._nextNode;
         if (node == null) throw new Error('Invalid operation; nodes of the viewport agent are not set.');
 
-        parentPaths.splice(0, 0, node.instruction!.component.toUrlComponent());
+        parents.unshift(node.instruction!);
         ctx = ctx.parent;
       }
-      if (parentPaths[0] === '') {
-        parentPaths.splice(0, 1);
-      }
-      parentPath = parentPaths.join('/');
     }
 
-    const currentPath = this.toPath();
-    return parser.stringify(
-      parentPath.length > 0 ? `${parentPath}/${currentPath}` : currentPath,
-      this.queryParams,
-      this.fragment,
-      isRooted
-    );
+    return parser.stringify(this._toPath(parents), this.queryParams, this.fragment, isRooted);
   }
 
   public toPath(): string {
-    if (this._path !== void 0) return this._path;
-    const path = writeOne(this.children);
-    if (__DEV__) {
-      // The instructions of a link or of a path generation can ask for more than a path can say, and the path is all
-      // that their caller gets. Instructions without a route context were not created by a router, so there is no
-      // logger to reach.
-      const ctx = this.options.context;
-      if (ctx instanceof RouteContext) {
-        const unwritten = describeUnwritten(this.children);
+    return this._toPath(emptyArray);
+  }
+
+  /**
+   * The path of these instructions, behind the paths of the routes of `parents`: the instructions of the routes
+   * above their context, outermost first, or none where the path stands by itself.
+   *
+   * @internal
+   */
+  public _toPath(parents: readonly ViewportInstruction[]): string {
+    let path = this._path;
+    if (path === void 0) {
+      // Instructions without a route context were not created by a router: there is no legacy syntax to ask for,
+      // and no logger to reach.
+      const ctx = this.options.context instanceof RouteContext ? this.options.context : null;
+      const syntax = ctx?.options._legacyUrlSyntax ?? null;
+      // These are the instructions of a link or of a path generation. A text among them that has no route was
+      // not looked up, and is written as its author gave it.
+      path = syntax === null ? writeOne(this.children) : syntax._write(this.children, parents, false);
+      if (__DEV__ && ctx !== null) {
+        // The instructions of a link or of a path generation can ask for more than a path can say, and the path is
+        // all that their caller gets.
+        const unwritten = describeUnwritten(this.children, syntax !== null);
         if (unwritten !== null) ctx.container.get(ILogger).scopeTo('ViewportInstructionTree').warn(getMessage(Events.instrInstructionsNotInPath, path, unwritten));
       }
+      // The legacy syntax has written the routes of the parents as well. They and the instructions are one
+      // expression there: behind a route, several instructions stand in parentheses.
+      if (syntax !== null) return path;
     }
-    return path;
+    // Without parents the path stands by itself.
+    if (parents.length === 0) return path;
+
+    const parentPaths = parents.map(x => x.component.toUrlComponent());
+    if (parentPaths[0] === '') {
+      parentPaths.splice(0, 1);
+    }
+    const parentPath = parentPaths.join('/');
+    return parentPath.length > 0 ? `${parentPath}/${path}` : path;
   }
 
   // Should not be adjust for DEV as it is also used of logging in production build.

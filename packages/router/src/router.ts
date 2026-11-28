@@ -1,4 +1,4 @@
-import { IContainer, ILogger, DI, IDisposable, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction } from '@aurelia/kernel';
+import { IContainer, ILogger, DI, IDisposable, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction, optional } from '@aurelia/kernel';
 import { CustomElement, CustomElementDefinition, IPlatform } from '@aurelia/runtime-html';
 
 import { createEagerInstructions, IRouteContext, RouteConfigContext, RouteContext } from './route-context';
@@ -10,7 +10,7 @@ import { RouteTree, RouteNode, createAndAppendNodes, describeUnwrittenViewports 
 import { InstructionKind, IViewportInstruction, NavigationInstruction, RouteContextLike, ViewportInstructionTree, ViewportInstruction } from './instructions';
 import { Batch, mergeDistinct, UnwrapPromise } from './util';
 import { type ViewportAgent } from './viewport-agent';
-import { INavigationOptions, NavigationOptions, type RouterOptions, IRouterOptions } from './options';
+import { INavigationOptions, NavigationOptions, type RouterOptions, IRouterOptions, ILegacyUrlSyntax } from './options';
 import { Events, debug, error, getMessage, trace } from './events';
 import { queueAsyncTask } from '@aurelia/runtime';
 import { pathUrlParser } from './url-parser';
@@ -28,10 +28,26 @@ export function toManagedState(state: {} | null, navId: number): ManagedState {
 /** @internal */
 export class UnknownRouteError extends Error { }
 
+/**
+ * No viewport takes the component of a route: none has the name that was asked for, or none that would do is free.
+ *
+ * @internal
+ */
+export class NoAvailableViewportError extends Error { }
+
 export class Transition {
   /** @internal */
   private _erredWithUnknownRoute: boolean = false;
   public get erredWithUnknownRoute(): boolean { return this._erredWithUnknownRoute; }
+
+  /**
+   * Set by the router while the instructions are what `LegacyUrlSyntax` read from an address. Such a reading is an
+   * attempt: when it names a route or a viewport that is not there, the navigation does not fail, and the router
+   * goes on with the plain reading of the address (`Router._readPlainly`).
+   *
+   * @internal
+   */
+  public _onUnresolved: ((err: unknown) => void) | null = null;
 
   private constructor(
     public readonly id: number,
@@ -52,7 +68,7 @@ export class Transition {
   ) { }
 
   /** @internal */
-  public static _create(input: Omit<Transition, '_run' | '_handleError' | 'erredWithUnknownRoute'>): Transition {
+  public static _create(input: Omit<Transition, '_run' | '_handleError' | '_onUnresolved' | 'erredWithUnknownRoute'>): Transition {
     return new Transition(
       input.id,
       input.prevInstructions,
@@ -93,7 +109,17 @@ export class Transition {
 
   /** @internal */
   public _handleError(err: unknown): void {
-    this._erredWithUnknownRoute = err instanceof UnknownRouteError;
+    // An attempt that the router gave up has handed its promise to the plain reading (`Router._readPlainly`). What
+    // fails for it afterwards, such as the import of a component that only it asked for, is no failure of the
+    // navigation that goes on.
+    if (this.routeTree._isAbandoned) return;
+    const isUnknownRoute = err instanceof UnknownRouteError;
+    // A route or a viewport that is not there is no failure of an attempt.
+    if (this._onUnresolved !== null && (isUnknownRoute || err instanceof NoAvailableViewportError)) {
+      this._onUnresolved(err);
+      return;
+    }
+    this._erredWithUnknownRoute = isUnknownRoute;
     this.reject!(this.error = err);
   }
 
@@ -205,6 +231,8 @@ export class Router {
   public readonly options: Readonly<RouterOptions> = resolve(IRouterOptions);
 
   public constructor() {
+    // The legacy syntax for addresses is there only where the application registered it.
+    (this.options as Writable<RouterOptions>)._legacyUrlSyntax = resolve(optional(ILegacyUrlSyntax)) ?? null;
     this._instructions = ViewportInstructionTree.create('', this.options, null, null, null);
     this._container.registerResolver(Router, Registration.instance(Router, this));
   }
@@ -258,19 +286,19 @@ export class Router {
         // However, it is possible to get floating promises lingering during non-awaited unit tests, which could have unpredictable side-effects.
         // So we do want to solve this at some point.
         // eslint-disable-next-line @typescript-eslint/no-floating-promises
-        this._enqueue(instructions, e.trigger, state, null);
+        this._enqueueAddress(instructions, e.trigger, state);
       });
     });
 
     if (!this._navigated && performInitialNavigation) {
       const options = { historyStrategy: this.options.historyStrategy !== 'none' ? 'replace' : 'none' } as const;
-      // If `_createUrlInstructions` returns `null`, the address is read as `load` would read it.
+      // Where the previous reading stays in charge, the address is read the way `load` reads a string.
       const instructions = this._createUrlInstructions(this._locationMgr._getRoutePath?.(), options)
         ?? this.createViewportInstructions(this._locationMgr.getPath(), options, null);
       // The first navigation is a visit to the current history entry. It carries that entry's state, if the
       // application stored any, under the id that `_enqueue` gives the transition it creates next.
       // The cast is safe: an 'api' transition never takes the synchronous exit of `_enqueue`.
-      return this._enqueue(instructions, 'api', this._getStartState(this._navigationId + 1), null) as Promise<boolean>;
+      return this._enqueueAddress(instructions, 'api', this._getStartState(this._navigationId + 1)) as Promise<boolean>;
     }
   }
 
@@ -312,7 +340,7 @@ export class Router {
    *
    * Returns `null` when the previous reading must stay in charge: a location manager that does not supply the
    * application path, an application that replaced the URL parser and with it the format of its addresses, and
-   * hash mode, which keeps reading the address as `load` would (`createViewportInstructions`).
+   * hash mode, which keeps reading the address the way `load` reads a string.
    *
    * @internal
    */
@@ -329,6 +357,25 @@ export class Router {
       this._ctx,
       null,
     );
+  }
+
+  /**
+   * Navigates to an address that the browser supplied: at startup, and when the browser went to another entry of
+   * its history. `instructions` are the plain reading of the address.
+   *
+   * That is the only reading, unless the application registered `LegacyUrlSyntax`. With it the address is read with
+   * the legacy syntax first, also where the plain reading would resolve: an address of an earlier version can be a
+   * plain path as well (`/items/7@main` is the item `7@main`), so asking the plain reading first would open the
+   * wrong page without an error. The legacy reading is an attempt. When it names a route or a viewport that is not
+   * there, the router navigates to the plain reading instead, on the same promise (`_readPlainly`).
+   *
+   * What an application writes does not come this way: its strings are plain paths, with or without the legacy
+   * syntax.
+   *
+   * @internal
+   */
+  private _enqueueAddress(instructions: ViewportInstructionTree, trigger: RoutingTrigger, state: ManagedState | null): boolean | Promise<boolean> {
+    return this._enqueue(this.options._legacyUrlSyntax?._read(instructions) ?? instructions, trigger, state, null);
   }
 
   /**
@@ -525,15 +572,19 @@ export class Router {
    * and it stays with its owner. A hash-mode event never carries router state (`hashchange` has none), so every
    * changed query or fragment in the hash is followed.
    *
+   * Where `LegacyUrlSyntax` read the instructions of the event or of the navigation from an address, the plain
+   * reading of that address stands for them: it has the text of the address, which is what an event repeats.
+   *
    * @internal
    */
   private _repeatsLastNavigation(lastTr: Transition, instructions: ViewportInstructionTree, state: ManagedState | null): boolean {
+    instructions = instructions._plain ?? instructions;
     const written = lastTr.finalInstructions;
     // Until a navigation ends, its final instructions are the instructions that it was asked for.
     const ended = written !== lastTr.instructions;
     const isOtherEntry = state !== null && state[AuNavId] !== written._entryState?.[AuNavId];
     const byAddress = ended && !isOtherEntry;
-    const reference = byAddress ? written : lastTr.instructions;
+    const reference = byAddress ? written : lastTr.instructions._plain ?? lastTr.instructions;
     const useHash = this.options.useUrlFragmentHash;
     // A browser percent-encodes some characters of an address that it is given, such as a space and every character
     // outside ASCII, so an event can spell the path that the router wrote in another way. Two paths that are not
@@ -617,6 +668,10 @@ export class Router {
       error: void 0,
     });
 
+    // What the legacy syntax read from an address is an attempt, with the plain reading of the address behind it.
+    const plain = instructions._plain;
+    if (plain !== void 0) nextTr._onUnresolved = err => { this._readPlainly(nextTr, plain, err); };
+
     if (__DEV__) debug(logger, Events.rtrSchedulingTr, nextTr);
 
     if (!this._isNavigating) {
@@ -662,6 +717,43 @@ export class Router {
         }
       }
       throw err;
+    });
+  }
+
+  /**
+   * Goes on with the plain reading of an address, after what the legacy syntax read from that address (the
+   * instructions of `tr`) named a route or a viewport that is not there.
+   *
+   * The plain reading takes the place of those instructions the way the instructions of a guard take the place of a
+   * request: the navigation is cancelled without restoring the previous page, and the plain reading continues on
+   * its promise, with every fallback that the application configured.
+   *
+   * A miss surfaces while the route tree is built, in the middle of a step of the navigation, and leaves that step
+   * unfinished, as an error does. Like an error it is acted on only after the step has returned: what is left of
+   * the step, such as a sibling viewport that is yet to be filled, must not meet a navigation that was cancelled
+   * under it. And it is acted on once: several parts of a reading can miss, and by then an error or a guard may have
+   * ended the navigation.
+   *
+   * A part of the reading can still be on its way at that moment, such as a route whose component is being
+   * imported. The navigation does not wait for it. Its route tree is marked (`RouteTree._isAbandoned`), so that
+   * the part is dropped when it arrives, and so that nothing which fails for the reading from then on fails the
+   * navigation: the plain reading has the promise now, and asks for what it needs itself.
+   *
+   * @internal
+   */
+  private _readPlainly(tr: Transition, plain: ViewportInstructionTree, err: unknown): void {
+    void queueAsyncTask(() => {
+      if (this.currentTr !== tr || tr.error !== void 0 || tr.guardsResult === plain) return;
+      if (__DEV__) debug(this._logger, Events.rtrReadingAddressPlainly, tr, err);
+      tr.guardsResult = plain;
+      try {
+        this._cancelNavigation(tr);
+      } catch (cancelErr) {
+        tr._handleError(cancelErr);
+      }
+      // Marked after the cancellation, so that a failure of the cancellation itself is still reported. What is on
+      // its way for the reading arrives in a later task.
+      tr.routeTree._isAbandoned = true;
     });
   }
 
@@ -808,7 +900,16 @@ export class Router {
           // overlook while the application runs, so it is said once for every navigation that writes such an address.
           // A navigation with the history strategy 'none' writes no address, so there is none to report on.
           const unwritten = describeUnwrittenViewports(tr.routeTree.root);
-          if (unwritten.length > 0) this._logger.warn(getMessage(Events.instrViewportsNotInAddress, `/${this._instructions.toPath()}`, unwritten));
+          if (unwritten.length > 0) {
+            this._logger.warn(getMessage(
+              Events.instrViewportsNotInAddress,
+              `/${this._instructions.toPath()}`,
+              this.options._legacyUrlSyntax === null
+                ? 'An address is a plain path: it has one route for each level of nested viewports and no viewport names.'
+                : 'LegacyUrlSyntax writes the routes of sibling viewports into the address, but only where opening the address leads back to them.',
+              unwritten,
+            ));
+          }
         }
 
         // apply history state

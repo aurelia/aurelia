@@ -107,6 +107,7 @@ export const enum Events {
   rtrNextTr = 3270,
   rtrTrFailed = 3271,
   rtrNoCtx = 3272,
+  rtrReadingAddressPlainly = 3273,
   // #endregion
   // #region viewport agent
   vpaCreated = 3300,
@@ -297,6 +298,7 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rtrNextTr]: 'scheduling next transition: %s',
   [Events.rtrTrFailed]: 'Transition %s failed with error: %s',
   [Events.rtrNoCtx]: 'Root RouteContext is not set. Did you forget to register RouteConfiguration, or try to navigate before calling Aurelia.start()?',
+  [Events.rtrReadingAddressPlainly]: 'What the legacy syntax read from the address does not resolve in transition %s (%s); reading the address as a plain path instead',
   // #endregion
 
   // #region viewport agent
@@ -368,8 +370,9 @@ const eventMessageMap: Record<Events, string> = {
   [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route or registered component name at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
   [Events.instrIncompatiblePathGenerationInstr]: 'The given instruction is not compatible for eagerly generating path: %s',
+  // The second %s says what an address has room for. The router (router.ts) writes it: that depends on whether LegacyUrlSyntax is registered.
   // The last %s is a line for each viewport. describeUnwrittenViewports (route-tree.ts) writes them: what keeps a component in the address depends on its siblings.
-  [Events.instrViewportsNotInAddress]: 'The address \'%s\' does not carry everything that is on screen. An address is a plain path: it has one route for each level of nested viewports and no viewport names. What it leaves out is not there after a reload, in a bookmark or on Back:%s',
+  [Events.instrViewportsNotInAddress]: 'The address \'%s\' does not carry everything that is on screen. %s What it leaves out is not there after a reload, in a bookmark or on Back:%s',
   [Events.instrParentSegmentBeyondPath]: 'The path \'%s\' goes above its own start with \'..\'. Inside a path, \'..\' only removes the segment in front of it. To navigate from the parent route start the path with \'../\', to navigate from the application root start it with \'/\'.',
   [Events.instrParameterRouteTakesName]: '\'%s\' is shown by the route \'%s\' of \'%s\', which takes it as a parameter. It also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
   [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matched no configured route at \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',

@@ -1,5 +1,5 @@
 import { DI } from '@aurelia/kernel';
-import type { IViewportInstruction, Params, RouteContextLike, RouteableComponent, ViewportInstructionTree } from './instructions';
+import type { IViewportInstruction, Params, RouteContextLike, RouteableComponent, ViewportInstruction, ViewportInstructionTree } from './instructions';
 import type { IRouteContext } from './route-context';
 import type { RouteNode } from './route-tree';
 import type { Transition } from './router';
@@ -14,11 +14,51 @@ function valueOrFuncToValue<T extends string>(instructions: ViewportInstructionT
   return valueOrFunc;
 }
 
+/**
+ * The syntax in which earlier versions of the router wrote addresses: `+` between the routes of sibling viewports,
+ * `@name` for the viewport of a route, a parameter list in parentheses, and the id of a route where a path has a
+ * segment. An application gets it by registering `LegacyUrlSyntax`.
+ *
+ * @internal
+ */
+export interface ILegacyUrlSyntax {
+  /**
+   * Reads the address that `plain` is the plain reading of. Returns `null` when the syntax has nothing to say about
+   * the address: its path is empty, or it is no expression of the syntax.
+   */
+  _read(plain: ViewportInstructionTree): ViewportInstructionTree | null;
+  /**
+   * Writes the path for `instructions`: every one of them, with the viewport that it names, and what is below it.
+   * The path stands behind the routes of `parents`, which come outermost first; of a parent only the route is
+   * written.
+   *
+   * `resolved` says whether `instructions` were looked up among the routes, as those of a page that is on screen
+   * were. Text in them that has no route is then text that names none, and it is written so that the syntax reads
+   * nothing into it. The instructions of a link or of a path generation can be as their author gave them, not
+   * looked up yet, and such text is written as it stands.
+   */
+  _write(instructions: readonly ViewportInstruction[], parents: readonly ViewportInstruction[], resolved: boolean): string;
+}
+/**
+ * Has no default implementation, so that the router, which asks for it optionally, finds none unless the
+ * application registered one.
+ *
+ * @internal
+ */
+export const ILegacyUrlSyntax = /*@__PURE__*/DI.createInterface<ILegacyUrlSyntax>('ILegacyUrlSyntax');
+
 export const IRouterOptions = /*@__PURE__*/DI.createInterface<Readonly<RouterOptions>>('RouterOptions');
 export interface IRouterOptions extends Partial<RouterOptions> {}
 export class RouterOptions {
   /** @internal */
   public readonly _urlParser: IUrlParser;
+  /**
+   * The legacy syntax for addresses, where the application registered `LegacyUrlSyntax`. The router looks it up
+   * once, when it is created, and keeps it with its options.
+   *
+   * @internal
+   */
+  public readonly _legacyUrlSyntax: ILegacyUrlSyntax | null = null;
 
   protected constructor(
     public readonly useUrlFragmentHash: boolean,

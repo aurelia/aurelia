@@ -59,6 +59,7 @@ import type { RouteNode } from './route-tree';
 import {
   emptyQuery,
   IRouter,
+  NoAvailableViewportError,
 } from './router';
 import { IRouterEvents } from './router-events';
 import { ensureArrayOfStrings, ensureString, mergeQueryParams } from './util';
@@ -504,7 +505,7 @@ export class RouteContext {
 
     const agent = this._childViewportAgents.find(x => { return x._handles(req); });
 
-    if (agent === void 0) throw new Error(getMessage(Events.rcNoAvailableVpa, req, this._printTree()));
+    if (agent === void 0) throw new NoAvailableViewportError(getMessage(Events.rcNoAvailableVpa, req, this._printTree()));
 
     return agent;
   }
@@ -587,18 +588,20 @@ export class RouteContext {
       this.createViewportInstructions(createEagerInstructions(instructionOrInstructions), null, null, true),
       vit => {
         const options = this._router.options;
-        const relativePath = vit.toUrl(true, options._urlParser, false);
-
-        // Compute the parent path
-        let parentPath = '';
-        const parentSegments: string[] = [];
+        // The instructions of the routes above the instructions, outermost first: for each routing context what its
+        // viewport shows, or showed last.
+        const parents: ViewportInstruction[] = [];
         let ctx: RouteContext = vit.options.context as RouteContext;
         while (!ctx.isRoot) {
-          const seg = ctx.vpa?._currNode?.instruction?.toUrlComponent(false);
-          if ((seg?.length ?? 0) !== 0) parentSegments.unshift(seg!);
+          const instruction = ctx.vpa?._currNode?.instruction;
+          if (instruction != null) parents.unshift(instruction);
           ctx = ctx.parent!;
         }
-        parentPath = parentSegments.join('/');
+        // The legacy syntax writes the routes above the instructions and the instructions as one expression, as it
+        // does for a link: behind a route, several instructions stand in parentheses.
+        if (options._legacyUrlSyntax !== null) return options._urlParser.stringify(vit._toPath(parents), vit.queryParams, vit.fragment, true);
+        const relativePath = vit.toUrl(true, options._urlParser, false);
+        const parentPath = parents.map(x => x.toUrlComponent(false)).filter(x => x.length > 0).join('/');
 
         // Combine parent path and relative path
         return `${options.useUrlFragmentHash ? '/#/' : ''}${parentPath.length === 0 ? relativePath : `${parentPath}/${relativePath}`}`;

@@ -33,6 +33,16 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
   public get component(): Routeable { return this._getComponent(); }
 
   /** @internal */ public readonly _isNavigationStrategy: boolean;
+  /**
+   * Whether the component of this route can arrive after the route was matched, so that the route takes its viewport
+   * later than the routes that were matched together with it. That is so for a component which is a module to import,
+   * given as a promise or by a factory. It is also so for a navigation strategy: it picks its component when the
+   * route is matched, and can pick such a module.
+   * An address in the legacy syntax has to allow for it (`finalizeChildren` in route-tree.ts).
+   *
+   * @internal
+   */
+  public readonly _isLoadedOnDemand: boolean;
   /** @internal */ private readonly _component: Routeable | NavigationStrategy;
 
   private constructor(
@@ -53,6 +63,7 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
     if (id === void 0) conventionIdConfigs.add(this);
     this._component = component;
     this._isNavigationStrategy = component instanceof NavigationStrategy;
+    this._isLoadedOnDemand = this._isNavigationStrategy;
   }
 
   /** @internal */
@@ -365,7 +376,12 @@ export function resolveRouteConfiguration(routeable: Routeable, isChild: boolean
     const routeConfig = Route.getConfig(type);
 
     // If the component is used as a child, then apply the child configuration (coming from parent) and return a new RouteConfig with the configuration applied.
-    if (isPartialChildRouteConfig(routeable)) return routeConfig._applyChildRouteConfig(routeable, parent);
+    if (isPartialChildRouteConfig(routeable)) {
+      const childConfig = routeConfig._applyChildRouteConfig(routeable, parent);
+      // A promise is a module to import, whether the route gave it as its component or a factory returned it.
+      (childConfig as Writable<RouteConfig>)._isLoadedOnDemand = instruction.type === NavigationInstructionType.Promise;
+      return childConfig;
+    }
 
     // If the component is used as a child, then return a clone.
     // Rationale: as this component can be used multiple times as child (either under same parent or different parents), we don't want to mutate the original route config for the type.

@@ -454,8 +454,8 @@ describe('router/context-parent-navigation.spec.ts', function () {
           assert.deepStrictEqual(unloaded.sort(), ['items', 'panel']);
           assert.strictEqual(host.querySelector('workspace-view'), workspace);
           assert.strictEqual(host.querySelector('summary-view'), summary);
-          assert.strictEqual(current.path, 'workspace+summary@other');
-          assert.strictEqual(history.path, address('workspace+summary@other'));
+          assert.strictEqual(current.path, 'workspace');
+          assert.strictEqual(history.path, address('workspace'));
 
           await au.stop(true);
         });

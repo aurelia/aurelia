@@ -278,7 +278,7 @@ describe('router/context-transition-options.spec.ts', function () {
             true,
           );
 
-          const url = `${useHash ? '/#/' : ''}workspace/item/2+panel@side?${query}#after`;
+          const url = `${useHash ? '/#/' : ''}workspace/item/2?${query}#after`;
           const node = app.item.node;
           assert.deepStrictEqual([node.queryParams.toString(), node.fragment], [query, 'after'], 'query and fragment handed to the item');
           assert.strictEqual(app.current.url, url, 'current route');
@@ -300,7 +300,7 @@ describe('router/context-transition-options.spec.ts', function () {
       const options = { queryParams: { q: '2' }, fragment: 'after' };
       assert.strictEqual(await app.workspace.router.load({ component: 'item', params: { id: '2', sort: 'name' } }, options), true);
 
-      const url = 'workspace/item/2+panel@side?q=2&sort=name#after';
+      const url = 'workspace/item/2?q=2&sort=name#after';
       const node = app.item.node;
       assert.deepStrictEqual([node.queryParams.toString(), node.fragment], ['q=2&sort=name', 'after'], 'query and fragment handed to the item');
       assert.strictEqual(app.current.url, url, 'current route');

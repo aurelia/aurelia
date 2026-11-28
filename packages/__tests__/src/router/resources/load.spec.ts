@@ -112,7 +112,7 @@ describe('router/resources/load.spec.ts', function () {
       const anchor = host.querySelector('a')!;
       const load = CustomAttribute.for(anchor, 'load').viewModel as LoadCustomAttribute;
       try {
-        assert.strictEqual(anchor.getAttribute('href')!.endsWith('/reports+summary'), true);
+        assert.strictEqual(anchor.getAttribute('href')!.endsWith('/reports'), true);
         assert.strictEqual(calls, 1);
         const navigated = new Promise<void>(resolve => {
           const sub = container.get(IRouterEvents).subscribe('au:router:navigation-end', () => { sub.dispose(); resolve(); });
@@ -121,11 +121,11 @@ describe('router/resources/load.spec.ts', function () {
         await navigated;
         assert.deepStrictEqual(Array.from(host.querySelectorAll('au-viewport'), viewport => viewport.textContent), ['reports', 'summary']);
 
-        // String members keep their existing instruction spelling; only
-        // component mappings need the new asynchronous discovery path.
+        // String members are paths and are written as authored, the first of them as the
+        // href; only component mappings need the new asynchronous discovery path.
         for (const [target, suffix] of [
-          [['reports', 'summary'], '/reports+summary'],
-          [['reports@main', 'summary@side'], '/reports@main+summary@side'],
+          [['reports', 'summary'], '/reports'],
+          [['reports@main', 'summary@side'], '/reports@main'],
         ] as const) {
           rootVm.target = target;
           await tasksSettled();

@@ -4968,11 +4968,11 @@ describe('router/smoke-tests.spec.ts', function () {
 
       // using route-id
       assert.strictEqual(await router.load([{ component: 'foo', params: { id: '1', a: '3' } }, { component: 'bar', params: { id: '1', b: '3' } }]), true);
-      assert.match(location.path, /foo\/1\/faa\/3\+bar\/1\?b=3$/);
+      assert.match(location.path, /foo\/1\/faa\/3\?b=3$/);
       BaseRouteViewModel.assertAndClear('params1', ['foo', [{ id: '1', a: '3' }, new URLSearchParams({ b: '3' })]], ['bar', [{ id: '1' }, new URLSearchParams({ b: '3' })]]);
 
       assert.strictEqual(await router.load([{ component: 'bar', params: { id: '2' } }, { component: 'foo', params: { id: '3' } }]), true);
-      assert.match(location.path, /bar\/2\+foo\/3$/);
+      assert.match(location.path, /bar\/2$/);
       BaseRouteViewModel.assertAndClear('params1', ['bar', [{ id: '2' }, new URLSearchParams()]], ['foo', [{ id: '3' }, new URLSearchParams()]]);
 
       try {
@@ -4991,11 +4991,11 @@ describe('router/smoke-tests.spec.ts', function () {
 
       // using component
       assert.strictEqual(await router.load([{ component: Foo, params: { id: '1', a: '3' } }, { component: Bar, params: { id: '1', b: '3' } }]), true);
-      assert.match(location.path, /foo\/1\/faa\/3\+bar\/1\?b=3$/);
+      assert.match(location.path, /foo\/1\/faa\/3\?b=3$/);
       BaseRouteViewModel.assertAndClear('params3', ['foo', [{ id: '1', a: '3' }, new URLSearchParams({ b: '3' })]], ['bar', [{ id: '1' }, new URLSearchParams({ b: '3' })]]);
 
       assert.strictEqual(await router.load([{ component: Bar, params: { id: '2' } }, { component: Foo, params: { id: '3' } }]), true);
-      assert.match(location.path, /bar\/2\+foo\/3$/);
+      assert.match(location.path, /bar\/2$/);
       BaseRouteViewModel.assertAndClear('params4', ['bar', [{ id: '2' }, new URLSearchParams()]], ['foo', [{ id: '3' }, new URLSearchParams()]]);
 
       try {

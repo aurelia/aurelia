@@ -1,5 +1,5 @@
 import { Registration, resolve } from '@aurelia/kernel';
-import { ILocationManager, INavigationOptions, IRouter, IRouterEvents, Params, route, RouteNode, ServerLocationManager } from '@aurelia/router';
+import { ILocationManager, INavigationOptions, IRouter, IRouterEvents, LegacyUrlSyntax, Params, route, RouteNode, ServerLocationManager } from '@aurelia/router';
 import { customElement, IHistory, IWindow } from '@aurelia/runtime-html';
 import { assert } from '@aurelia/testing';
 import { isNode } from '../util.js';
@@ -262,7 +262,8 @@ describe('router/location-manager.spec.ts', function () {
         @customElement({ name: 'ro-ot', template: '<au-viewport></au-viewport> <au-viewport></au-viewport>' })
         class Root { }
 
-        const { au, container, host } = await start({ appRoot: Root, useHash, registrations: [getLocationChangeHandlerRegistration()], historyStrategy: 'push' });
+        // The address has the routes of both viewports only in the syntax of LegacyUrlSyntax.
+        const { au, container, host } = await start({ appRoot: Root, useHash, registrations: [getLocationChangeHandlerRegistration(), LegacyUrlSyntax], historyStrategy: 'push' });
         const router = container.get(IRouter);
         const eventLog: ['popstate' | 'hashchange', string][] = [];
         const subscriber = container.get(IRouterEvents)
@@ -377,7 +378,8 @@ describe('router/location-manager.spec.ts', function () {
         @customElement({ name: 'ro-ot', template: '<au-viewport></au-viewport> <au-viewport></au-viewport>' })
         class Root { }
 
-        const { au, container, host } = await start({ appRoot: Root, useHash, registrations: [getLocationChangeHandlerRegistration()], historyStrategy: 'push' });
+        // The address has the routes of both viewports only in the syntax of LegacyUrlSyntax.
+        const { au, container, host } = await start({ appRoot: Root, useHash, registrations: [getLocationChangeHandlerRegistration(), LegacyUrlSyntax], historyStrategy: 'push' });
         const router = container.get(IRouter);
         const eventLog: ['popstate' | 'hashchange', string][] = [];
         const subscriber = container.get(IRouterEvents)

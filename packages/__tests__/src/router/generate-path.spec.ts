@@ -1,5 +1,5 @@
 import { resolve } from '@aurelia/kernel';
-import { IRouteContext, IRouter, IRouteViewModel, NavigationInstruction, NavigationStrategy, Params, route, RouteContext, RouteNode } from '@aurelia/router';
+import { IRouteContext, IRouter, IRouteViewModel, LegacyUrlSyntax, NavigationInstruction, NavigationStrategy, Params, route, RouteContext, RouteNode } from '@aurelia/router';
 import { CustomElement, customElement } from '@aurelia/runtime-html';
 import { assert } from '@aurelia/testing';
 import { start } from './_shared/create-fixture.js';
@@ -602,7 +602,8 @@ describe('router/generate-path.spec.ts', function () {
         @customElement({ name: 'ro-ot', template: '<au-viewport name="vp1"></au-viewport> <au-viewport name="vp2"></au-viewport>' })
         class Root { }
 
-        const { host, au, container } = await start({ appRoot: Root, registrations: [C1, C2, C3], useHash });
+        // A generated path has every instruction of several only in the syntax of LegacyUrlSyntax.
+        const { host, au, container } = await start({ appRoot: Root, registrations: [C1, C2, C3, LegacyUrlSyntax], useHash });
 
         const router = container.get(IRouter);
 
@@ -678,7 +679,8 @@ describe('router/generate-path.spec.ts', function () {
         @customElement({ name: 'ro-ot', template: '<au-viewport name="vp1"></au-viewport> <au-viewport name="vp2"></au-viewport>' })
         class Root { }
 
-        const { host, au, container } = await start({ appRoot: Root, registrations: [C1, C2, C3, C4, P1, P2], useHash });
+        // A generated path has every instruction of several only in the syntax of LegacyUrlSyntax.
+        const { host, au, container } = await start({ appRoot: Root, registrations: [C1, C2, C3, C4, P1, P2, LegacyUrlSyntax], useHash });
         const router = container.get(IRouter);
 
         // round #1

@@ -1,4 +1,4 @@
-import { IRouteContext, IRouterEvents, IRouteViewModel, LoadCustomAttribute, NavigationInstruction, Params, route, RouteNode, RouterConfiguration, RouteType } from '@aurelia/router';
+import { IRouteContext, IRouterEvents, IRouteViewModel, LegacyUrlSyntax, LoadCustomAttribute, NavigationInstruction, Params, route, RouteNode, RouterConfiguration, RouteType } from '@aurelia/router';
 import { Aurelia, CustomAttribute, CustomElement, customElement, ILocation, IWindow } from '@aurelia/runtime-html';
 import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
 import { start } from '../_shared/create-fixture.js';
@@ -1227,16 +1227,16 @@ describe('router/resources/load.spec.ts', function () {
         [
           { href: 'c1' },
           { href: 'c2' },
-          { href: 'c1/gc11+gc12' },
-          { href: 'c1/gc12+gc13' },
-          { href: 'c1/gc13+gc11' },
+          { href: 'c1/(gc11+gc12)' },
+          { href: 'c1/(gc12+gc13)' },
+          { href: 'c1/(gc13+gc11)' },
         ],
         [
           { href: 'c1' },
           { href: 'c2' },
-          { href: 'c2/gc21+gc22' },
-          { href: 'c2/gc22+gc23' },
-          { href: 'c2/gc23+gc21' },
+          { href: 'c2/(gc21+gc22)' },
+          { href: 'c2/(gc22+gc23)' },
+          { href: 'c2/(gc23+gc21)' },
         ]
       ]
     );
@@ -1262,16 +1262,16 @@ describe('router/resources/load.spec.ts', function () {
         [
           { href: 'c1' },
           { href: 'c2' },
-          { href: 'c1/gc11+gc12' },
-          { href: 'c1/gc12+gc13' },
-          { href: 'c1/gc13+gc11' },
+          { href: 'c1/(gc11+gc12)' },
+          { href: 'c1/(gc12+gc13)' },
+          { href: 'c1/(gc13+gc11)' },
         ],
         [
           { href: 'c1' },
           { href: 'c2' },
-          { href: 'c2/gc21+gc22' },
-          { href: 'c2/gc22+gc23' },
-          { href: 'c2/gc23+gc21' },
+          { href: 'c2/(gc21+gc22)' },
+          { href: 'c2/(gc22+gc23)' },
+          { href: 'c2/(gc23+gc21)' },
         ]
       ]
     );
@@ -1352,7 +1352,9 @@ describe('router/resources/load.spec.ts', function () {
       @customElement({ name: 'my-app', template: rt })
       class Root { }
 
-      const { au, host, container } = await start({ appRoot: Root });
+      // A link and an address have both routes of a page only in the syntax of LegacyUrlSyntax. Two routes below one
+      // route are grouped there: 'c1/(gc11+gc12)', as 'c1/gc11+gc12' would put 'gc12' next to 'c1'.
+      const { au, host, container } = await start({ appRoot: Root, registrations: [LegacyUrlSyntax] });
       const location = container.get<MockBrowserHistoryLocation>(ILocation);
       await tasksSettled();
 
@@ -1362,15 +1364,15 @@ describe('router/resources/load.spec.ts', function () {
 
       anchors[2].click();
       await tasksSettled();
-      assert.match(location.path, /c1\/gc11\+gc12$/, 'round#2 - location.path');
+      assert.match(location.path, /c1\/\(gc11\+gc12\)$/, 'round#2 - location.path');
 
       anchors[3].click();
       await tasksSettled();
-      assert.match(location.path, /c1\/gc12\+gc13$/, 'round#3 - location.path');
+      assert.match(location.path, /c1\/\(gc12\+gc13\)$/, 'round#3 - location.path');
 
       anchors[4].click();
       await tasksSettled();
-      assert.match(location.path, /c1\/gc13\+gc11$/, 'round#4 - location.path');
+      assert.match(location.path, /c1\/\(gc13\+gc11\)$/, 'round#4 - location.path');
 
       anchors[1].click();
       await tasksSettled();
@@ -1380,15 +1382,15 @@ describe('router/resources/load.spec.ts', function () {
 
       anchors[2].click();
       await tasksSettled();
-      assert.match(location.path, /c2\/gc21\+gc22$/, 'round#6 - location.path');
+      assert.match(location.path, /c2\/\(gc21\+gc22\)$/, 'round#6 - location.path');
 
       anchors[3].click();
       await tasksSettled();
-      assert.match(location.path, /c2\/gc22\+gc23$/, 'round#7 - location.path');
+      assert.match(location.path, /c2\/\(gc22\+gc23\)$/, 'round#7 - location.path');
 
       anchors[4].click();
       await tasksSettled();
-      assert.match(location.path, /c2\/gc23\+gc21$/, 'round#8 - location.path');
+      assert.match(location.path, /c2\/\(gc23\+gc21\)$/, 'round#8 - location.path');
 
       anchors[0].click();
       await tasksSettled();

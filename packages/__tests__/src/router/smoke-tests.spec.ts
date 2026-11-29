@@ -1,7 +1,7 @@
-import { LogLevel, Constructable, kebabCase, ILogConfig, Registration, IModule, inject, resolve, isArray } from '@aurelia/kernel';
+import { LogLevel, Constructable, kebabCase, ILogConfig, IRegistry, Registration, IModule, inject, resolve, isArray } from '@aurelia/kernel';
 import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
 import { tasksSettled } from '@aurelia/runtime';
-import { RouterConfiguration, IRouter, NavigationInstruction, IRouteContext, ICurrentRoute, RouteNode, Params, route, INavigationModel, IRouterOptions, IRouteViewModel, IRouteConfig, Router, HistoryStrategy, IRouterEvents, ITypedNavigationInstruction_string, IViewportInstruction, RouteConfig, Routeable, type RouteType, RouterOptions, RouteContext, ViewportInstruction, INavigationOptions, ILocationManager } from '@aurelia/router';
+import { RouterConfiguration, IRouter, NavigationInstruction, IRouteContext, ICurrentRoute, RouteNode, Params, route, INavigationModel, IRouterOptions, IRouteViewModel, IRouteConfig, Router, HistoryStrategy, IRouterEvents, ITypedNavigationInstruction_string, IViewportInstruction, RouteConfig, Routeable, type RouteType, RouterOptions, RouteContext, ViewportInstruction, INavigationOptions, ILocationManager, LegacyUrlSyntax } from '@aurelia/router';
 import { Aurelia, valueConverter, customElement, CustomElement, ICustomElementViewModel, IHistory, IHydratedController, ILocation, INode, IPlatform, IWindow, watch } from '@aurelia/runtime-html';
 
 import { getLocationChangeHandlerRegistration, TestRouterConfiguration } from './_shared/configuration.js';
@@ -3179,13 +3179,14 @@ describe('router/smoke-tests.spec.ts', function () {
     @customElement({ name: 'app-root', template: '<au-viewport></au-viewport> <au-viewport default.bind="null"></au-viewport>' })
     class AppRoot { }
 
-    async function start(buildTitle: IRouterOptions['buildTitle'] | null = null) {
+    async function start(buildTitle: IRouterOptions['buildTitle'] | null = null, ...registrations: IRegistry[]) {
       const ctx = TestContext.create();
       const { container } = ctx;
 
       container.register(
         TestRouterConfiguration.for(LogLevel.warn),
         RouterConfiguration.customize({ buildTitle }),
+        ...registrations,
       );
 
       const au = new Aurelia(container);
@@ -3280,7 +3281,8 @@ describe('router/smoke-tests.spec.ts', function () {
     });
 
     it('queryString - #8 - sibling viewports', async function () {
-      const { host, au, container } = await start();
+      // The address has the routes of both viewports only in the syntax of LegacyUrlSyntax.
+      const { host, au, container } = await start(null, LegacyUrlSyntax);
       const vmb = CustomElement.for<VmB>(host.querySelector('vm-b')).viewModel;
 
       await vmb.redirectSiblingViewport();
@@ -3352,7 +3354,8 @@ describe('router/smoke-tests.spec.ts', function () {
     });
 
     it('fragment - #6 - sibling viewport', async function () {
-      const { host, au, container } = await start();
+      // The address has the routes of both viewports only in the syntax of LegacyUrlSyntax.
+      const { host, au, container } = await start(null, LegacyUrlSyntax);
       const vmb = CustomElement.for<VmB>(host.querySelector('vm-b')).viewModel;
 
       await vmb.redirectFragmentSiblingViewport();
@@ -3376,7 +3379,8 @@ describe('router/smoke-tests.spec.ts', function () {
     });
 
     it('query and fragment - sibling viewport', async function () {
-      const { host, au, container } = await start();
+      // The address has the routes of both viewports only in the syntax of LegacyUrlSyntax.
+      const { host, au, container } = await start(null, LegacyUrlSyntax);
       const vmb = CustomElement.for<VmB>(host.querySelector('vm-b')).viewModel;
 
       await vmb.redirectWithQueryAndFragmentSiblingViewport();

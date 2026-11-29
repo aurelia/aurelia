@@ -1,5 +1,5 @@
 import { LogLevel, LoggerConfiguration, Registration } from '@aurelia/kernel';
-import { IRouter, IRouteViewModel, NavigationInstruction, Params, route, RouteNode, RouterConfiguration } from '@aurelia/router';
+import { IRouter, IRouteViewModel, LegacyUrlSyntax, NavigationInstruction, Params, route, RouteNode, RouterConfiguration } from '@aurelia/router';
 import { tasksSettled } from '@aurelia/runtime';
 import { Aurelia, customElement, IHistory, ILocation, IWindow } from '@aurelia/runtime-html';
 import { assert, TestContext } from '@aurelia/testing';
@@ -65,6 +65,8 @@ describe('router/structured-url-roundtrip.spec.ts', function () {
     link?: Params;
     /** Show two viewports, `left` and `right`, instead of one. */
     split?: boolean;
+    /** Register `LegacyUrlSyntax`, which writes the routes of sibling viewports into the address. */
+    legacyUrlSyntax?: boolean;
   }
 
   const running: Aurelia[] = [];
@@ -76,7 +78,7 @@ describe('router/structured-url-roundtrip.spec.ts', function () {
 
   /** Starts a new application in a new tab. Nothing but the address is carried over from an earlier one. */
   async function start(options: IStartOptions) {
-    const { useHash, base, address = `${base}${useHash ? '#/' : ''}`, useEagerLoading = false, link, split = false } = options;
+    const { useHash, base, address = `${base}${useHash ? '#/' : ''}`, useEagerLoading = false, link, split = false, legacyUrlSyntax = false } = options;
 
     abstract class Routed implements IRouteViewModel {
       public received: string = '';
@@ -125,6 +127,7 @@ describe('router/structured-url-roundtrip.spec.ts', function () {
       Registration.instance(IWindow, tab),
       Registration.instance(IHistory, tab),
       Registration.instance(ILocation, tab),
+      ...(legacyUrlSyntax ? [LegacyUrlSyntax] : []),
     );
 
     const host = ctx.createElement('div');
@@ -296,17 +299,21 @@ describe('router/structured-url-roundtrip.spec.ts', function () {
 
       if (readsDelimiterEscapes) {
         it('keeps values apart from the syntax for sibling viewports', async function () {
-          const app = await start({ ...deployment, split: true });
+          // Only LegacyUrlSyntax writes both siblings; the reopened application registers it as well.
+          const app = await start({ ...deployment, split: true, legacyUrlSyntax: true });
           const instructions: NavigationInstruction[] = [
             { component: 'detail', params: { id: '1+1' }, viewport: 'left' },
             { component: 'detail', params: { id: 'item@example.org' }, viewport: 'right' },
           ];
+          // A generated path keeps the viewport names as the instructions give them. The address names a viewport
+          // only where reading it back would not lead to that viewport, and here the order of the routes does.
           const path = 'items/1%2B1@left+items/item%40example.org@right';
+          const address = 'items/1%2B1+items/item%40example.org';
           const link = await app.router.generatePath(instructions);
           assert.strictEqual(link, generated(path), 'generated path');
 
           assert.strictEqual(await app.router.load(instructions), true);
-          await assertReopens(app, `page ${shown({ id: '1+1' })} page ${shown({ id: 'item@example.org' })}`, path);
+          await assertReopens(app, `page ${shown({ id: '1+1' })} page ${shown({ id: 'item@example.org' })}`, address);
         });
 
         it('matches a static path that is configured with percent-escapes', async function () {

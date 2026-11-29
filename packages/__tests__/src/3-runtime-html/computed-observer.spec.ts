@@ -694,10 +694,34 @@ describe('3-runtime-html/computed-observer.spec.ts', function () {
     }
   }
 
-  it('throws a helpful error when there is a recursive computed dependency', async function () {
-    let err: Error | null;
+  it('throws a helpful error when a getter mutates observed state', async function () {
+    let err: Error | null = null;
     try {
       createFixture(
+        `\${count}`,
+        class MyApp {
+          items = [1, 2, 3];
+
+          get count() {
+            const count = this.items.length;
+            this.items.push(count);
+            return count;
+          }
+        }
+      );
+
+      await tasksSettled();
+    } catch (e) {
+      err = e;
+    }
+
+    assert.notStrictEqual(err, null, `Should have thrown an error`);
+    assert.match(err.message, /AUR0227.*get count/);
+  });
+
+  describe('objects created during the getter evaluation', function () {
+    it('allows mutating an array returned by .map()', async function () {
+      const { component, assertText, tearDown } = await createFixture(
         `<div repeat.for="o of options">\${o.name}</div>`,
         class MyApp {
           items = [1, 2, 3];
@@ -712,14 +736,167 @@ describe('3-runtime-html/computed-observer.spec.ts', function () {
             return options;
           }
         }
-      );
+      ).started;
 
+      assertText('EmptyOption 1Option 2Option 3');
+
+      component.items.push(4);
       await tasksSettled();
-    } catch (e) {
-      err = e;
-    }
+      assertText('EmptyOption 1Option 2Option 3Option 4');
 
-    assert.notStrictEqual(err, null, `Should have thrown an error`);
-    assert.match(err.message, /AUR0227.*get options/);
+      await tearDown();
+    });
+
+    it('allows mutating plain objects created by a .map() callback', async function () {
+      let evaluations = 0;
+      const { component, assertText, tearDown } = await createFixture(
+        `\${survivors}`,
+        class MyApp {
+          damage = 3;
+          enemies = [{ name: 'a', hp: 5 }, { name: 'b', hp: 10 }];
+
+          get survivors() {
+            evaluations++;
+            // simulate on copies of the observed enemies
+            const runtime = this.enemies.map(e => ({ name: e.name, state: { hp: e.hp } }));
+            for (let round = 0; round < 2; ++round) {
+              for (const enemy of runtime) {
+                enemy.state.hp -= this.damage;
+              }
+            }
+            return runtime.filter(e => e.state.hp > 0).map(e => e.name).join(',');
+          }
+        }
+      ).started;
+
+      assertText('b');
+      assert.strictEqual(evaluations, 1);
+
+      component.damage = 1;
+      await tasksSettled();
+      assertText('a,b');
+
+      component.enemies[1].hp = 2;
+      await tasksSettled();
+      assertText('a');
+
+      // the copies are not dependencies, only what was read from observed state is
+      const before = evaluations;
+      component.enemies.push({ name: 'c', hp: 1 });
+      await tasksSettled();
+      assertText('a');
+      assert.strictEqual(evaluations, before + 1);
+
+      await tearDown();
+    });
+
+    it('allows mutating arrays returned by .filter(), .slice(), .flat() and .flatMap()', async function () {
+      const { component, assertText, tearDown } = await createFixture(
+        `\${summary}`,
+        class MyApp {
+          items = [1, 2, 3];
+          groups = [[1], [2, 3]];
+
+          get summary() {
+            const filtered = this.items.filter(x => x > 1);
+            filtered.push(filtered.length);
+            const sliced = this.items.slice(0, 1);
+            sliced.push(sliced.length);
+            const flat = this.groups.flat();
+            flat.push(flat.length);
+            const flatMapped = this.groups.flatMap(g => g.map(x => ({ x })));
+            flatMapped[0].x = flatMapped.length;
+            flatMapped.push({ x: 0 });
+            return [filtered.join(''), sliced.join(''), flat.join(''), flatMapped.map(f => f.x).join('')].join('|');
+          }
+        }
+      ).started;
+
+      assertText('232|11|1233|3230');
+
+      component.items.push(4);
+      await tasksSettled();
+      assertText('2343|11|1233|3230');
+
+      component.groups[0].push(9);
+      await tasksSettled();
+      assertText('2343|11|19234|49230');
+
+      await tearDown();
+    });
+
+    it('allows mutating a fresh .reduce() accumulator', async function () {
+      const { component, assertText, tearDown } = await createFixture(
+        `\${total}`,
+        class MyApp {
+          items = [{ v: 1 }, { v: 2 }];
+
+          get total() {
+            const acc = this.items.reduce((a, item) => ({ sum: a.sum + item.v }), { sum: 0 });
+            acc.sum += acc.sum;
+            return acc.sum;
+          }
+        }
+      ).started;
+
+      assertText('6');
+      component.items[0].v = 5;
+      await tasksSettled();
+      assertText('14');
+
+      await tearDown();
+    });
+
+    it('still observes items of a .filter()/.slice() result', async function () {
+      const { component, assertText, tearDown } = await createFixture(
+        `\${firstActive}|\${firstName}`,
+        class MyApp {
+          items = [{ name: 'a', on: false }, { name: 'b', on: true }];
+
+          get firstActive() {
+            return this.items.filter(x => x.on)[0]?.name;
+          }
+
+          get firstName() {
+            return this.items.slice(0, 1)[0].name;
+          }
+        }
+      ).started;
+
+      assertText('b|a');
+
+      component.items[1].name = 'B';
+      await tasksSettled();
+      assertText('B|a');
+
+      component.items[0].name = 'A';
+      await tasksSettled();
+      assertText('B|A');
+
+      await tearDown();
+    });
+
+    it('still observes observed objects returned from a .map() callback', async function () {
+      const { component, assertText, tearDown } = await createFixture(
+        `\${labels}`,
+        class MyApp {
+          items = [{ child: { label: 'x' } }, { child: { label: 'y' } }];
+
+          get labels() {
+            const children = this.items.map(i => i.child);
+            const wrapped = this.items.map(i => ({ child: i.child }));
+            return children.map(c => c.label).join('') + wrapped.map(w => w.child.label).join('');
+          }
+        }
+      ).started;
+
+      assertText('xyxy');
+
+      component.items[0].child.label = 'z';
+      await tasksSettled();
+      assertText('zyzy');
+
+      await tearDown();
+    });
   });
 });

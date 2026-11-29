@@ -1,7 +1,7 @@
 import { IIndexable, isArray, isFunction, isMap, isObject, isSet, isSymbol } from '@aurelia/kernel';
 import { Collection, IConnectable } from './interfaces';
 import { rtObjectFreeze, rtSafeString } from './utilities';
-import { connecting, currentConnectable, _currentConnectable } from './connectable-switcher';
+import { connecting, currentConnectable, _currentConnectable, isFreshObject, markFreshObject } from './connectable-switcher';
 import { astTrackableMethodMarker } from './ast.eval';
 
 const R$get = Reflect.get;
@@ -60,6 +60,22 @@ export function getRaw<T extends object>(obj: T): T {
 export function unwrap<T>(v: T): T {
   // eslint-disable-next-line @typescript-eslint/strict-boolean-expressions
   return canWrap(v) && (v as IIndexable)[rawKey] as T || v;
+}
+
+/**
+ * Classify a value produced by user code during an evaluation (e.g. a `.map()` callback result):
+ * - a proxy means it was reached through observed state, so return the raw object and keep observing it
+ * - a raw wrappable object was created (or obtained untracked) by the callback itself, so mark it fresh
+ */
+function unwrapOrMarkFresh<T>(v: T): T {
+  if (canWrap(v)) {
+    const raw = getRaw(v);
+    if (raw === v) {
+      markFreshObject(v);
+    }
+    return raw;
+  }
+  return v;
 }
 
 const builtInSymbols = new Set(Object.getOwnPropertyNames(Symbol).map(k => Symbol[k as keyof typeof Symbol]).filter(s => isSymbol(s) && s !== Symbol.iterator));
@@ -131,10 +147,19 @@ const objectHandler: ProxyHandler<object> = {
       return R$get(target, key, receiver);
     }
 
-    // todo: static
-    connectable.observe(target, key);
+    const isFresh = isFreshObject(target);
+    if (!isFresh) {
+      // todo: static
+      // observe before reading: reading may invoke a getter that has its own computed observer,
+      // which should subscribe to its dependencies before this connectable does
+      connectable.observe(target, key);
+    }
 
     const value = R$get(target, key, receiver);
+    // raw objects hanging off a fresh object were put there during this evaluation too
+    if (isFresh && canWrap(value) && getRaw(value) === value) {
+      markFreshObject(value);
+    }
     if (!isFunction(value)) {
       return wrap(value);
     }
@@ -190,7 +215,9 @@ const arrayHandler: ProxyHandler<unknown[]> = {
 
     switch (key) {
       case 'length':
-        _currentConnectable.observe(target, 'length');
+        if (!isFreshObject(target)) {
+          _currentConnectable.observe(target, 'length');
+        }
         return target.length;
       case 'map':
         return wrappedArrayMap;
@@ -245,13 +272,17 @@ const arrayHandler: ProxyHandler<unknown[]> = {
         return wrappedEntries;
     }
 
-    _currentConnectable.observe(target, key);
+    if (!isFreshObject(target)) {
+      _currentConnectable.observe(target, key);
+    }
 
     return wrap(R$get(target, key, receiver));
   },
   // for (let i in array) ...
   ownKeys(target: unknown[]): (string | symbol)[] {
-    currentConnectable()?.observe(target, 'length');
+    if (!isFreshObject(target)) {
+      currentConnectable()?.observe(target, 'length');
+    }
     return Reflect.ownKeys(target);
   },
 };
@@ -260,10 +291,10 @@ function wrappedArrayMap(this: unknown[], cb: (v: unknown, i: number, arr: unkno
   const raw = getRaw(this);
   const res = raw.map((v, i) =>
     // do we wrap `thisArg`?
-    unwrap(cb.call(thisArg, wrap(v), i, this))
+    unwrapOrMarkFresh(cb.call(thisArg, wrap(v), i, this))
   );
   observeCollection(_currentConnectable, raw);
-  return wrap(res);
+  return wrapFresh(res);
 }
 
 function wrappedArrayEvery(this: unknown[], cb: (v: unknown, i: number, arr: unknown[]) => unknown, thisArg?: unknown): boolean {
@@ -280,7 +311,7 @@ function wrappedArrayFilter(this: unknown[], cb: (v: unknown, i: number, arr: un
     unwrap(cb.call(thisArg, wrap(v), i, this))
   );
   observeCollection(_currentConnectable, raw);
-  return wrap(res);
+  return wrapFresh(res);
 }
 
 function wrappedArrayIncludes(this: unknown[], v: unknown): boolean {
@@ -319,14 +350,31 @@ function wrappedArrayFind(this: unknown[], cb: (v: unknown, i: number, arr: unkn
 function wrappedArrayFlat(this: unknown[]): unknown[] {
   const raw = getRaw(this);
   observeCollection(_currentConnectable, raw);
-  return wrap(raw.flat());
+  return wrapFresh(raw.flat());
 }
 function wrappedArrayFlatMap(this: unknown[], cb: (v: unknown, i: number, arr: unknown[]) => unknown, thisArg?: unknown): unknown[] {
   const raw = getRaw(this);
   observeCollection(_currentConnectable, raw);
-  return getProxy(raw.flatMap((v, i) =>
-    wrap(cb.call(thisArg, wrap(v), i, this)))
-  );
+  const res: unknown[] = [];
+  raw.forEach((v, i) => {
+    const mapped = cb.call(thisArg, wrap(v), i, this);
+    if (isArray(mapped)) {
+      const rawMapped = getRaw(mapped);
+      if (rawMapped !== mapped) {
+        // an observed array was returned, its items are observed state
+        observeCollection(_currentConnectable, rawMapped);
+        res.push(...rawMapped);
+      } else {
+        // an array created by the callback, classify each item
+        for (const item of rawMapped) {
+          res.push(unwrapOrMarkFresh(item));
+        }
+      }
+    } else {
+      res.push(unwrapOrMarkFresh(mapped));
+    }
+  });
+  return wrapFresh(res);
 }
 function wrappedArrayJoin(this: unknown[], separator?: string): string {
   const raw = getRaw(this);
@@ -370,21 +418,21 @@ function wrappedArraySort(this: unknown[], cb?: (a: unknown, b: unknown) => numb
 function wrappedArraySlice(this: unknown[], start?: number, end?: number): unknown[] {
   const raw = getRaw(this);
   observeCollection(_currentConnectable, raw);
-  return getProxy(raw.slice(start, end));
+  return wrapFresh(raw.slice(start, end));
 }
 
 function wrappedReduce(this: unknown[], cb: (curr: unknown, v: unknown, i: number, arr: unknown[]) => unknown, initValue: unknown): unknown {
   const raw = getRaw(this);
   const res = raw.reduce((curr, v, i) => cb(curr, wrap(v), i, this), initValue);
   observeCollection(_currentConnectable, raw);
-  return wrap(res);
+  return wrap(unwrapOrMarkFresh(res));
 }
 
 function wrappedReduceRight(this: unknown[], cb: (curr: unknown, v: unknown, i: number, arr: unknown[]) => unknown, initValue: unknown): unknown {
   const raw = getRaw(this);
   const res = raw.reduceRight((curr, v, i) => cb(curr, wrap(v), i, this), initValue);
   observeCollection(_currentConnectable, raw);
-  return wrap(res);
+  return wrap(unwrapOrMarkFresh(res));
 }
 
 // the below logic takes inspiration from Vue, Mobx
@@ -404,7 +452,9 @@ const collectionHandler: ProxyHandler<$MapOrSet> = {
 
     switch (key) {
       case 'size':
-        connectable.observe(target, 'size');
+        if (!isFreshObject(target)) {
+          connectable.observe(target, 'size');
+        }
         return target.size;
       case 'clear':
         return wrappedClear;
@@ -546,7 +596,17 @@ function wrappedEntries(this: $MapOrSet | unknown[]): IterableIterator<unknown> 
   };
 }
 
-const observeCollection = (connectable: IConnectable | null, collection: Collection) => connectable?.observeCollection(collection);
+const observeCollection = (connectable: IConnectable | null, collection: Collection) => {
+  if (!isFreshObject(collection)) {
+    connectable?.observeCollection(collection);
+  }
+};
+
+/** A new array created by a wrapped array method: nothing else can be observing it yet */
+function wrapFresh(arr: unknown[]): unknown[] {
+  markFreshObject(arr);
+  return getProxy(arr);
+}
 export const ProxyObservable = /*@__PURE__*/ rtObjectFreeze({
   getProxy,
   getRaw,

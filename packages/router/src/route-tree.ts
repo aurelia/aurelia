@@ -22,7 +22,6 @@ import {
   ITypedNavigationInstruction_Component,
   ITypedNavigationInstruction_ResolvedComponent,
   ITypedNavigationInstruction_string,
-  NavigationInstruction,
   NavigationInstructionType,
   Params,
   ViewportInstruction,
@@ -771,186 +770,174 @@ export function createAndAppendNodes(
           return onResolveAll(...vi.children.map(childVI => {
             return createAndAppendNodes(log, node, childVI);
           }));
-        default: {
+        default:
           log.trace(`createAndAppendNodes invoking createNode`);
-          const ctx = node.context;
-          // The route node completes a copy (path, viewport, recognized route, children); the instruction that was passed
-          // in stays as authored. A link passes its instructions on every click, and the events of a navigation hand
-          // them to the application as what was asked for.
-          const originalInstruction = vi as ViewportInstruction<ITypedNavigationInstruction_string>;
-          vi = originalInstruction._clone();
-          let rr = vi.recognizedRoute;
-          // early return; we already have a recognized route, don't bother with the rest.
-          if (rr !== null) return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
-
-          // A path is an address. It is matched against the configured paths only, so both lookups by route id
-          // below are skipped for it: an id must neither shadow another route's path nor make a route reachable
-          // under a second address.
-          const kind = vi._kind;
-          const isPath = kind === InstructionKind.path;
-          // What the matched route leaves over is resolved in the child context by the same rule. Only the
-          // instruction that the router created from a viewport's `default` keeps that mark for itself.
-          const residueKind = kind === InstructionKind.viewportDefault ? InstructionKind.configuration : kind;
-
-          // if there are children, then then it might be the case that the parameters are put in the children, and that case it is best to go the default flow.
-          // However, when that's not the case, then we perhaps try to lookup the route-id.
-          // This is another early termination.
-          if (!isPath && vi.children.length === 0) {
-            const result = ctx.routeConfigContext._generateViewportInstruction(vi, node.instruction?.recognizedRoute?.route.endpoint.route.path ?? null) as PathGenerationResult | null;
-            if (result !== null) {
-              node._tree._mergeQuery(result.query);
-              const newVi = result.vi;
-              // The route node keeps this instruction instead of `vi`, so it has to carry the kind on.
-              (newVi as Writable<ViewportInstruction>)._kind = kind;
-              (newVi.children as NavigationInstruction[]).push(...vi.children);
-              return appendNode(
-                log,
-                node,
-                createConfiguredNode(
-                  log,
-                  node,
-                  newVi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>,
-                  newVi.recognizedRoute!,
-                  vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>
-                )
-              );
-            }
-          }
-
-          let collapse: number = 0;
-          let path = originalInstruction.component.value;
-          let cur = vi;
-          const collapsedChlidren: ViewportInstruction[] = [];
-          while (cur.children.length === 1) {
-            cur = cur.children[0];
-            if (cur.component.type === NavigationInstructionType.string) {
-              ++collapse;
-              path = `${path}/${cur.component.value}`;
-              collapsedChlidren.push(cur);
-            } else {
-              break;
-            }
-          }
-
-          let childrenRoutes: $RecognizedRoute[];
-          // With `useEagerLoading` the recognizer can answer "nothing matches below this parent" with an empty list
-          // instead of null, because a lookup relative to a parent is served from its cache of whole paths. Both mean
-          // that no route matched. Left undefined, `rr` passes for a match further down and fails there with a
-          // TypeError. The empty default of a parent's viewport gets that answer once the parent's own path has been
-          // recognized, and a path always is (no route id short-cuts it any more): without the default, a route with
-          // child routes could not be opened by its path.
-          // eslint-disable-next-line prefer-const
-          ([rr = null, ...childrenRoutes] = ctx.routeConfigContext.recognize(path, false, node.pathFromRoot) ?? []);
-          log.trace('createNode recognized route: %s', rr);
-          const residue = rr?.residue ?? null;
-          log.trace('createNode residue:', residue);
-          const noResidue = residue === null;
-          // If no route matched (rr == null), or the entire path ended up as residue (meaning the
-          // empty-path route matched via its residual endpoint): always try route-id lookup first.
-          if (rr == null || residue === path) {
-            // check if a route-id is used
-            const eagerResult = isPath ? null : ctx.routeConfigContext._generateViewportInstruction(
-              {
-                component: vi.component.value,
-                params: vi.params ?? emptyObject,
-                open: vi.open,
-                close: vi.close,
-                viewport: vi.viewport,
-                children: vi.children,
-              },
-              node.instruction?.recognizedRoute?.route.endpoint.route.path ?? null
-            ) as PathGenerationResult | null;
-            if (eagerResult !== null) {
-              // As above: this instruction replaces `vi` in the route node.
-              (eagerResult.vi as Writable<ViewportInstruction>)._kind = kind;
-              node._tree._mergeQuery(eagerResult.query);
-              return appendNode(log, node, createConfiguredNode(
-                log,
-                node,
-                eagerResult.vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>,
-                eagerResult.vi.recognizedRoute!,
-                vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>));
-            }
-            // Route-id lookup failed.
-            // If no route was recognized at all, or the matched empty-path component has no child routes
-            // configured: use the fallback. Otherwise (matched component has child routes), fall through
-            // to the normal path so the child context can handle the residue.
-            // a still-unresolved lazy route might still have child routes once loaded, so it is treated like a pending promise
-            const handler = rr?.route.endpoint.route.handler;
-            const routes = handler instanceof LazyRoute ? handler._config?.routes : isPromise(handler) ? null : handler?.routes;
-            if (rr === null || routes?.length === 0) {
-              return createFallbackNode(vi, node, log, path, originalInstruction);
-            }
-            // rr is not null and the component has child routes: fall through to the normal path.
-          }
-
-          // readjust the children wrt. the residue
-          (rr as Writable<$RecognizedRoute>).residue = null;
-
-          // need to find a way to avoid this complication
-          (vi.component as Writable<ITypedNavigationInstruction_string>).value = noResidue
-            ? path
-            : path.slice(0, -(residue.length + 1));
-
-          const numRecognizedChildren = childrenRoutes.length;
-          if (numRecognizedChildren > 0) {
-            // remove all children and replace with the recognized children routes
-            // as the chlidren are hierarchical, we need to build it bottom-up and add a single child to the current vi
-            // collect the viewports coming from the original instruction and apply them to the created child VIs
-            let childVi: ViewportInstruction | null = null;
-            for (let i = numRecognizedChildren - 1, j = collapse; i >= 0; --i) {
-              const recognizedRoute = childrenRoutes[i];
-              const component = recognizedRoute.route.path;
-              const recognizedRouteResidue = recognizedRoute.residue;
-              const hasRecognizedRouteResidue = recognizedRouteResidue !== null && recognizedRouteResidue.length > 0;
-
-              const collapsedChildVi = collapsedChlidren[--j];
-              let viewport: string | null = null;
-              if (collapsedChildVi != null) {
-                viewport = collapsedChildVi.viewport;
-
-                // adjust collapse offset
-                let inputPath = collapsedChildVi.component.value as string;
-                const matched = `${component}${hasRecognizedRouteResidue ? `/${recognizedRouteResidue}` : ''}`;
-                while (matched !== inputPath && j >= 0) {
-                  inputPath = `${collapsedChlidren[--j].component.value as string}/${inputPath}`;
-                }
-              }
-
-              childVi = ViewportInstruction._create({
-                recognizedRoute,
-                component,
-                children: childVi != null ? [childVi] : hasRecognizedRouteResidue ? [ViewportInstruction._create(recognizedRouteResidue, residueKind)] : [],
-                viewport,
-              }, residueKind);
-            }
-            (vi as Writable<ViewportInstruction>).children = vi.children.filter(c => c.component.type !== NavigationInstructionType.string);
-            vi.children.unshift(childVi!);
-          } else {
-            let addResidue = !noResidue;
-            for (let i = 0; i < collapse; ++i) {
-              const child = vi.children[0];
-              if (residue?.startsWith(child.component.value as string) ?? false) {
-                addResidue = false;
-                break;
-              }
-              (vi as Writable<ViewportInstruction>).viewport = child.viewport;
-              (vi as Writable<ViewportInstruction>).children = child.children;
-            }
-            if (addResidue) {
-              vi.children.unshift(ViewportInstruction._create(residue!, residueKind));
-            }
-          }
-          (vi as Writable<ViewportInstruction>).recognizedRoute = rr;
-          log.trace('createNode after adjustment vi:%s', vi);
-          return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
-        }
+          return createNodeFromStringInstruction(log, node, vi);
       }
     case NavigationInstructionType.Promise:
     case NavigationInstructionType.IRouteViewModel:
     case NavigationInstructionType.CustomElementDefinition:
       return createNodeFromComponentInstruction(log, node, vi);
   }
+}
+
+/**
+ * Creates the node for an instruction that holds a string other than '.' and '..', and appends it to `node`.
+ *
+ * The string, joined with the chain of single string children below it, is recognized as a path among the routes of
+ * the context of `node`. What the matched route leaves of that path goes to the children of the instruction, for the
+ * context of the new node to resolve. A string that is not an address (`InstructionKind.path`) can be a route id as
+ * well.
+ */
+function createNodeFromStringInstruction(
+  log: ILogger,
+  node: RouteNode,
+  vi: ViewportInstruction,
+): void | Promise<void> {
+  const ctx = node.context;
+  // The route node completes a copy (path, viewport, recognized route, children); the instruction that was passed
+  // in stays as authored. A link passes its instructions on every click, and the events of a navigation hand
+  // them to the application as what was asked for.
+  const originalInstruction = vi as ViewportInstruction<ITypedNavigationInstruction_string>;
+  vi = originalInstruction._clone();
+  let rr = vi.recognizedRoute;
+  // early return; we already have a recognized route, don't bother with the rest.
+  if (rr !== null) return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
+
+  // A path is an address. It is matched against the configured paths only, so both lookups by route id
+  // below are skipped for it: an id must neither shadow another route's path nor make a route reachable
+  // under a second address.
+  const kind = vi._kind;
+  const isPath = kind === InstructionKind.path;
+  // What the matched route leaves over is resolved in the child context by the same rule. Only the
+  // instruction that the router created from a viewport's `default` keeps that mark for itself.
+  const residueKind = kind === InstructionKind.viewportDefault ? InstructionKind.configuration : kind;
+
+  // if there are children, then then it might be the case that the parameters are put in the children, and that case it is best to go the default flow.
+  // However, when that's not the case, then we perhaps try to lookup the route-id.
+  // This is another early termination.
+  if (!isPath && vi.children.length === 0) {
+    const result = ctx.routeConfigContext._generateViewportInstruction(vi, node.instruction?.recognizedRoute?.route.endpoint.route.path ?? null) as PathGenerationResult | null;
+    if (result !== null) return createNodeFromGeneratedInstruction(log, node, vi, result);
+  }
+
+  let collapse: number = 0;
+  let path = originalInstruction.component.value;
+  let cur = vi;
+  const collapsedChlidren: ViewportInstruction[] = [];
+  while (cur.children.length === 1) {
+    cur = cur.children[0];
+    if (cur.component.type === NavigationInstructionType.string) {
+      ++collapse;
+      path = `${path}/${cur.component.value}`;
+      collapsedChlidren.push(cur);
+    } else {
+      break;
+    }
+  }
+
+  let childrenRoutes: $RecognizedRoute[];
+  // With `useEagerLoading` the recognizer can answer "nothing matches below this parent" with an empty list
+  // instead of null, because a lookup relative to a parent is served from its cache of whole paths. Both mean
+  // that no route matched. Left undefined, `rr` passes for a match further down and fails there with a
+  // TypeError. The empty default of a parent's viewport gets that answer once the parent's own path has been
+  // recognized, and a path always is (no route id short-cuts it any more): without the default, a route with
+  // child routes could not be opened by its path.
+  // eslint-disable-next-line prefer-const
+  ([rr = null, ...childrenRoutes] = ctx.routeConfigContext.recognize(path, false, node.pathFromRoot) ?? []);
+  log.trace('createNode recognized route: %s', rr);
+  const residue = rr?.residue ?? null;
+  log.trace('createNode residue:', residue);
+  const noResidue = residue === null;
+  // If no route matched (rr == null), or the entire path ended up as residue (meaning the
+  // empty-path route matched via its residual endpoint): always try route-id lookup first.
+  if (rr == null || residue === path) {
+    // check if a route-id is used
+    const eagerResult = isPath ? null : ctx.routeConfigContext._generateViewportInstruction(
+      {
+        component: vi.component.value,
+        params: vi.params ?? emptyObject,
+        open: vi.open,
+        close: vi.close,
+        viewport: vi.viewport,
+        children: vi.children,
+      },
+      node.instruction?.recognizedRoute?.route.endpoint.route.path ?? null
+    ) as PathGenerationResult | null;
+    if (eagerResult !== null) return createNodeFromGeneratedInstruction(log, node, vi, eagerResult);
+    // Route-id lookup failed.
+    // If no route was recognized at all, or the matched empty-path component has no child routes
+    // configured: use the fallback. Otherwise (matched component has child routes), fall through
+    // to the normal path so the child context can handle the residue.
+    // a still-unresolved lazy route might still have child routes once loaded, so it is treated like a pending promise
+    const handler = rr?.route.endpoint.route.handler;
+    const routes = handler instanceof LazyRoute ? handler._config?.routes : isPromise(handler) ? null : handler?.routes;
+    if (rr === null || routes?.length === 0) {
+      return createFallbackNode(vi, node, log, path, originalInstruction);
+    }
+    // rr is not null and the component has child routes: fall through to the normal path.
+  }
+
+  // readjust the children wrt. the residue
+  (rr as Writable<$RecognizedRoute>).residue = null;
+
+  // need to find a way to avoid this complication
+  (vi.component as Writable<ITypedNavigationInstruction_string>).value = noResidue
+    ? path
+    : path.slice(0, -(residue.length + 1));
+
+  const numRecognizedChildren = childrenRoutes.length;
+  if (numRecognizedChildren > 0) {
+    // remove all children and replace with the recognized children routes
+    // as the chlidren are hierarchical, we need to build it bottom-up and add a single child to the current vi
+    // collect the viewports coming from the original instruction and apply them to the created child VIs
+    let childVi: ViewportInstruction | null = null;
+    for (let i = numRecognizedChildren - 1, j = collapse; i >= 0; --i) {
+      const recognizedRoute = childrenRoutes[i];
+      const component = recognizedRoute.route.path;
+      const recognizedRouteResidue = recognizedRoute.residue;
+      const hasRecognizedRouteResidue = recognizedRouteResidue !== null && recognizedRouteResidue.length > 0;
+
+      const collapsedChildVi = collapsedChlidren[--j];
+      let viewport: string | null = null;
+      if (collapsedChildVi != null) {
+        viewport = collapsedChildVi.viewport;
+
+        // adjust collapse offset
+        let inputPath = collapsedChildVi.component.value as string;
+        const matched = `${component}${hasRecognizedRouteResidue ? `/${recognizedRouteResidue}` : ''}`;
+        while (matched !== inputPath && j >= 0) {
+          inputPath = `${collapsedChlidren[--j].component.value as string}/${inputPath}`;
+        }
+      }
+
+      childVi = ViewportInstruction._create({
+        recognizedRoute,
+        component,
+        children: childVi != null ? [childVi] : hasRecognizedRouteResidue ? [ViewportInstruction._create(recognizedRouteResidue, residueKind)] : [],
+        viewport,
+      }, residueKind);
+    }
+    (vi as Writable<ViewportInstruction>).children = vi.children.filter(c => c.component.type !== NavigationInstructionType.string);
+    vi.children.unshift(childVi!);
+  } else {
+    let addResidue = !noResidue;
+    for (let i = 0; i < collapse; ++i) {
+      const child = vi.children[0];
+      if (residue?.startsWith(child.component.value as string) ?? false) {
+        addResidue = false;
+        break;
+      }
+      (vi as Writable<ViewportInstruction>).viewport = child.viewport;
+      (vi as Writable<ViewportInstruction>).children = child.children;
+    }
+    if (addResidue) {
+      vi.children.unshift(ViewportInstruction._create(residue!, residueKind));
+    }
+  }
+  (vi as Writable<ViewportInstruction>).recognizedRoute = rr;
+  log.trace('createNode after adjustment vi:%s', vi);
+  return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
 }
 
 function createNodeFromComponentInstruction(
@@ -976,20 +963,32 @@ function createNodeFromComponentInstruction(
         void 0,
         true,
       ),
-      result => {
-        const { vi: newVi, query } = result!;
-        // As for a string: this instruction replaces `vi` in the route node, so it has to carry the kind on. The
-        // `default` of a viewport can be bound to a component class.
-        (newVi as Writable<ViewportInstruction>)._kind = vi._kind;
-        node._tree._mergeQuery(query);
-        return appendNode(log, node, createConfiguredNode(
-          log,
-          node,
-          newVi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>,
-          newVi.recognizedRoute!,
-          vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>));
-      })
+      result => createNodeFromGeneratedInstruction(log, node, vi, result!))
     );
+}
+
+/**
+ * Appends the node of the route that `vi` names by its id or by its component. `result` is what the context of
+ * `node` generated for `vi`: the instruction for the path of that route, and the parameters that the path does not
+ * take, which go to the query.
+ */
+function createNodeFromGeneratedInstruction(
+  log: ILogger,
+  node: RouteNode,
+  vi: ViewportInstruction,
+  result: PathGenerationResult,
+): void | Promise<void> {
+  const { vi: newVi, query } = result;
+  // The generated instruction replaces `vi` in the route node, so it has to carry the kind on. A component has a
+  // kind as well: the `default` of a viewport can be bound to a component class.
+  (newVi as Writable<ViewportInstruction>)._kind = vi._kind;
+  node._tree._mergeQuery(query);
+  return appendNode(log, node, createConfiguredNode(
+    log,
+    node,
+    newVi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>,
+    newVi.recognizedRoute!,
+    vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>));
 }
 
 /**

@@ -96,6 +96,15 @@ type EagerInstruction = {
   children?: EagerInstruction[];
 };
 
+// One path of a route with the parameters filled in: the endpoint of the path, the parameters that it took, encoded
+// as they stand in the path, and the others, which go to the query.
+type EagerResolutionResult = {
+  path: string;
+  endpoint: Endpoint<RouteTableEntry>;
+  consumed: Params;
+  query: Params;
+};
+
 type RouteParameterAccumulator = Record<string, RouteParameterValue | undefined>;
 
 export type RouteParametersResult<TStrategy extends RouteParameterMergeStrategy, TParams extends Record<string, unknown>> =
@@ -1234,23 +1243,22 @@ export class RouteConfigContext {
     if (paths === void 0) return null;
 
     const params = instruction.params;
-    const recognizer = this._recognizer;
     const numPaths = paths.length;
     const errors: string[] = [];
-    let result: ReturnType<typeof core> = null;
+    let result: EagerResolutionResult | null = null;
     if (numPaths === 1) {
-      const result = core(paths[0]);
+      const result = this._generatePath(paths[0], parentRoutePath, params, errors);
       if (result === null) {
         if (throwError) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, instruction, errors));
         if (__DEV__) debug(this._logger, Events.rcEagerPathGenerationFailed, instruction, errors);
         return null;
       }
-      return createPathGenerationResult.call(this, result);
+      return this._createPathGenerationResult(instruction, result, parentRoutePath, traverseChildren);
     }
 
     let maxScore = 0;
     for (let i = 0; i < numPaths; i++) {
-      const res = core(paths[i]);
+      const res = this._generatePath(paths[i], parentRoutePath, params, errors);
       if (res === null) continue;
       if (result === null) {
         result = res;
@@ -1265,119 +1273,135 @@ export class RouteConfigContext {
       if (__DEV__) debug(this._logger, Events.rcEagerPathGenerationFailed, instruction, errors);
       return null;
     }
-    return createPathGenerationResult.call(this, result);
+    return this._createPathGenerationResult(instruction, result, parentRoutePath, traverseChildren);
+  }
 
-    type EagerResolutionResult = {
-      path: string;
-      endpoint: Endpoint<RouteTableEntry>;
-      consumed: Params;
-      query: Params;
-    };
-
-    function core(path: string): EagerResolutionResult | null {
-      const endpoint = recognizer.getEndpoint((parentRoutePath?.length ?? 0) > 0 ? `${parentRoutePath}/${path}` : path);
-      if (endpoint === null) {
-        errors.push(`No endpoint found for the path: '${path}'.`);
-        return null;
-      }
-      const consumed: Params = Object.create(null);
-      for (const param of endpoint.params) {
-        const key = param.name;
-        let value = params[key];
-        if (value == null || String(value).length === 0) {
-          if (!param.isOptional) {
-            errors.push(`No value for the required parameter '${key}' is provided for the path: '${path}'.`);
-            return null;
-          }
-          value = '';
-        } else {
-          if (!param.satisfiesPattern(value)) {
-            errors.push(`The value '${value}' for the parameter '${key}' does not satisfy the pattern '${param.pattern}'.`);
-            return null;
-          }
-          // RecognizedRoute decodes its parameters. Give it what goes into the path: a raw value is decoded once too
-          // often ('100%' throws).
-          consumed[key] = value = encodeURIComponent(value);
+  /**
+   * Writes one path of a route with the values of `params` in the place of its parameters. What the path does not
+   * take of `params` is returned as the query.
+   * Returns `null`, with the reason added to `errors`, when the path cannot be written: no route is registered for
+   * it (below `parentRoutePath`, with `useEagerLoading`), a required parameter has no value, or a value does not fit
+   * the constraint of its parameter.
+   *
+   * @internal
+   */
+  private _generatePath(path: string, parentRoutePath: string | null, params: Params, errors: string[]): EagerResolutionResult | null {
+    const endpoint = this._recognizer.getEndpoint((parentRoutePath?.length ?? 0) > 0 ? `${parentRoutePath}/${path}` : path);
+    if (endpoint === null) {
+      errors.push(`No endpoint found for the path: '${path}'.`);
+      return null;
+    }
+    const consumed: Params = Object.create(null);
+    for (const param of endpoint.params) {
+      const key = param.name;
+      let value = params[key];
+      if (value == null || String(value).length === 0) {
+        if (!param.isOptional) {
+          errors.push(`No value for the required parameter '${key}' is provided for the path: '${path}'.`);
+          return null;
         }
-
-        const pattern = param.isStar
-          ? `*${key}`
-          : param.isOptional
-            ? `:${key}?`
-            : `:${key}`;
-
-        path = path.replace(pattern, value);
-      }
-      const consumedKeys = Object.keys(consumed);
-      const query = Object.fromEntries(Object.entries(params).filter(([key]) => !consumedKeys.includes(key)));
-      return { path: path.replace(/\/\//g, '/'), endpoint, consumed, query };
-    }
-
-    // traverse the children
-    async function generateChildrenInstructions(this: RouteConfigContext, parentConfig: RouteConfig, parentPath: string): Promise<{ instructions: ViewportInstruction[]; query: Record<string, string | string[]> }> {
-      const children = (instruction as IExtendedViewportInstruction).children;
-      const numChildren = children?.length ?? 0;
-      if (numChildren === 0) return { instructions: emptyArray, query: emptyObject };
-
-      const parentComponent = parentConfig.component;
-      const parentDefn = CustomElement.isType(parentComponent) ? CustomElement.getDefinition(parentComponent) : resolveCustomElementDefinition(parentComponent, this)[1] as CustomElementDefinition;
-      return onResolve(
-        onResolve(
-          RouteConfigContext.getOrCreate(parentConfig, parentDefn, null, this.config, this, this._rootContainer, this._options),
-          x => onResolve(x.allResolved, () => x)
-        ),
-        $routeConfigContext => {
-          const promises: MaybePromise<void>[] = new Array(numChildren);
-          const instructions: ViewportInstruction[] = new Array(numChildren);
-          let query: Record<string, string | string[]> = Object.create(null);
-          for (let i = 0; i < numChildren; ++i) {
-            const child = children![i];
-            promises[i] = onResolve(
-              $routeConfigContext._generateViewportInstruction(
-                isPartialViewportInstruction(child) ? { ...child, params: child.params ?? emptyObject } : { component: child, params: emptyObject },
-                parentPath,
-                traverseChildren as true,
-                true,
-              ),
-              eagerVi => {
-                if (eagerVi == null) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, child));
-                instructions[i] = eagerVi.vi;
-                query = mergeQueryParams(query, eagerVi.query);
-              }
-            );
-          }
-          return onResolve(Promise.all(promises), () => ({ instructions, query }));
+        value = '';
+      } else {
+        if (!param.satisfiesPattern(value)) {
+          errors.push(`The value '${value}' for the parameter '${key}' does not satisfy the pattern '${param.pattern}'.`);
+          return null;
         }
-      );
-    }
+        // RecognizedRoute decodes its parameters. Give it what goes into the path: a raw value is decoded once too
+        // often ('100%' throws).
+        consumed[key] = value = encodeURIComponent(value);
+      }
 
-    function createPathGenerationResult(this: RouteConfigContext, result: Exclude<ReturnType<typeof core>, null>): PathGenerationResult | Promise<PathGenerationResult> {
-      const handler = result.endpoint.route.handler;
-      return onResolve(
-        (traverseChildren && ((instruction as IExtendedViewportInstruction).children?.length ?? 0) > 0
-          ? onResolve(
-            handler instanceof LazyRoute ? handler._resolve() : handler,
-            cfg => generateChildrenInstructions.call(
-              this,
-              cfg,
-              parentRoutePath != null && parentRoutePath.length > 0 ? `${parentRoutePath}/${result.endpoint.route.path}` : result.endpoint.route.path
-            )
-          ) as Promise<{ instructions: NavigationInstruction[]; query: Record<string, string | string[]> }>
-          : { instructions: (instruction as IViewportInstruction).children, query: emptyObject }),
-        ({ instructions: children, query: $query }) => {
-          return {
-            vi: ViewportInstruction.create({
-              recognizedRoute: new $RecognizedRoute(new RecognizedRoute(result.endpoint, result.path, result.consumed), null),
-              component: result.path,
-              children,
-              viewport: (instruction as IViewportInstruction).viewport,
-              open: (instruction as IExtendedViewportInstruction).open,
-              close: (instruction as IExtendedViewportInstruction).close,
-            }),
-            query: mergeQueryParams(result.query as Record<string, string | string[]>, $query),
-          };
-        });
+      const pattern = param.isStar
+        ? `*${key}`
+        : param.isOptional
+          ? `:${key}?`
+          : `:${key}`;
+
+      path = path.replace(pattern, value);
     }
+    const consumedKeys = Object.keys(consumed);
+    const query = Object.fromEntries(Object.entries(params).filter(([key]) => !consumedKeys.includes(key)));
+    return { path: path.replace(/\/\//g, '/'), endpoint, consumed, query };
+  }
+
+  /**
+   * Generates the instructions for the children of `instruction`, among the child routes of the route that
+   * `instruction` itself names in this context (`parentConfig`; `parentPath` is its path, which those routes are
+   * registered under with `useEagerLoading`). Their own children follow in the same way. A child that names none of
+   * those routes is an error.
+   *
+   * @internal
+   */
+  private async _generateChildrenInstructions(instruction: EagerInstruction, parentConfig: RouteConfig, parentPath: string): Promise<{ instructions: ViewportInstruction[]; query: Record<string, string | string[]> }> {
+    const children = (instruction as IExtendedViewportInstruction).children;
+    const numChildren = children?.length ?? 0;
+    if (numChildren === 0) return { instructions: emptyArray, query: emptyObject };
+
+    const parentComponent = parentConfig.component;
+    const parentDefn = CustomElement.isType(parentComponent) ? CustomElement.getDefinition(parentComponent) : resolveCustomElementDefinition(parentComponent, this)[1] as CustomElementDefinition;
+    return onResolve(
+      onResolve(
+        RouteConfigContext.getOrCreate(parentConfig, parentDefn, null, this.config, this, this._rootContainer, this._options),
+        x => onResolve(x.allResolved, () => x)
+      ),
+      $routeConfigContext => {
+        const promises: MaybePromise<void>[] = new Array(numChildren);
+        const instructions: ViewportInstruction[] = new Array(numChildren);
+        let query: Record<string, string | string[]> = Object.create(null);
+        for (let i = 0; i < numChildren; ++i) {
+          const child = children![i];
+          promises[i] = onResolve(
+            $routeConfigContext._generateViewportInstruction(
+              isPartialViewportInstruction(child) ? { ...child, params: child.params ?? emptyObject } : { component: child, params: emptyObject },
+              parentPath,
+              true,
+              true,
+            ),
+            eagerVi => {
+              if (eagerVi == null) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, child));
+              instructions[i] = eagerVi.vi;
+              query = mergeQueryParams(query, eagerVi.query);
+            }
+          );
+        }
+        return onResolve(Promise.all(promises), () => ({ instructions, query }));
+      }
+    );
+  }
+
+  /**
+   * Creates the instruction for the route that `instruction` names in this context, from the path that was written
+   * for it (`result`). With `traverseChildren` the children of `instruction` are generated as well, which loads the
+   * component of the route when it is not loaded yet; without it they are carried over as they are.
+   *
+   * @internal
+   */
+  private _createPathGenerationResult(instruction: EagerInstruction, result: EagerResolutionResult, parentRoutePath: string | null, traverseChildren: boolean): PathGenerationResult | Promise<PathGenerationResult> {
+    const handler = result.endpoint.route.handler;
+    return onResolve(
+      (traverseChildren && ((instruction as IExtendedViewportInstruction).children?.length ?? 0) > 0
+        ? onResolve(
+          handler instanceof LazyRoute ? handler._resolve() : handler,
+          cfg => this._generateChildrenInstructions(
+            instruction,
+            cfg,
+            parentRoutePath != null && parentRoutePath.length > 0 ? `${parentRoutePath}/${result.endpoint.route.path}` : result.endpoint.route.path
+          )
+        ) as Promise<{ instructions: NavigationInstruction[]; query: Record<string, string | string[]> }>
+        : { instructions: (instruction as IViewportInstruction).children, query: emptyObject }),
+      ({ instructions: children, query: $query }) => {
+        return {
+          vi: ViewportInstruction.create({
+            recognizedRoute: new $RecognizedRoute(new RecognizedRoute(result.endpoint, result.path, result.consumed), null),
+            component: result.path,
+            children,
+            viewport: (instruction as IViewportInstruction).viewport,
+            open: (instruction as IExtendedViewportInstruction).open,
+            close: (instruction as IExtendedViewportInstruction).close,
+          }),
+          query: mergeQueryParams(result.query as Record<string, string | string[]>, $query),
+        };
+      });
   }
 
   public recognize(path: string, searchAncestor: boolean = false, relativeTo: RecognizedRoute<RouteTableEntry>[] | null = null): $RecognizedRoute[] | null {

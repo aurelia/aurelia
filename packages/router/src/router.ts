@@ -25,8 +25,19 @@ export function toManagedState(state: {} | null, navId: number): ManagedState {
   return { ...state, [AuNavId]: (state as { [AuNavId]: number | undefined })?.[AuNavId] ?? navId };
 }
 
+/**
+ * The error of an instruction that names no route which can be shown: no route is there for it, more than one route
+ * has its id, or the path of its route does not take its parameters. The mistake is in what was written, which sets
+ * such an error apart from what goes wrong on the way to a route, such as a module that does not load. A link tells
+ * the two apart: an error of this class is logged and leaves the link without an href, and never fails the page
+ * that has the link.
+ *
+ * @internal
+ */
+export class RouteTargetError extends Error { }
+
 /** @internal */
-export class UnknownRouteError extends Error { }
+export class UnknownRouteError extends RouteTargetError { }
 
 /**
  * No viewport takes the component of a route: none has the name that was asked for, or none that would do is free.
@@ -44,6 +55,9 @@ export class Transition {
    * Set by the router while the instructions are what `LegacyUrlSyntax` read from an address. Such a reading is an
    * attempt: when it names a route or a viewport that is not there, the navigation does not fail, and the router
    * goes on with the plain reading of the address (`Router._readPlainly`).
+   *
+   * It is switched off while the route of what a `canLoad` hook asks for is looked up: a route that is missing for
+   * the hook is not missing from the address (`ComponentAgent._takeGuardResult`).
    *
    * @internal
    */
@@ -500,9 +514,22 @@ export class Router {
 
   public isActive(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], context: RouteContextLike): boolean {
     const ctx = this._resolveContext(context);
-    const instructions = instructionOrInstructions instanceof ViewportInstructionTree
-      ? instructionOrInstructions
-      : this.createViewportInstructions(instructionOrInstructions, { context: ctx, historyStrategy: this.options.historyStrategy }, null);
+    let instructions: ViewportInstructionTree;
+    if (instructionOrInstructions instanceof ViewportInstructionTree) {
+      instructions = instructionOrInstructions;
+    } else {
+      try {
+        // The answer is needed at once, so these instructions are created without waiting and without loading.
+        instructions = this.createViewportInstructions(instructionOrInstructions, { context: ctx, historyStrategy: this.options.historyStrategy }, null);
+      } catch (err) {
+        // What names no route that can be shown is not on screen. `load` says what is wrong with it.
+        if (err instanceof RouteTargetError) return false;
+        throw err;
+      }
+      // Nor is a target whose route could not be told at once: no route has that id or that component, or the routes
+      // to look among are not all known yet. Left to the comparison below, its id would be taken for a path.
+      if (instructions.children.some(isUnresolved)) return false;
+    }
     if (__DEV__) trace(this._logger, Events.rtrIsActive, instructions, ctx);
 
     return this.routeTree.contains(instructions, false);
@@ -1129,6 +1156,20 @@ export class Router {
       },
     );
   }
+}
+
+/**
+ * Whether `instruction`, or an instruction below it, names a route by its id or by its component and has no route:
+ * where it was created, the route could not be told from what was known (`RouteContext._locateRoute`).
+ *
+ * What is below a route whose component a navigation strategy picks does not count. Its routes are those of the
+ * component that the strategy picks while a navigation matches the route, so nothing could look it up
+ * (`RouteConfigContext._generateChildrenInstructions`): that it has no route says nothing about it.
+ */
+function isUnresolved(instruction: ViewportInstruction): boolean {
+  if (instruction._kind === InstructionKind.route && instruction.recognizedRoute === null) return true;
+  const handler = instruction.recognizedRoute?.route.endpoint.route.handler;
+  return !(handler instanceof RouteConfig && handler._isNavigationStrategy) && instruction.children.some(isUnresolved);
 }
 
 function updateNode(

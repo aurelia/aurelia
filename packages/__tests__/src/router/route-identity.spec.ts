@@ -1,7 +1,7 @@
 import { Class, ILogEvent, ISink, LogLevel, LoggerConfiguration, Registration, resolve } from '@aurelia/kernel';
-import { IChildRouteConfig, IContextRouter, IRouteConfig, IRouteContext, IRouter, IRouterEvents, NavigationEndEvent, NavigationInstruction, NavigationStrategy, Params, route, RouterConfiguration, RouteType } from '@aurelia/router';
+import { IChildRouteConfig, IContextRouter, IRouteConfig, IRouteContext, IRouter, IRouterEvents, NavigationEndEvent, NavigationInstruction, NavigationStartEvent, NavigationStrategy, Params, route, RouterConfiguration, RouteType } from '@aurelia/router';
 import { tasksSettled } from '@aurelia/runtime';
-import { Aurelia, CustomElement, customElement, IHistory, ILocation, IWindow } from '@aurelia/runtime-html';
+import { Aurelia, CustomElement, customElement, IHistory, ILocation, IWindow, lifecycleHooks } from '@aurelia/runtime-html';
 import { assert, TestContext } from '@aurelia/testing';
 
 /**
@@ -212,8 +212,9 @@ describe('router/route-identity.spec.ts', function () {
         const router = container.get(IRouter);
         const events = container.get(IRouterEvents);
         const navigations: string[] = [];
+        const requests: NavigationStartEvent['instructions'][] = [];
         let ended: NavigationEndEvent['finalInstructions'] | null = null;
-        events.subscribe('au:router:navigation-start', () => { navigations.push('start'); });
+        events.subscribe('au:router:navigation-start', event => { navigations.push('start'); requests.push(event.instructions); });
         events.subscribe('au:router:navigation-end', event => { navigations.push('end'); ended = event.finalInstructions; });
         events.subscribe('au:router:navigation-cancel', () => { navigations.push('cancel'); });
         events.subscribe('au:router:navigation-error', () => { navigations.push('error'); });
@@ -221,9 +222,13 @@ describe('router/route-identity.spec.ts', function () {
           host,
           tab,
           router,
+          /** The routing context of the root component. */
+          root: container.get(IRouteContext),
           log: (container.getAll(ISink).find(sink => sink instanceof RouterLog) as RouterLog).lines,
           /** The events of every navigation since the application opened. */
           navigations,
+          /** The instructions that each of those navigations started with. */
+          requests,
           /** The instructions that the last navigation ended with, as the router hands them to the application. */
           get finalInstructions(): NavigationEndEvent['finalInstructions'] { return ended!; },
           /** The rendered page, as the user reads it. */
@@ -1488,6 +1493,430 @@ describe('router/route-identity.spec.ts', function () {
           assertError(await failure(() => app.router.generatePath({ route: 'users', children: ['admins'] })), 'AUR3405', noRouteWithId('admins'), searched(atUsers), childrenOnly);
           assertError(await failure(() => app.members.context.generateRootedPath({ route: 'items/:id' })), 'AUR3166', 'No value for the required parameter \'id\'');
           assertNothingHappened(app, 'users members', 'users/members');
+        });
+      });
+
+      describe('the result of a guard', function () {
+        type GuardResult = boolean | NavigationInstruction | NavigationInstruction[];
+
+        @customElement({ name: 'late-page', template: 'late' })
+        class Late { }
+
+        interface IGuardedAppOptions {
+          /** The `fallback` of the root component: the id of the route for a path that names no route. */
+          fallback?: boolean;
+          /** Whether the module of the late page fails to arrive. */
+          lateFails?: boolean;
+        }
+
+        // An application like the one of `createApp`. The checked page of the users layout has a guard, which answers
+        // what the test tells it to. The late page of the root is loaded on demand. And the users layout has a route
+        // with the id `about`, like the root.
+        //
+        //     app-root        '' and home | about (path about-us) | users | items/:id | late | not-found (with a fallback)
+        //       users-page    members | managers (path admins) | about (path about-users) | checked
+        function createGuardedApp(guardedBy: 'the page' | 'a lifecycle hooks class', { fallback = false, lateFails = false }: IGuardedAppOptions) {
+          const guard = {
+            /** What the guard answers. */
+            result: true as GuardResult,
+            /** How often the guard was asked. */
+            asked: 0,
+          };
+          const imports = { late: 0 };
+          const ask = (): GuardResult => { ++guard.asked; return guard.result; };
+
+          @customElement({ name: 'checked-page', template: 'checked' })
+          class CheckedByItself {
+            public canLoad(): GuardResult { return ask(); }
+          }
+
+          @lifecycleHooks()
+          class Guard {
+            public canLoad(): GuardResult { return ask(); }
+          }
+
+          @customElement({ name: 'checked-page', template: 'checked', dependencies: [Guard] })
+          class CheckedByHooks { }
+
+          @route({
+            routes: [
+              { path: 'members', component: Members },
+              { id: 'managers', path: 'admins', component: Admins },
+              { id: 'about', path: 'about-users', component: LocalAbout },
+              { path: 'checked', component: guardedBy === 'the page' ? CheckedByItself : CheckedByHooks },
+            ],
+          })
+          @customElement({ name: 'users-page', template: 'users <au-viewport></au-viewport>' })
+          class Users { }
+
+          @route({
+            ...(fallback ? { fallback: 'not-found' } : {}),
+            routes: [
+              { path: ['', 'home'], component: Home },
+              { id: 'about', path: 'about-us', component: About },
+              { path: 'users', component: Users },
+              { path: 'items/:id', component: Item },
+              // stand-in for `component: () => import('./late-page')`
+              { path: 'late', component: (() => { ++imports.late; return lateFails ? Promise.reject(new Error('the late page did not arrive')) : Promise.resolve({ default: Late }); }) as unknown as RouteType },
+              ...(fallback ? [{ path: 'not-found', component: NotFound }] : []),
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          return { Root, guard, imports };
+        }
+
+        /** Opens the application at the members page. From there the tests go to the checked page, past its guard. */
+        async function openGuarded(guardedBy: 'the page' | 'a lifecycle hooks class', options: IGuardedAppOptions = {}) {
+          const { Root, guard, imports } = createGuardedApp(guardedBy, options);
+          const app = await open(Root, { at: 'users/members' });
+          assert.strictEqual(app.page, 'users members');
+          app.navigations.length = 0;
+          app.requests.length = 0;
+          return Object.assign(app, { guard, imports });
+        }
+
+        const routesOfRoot = routesOf('app-root', ['', 'about', 'users', 'items/:id', 'late'], 1);
+
+        for (const guardedBy of ['the page', 'a lifecycle hooks class'] as const) {
+          describe(`of ${guardedBy}`, function () {
+            it('an object names a route of the root, by its id or by its component', async function () {
+              const app = await openGuarded(guardedBy);
+
+              // The users layout, which has the checked page, has a route with this id as well. What a guard names is
+              // looked up from the root, so the route is the one of the root.
+              app.guard.result = { route: 'about' };
+              assert.strictEqual(await app.router.load('users/checked'), true);
+              assert.strictEqual(app.page, 'about');
+              assert.strictEqual(app.tab.href, address('about-us'));
+              // The navigation to the checked page is cancelled, and one to the route of the guard follows.
+              assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
+              assert.deepStrictEqual(app.requests.map(x => x.toPath()), ['users/checked', 'about-us']);
+
+              app.guard.result = { component: 'items/:id', params: { id: '7', tab: 'notes' } };
+              assert.strictEqual(await app.router.load('users/checked'), true);
+              assert.strictEqual(app.page, 'item 7');
+              assert.strictEqual(app.tab.href, address('items/7?tab=notes'));
+
+              app.guard.result = { route: 'users', children: [{ route: 'managers' }] };
+              assert.strictEqual(await app.router.load('users/checked'), true);
+              assert.strictEqual(app.page, 'users admins');
+              assert.strictEqual(app.tab.href, address('users/admins'));
+
+              app.guard.result = About;
+              assert.strictEqual(await app.router.load('users/checked'), true);
+              assert.strictEqual(app.page, 'about');
+              assert.strictEqual(app.guard.asked, 4);
+            });
+
+            it('a component is found behind a route of the root that is loaded on demand, before the navigation to it starts', async function () {
+              const app = await openGuarded(guardedBy);
+              app.guard.result = Late;
+
+              assert.strictEqual(await app.router.load('users/checked'), true);
+
+              assert.strictEqual(app.page, 'late');
+              assert.strictEqual(app.tab.href, address('late'));
+              assert.strictEqual(app.imports.late, 1);
+              // The navigation that follows the guard starts with the route, which was looked up before.
+              assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
+              assert.deepStrictEqual(app.requests.map(x => x.toPath()), ['users/checked', 'late']);
+            });
+
+            it('an object that names no route of the root fails the navigation as an unknown route, and the previous page is restored', async function () {
+              const app = await openGuarded(guardedBy);
+              const entries = app.tab.length;
+              // A route of the users layout, in which the guard stands. The root has no route with this id.
+              app.guard.result = { route: 'managers' };
+
+              const err = await rejection(() => app.router.load('users/checked'));
+              await app.settled();
+
+              assertError(err, 'AUR3405', `${noRouteWithId('managers')} ${searched(routesOfRoot)}`, otherBranch);
+              // What an unknown path does as well: the navigation is cancelled, and another one restores the page.
+              // No navigation to what the guard named was started in between.
+              assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
+              assert.deepStrictEqual(app.requests.map(x => x.toPath()), ['users/checked', 'users/members']);
+              assert.strictEqual(app.page, 'users members');
+              assert.strictEqual(app.tab.href, address('users/members'));
+              assert.strictEqual(app.tab.length, entries, 'the history has no new entry');
+              assert.strictEqual(app.guard.asked, 1);
+
+              // The router is ready for the next navigation, also for one past the same guard.
+              app.guard.result = true;
+              assert.strictEqual(await app.router.load('users/checked'), true);
+              assert.strictEqual(app.page, 'users checked');
+              app.guard.result = { route: 'about' };
+              assert.strictEqual(await app.router.load('users/members'), true);
+              assert.strictEqual(await app.router.load('users/checked'), true);
+              assert.strictEqual(app.page, 'about');
+            });
+
+            it('an object is never read as a path, and no fallback answers for it', async function () {
+              const app = await openGuarded(guardedBy, { fallback: true });
+
+              // The path of the route with the id about.
+              app.guard.result = { route: 'about-us' };
+              const err = await rejection(() => app.router.load('users/checked'));
+              await app.settled();
+              assertError(err, 'AUR3405', noRouteWithId('about-us'), isPathOfRoute('about-us', 'about', 'app-root', '/about-us'));
+              assert.strictEqual(app.page, 'users members');
+
+              app.guard.result = { route: 'nowhere' };
+              const errUnknown = await rejection(() => app.router.load('users/checked'));
+              await app.settled();
+              assertError(errUnknown, 'AUR3405', noRouteWithId('nowhere'));
+              assert.strictEqual(app.page, 'users members');
+
+              // The fallback is for a path that names no route, which is what a string from a guard can be.
+              app.guard.result = 'nowhere';
+              assert.strictEqual(await app.router.load('users/checked'), true);
+              assert.strictEqual(app.page, 'not found');
+            });
+
+            it('a string stays a path from the root', async function () {
+              const app = await openGuarded(guardedBy);
+
+              app.guard.result = 'users/admins';
+              assert.strictEqual(await app.router.load('users/checked'), true);
+              assert.strictEqual(app.page, 'users admins');
+              assert.strictEqual(app.tab.href, address('users/admins'));
+
+              // The id of a route is not looked up for a string, and a path of the users layout is none of the root.
+              for (const path of ['about', 'admins']) {
+                app.guard.result = path;
+                app.navigations.length = 0;
+                const err = await rejection(() => app.router.load('users/checked'));
+                await app.settled();
+                assertError(err, 'AUR3401', `'${path}'`);
+                // A path is only looked at by the navigation that follows the guard, which fails for it.
+                assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'cancel', 'start', 'end'], path);
+                assert.strictEqual(app.page, 'users admins', path);
+              }
+            });
+          });
+        }
+
+        it('a module that does not arrive while the route of a component is looked up fails the navigation with its error', async function () {
+          const app = await openGuarded('the page', { lateFails: true });
+          // No route that is known has the page, so the route that is loaded on demand is loaded for it.
+          app.guard.result = Late;
+
+          const err = await rejection(() => app.router.load('users/checked'));
+          await app.settled();
+
+          assert.strictEqual(err.message, 'the late page did not arrive');
+          assert.strictEqual(app.imports.late, 1);
+          // What a hook that fails does as well: the navigation reports the error, and the previous page is restored.
+          assert.deepStrictEqual(app.navigations, ['start', 'error', 'cancel', 'start', 'end']);
+          assert.deepStrictEqual(app.requests.map(x => x.toPath()), ['users/checked', 'users/members']);
+          assert.strictEqual(app.page, 'users members');
+
+          app.guard.result = { route: 'about' };
+          assert.strictEqual(await app.router.load('users/checked'), true);
+          assert.strictEqual(app.page, 'about');
+        });
+
+        it('a guard that has decided is not overruled by a route that another guard was still looking up', async function () {
+          const imports = { late: 0 };
+
+          // Two pages side by side. The guard of the first asks for the late page, whose route has to be loaded
+          // before it is known. Meanwhile the guard of the second refuses the navigation.
+          @customElement({ name: 'left-page', template: 'left' })
+          class Left {
+            public canLoad(): NavigationInstruction { return Late; }
+          }
+
+          @customElement({ name: 'right-page', template: 'right' })
+          class Right {
+            public canLoad(): boolean { return false; }
+          }
+
+          @route({
+            routes: [
+              { path: 'left', component: Left, viewport: 'left' },
+              { path: 'right', component: Right, viewport: 'right' },
+              // stand-in for `component: () => import('./late-page')`
+              { path: 'late', component: (() => { ++imports.late; return Promise.resolve({ default: Late }); }) as unknown as RouteType, viewport: 'left' },
+            ],
+          })
+          @customElement({ name: 'app-root', template: '[<au-viewport name="left"></au-viewport>] [<au-viewport name="right"></au-viewport>]' })
+          class Root { }
+          const app = await open(Root);
+          app.navigations.length = 0;
+
+          assert.strictEqual(await app.router.load([{ route: 'left' }, { route: 'right' }]), false);
+          await app.settled();
+
+          assert.strictEqual(app.page, '[] []');
+          assert.deepStrictEqual(app.navigations, ['start', 'cancel']);
+          assert.strictEqual(imports.late, 1, 'the route was looked up');
+        });
+      });
+
+      describe('whether a route is active', function () {
+        it('a route that is shown is active for its id and for its component, looked up as load looks it up', async function () {
+          const app = await openAtMembers();
+
+          // The members page has no routes. Its own route is one of the users layout, which is where it is compared.
+          assert.strictEqual(app.members.contextRouter.isActive({ route: 'members' }), true);
+          assert.strictEqual(app.members.contextRouter.isActive(Members), true);
+          assert.strictEqual(app.members.contextRouter.isActive({ route: 'managers' }), false);
+          assert.strictEqual(app.members.contextRouter.isActive({ route: 'users' }), true);
+          assert.strictEqual(app.members.contextRouter.isActive({ route: 'about' }), false);
+
+          assert.strictEqual(app.router.isActive({ route: 'users', children: [{ route: 'members' }] }, app.root), true);
+          assert.strictEqual(app.router.isActive({ route: 'users', children: [{ route: 'managers' }] }, app.root), false);
+          assertNothingHappened(app, 'users members', 'users/members');
+          assert.deepStrictEqual(app.log, []);
+        });
+
+        it('what names no route is not active, also where its text is the path of the route that is shown', async function () {
+          const { Root } = createApp();
+          const app = await open(Root, { at: 'users/admins' });
+          assert.strictEqual(app.page, 'users admins');
+          app.navigations.length = 0;
+          const users = app.component<Asking>('users-page');
+
+          // The managers page is shown. Its path is admins, and its id is managers.
+          assert.strictEqual(users.contextRouter.isActive({ route: 'managers' }), true);
+          assert.strictEqual(users.contextRouter.isActive({ route: 'admins' }), false);
+          assert.strictEqual(users.contextRouter.isActive({ route: 'nowhere' }), false);
+          assert.strictEqual(app.router.isActive({ route: 'users', children: [{ route: 'managers' }] }, app.root), true);
+          assert.strictEqual(app.router.isActive({ route: 'users', children: [{ route: 'admins' }] }, app.root), false);
+          assert.strictEqual(app.router.isActive([{ route: 'users' }, { route: 'nowhere' }], app.root), false);
+          // The same text as a string is a path, and the path is shown.
+          assert.strictEqual(users.contextRouter.isActive('admins'), true);
+          assertNothingHappened(app, 'users admins', 'users/admins');
+          assert.deepStrictEqual(app.log, []);
+        });
+
+        it('what is an error for load is not active, and nothing is thrown for it', async function () {
+          @route({
+            routes: [
+              { id: 'order', path: 'orders/:no{{^\\d+$}}', component: Order },
+              { id: 'same', path: 'a', component: Home },
+              { id: 'same', path: 'b', component: About },
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+          const app = await open(Root, { at: 'orders/7' });
+          assert.strictEqual(app.page, 'order 7');
+          app.navigations.length = 0;
+
+          assert.strictEqual(app.router.isActive({ route: 'order', params: { no: '7' } }, app.root), true);
+          // A value that the constraint of the parameter rejects.
+          assert.strictEqual(app.router.isActive({ route: 'order', params: { no: 'seven' } }, app.root), false);
+          // An id that is written for two routes.
+          assert.strictEqual(app.router.isActive({ route: 'same' }, app.root), false);
+          assert.strictEqual(app.router.isActive([{ route: 'order', params: { no: '7' } }, { route: 'same' }], app.root), false);
+          assertNothingHappened(app, 'order 7', 'orders/7');
+          assert.deepStrictEqual(app.log, []);
+        });
+
+        it('nothing is loaded for it, and nothing is waited for', async function () {
+          @customElement({ name: 'late-page', template: 'late' })
+          class Late { }
+
+          // The module of the slow page arrives when the test says so. Until then the routes of the root are not all
+          // known.
+          let arrive!: (module: { default: Class<object> }) => void;
+          const module = new Promise<{ default: Class<object> }>(resolve => { arrive = resolve; });
+          const imports = { late: 0 };
+
+          @route({
+            routes: [
+              { path: '', component: Home },
+              { path: 'slow', component: module as unknown as RouteType },
+              // stand-in for `component: () => import('./late-page')`
+              { path: 'late', component: (() => { ++imports.late; return Promise.resolve({ default: Late }); }) as unknown as RouteType },
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          const ctx = TestContext.create();
+          const { container } = ctx;
+          const tab = new BrowserTab(address('late'));
+          container.register(
+            LoggerConfiguration.create({ level: LogLevel.fatal }),
+            RouterConfiguration.customize({ useUrlFragmentHash: useHash }),
+            Registration.instance(IWindow, tab),
+            Registration.instance(IHistory, tab),
+            Registration.instance(ILocation, tab),
+          );
+          const host = ctx.createElement('div');
+          const au = new Aurelia(container);
+          apps.push(au);
+          const router = container.get(IRouter);
+
+          // The application asks as soon as its first navigation starts, while the routes of the root are still
+          // being resolved. The answer is there at once.
+          const answers: unknown[] = [];
+          const subscription = container.get(IRouterEvents).subscribe('au:router:navigation-start', () => {
+            subscription.dispose();
+            const root = container.get(IRouteContext);
+            answers.push(router.isActive({ route: 'late' }, root), router.isActive({ route: 'slow' }, root), router.isActive(Late, root));
+          });
+          const started = au.app({ component: Root, host }).start();
+          for (let i = 0; answers.length === 0 && i < 100; ++i) await new Promise(resolve => setTimeout(resolve));
+          assert.deepStrictEqual(answers, [false, false, false]);
+          assert.strictEqual(imports.late, 0);
+
+          arrive({ default: About });
+          await started;
+          assert.strictEqual(host.textContent, 'late');
+          assert.strictEqual(imports.late, 1, 'the navigation has loaded the page');
+
+          const root = container.get(IRouteContext);
+          assert.strictEqual(router.isActive({ route: 'late' }, root), true);
+          assert.strictEqual(router.isActive(Late, root), true);
+          // A module that is still to arrive is not waited for, so its component cannot be told.
+          assert.strictEqual(router.isActive({ route: Promise.resolve({ default: Late }) }, root), false);
+        });
+
+        it('a component behind a route that is not loaded is not active, and stays unloaded', async function () {
+          @customElement({ name: 'late-page', template: 'late' })
+          class Late { }
+          const imports = { late: 0 };
+
+          @route({
+            routes: [
+              { path: '', component: Home },
+              // stand-in for `component: () => import('./late-page')`
+              { path: 'late', component: (() => { ++imports.late; return Promise.resolve({ default: Late }); }) as unknown as RouteType },
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+          const app = await open(Root);
+
+          assert.strictEqual(app.router.isActive(Late, app.root), false);
+          assert.strictEqual(app.router.isActive({ route: 'late', children: [{ route: 'inner' }] }, app.root), false);
+          assert.strictEqual(imports.late, 0);
+        });
+
+        it('what is below a route whose component a navigation strategy picks is active while it is shown', async function () {
+          @route({ routes: [{ path: 'summary', component: Home }, { path: 'members', component: Members }] })
+          @customElement({ name: 'board-page', template: 'board <au-viewport></au-viewport>' })
+          class Board { }
+
+          @route({ routes: [{ path: 'board', component: new NavigationStrategy(() => Board) }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+          const app = await open(Root, { at: 'board/summary' });
+          assert.strictEqual(app.page, 'board home');
+          app.navigations.length = 0;
+
+          // Which component the board has, and so which routes are below it, is only known to a navigation. A child
+          // of such a target cannot be looked up for the answer, and is compared with what is shown as it is.
+          assert.strictEqual(app.router.isActive({ route: 'board' }, app.root), true);
+          assert.strictEqual(app.router.isActive({ route: 'board', children: [{ route: 'summary' }] }, app.root), true);
+          assert.strictEqual(app.router.isActive({ route: 'board', children: [{ route: 'members' }] }, app.root), false);
+          assertNothingHappened(app, 'board home', 'board/summary');
+          assert.deepStrictEqual(app.log, []);
         });
       });
 

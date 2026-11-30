@@ -1,8 +1,8 @@
-import { IRouteContext, IRouterEvents, IRouteViewModel, LegacyUrlSyntax, LoadCustomAttribute, NavigationInstruction, Params, route, RouteNode, RouterConfiguration, RouteType } from '@aurelia/router';
+import { IRouteContext, IRouter, IRouterEvents, IRouteViewModel, LegacyUrlSyntax, LoadCustomAttribute, NavigationInstruction, Params, route, RouteNode, RouterConfiguration, RouteType } from '@aurelia/router';
 import { Aurelia, CustomAttribute, CustomElement, customElement, ILocation, IWindow } from '@aurelia/runtime-html';
 import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
 import { start } from '../_shared/create-fixture.js';
-import { LogLevel, Registration, resolve } from '@aurelia/kernel';
+import { ILogEvent, ISink, LogLevel, Registration, resolve } from '@aurelia/kernel';
 import { tasksSettled } from '@aurelia/runtime';
 import { TestRouterConfiguration } from '../_shared/configuration.js';
 
@@ -1643,4 +1643,354 @@ describe('router/resources/load.spec.ts', function () {
       }
     }
   }
+
+  /**
+   * A link names a route where its value is an object or a component, or the id of a route next to `params`. The
+   * route is looked up when the link is bound, and again whenever a value of the link changes. What is wrong with
+   * such a target is for the link to report: the error is logged once, as the error that it is, the link has no href,
+   * and the page that has the link is none the worse for it.
+   */
+  describe('a link that names a route', function () {
+    /** What the router logs as an error: an error that was raised, or the text of a message. */
+    class ErrorLog implements ISink {
+      public readonly entries: (string | Error)[] = [];
+      public handleEvent(event: ILogEvent): void {
+        if (event.severity >= LogLevel.error) this.entries.push(event.message);
+      }
+    }
+
+    @customElement({ name: 'home-page', template: 'home' })
+    class Home { }
+
+    @customElement({ name: 'about-page', template: 'about' })
+    class About { }
+
+    @customElement({ name: 'members-page', template: 'members' })
+    class Members { }
+
+    @customElement({ name: 'admins-page', template: 'admins' })
+    class Admins { }
+
+    @customElement({ name: 'order-page', template: 'order ${no}' })
+    class Order {
+      public no: string = '';
+      public loading(params: Params): void { this.no = params.no!; }
+    }
+
+    @customElement({ name: 'summary-page', template: 'summary' })
+    class Summary { }
+
+    @customElement({ name: 'profile-page', template: 'profile' })
+    class Profile { }
+
+    // No route has this page.
+    @customElement({ name: 'missing-page', template: 'missing' })
+    class Missing { }
+
+    @route({ routes: [{ id: 'summary', path: 'overview', component: Summary }] })
+    @customElement({ name: 'reports-page', template: 'reports <au-viewport></au-viewport>' })
+    class Reports { }
+
+    for (const useHash of [false, true]) {
+      describe(useHash ? 'hash mode' : 'history mode', function () {
+        /** How an href ends that leads to an application path. */
+        const to = (path: string) => `${useHash ? '/#/' : '/'}${path}`;
+
+        const apps: (() => Promise<void>)[] = [];
+        afterEach(async function () {
+          for (const stop of apps.splice(0)) await stop();
+        });
+
+        // An application with a few pages. A route with an `id` is named by it; any other route has its first path
+        // as its id. The reports page and the profile page are loaded on demand, and two routes have the same id by
+        // mistake.
+        //
+        //     app-root        '' (home) | about (path about-us) | users | order (path orders/:no) | reports | same, twice
+        //       users-page    members | managers (path admins) | profile
+        //       reports-page  summary (path overview)
+        async function open(template: string, state: Record<string, unknown> = {}) {
+          const imports = { reports: 0, profile: 0 };
+
+          @route({
+            routes: [
+              { path: 'members', component: Members },
+              { id: 'managers', path: 'admins', component: Admins },
+              // stand-in for `component: () => import('./profile-page')`
+              { path: 'profile', component: (() => { ++imports.profile; return Promise.resolve({ default: Profile }); }) as unknown as RouteType },
+            ],
+          })
+          @customElement({ name: 'users-page', template: 'users <au-viewport></au-viewport>' })
+          class Users { }
+
+          @route({
+            routes: [
+              { path: '', component: Home },
+              { id: 'about', path: 'about-us', component: About },
+              { path: 'users', component: Users },
+              { id: 'order', path: 'orders/:no{{^\\d+$}}', component: Order },
+              // stand-in for `component: () => import('./reports-page')`
+              { path: 'reports', component: (() => { ++imports.reports; return Promise.resolve({ default: Reports }); }) as unknown as RouteType },
+              { id: 'same', path: 'first', component: About },
+              { id: 'same', path: 'second', component: About },
+            ],
+          })
+          @customElement({ name: 'app-root', template })
+          class Root {
+            public constructor() { Object.assign(this, state); }
+          }
+
+          const ctx = TestContext.create();
+          const { container } = ctx;
+          container.register(
+            TestRouterConfiguration.for(LogLevel.warn, [ErrorLog]),
+            RouterConfiguration.customize({ useUrlFragmentHash: useHash, activeClass: 'active' }),
+          );
+          const router = container.get(IRouter);
+          const navigations: string[] = [];
+          const events = container.get(IRouterEvents);
+          for (const type of ['start', 'end', 'cancel', 'error'] as const) {
+            events.subscribe(`au:router:navigation-${type}`, () => { navigations.push(type); });
+          }
+          // A navigation that fails is for whoever started it to handle. A click has nobody, so what it leaves
+          // unhandled ends up here.
+          const unhandled: unknown[] = [];
+          const onNode = (reason: unknown): void => { unhandled.push(reason); };
+          const onBrowser = (event: PromiseRejectionEvent): void => { unhandled.push(event.reason); event.preventDefault(); };
+          const inNode = typeof process !== 'undefined' && typeof process.on === 'function';
+          if (inNode) process.on('unhandledRejection', onNode);
+          else addEventListener('unhandledrejection', onBrowser);
+
+          const au = new Aurelia(container);
+          const host = ctx.createElement('div');
+          let started = false;
+          apps.push(async () => {
+            if (inNode) process.off('unhandledRejection', onNode);
+            else removeEventListener('unhandledrejection', onBrowser);
+            // An application that did not start has nothing to stop: it would report its failure once more.
+            if (started) await au.stop(true);
+          });
+          // Whatever a link of the root does while it is bound, the application starts.
+          await au.app({ component: Root, host }).start();
+          started = true;
+          navigations.length = 0;
+
+          return {
+            host,
+            root: au.root.controller.viewModel as Record<string, unknown>,
+            imports,
+            /** The events of every navigation since the application started. */
+            navigations,
+            unhandled,
+            /** What was logged as an error since the application was created. */
+            errors: (container.getAll(ISink).find(sink => sink instanceof ErrorLog) as ErrorLog).entries,
+            /** The rendered page, as the user reads it. */
+            get page(): string { return (host.textContent ?? '').replace(/\s+/g, ' ').trim(); },
+            link(selector: string = 'a'): HTMLAnchorElement { return host.querySelector<HTMLAnchorElement>(selector)!; },
+            /** Waits until the router has finished what it is doing, and until an unhandled rejection would have been reported. */
+            async settled(): Promise<void> {
+              await tasksSettled();
+              for (let i = 0; i < 5 || router.isNavigating && i < 100; ++i) await new Promise(resolve => setTimeout(resolve));
+              await tasksSettled();
+            },
+          };
+        }
+
+        /** Asserts that the log has exactly these errors, each logged as the error that was raised. */
+        function assertLogged(errors: readonly (string | Error)[], ...expected: [code: string, text: string][]): void {
+          assert.strictEqual(errors.length, expected.length, `the number of errors in the log: ${errors.map(String).join(' | ')}`);
+          expected.forEach(([code, text], i) => {
+            const error = errors[i];
+            assert.instanceOf(error, Error, `log entry ${i} is the error that was raised`);
+            assert.strictEqual((error as Error).message.startsWith(`${code}:`), true, `expected ${code}, got: ${(error as Error).message}`);
+            assert.strictEqual((error as Error).message.includes(text), true, `expected '${text}' in: ${(error as Error).message}`);
+          });
+        }
+
+        function assertHref(link: HTMLAnchorElement, path: string | null, message?: string): void {
+          const href = link.getAttribute('href');
+          if (path === null) assert.strictEqual(href, null, message);
+          else assert.strictEqual(href?.endsWith(to(path)), true, `${message ?? 'href'}: expected ${to(path)}, got ${href}`);
+        }
+
+        it('a string alone is a path, and next to params the same text is the id of a route', async function () {
+          const app = await open(`
+            <a id="alone" load="about"></a>
+            <a id="with-params" load="route: about; params.bind: { tab: 'notes' }"></a>
+            <a id="order" load="route: order; params.bind: { no: 7 }"></a>
+            <a id="object" load.bind="{ route: 'users', children: [{ route: 'managers' }] }"></a>
+            <au-viewport></au-viewport>`);
+
+          // `about` is the id of the route with the path `about-us`. Alone it is a path, which a link writes as it
+          // stands. Next to params it names the route.
+          assertHref(app.link('#alone'), 'about');
+          assertHref(app.link('#with-params'), 'about-us?tab=notes');
+          assertHref(app.link('#order'), 'orders/7');
+          assertHref(app.link('#object'), 'users/admins');
+          assert.deepStrictEqual(app.errors, []);
+
+          app.link('#order').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'order 7');
+          assert.strictEqual(app.link('#order').classList.contains('active'), true);
+        });
+
+        const mistakes: [what: string, attribute: string, code: string, text: string][] = [
+          ['an id that no route has', `load="route: nowhere; params.bind: { tab: 'notes' }"`, 'AUR3405', 'No route has the id \'nowhere\'.'],
+          ['an object with an id that no route has', `load.bind="{ route: 'nowhere' }"`, 'AUR3405', 'No route has the id \'nowhere\'.'],
+          ['a path where the id of a route belongs', `load="route: users/admins; params.bind: { tab: 'notes' }"`, 'AUR3405', '\'users/admins\' looks like a path, and a route id is never read as a path. Write a path as a path: load="/users/admins" in a template'],
+          ['a child that its parent has no route for', `load.bind="{ route: 'users', children: [{ route: 'nowhere' }] }"`, 'AUR3405', 'No route has the id \'nowhere\'. Searched: \'app-root/users-page\' (route ids: \'members\', \'managers\', \'profile\'; 1 not loaded yet). A child is looked up among the routes of the route above it only.'],
+          ['a value that the constraint of its parameter rejects', `load="route: order; params.bind: { no: 'seven' }"`, 'AUR3166', 'The value \'seven\' for the parameter \'no\' of the path \'orders/:no{{^\\d+$}}\' does not satisfy the pattern'],
+          ['an id that is written for two routes', `load.bind="{ route: 'same' }"`, 'AUR3406', 'The id \'same\' is written for more than one route of \'app-root\''],
+        ];
+        for (const [what, attribute, code, text] of mistakes) {
+          it(`${what} is logged once, and the link has no href`, async function () {
+            const app = await open(`<a id="mistake" ${attribute}></a><a id="other" load="about-us"></a><au-viewport></au-viewport>`);
+
+            // Nothing was thrown: the page is there, with its other link.
+            assert.strictEqual(app.page, 'home');
+            assertHref(app.link('#other'), 'about-us');
+            assertHref(app.link('#mistake'), null);
+            assertLogged(app.errors, [code, text]);
+
+            // A click on a link without a target opens nothing.
+            app.link('#mistake').click();
+            await app.settled();
+            assert.deepStrictEqual(app.navigations, []);
+            assert.strictEqual(app.page, 'home');
+            assert.strictEqual(app.link('#mistake').classList.contains('active'), false);
+            assert.deepStrictEqual(app.unhandled, []);
+            assert.strictEqual(app.errors.length, 1, 'nothing more was logged');
+          });
+        }
+
+        it('every later change of a value is covered: one log entry for each value that names no route', async function () {
+          const app = await open(
+            '<a id="target" load.bind="target"></a><a id="order" load="route.bind: id; params.bind: params"></a><au-viewport></au-viewport>',
+            { target: { route: 'about' }, id: 'order', params: { no: '7' } },
+          );
+          const target = app.link('#target');
+          const order = app.link('#order');
+          assertHref(target, 'about-us');
+          assertHref(order, 'orders/7');
+
+          target.click();
+          await app.settled();
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(target.classList.contains('active'), true);
+
+          app.root.target = { route: 'nowhere' };
+          await app.settled();
+          assertHref(target, null, 'a target that names no route');
+          assert.strictEqual(target.classList.contains('active'), false);
+          assertLogged(app.errors, ['AUR3405', 'No route has the id \'nowhere\'.']);
+
+          app.root.target = { route: 'elsewhere' };
+          await app.settled();
+          assertHref(target, null, 'another target that names no route');
+          assertLogged(app.errors, ['AUR3405', '\'nowhere\''], ['AUR3405', 'No route has the id \'elsewhere\'.']);
+
+          app.root.target = { route: 'users', children: [{ route: 'managers' }] };
+          await app.settled();
+          assertHref(target, 'users/admins', 'a target that names a route again');
+          assert.strictEqual(app.errors.length, 2);
+
+          app.root.params = { no: 'seven' };
+          await app.settled();
+          assertHref(order, null, 'a value that the route does not take');
+          assertLogged(app.errors, ['AUR3405', '\'nowhere\''], ['AUR3405', '\'elsewhere\''], ['AUR3166', 'The value \'seven\' for the parameter \'no\'']);
+
+          app.root.params = { no: '8' };
+          await app.settled();
+          assertHref(order, 'orders/8', 'a value that the route takes');
+
+          app.root.id = 'nowhere';
+          await app.settled();
+          assertHref(order, null, 'an id that no route has');
+          assert.strictEqual(app.errors.length, 4);
+          assert.strictEqual(String(app.errors[3]).includes('AUR3405: No route has the id \'nowhere\'.'), true);
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a link that has to wait for its route logs the error when it is there', async function () {
+          // A component can be behind a route that is loaded on demand, so the reports page is loaded before the link
+          // can tell that no route has this one.
+          const app = await open('<a load.bind="target"></a><au-viewport></au-viewport>', { target: Missing });
+
+          assert.strictEqual(app.page, 'home');
+          assertHref(app.link(), null);
+          assertLogged(app.errors, ['AUR3405', 'No route has the component \'missing-page\'.']);
+          assert.strictEqual(app.imports.reports, 1);
+
+          app.root.target = Reports;
+          await app.settled();
+          assertHref(app.link(), 'reports');
+
+          app.root.target = { route: Missing, params: { tab: 'notes' } };
+          await app.settled();
+          assertHref(app.link(), null);
+          assert.strictEqual(app.errors.length, 2);
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a child is looked up where the component of its parent is there, and nothing is imported for that', async function () {
+          const app = await open(`<a load.bind="{ route: 'users', children: [{ route: 'profile' }] }"></a><au-viewport></au-viewport>`);
+
+          // The users layout has the route, and the id of a route is part of its configuration: the page behind it
+          // stays where it is.
+          assertHref(app.link(), 'users/profile');
+          assert.deepStrictEqual(app.imports, { reports: 0, profile: 0 });
+          assert.deepStrictEqual(app.errors, []);
+
+          app.link().click();
+          await app.settled();
+          assert.strictEqual(app.page, 'users profile');
+          assert.deepStrictEqual(app.imports, { reports: 0, profile: 1 });
+        });
+
+        it('below a route that is loaded on demand, a child is not looked up for the href and nothing is imported: the click looks it up', async function () {
+          const app = await open(`
+            <a id="known" load.bind="{ route: 'reports', children: [{ route: 'summary' }] }"></a>
+            <a id="unknown" load.bind="{ route: 'reports', children: [{ route: 'nowhere' }] }"></a>
+            <au-viewport></au-viewport>`);
+
+          // The routes of the reports page are not known before the page is loaded, and a link does not load it. Its
+          // href has the ids as they are written: the path of the summary is `overview`.
+          assertHref(app.link('#known'), 'reports/summary');
+          assertHref(app.link('#unknown'), 'reports/nowhere');
+          assert.strictEqual(app.imports.reports, 0, 'no link has loaded the page');
+          assert.deepStrictEqual(app.errors, []);
+
+          // The navigation of the click loads the page and looks the child up. What it does not find is an unknown
+          // route: the navigation is cancelled, the previous page is restored, and the router logs why.
+          app.link('#unknown').click();
+          await app.settled();
+          assert.strictEqual(app.imports.reports, 1);
+          assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
+          assert.strictEqual(app.page, 'home');
+          assert.strictEqual(app.errors.length, 1);
+          assert.strictEqual(String(app.errors[0]).startsWith('AUR3271:'), true, 'the router has logged the failed navigation');
+          assert.deepStrictEqual(app.unhandled, [], 'the click leaves nothing unhandled');
+
+          app.link('#known').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'reports summary');
+          assert.strictEqual(app.imports.reports, 1);
+        });
+
+        it('the click of a link never leaves a rejected promise unhandled', async function () {
+          // A path that names no route.
+          const app = await open('<a load="nowhere"></a><au-viewport></au-viewport>');
+          assertHref(app.link(), 'nowhere');
+
+          app.link().click();
+          await app.settled();
+
+          assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
+          assert.strictEqual(app.page, 'home');
+          assert.strictEqual(String(app.errors[0]).startsWith('AUR3271:'), true, 'the router has logged the failed navigation');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+      });
+    }
+  });
 });

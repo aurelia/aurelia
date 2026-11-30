@@ -1,5 +1,5 @@
 import { LogLevel, noop, resolve } from '@aurelia/kernel';
-import { IContextRouter, IRouteViewModel, IRouter, IRouterEvents, NavigationInstruction, RouteNode, RouterConfiguration, route } from '@aurelia/router';
+import { IContextRouter, IRouteViewModel, IRouter, IRouterEvents, LegacyUrlSyntax, NavigationInstruction, RouteNode, RouterConfiguration, route } from '@aurelia/router';
 import { Aurelia, CustomElement, customElement, IHistory, lifecycleHooks } from '@aurelia/runtime-html';
 import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
 
@@ -20,6 +20,10 @@ describe('router/guard-redirect.spec.ts', function () {
     fallback?: string;
     /** The address at which the application is opened; the root when omitted. */
     url?: string;
+    /** The router option `useUrlFragmentHash`: the address has the path of the application behind a `#`. */
+    useHash?: boolean;
+    /** Whether `LegacyUrlSyntax` is registered, which reads an address of the browser with the syntax of earlier versions first. */
+    legacyUrlSyntax?: boolean;
   }
 
   type App = Awaited<ReturnType<typeof start>>;
@@ -42,7 +46,7 @@ describe('router/guard-redirect.spec.ts', function () {
    * `workspace` has the child pages `panel`, `summary` and `detail`. Every page renders its own name. `broken` fails
    * in its `loading` hook, and nothing is configured for `unconfigured`.
    */
-  async function start({ guards = {}, hooks = 'view-model', restorePreviousRouteTreeOnError, fallback, url }: IAppOptions) {
+  async function start({ guards = {}, hooks = 'view-model', restorePreviousRouteTreeOnError, fallback, url, useHash, legacyUrlSyntax = false }: IAppOptions) {
     const guardCalls: string[] = [];
     const enterGuard = (name: string): GuardResult | Promise<GuardResult> => {
       guardCalls.push(name);
@@ -108,10 +112,11 @@ describe('router/guard-redirect.spec.ts', function () {
     const { container } = ctx;
     container.register(
       TestRouterConfiguration.for(LogLevel.fatal),
-      RouterConfiguration.customize({ restorePreviousRouteTreeOnError }),
+      RouterConfiguration.customize({ restorePreviousRouteTreeOnError, useUrlFragmentHash: useHash }),
       // Lets `location.back()` reach the router as the event that a browser dispatches.
       getLocationChangeHandlerRegistration(),
     );
+    if (legacyUrlSyntax) container.register(LegacyUrlSyntax);
     const location = container.get<MockBrowserHistoryLocation>(IHistory);
     if (url !== void 0) location.replaceState({}, '', url);
 
@@ -408,6 +413,193 @@ describe('router/guard-redirect.spec.ts', function () {
           assert.strictEqual(app.router.isNavigating, false, 'isNavigating');
           assert.deepStrictEqual(app.unhandledRejections, [], 'only the application start receives the error');
         });
+      });
+    }
+  });
+
+  /**
+   * An object that a guard returns names a route of the root: by its id, or by its component. The route is looked up
+   * when the guard has answered. Where the root has no such route, the navigation that asked the guard ends there,
+   * the way it ends for a path that names no route: no navigation to what the guard named starts in between.
+   */
+  describe('a canLoad result that names no route fails the navigation once', function () {
+    for (const useHash of [false, true]) {
+      describe(useHash ? 'hash mode' : 'history mode', function () {
+        /**
+         * Leaves the `items` page for the guarded `reports` page, and asserts that this fails once: the router is back
+         * on `items` afterwards, and can be used.
+         */
+        async function assertFailsOnce(app: App): Promise<void> {
+          await app.router.load('items');
+          app.events.length = 0;
+
+          await assert.rejects(() => app.router.load('reports'), /AUR3405.+unconfigured/);
+          await app.settle();
+
+          assert.deepStrictEqual(app.guardCalls, ['reports'], 'the guard is entered once');
+          assert.deepStrictEqual(app.events, [
+            `start 3 'reports'`,
+            `cancel 3 'reports'`, // what the guard names is no route
+            `start 4 'items'`, // the last committed page is restored
+            `end 4 'items'`,
+          ]);
+          app.assertAt('items', 'after the failed redirect');
+          assert.deepStrictEqual(app.unhandledRejections, [], 'only the caller of load() receives the error');
+
+          assert.strictEqual(await app.router.load('settings'), true, 'the following navigation');
+          app.assertAt('settings', 'after the following navigation');
+        }
+
+        for (const restorePreviousRouteTreeOnError of [true, false]) {
+          for (const [hooks, hook] of hookKinds) {
+            it(`${hook} returns an object - restorePreviousRouteTreeOnError: ${restorePreviousRouteTreeOnError}`, async function () {
+              await withApp({ guards: { reports: () => ({ route: 'unconfigured' }) }, hooks, restorePreviousRouteTreeOnError, useHash }, assertFailsOnce);
+            });
+          }
+        }
+
+        for (const [result, guard] of [
+          ['an array with an object', () => [{ route: 'unconfigured' }]],
+          ['a promise for an object', () => Promise.resolve({ route: 'unconfigured' })],
+        ] as [string, Guard][]) {
+          it(`canLoad returns ${result}`, async function () {
+            await withApp({ guards: { reports: guard }, useHash }, assertFailsOnce);
+          });
+        }
+
+        it('guard that would allow a second attempt is not asked again', async function () {
+          let entered = 0;
+          await withApp({ guards: { reports: () => ++entered === 1 ? { route: 'unconfigured' } : true }, useHash }, assertFailsOnce);
+        });
+
+        it('the guard is asked again by the next navigation to its page', async function () {
+          let entered = 0;
+          await withApp({ guards: { reports: () => ++entered === 1 ? { route: 'unconfigured' } : { route: 'settings' } }, useHash }, async app => {
+            await assertFailsOnce(app);
+
+            assert.strictEqual(await app.router.load('reports'), true);
+            await app.settle();
+
+            assert.deepStrictEqual(app.guardCalls, ['reports', 'reports']);
+            app.assertAt('settings', 'after the redirect');
+          });
+        });
+
+        it('redirect chain through a second guard', async function () {
+          await withApp({ guards: { reports: () => 'settings', settings: () => ({ route: 'unconfigured' }) }, useHash }, async app => {
+            await app.router.load('items');
+            app.events.length = 0;
+
+            await assert.rejects(() => app.router.load('reports'), /AUR3405.+unconfigured/);
+            await app.settle();
+
+            assert.deepStrictEqual(app.guardCalls, ['reports', 'settings'], 'each guard is entered once');
+            assert.deepStrictEqual(app.events, [
+              `start 3 'reports'`,
+              `cancel 3 'reports'`,
+              `start 4 'settings'`,
+              `cancel 4 'settings'`,
+              `start 5 'items'`,
+              `end 5 'items'`,
+            ]);
+            app.assertAt('items', 'after the failed redirect');
+            assert.deepStrictEqual(app.unhandledRejections, [], 'only the caller of load() receives the error');
+          });
+        });
+
+        it('guard of a child page: its object names a route of the root, and none of the parent of the page', async function () {
+          // `summary` is a page of the workspace, next to the guarded page. The root has no route with that id.
+          await withApp({ guards: { detail: () => ({ route: 'summary' }) }, useHash }, async app => {
+            await app.router.load('workspace/panel');
+            app.events.length = 0;
+
+            await assert.rejects(() => app.workspace().load('detail'), /AUR3405: No route has the id 'summary'\. Searched: 'app-root'/);
+            await app.settle();
+
+            assert.deepStrictEqual(app.guardCalls, ['detail'], 'the guard is entered once');
+            assert.deepStrictEqual(app.events, [
+              `start 3 'detail'`,
+              `cancel 3 'detail'`,
+              `start 4 'workspace/panel'`,
+              `end 4 'workspace/panel'`,
+            ]);
+            app.assertAt('workspace/panel', 'after the failed redirect');
+
+            assert.strictEqual(await app.workspace().load('summary'), true, 'the following navigation');
+            app.assertAt('workspace/summary', 'after the following navigation');
+          });
+        });
+
+        it('guard of a child page whose parent is loaded by the same navigation', async function () {
+          await withApp({ guards: { detail: () => ({ route: 'unconfigured' }) }, useHash }, async app => {
+            await app.router.load('items');
+            app.events.length = 0;
+
+            // This guard is entered when its parent has already taken the place of the last committed page.
+            await assert.rejects(() => app.router.load('workspace/detail'), /AUR3405.+unconfigured/);
+            await app.settle();
+
+            assert.deepStrictEqual(app.guardCalls, ['detail'], 'the guard is entered once');
+            assert.deepStrictEqual(app.events, [
+              `start 3 'workspace/detail'`,
+              `cancel 3 'workspace/detail'`,
+              `start 4 'items'`,
+              `end 4 'items'`,
+            ]);
+            app.assertAt('items', 'after the failed redirect');
+            assert.deepStrictEqual(app.unhandledRejections, [], 'only the caller of load() receives the error');
+
+            assert.strictEqual(await app.router.load('workspace/panel'), true, 'the following navigation');
+            app.assertAt('workspace/panel', 'after the following navigation');
+          });
+        });
+
+        it('navigation started by a link', async function () {
+          await withApp({ guards: { reports: () => ({ route: 'unconfigured' }) }, useHash }, async app => {
+            await app.router.load('items');
+            app.events.length = 0;
+
+            app.host.querySelector('a')!.click();
+            await app.settle();
+
+            assert.deepStrictEqual(app.guardCalls, ['reports'], 'the guard is entered once');
+            assert.deepStrictEqual(app.events, [
+              `start 3 'reports'`,
+              `cancel 3 'reports'`,
+              `start 4 'items'`,
+              `end 4 'items'`,
+            ]);
+            app.assertAt('items', 'after the failed redirect');
+            // Nothing awaits the navigation that a link starts. The router has logged its failure.
+            assert.deepStrictEqual(app.unhandledRejections, [], 'the click leaves nothing unhandled');
+
+            assert.strictEqual(await app.router.load('settings'), true, 'the following navigation');
+            app.assertAt('settings', 'after the following navigation');
+          });
+        });
+
+        for (const legacyUrlSyntax of [false, true]) {
+          for (const restorePreviousRouteTreeOnError of [true, false]) {
+            it(`first navigation of the application${legacyUrlSyntax ? ', with LegacyUrlSyntax' : ''} - restorePreviousRouteTreeOnError: ${restorePreviousRouteTreeOnError}`, async function () {
+              const url = useHash ? '/#/reports' : '/reports';
+              await withApp({ guards: { reports: () => ({ route: 'unconfigured' }) }, url, restorePreviousRouteTreeOnError, useHash, legacyUrlSyntax }, async app => {
+                assert.match(String(app.startError), /AUR3405.+unconfigured/, 'starting the application fails with the error');
+                await app.settle();
+
+                // What a guard names is not what the address said: the address is not read in another way for it.
+                assert.deepStrictEqual(app.guardCalls, ['reports'], 'the guard is entered once');
+                assert.deepStrictEqual(app.events, [
+                  `start 1 'reports'`,
+                  `cancel 1 'reports'`, // there is no committed page to restore
+                ]);
+                assert.html.textContent(app.host, '', 'no page is rendered');
+                assert.match(app.location.path, /\/reports$/, 'the address is not changed');
+                assert.strictEqual(app.router.isNavigating, false, 'isNavigating');
+                assert.deepStrictEqual(app.unhandledRejections, [], 'only the application start receives the error');
+              });
+            });
+          }
+        }
       });
     }
   });

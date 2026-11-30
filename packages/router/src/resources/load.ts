@@ -1,4 +1,4 @@
-import { IDisposable, IIndexable, isPromise, resolve } from '@aurelia/kernel';
+import { IDisposable, IIndexable, isPromise, noop, resolve } from '@aurelia/kernel';
 import {
   ICustomAttributeViewModel,
   INode,
@@ -14,6 +14,7 @@ import { ILocationManager } from '../location-manager';
 import { bmFromView, bmToView } from '../util';
 import { IContextRouter } from '../context-router';
 import { Events, error } from '../events';
+import { RouteTargetError } from '../router';
 
 export class LoadCustomAttribute implements ICustomAttributeViewModel {
 
@@ -110,15 +111,19 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
     let instructions: ViewportInstructionTree | Promise<ViewportInstructionTree> | null = null;
     if (component != null && this._ctxRouter._allResolved === null) {
       const params = this.params;
-      instructions = this._ctxRouter.createViewportInstructions(
-        typeof params === 'object' && params !== null
-          ? { component, params }
-          : component,
-        null,
-        null,
-        false,
-        true,
-      );
+      try {
+        instructions = this._ctxRouter.createViewportInstructions(
+          typeof params === 'object' && params !== null
+            ? { component, params }
+            : component,
+          null,
+          null,
+          false,
+          true,
+        );
+      } catch (err) {
+        this._reportTargetError(err);
+      }
     }
 
     if (isPromise(instructions)) {
@@ -135,13 +140,26 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
         error => {
           if (this._pending === pending) {
             this._pending = void 0;
-            throw error;
+            this._reportTargetError(error);
           }
         },
       );
       return pending;
     }
     this._updateInstructions(instructions);
+  }
+
+  /**
+   * Logs what is wrong with the target of this link, as the error that it is. The link is left without instructions,
+   * and so without an href: a target that names no route is a mistake of the page, and no reason to fail the page.
+   * Whatever else fails while the route is looked up, such as a module that does not load, is thrown on: to the
+   * lifecycle that binds the link, or to `valueChanged`.
+   *
+   * @internal
+   */
+  private _reportTargetError(err: unknown): void {
+    if (!(err instanceof RouteTargetError)) throw err;
+    this._ctxRouter._logger.error(err);
   }
 
   /** @internal */
@@ -188,8 +206,9 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
     }
 
     e.preventDefault();
-    // Floating promises from `Router#load` are ok because the router keeps track of state and handles the errors, etc.
-    void this._ctxRouter.load(this._instructions);
+    // Nobody waits for the navigation of a click, so its promise has nobody to tell where it fails: the router has
+    // logged that.
+    void Promise.resolve(this._ctxRouter.load(this._instructions)).catch(noop);
   };
 }
 CustomAttribute.define({

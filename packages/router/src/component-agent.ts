@@ -212,7 +212,6 @@ export class ComponentAgent<T extends IRouteViewModel = IRouteViewModel> {
   public _canLoad(tr: Transition, next: RouteNode, b: Batch): void {
     if (__DEV__) trace(this._logger, Events.caCanLoad, next, this._canLoadHooks.length);
     const params = next._getParams(this._routerOptions.treatQueryAsParameters);
-    const rootCtx = this._ctx.root;
     b._push();
     const options = tr.options;
     let promise: Promise<void> = Promise.resolve();
@@ -227,11 +226,10 @@ export class ComponentAgent<T extends IRouteViewModel = IRouteViewModel> {
         tr._run(() => {
           return hook.canLoad(this._instance, params, next, this._routeNode, options);
         }, ret => {
-          if (tr.guardsResult === true && ret != null && ret !== true) {
-            tr.guardsResult = ret === false ? false : ViewportInstructionTree.create(ret, this._routerOptions, null, rootCtx, null);
-          }
-          b._pop();
-          res();
+          this._takeGuardResult(tr, ret, () => {
+            b._pop();
+            res();
+          });
         });
       }));
     }
@@ -246,14 +244,49 @@ export class ComponentAgent<T extends IRouteViewModel = IRouteViewModel> {
         tr._run(() => {
           return this._instance.canLoad!(params, next, this._routeNode, options);
         }, ret => {
-          if (tr.guardsResult === true && ret != null && ret !== true) {
-            tr.guardsResult = ret === false ? false : ViewportInstructionTree.create(ret, this._routerOptions, null, rootCtx, null);
-          }
-          b._pop();
+          this._takeGuardResult(tr, ret, () => {
+            b._pop();
+          });
         });
       });
     }
     b._pop();
+  }
+
+  /**
+   * Takes what a `canLoad` hook returned as the result of the guards of the navigation, and calls `done` once that
+   * is settled. `true` lets the navigation go on, `false` stops it, and anything else is where to navigate to
+   * instead, as instructions that start at the root.
+   *
+   * A string among them is a path from the root. What names a route, by its id or by its component, is looked up
+   * among the routes of the root here, before the navigation takes the result. That can take a while, for a
+   * component behind a route that is loaded on demand. And a route that is not there fails the navigation that is
+   * running, as an unknown path fails one (AUR3405): no other navigation is started only to find that out.
+   *
+   * @internal
+   */
+  private _takeGuardResult(tr: Transition, result: boolean | NavigationInstruction | NavigationInstruction[] | null | undefined, done: () => void): void {
+    // The first hook that decides has decided: what another one answers afterwards is not read.
+    if (tr.guardsResult !== true || result == null || result === true) {
+      done();
+    } else if (result === false) {
+      tr.guardsResult = false;
+      done();
+    } else {
+      // What the hook asks for is no part of the address that the navigation started with. So while its route is
+      // looked up, a route that is not there fails the navigation, also where `LegacyUrlSyntax` read the address:
+      // there such a route is otherwise the reason to read the address in another way (`Transition._onUnresolved`).
+      const onUnresolved = tr._onUnresolved;
+      tr._onUnresolved = null;
+      tr._run(() => {
+        return ViewportInstructionTree.create(result, this._routerOptions, null, this._ctx.root, null, false, true);
+      }, instructions => {
+        tr._onUnresolved = onUnresolved;
+        // Another hook can have decided while the route was looked up.
+        if (tr.guardsResult === true) tr.guardsResult = instructions;
+        done();
+      });
+    }
   }
 
   /** @internal */

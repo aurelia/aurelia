@@ -63,6 +63,7 @@ import {
   emptyQuery,
   IRouter,
   NoAvailableViewportError,
+  RouteTargetError,
   UnknownRouteError,
 } from './router';
 import { IRouterEvents } from './router-events';
@@ -1456,7 +1457,7 @@ export class RouteConfigContext {
       parentRoutePath = this._getParentRoutePath(parentRoutePath);
       const errors: string[] = [];
       const result = this._generatePathOf(paths, parentRoutePath, instruction.params ?? emptyObject, errors);
-      if (result === null) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, typeof target === 'string' ? `the route '${target}'` : `the route of '${target.name}'`, errors));
+      if (result === null) throw new RouteTargetError(getMessage(Events.rcEagerPathGenerationFailed, typeof target === 'string' ? `the route '${target}'` : `the route of '${target.name}'`, errors));
       return this._createPathGenerationResult(instruction, result, this._generateChildrenInstructions(instruction, result.endpoint, parentRoutePath, traverseChildren, resolveLazyRoutes));
     });
   }
@@ -1506,7 +1507,7 @@ export class RouteConfigContext {
 
     const [first, second] = written;
     if (second !== void 0 && !written.every(x => x instanceof RouteConfig && x._idSource === RouteIdSource.component && x.component === (first as RouteConfig).component)) {
-      throw new Error(getMessage(Events.instrDuplicateRouteId, id, this._friendlyPath, `'${first.path[0]}' and '${second.path[0]}'`));
+      throw new RouteTargetError(getMessage(Events.instrDuplicateRouteId, id, this._friendlyPath, `'${first.path[0]}' and '${second.path[0]}'`));
     }
     return written;
   }

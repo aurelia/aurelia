@@ -1126,6 +1126,59 @@ describe('router/address-writing.spec.ts', function () {
           );
           assert.deepStrictEqual(app.warnings, []);
         });
+
+        // An address has a slash between two routes that have text, and nowhere else. A link and a generated path
+        // have the same text: none behind the route of a component for a path that leads to that component itself,
+        // and none for a route with the empty path on the way.
+        it('a link to the component that it stands in, and a path that is generated for that component, is the address of the component', async function () {
+          // The board is the route with the empty path of the workspace, and has the notes below it.
+          @route({ routes: [{ path: 'notes', component: Notes }] })
+          @customElement({ name: 'board-page', template: 'board <a id="board" load="./"></a><a id="notes" load="notes"></a><a id="up" load="../"></a><au-viewport></au-viewport>' })
+          class Board {
+            public readonly context: IRouteContext = resolve(IRouteContext);
+          }
+
+          @route({ routes: [{ path: '', component: Board }] })
+          @customElement({ name: 'work-space', template: 'workspace <a id="own" load="./"></a><a id="own-href" href="./"></a><au-viewport></au-viewport>' })
+          class Workspace {
+            public readonly context: IRouteContext = resolve(IRouteContext);
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+          }
+
+          @route({ routes: [{ path: 'workspace', component: Workspace }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          const app = await open(Root, { useHash });
+          assert.strictEqual(await app.router.load('workspace/notes'), true);
+          assert.strictEqual(app.page, 'workspace board notes');
+          assert.strictEqual(app.tab.href, address('workspace/notes'), 'address');
+          const hrefs = () => Object.fromEntries(Array.from(app.host.querySelectorAll('a'), link => [link.id, link.href]));
+
+          assert.deepStrictEqual(hrefs(), {
+            'own': address('workspace'),
+            'own-href': address('workspace'),
+            'board': address('workspace'),
+            'notes': address('workspace/notes'),
+            'up': address('workspace'),
+          });
+
+          const workspace = CustomElement.for<Workspace>(app.host.querySelector('work-space')!).viewModel;
+          const board = CustomElement.for<Board>(app.host.querySelector('board-page')!).viewModel;
+          assert.strictEqual(await workspace.context.generateRootedPath('./'), rooted('workspace'), 'the rooted path of the workspace');
+          assert.strictEqual(await workspace.context.generateRootedPath('./?tab=2'), rooted('workspace?tab=2'), 'the rooted path of the workspace with a query');
+          assert.strictEqual(await board.context.generateRootedPath(''), rooted('workspace'), 'the rooted path of the board');
+          assert.strictEqual(await board.context.generateRootedPath('notes'), rooted('workspace/notes'), 'the rooted path of the notes');
+          assert.strictEqual(await workspace.contextRouter.generatePath('./'), '', 'the path of the workspace, relative to itself');
+          assert.deepStrictEqual(app.warnings, []);
+
+          // The href of a link is the address that a click on it writes.
+          const own = app.host.querySelector<HTMLAnchorElement>('#own')!;
+          own.click();
+          await app.settled();
+          assert.strictEqual(app.page, 'workspace board');
+          assert.strictEqual(app.tab.href, own.href, 'address after the click');
+        });
       });
 
       describe('an address that the browser announces', function () {

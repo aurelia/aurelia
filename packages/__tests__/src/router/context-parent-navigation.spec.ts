@@ -211,9 +211,10 @@ describe('router/context-parent-navigation.spec.ts', function () {
       }
 
       // The rendered address is also what "copy link address" and a crawler read, so it is asserted as text: it names the
-      // selected context, and no `..` is left in it for a browser to resolve.
+      // selected context, and no `..` is left in it for a browser to resolve. A link to the parent itself has the
+      // address of the parent, which has no slash behind its route.
       for (const { instruction, appRoute } of [
-        { instruction: '../', appRoute: 'workspace/' },
+        { instruction: '../', appRoute: 'workspace' },
         { instruction: './../reports', appRoute: 'workspace/reports' },
       ]) {
         for (const attr of ['load', 'href']) {
@@ -457,12 +458,12 @@ describe('router/context-parent-navigation.spec.ts', function () {
 
       // A path generator reads a string as a call reads it: its prefixes select the context, and the generated path is
       // written from that context, relative to it or from the root. It is written as it is for the same prefixes with
-      // a slash behind them ('../', '../../'): a rooted path to the parent itself ends with the slash behind the route
-      // of the parent, as the href of a link to '../' does, and a path that is relative to the root is written like a
-      // rooted one.
+      // a slash behind them ('../', '../../'): a rooted path to the parent itself is the path of the route of the
+      // parent, as the address has it and as the href of a link to '../' does, and a path that is relative to the
+      // root is written like a rooted one.
       for (const { instruction, relative, rooted, selectsRoot } of [
-        { instruction: '..', relative: '', rooted: 'workspace/', selectsRoot: false },
-        { instruction: './..', relative: '', rooted: 'workspace/', selectsRoot: false },
+        { instruction: '..', relative: '', rooted: 'workspace', selectsRoot: false },
+        { instruction: './..', relative: '', rooted: 'workspace', selectsRoot: false },
         { instruction: './../reports', relative: 'reports', rooted: 'workspace/reports', selectsRoot: false },
         { instruction: '../..', relative: '', rooted: '', selectsRoot: true },
       ]) {

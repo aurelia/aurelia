@@ -1,4 +1,4 @@
-import { IDisposable, IIndexable, isArray, isPromise, noop, resolve } from '@aurelia/kernel';
+import { IIndexable, isArray, noop, resolve } from '@aurelia/kernel';
 import {
   ICustomAttributeViewModel,
   INode,
@@ -8,7 +8,7 @@ import {
 } from '@aurelia/runtime-html';
 
 import { IRouteContext } from '../route-context';
-import { IViewportInstruction, NavigationInstruction, Params, RouteableComponent, ViewportInstructionTree } from '../instructions';
+import { IViewportInstruction, NavigationInstruction, Params, RouteableComponent } from '../instructions';
 import { IRouterEvents } from '../router-events';
 import { ILocationManager } from '../location-manager';
 import { bmFromView, bmToView, tryStringify } from '../util';
@@ -16,19 +16,30 @@ import { IContextRouter } from '../context-router';
 import { Events, error, getMessage } from '../events';
 import { RouteTargetError } from '../router';
 import { isPartialViewportInstruction, isPathInstruction } from '../validation';
+import { LinkState } from './link-state';
 
 /**
  * What `params` holds as long as nothing is bound to it. A binding that has no value yet leaves `undefined` there,
- * and for a path the two are not the same (`LoadCustomAttribute._getInstruction`).
+ * and for a path the two are not the same (`LoadCustomAttribute._getTarget`).
  */
 const unbound: Params = Object.freeze({});
 
 export class LoadCustomAttribute implements ICustomAttributeViewModel {
 
   /** @internal */ private readonly _el: INode<HTMLElement> = resolve<INode<HTMLElement>>(INode as unknown as INode<HTMLElement>);
-  /** @internal */ private _ctxRouter: IContextRouter = resolve(IContextRouter);
-  /** @internal */ private readonly _events: IRouterEvents = resolve(IRouterEvents);
-  /** @internal */ private readonly _locationMgr: ILocationManager = resolve(ILocationManager);
+  /**
+   * The router of the routing context at which the link starts: the context of the component that has the link, or
+   * the one that is bound to `context`.
+   *
+   * @internal
+   */
+  public _ctxRouter: IContextRouter = resolve(IContextRouter);
+  /**
+   * The instructions for where the link leads, the href that is written from them, and what the link has said.
+   *
+   * @internal
+   */
+  private readonly _state: LinkState = new LinkState(this, resolve(ILocationManager), resolve(IRouterEvents));
 
   /**
    * Where the link goes, as a path. This is the default property, so `load="some/path"` sets it. The path is read
@@ -57,9 +68,6 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
    */
   public context?: IRouteContext;
 
-  /** @internal */ private _instructions: ViewportInstructionTree | null = null;
-  /** @internal */ private _pending: Promise<void> | undefined = void 0;
-  /** @internal */ private _navigationEndListener: IDisposable | null = null;
   /** @internal */ private readonly _isEnabled: boolean;
   /** @internal */ private readonly _activeClass: string | null;
 
@@ -93,7 +101,7 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
     if (this._isEnabled) {
       this._el.addEventListener('click', this.onClick as EventListener);
     }
-    this._navigationEndListener = this._events.subscribe('au:router:navigation-end', () => this._updateActive());
+    this._state._bind();
     return this._update();
   }
 
@@ -104,15 +112,14 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
         return this._update();
       });
     }
-    return this._pending;
+    return this._state._pending;
   }
 
   public unbinding(): void {
-    this._pending = void 0;
     if (this._isEnabled) {
       this._el.removeEventListener('click', this.onClick);
     }
-    this._navigationEndListener!.dispose();
+    this._state._unbind();
   }
 
   public valueChanged(): void {
@@ -123,7 +130,6 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
 
   /** @internal */
   private _update(): void | Promise<void> {
-    this._pending = void 0;
     // this allows binding context to null for navigation from root; unbound vs explicit null binding
     const ctx = this.context;
     if (ctx === null) {
@@ -131,36 +137,8 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
     } else if (ctx !== void 0 && !this._ctxRouter._isOfContext(ctx)) {
       this._ctxRouter = this._ctxRouter._copyWith(ctx);
     }
-    let instructions: ViewportInstructionTree | Promise<ViewportInstructionTree> | null = null;
-    if ((this.path != null || this.route != null) && this._ctxRouter._allResolved === null) {
-      try {
-        instructions = this._ctxRouter.createViewportInstructions(this._getInstruction(), null, null, false, true);
-      } catch (err) {
-        this._reportTargetError(err);
-      }
-    }
-
-    if (isPromise(instructions)) {
-      // An opaque factory must resolve before a type-bound link has a truthful href.
-      // The promise also owns publication: a changed or unbound link retires it.
-      this._updateInstructions(null);
-      const pending = this._pending = instructions.then(
-        resolved => {
-          if (this._pending === pending) {
-            this._pending = void 0;
-            this._updateInstructions(resolved);
-          }
-        },
-        error => {
-          if (this._pending === pending) {
-            this._pending = void 0;
-            this._reportTargetError(error);
-          }
-        },
-      );
-      return pending;
-    }
-    this._updateInstructions(instructions);
+    // While the routes of the context are still being resolved, there is nothing to look the target up among.
+    return this._state._update((this.path != null || this.route != null) && this._ctxRouter._allResolved === null);
   }
 
   /**
@@ -169,11 +147,11 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
    * A link has one of the two. `route` names one route, by the id of that route or by its component, and whatever
    * else can be navigated to belongs to `path`. A path next to a route, and an instruction object or an array in the
    * place of a route, is a mistake of the page, as a route that is not there is one, and is reported in the same way
-   * (`_reportTargetError`).
+   * (`LinkState._report`).
    *
    * @internal
    */
-  private _getInstruction(): NavigationInstruction | readonly NavigationInstruction[] {
+  public _getTarget(): NavigationInstruction | readonly NavigationInstruction[] {
     const { path, route } = this;
     // Only an object has values. Here `params` is `undefined` where nothing is bound to it, and `null` where what
     // is bound has none.
@@ -199,55 +177,40 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
   }
 
   /**
-   * Logs what is wrong with the target of this link, as the error that it is. The link is left without instructions,
-   * and so without an href: a target that names no route is a mistake of the page, and no reason to fail the page.
-   * Whatever else fails while the route is looked up, such as a module that does not load, is thrown on: to the
-   * lifecycle that binds the link, or to `valueChanged`.
+   * Gives the link `url` for its href, or takes its href away: on the attribute of its element, or on the property
+   * of the component that the element is.
    *
    * @internal
    */
-  private _reportTargetError(err: unknown): void {
-    if (!(err instanceof RouteTargetError)) throw err;
-    this._ctxRouter._logger.error(err);
-  }
-
-  /** @internal */
-  private _updateInstructions(instructions: ViewportInstructionTree | null): void {
-    this._instructions = instructions;
-    // A link to a query or to a fragment alone has the address of the page that is shown now, with that query or
-    // fragment: that is where a click on it leads.
-    const href = instructions === null ? null : this._ctxRouter._withPage(instructions).toUrl(false, this._ctxRouter._options._urlParser, true);
-    const hasHref = href !== null;
-    // `toUrl` owns route serialization; the location manager owns the
-    // deployment base. In hash mode the serialized value is application-rooted
-    // (`/#/...`) but still not deployment-qualified. Materialize both modes
-    // here so `load` and `href`, including native or modified-click activation,
-    // target the same URL.
-    const url = hasHref ? this._locationMgr.addBaseHref(href) : null;
+  public _setHref(url: string | null): void {
     const controller = CustomElement.for(this._el, { optional: true });
     if (controller !== null) {
       (controller.viewModel as IIndexable)[this.attribute] = url;
     } else {
-      if (!hasHref) {
+      if (url === null) {
         this._el.removeAttribute(this.attribute);
       } else {
-        this._el.setAttribute(this.attribute, url!);
+        this._el.setAttribute(this.attribute, url);
       }
     }
-    // A mapping may finish after navigation-end, or be bound to an already active route.
-    this._updateActive();
   }
 
-  /** @internal */
-  private _updateActive(): void {
-    const active = this.active = this._instructions !== null && this._ctxRouter.isActive(this._instructions);
+  /**
+   * Tells the link whether what it leads to is shown: in its `active` property, and with the class that the router
+   * is configured to mark such a link with.
+   *
+   * @internal
+   */
+  public _setActive(active: boolean): void {
+    this.active = active;
     if (this._activeClass !== null) {
       this._el.classList.toggle(this._activeClass, active);
     }
   }
 
   private readonly onClick = (e: MouseEvent): void => {
-    if (this._instructions === null) {
+    const instructions = this._state._instructions;
+    if (instructions === null) {
       return;
     }
 
@@ -259,7 +222,7 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
     e.preventDefault();
     // Nobody waits for the navigation of a click, so its promise has nobody to tell where it fails: the router has
     // logged that.
-    void Promise.resolve(this._ctxRouter.load(this._instructions)).catch(noop);
+    void Promise.resolve(this._ctxRouter.load(instructions)).catch(noop);
   };
 }
 CustomAttribute.define({

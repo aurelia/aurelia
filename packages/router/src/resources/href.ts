@@ -9,12 +9,13 @@ import {
 } from '@aurelia/runtime-html';
 
 import { LoadCustomAttribute } from '../configuration';
-import { isPromise, noop, resolve } from '@aurelia/kernel';
+import { noop, resolve } from '@aurelia/kernel';
 import { bmToView } from '../util';
-import { ViewportInstructionTree } from '../instructions';
+import { NavigationInstruction } from '../instructions';
+import { IRouterEvents } from '../router-events';
 import { ILocationManager } from '../location-manager';
 import { IContextRouter } from '../context-router';
-import { RouteTargetError } from '../router';
+import { LinkState } from './link-state';
 
 /*
  * Note: Intentionally, there is no bindable `context` here.
@@ -40,15 +41,23 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
   };
 
   /** @internal */private readonly _el: INode<HTMLElement> = resolve<INode<HTMLElement>>(INode as unknown as INode<HTMLElement>);
-  /** @internal */private readonly _ctxRouter: IContextRouter = resolve(IContextRouter);
-  /** @internal */private readonly _locationMgr: ILocationManager = resolve(ILocationManager);
+  /**
+   * The router of the routing context at which the link starts: the context of the component that has the link.
+   *
+   * @internal
+   */
+  public readonly _ctxRouter: IContextRouter = resolve(IContextRouter);
+  /**
+   * The instructions for where the link leads, the href that is written from them, and what the link has said.
+   *
+   * @internal
+   */
+  private readonly _state: LinkState = new LinkState(this, resolve(ILocationManager), resolve(IRouterEvents));
 
   public value: unknown;
 
   /** @internal */private _isInitialized: boolean = false;
   /** @internal */private _isEnabled: boolean;
-  /** @internal */private _instructions: ViewportInstructionTree | null = null;
-  /** @internal */private _pending: Promise<void> | undefined = void 0;
   /** @internal */private _treatAsExternal: boolean = false;
 
   public readonly $controller!: ICustomAttributeController<this>;
@@ -83,6 +92,7 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
       this._isInitialized = true;
       this._isEnabled = this._isEnabled && refs.get(this._el, CustomAttribute.getDefinition(LoadCustomAttribute).key) === null;
     }
+    this._state._bind();
     // A route that has to be waited for keeps the page that has the link waiting, as it does for a `load` link: the
     // page is shown with the href of its link.
     const pending = this._update(this.value);
@@ -91,8 +101,8 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
   }
 
   public unbinding(): void {
-    this._pending = void 0;
     this._el.removeEventListener('click', this);
+    this._state._unbind();
   }
 
   public valueChanged(newValue: unknown): void {
@@ -114,68 +124,35 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
     const treatAsExternal = typeof newValue === 'string' && newValue.charCodeAt(0) === 35 /* # */ && !/^(?:A|a|AREA)$|-/.test(this._el.nodeName)
       || this._resolveIsExternal(newValue);
     this._treatAsExternal = treatAsExternal;
-    // A route that is still being looked up for the previous value is not waited for any longer.
-    this._pending = void 0;
-    if (newValue == null) {
-      this._updateInstructions(null);
-    } else if (treatAsExternal) {
-      this._instructions = null;
-      this._el.setAttribute('href', newValue as string);
-    } else {
-      let instructions: ViewportInstructionTree | Promise<ViewportInstructionTree> | null = null;
-      try {
-        // A string is a path. Anything else names a route, as it does for a `load` link, and is looked up in the
-        // same way: that can wait for routes that are still being resolved, and load a route to find a component.
-        instructions = this._ctxRouter.createViewportInstructions(newValue, null, null, false, true);
-      } catch (err) {
-        this._reportTargetError(err);
-      }
-      if (isPromise(instructions)) {
-        // There is no truthful href before the route is known. The promise also owns the href that follows: a
-        // changed or unbound link retires it.
-        this._updateInstructions(null);
-        const pending = this._pending = instructions.then(
-          resolved => {
-            if (this._pending === pending) {
-              this._pending = void 0;
-              this._updateInstructions(resolved);
-            }
-          },
-          (err: unknown) => {
-            if (this._pending === pending) {
-              this._pending = void 0;
-              this._reportTargetError(err);
-            }
-          },
-        );
-        return pending;
-      }
-      this._updateInstructions(instructions);
-    }
+    // A string is a path. Anything else names a route, as it does for a `load` link, and is looked up in the same
+    // way: that can wait for routes that are still being resolved, and load a route to find a component. Without a
+    // value there is nothing to look up, and the link has no href.
+    if (newValue == null || !treatAsExternal) return this._state._update(newValue != null);
+    // A value that leads out of the application is written as it stands, and the router has nothing more to do
+    // with the link.
+    this._state._release();
+    this._el.setAttribute('href', newValue as string);
   }
 
   /**
-   * Logs what is wrong with the target of this link, as the error that it is. The link is left without an href: a
-   * target that names no route is a mistake of the page, and no reason to fail the page. Whatever else fails while
-   * the route is looked up, such as a module that does not load, is thrown on, as it is for a `load` link: to the
-   * lifecycle that binds the link, or to `valueChanged`.
+   * What this link says to navigate to, as the router takes it: its value.
    *
    * @internal
    */
-  private _reportTargetError(err: unknown): void {
-    if (!(err instanceof RouteTargetError)) throw err;
-    this._ctxRouter._logger.error(err);
+  public _getTarget(): NavigationInstruction {
+    return this.value as NavigationInstruction;
   }
 
-  /** @internal */
-  private _updateInstructions(instructions: ViewportInstructionTree | null): void {
-    this._instructions = instructions;
-    if (instructions === null) {
+  /**
+   * Gives the link `url` for its href, or takes its href away.
+   *
+   * @internal
+   */
+  public _setHref(url: string | null): void {
+    if (url === null) {
       this._el.removeAttribute('href');
     } else {
-      // A link to a query or to a fragment alone has the address of the page that is shown now, with that query or
-      // fragment: that is where a click on it leads.
-      this._el.setAttribute('href', this._locationMgr.addBaseHref(this._ctxRouter._withPage(instructions).toUrl(false, this._ctxRouter._options._urlParser, true)));
+      this._el.setAttribute('href', url);
     }
   }
 
@@ -190,7 +167,7 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
       // on an internally managed link
       || this._treatAsExternal
       || !this._isEnabled
-      || this._instructions === null
+      || this._state._instructions === null
     ) {
       return;
     }
@@ -198,7 +175,7 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
     e.preventDefault();
     // Nobody waits for the navigation of a click, so its promise has nobody to tell where it fails: the router has
     // logged that.
-    void Promise.resolve(this._ctxRouter.load(this._instructions)).catch(noop);
+    void Promise.resolve(this._ctxRouter.load(this._state._instructions)).catch(noop);
   }
 
   /** @internal */

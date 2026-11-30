@@ -1,7 +1,7 @@
-import { ILogEvent, ISink, LogLevel } from '@aurelia/kernel';
-import { IRouteContext, IRouter, IRouterEvents, IRouteViewModel, Params, route, RouteNode, RouterConfiguration, RouteType } from '@aurelia/router';
-import { Aurelia, customElement } from '@aurelia/runtime-html';
-import { assert, TestContext } from '@aurelia/testing';
+import { ILogEvent, ISink, LogLevel, Registration, resolve } from '@aurelia/kernel';
+import { IRouteContext, IRouter, IRouterEvents, IRouteViewModel, LegacyUrlSyntax, Params, route, RouteNode, RouterConfiguration, RouteType } from '@aurelia/router';
+import { Aurelia, CustomElement, customElement, IAppRoot, ILocation, INode, IWindow } from '@aurelia/runtime-html';
+import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
 import { TestRouterConfiguration } from '../_shared/configuration.js';
 import { start } from '../_shared/create-fixture.js';
 import { tasksSettled } from '@aurelia/runtime';
@@ -741,6 +741,654 @@ describe('router/resources/href.spec.ts', function () {
           assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
           assert.strictEqual(app.page, 'home');
           assert.strictEqual(String(app.errors[0]).startsWith('AUR3271:'), true, 'the router has logged the failed navigation');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+      });
+    }
+  });
+
+  /**
+   * A link is brought up to date when a navigation has ended, as a link by the load attribute is. Its href is written
+   * again from the instructions that the link has, so that it follows the pages above the link, and a link to a query
+   * or to a fragment alone gets the address of the page that is shown by then. Nothing is looked up for that, nothing
+   * is loaded, and nothing is reported a second time. Only a link whose target named no route is looked up again,
+   * among the routes that are known by then. Whatever goes wrong while a link is brought up to date stays with that
+   * link: the navigation has ended.
+   */
+  describe('an href after a navigation', function () {
+    const origin = 'https://example.test';
+
+    /** What the router logs: an error as it was raised, or the text of its message, and the text of a warning. */
+    class RouterLog implements ISink {
+      public readonly errors: (string | Error)[] = [];
+      public readonly warnings: string[] = [];
+      public handleEvent(event: ILogEvent): void {
+        if (event.severity >= LogLevel.error) this.errors.push(event.message);
+        else if (event.severity === LogLevel.warn) this.warnings.push(String(event.message));
+      }
+    }
+
+    /** What the tests reach of the members page. */
+    interface IMembers {
+      readonly context: IRouteContext;
+      /** The href of the first link of the page, read when the page was attached. */
+      readonly hrefWhenAttached: string | null;
+    }
+
+    interface IAppOptions {
+      /** Markup of the root component, in front of its viewports. */
+      root?: string;
+      /** What the markup of the root component is bound to. */
+      state?: Record<string, unknown>;
+      /** Markup of the page of a project, in front of the viewport for its tabs. */
+      project?: string;
+      /** Markup of the overview tab of a project. */
+      overview?: string;
+      /** Markup of the members page. */
+      members?: string;
+      /** The viewports of the root component. */
+      viewports?: string;
+      /** The application path that is open when the test begins. */
+      at?: string;
+      /** The router option `useEagerLoading`: every route configuration is read when the application starts. */
+      eager?: boolean;
+      /** The router option `restorePreviousRouteTreeOnError`: a navigation that failed is followed by one that restores the page. */
+      restore?: boolean;
+      /** What is registered next to the router. */
+      registrations?: unknown[];
+    }
+
+    /** Counts how often the href of `link` is written from now on, whatever is written. */
+    function countWrites(link: HTMLElement): { count: number } {
+      const writes = { count: 0 };
+      const { setAttribute, removeAttribute } = link;
+      link.setAttribute = function (name: string, value: string): void {
+        if (name === 'href') ++writes.count;
+        setAttribute.call(this, name, value);
+      };
+      link.removeAttribute = function (name: string): void {
+        if (name === 'href' && this.hasAttribute(name)) ++writes.count;
+        removeAttribute.call(this, name);
+      };
+      return writes;
+    }
+
+    /**
+     * What a navigation ends with: what its promise resolves to, or `'pending'` where it has not ended after two
+     * seconds. The navigations of these tests take some twenty milliseconds, also on a machine that is busy.
+     */
+    function outcomeOf(navigation: boolean | Promise<boolean>): Promise<boolean | 'pending'> {
+      return Promise.race([navigation, new Promise<'pending'>(resolve => setTimeout(() => resolve('pending'), 2000))]);
+    }
+
+    /** Asserts that the log has exactly these errors, each logged as the error that was raised. */
+    function assertLogged(errors: readonly (string | Error)[], ...expected: [code: string, text: string][]): void {
+      assert.strictEqual(errors.length, expected.length, `the number of errors in the log: ${errors.map(String).join(' | ')}`);
+      expected.forEach(([code, text], i) => {
+        const error = errors[i];
+        assert.instanceOf(error, Error, `log entry ${i} is the error that was raised`);
+        assert.strictEqual((error as Error).message.startsWith(`${code}:`), true, `expected ${code}, got: ${(error as Error).message}`);
+        assert.strictEqual((error as Error).message.includes(text), true, `expected '${text}' in: ${(error as Error).message}`);
+      });
+    }
+
+    for (const useHash of [false, true]) {
+      describe(useHash ? 'hash mode' : 'history mode', function () {
+        /** The address of an application path, as a link renders it and as the router writes it to the history. */
+        const address = (path: string) => `${origin}/${useHash ? '#/' : ''}${path}`;
+
+        const apps: (() => Promise<void>)[] = [];
+        afterEach(async function () {
+          for (const stop of apps.splice(0)) await stop();
+        });
+
+        // An application with a few pages. Route configuration is cached per component class, so every application
+        // gets classes of its own.
+        //
+        //     app-root        '' (home) | about | projects/:id | users | reports | archive/:year
+        //       project-page  overview | tasks
+        //       users-page    members | admins
+        //
+        // The page of a project stays when another project is opened: it is told of the other project, and its links
+        // are the elements that they were. The reports page is loaded on demand, and only its module says that its
+        // route has the id `reports-home`. The archive page is loaded on demand as well, and its module says that
+        // its route has the id `archive-year`.
+        async function open({ root = '', state = {}, project = '', overview = '', members = '', viewports = '<au-viewport></au-viewport>', at = '', eager = false, restore = true, registrations = [] }: IAppOptions = {}) {
+          /** The pages of a project that were created, in that order. */
+          const created: string[] = [];
+          const imports = { reports: 0 };
+          /** What a test changes about the pages while the application runs. */
+          const pages = {
+            /** Whether the reports page refuses to be loaded. */
+            reportsRefuse: false,
+            /** Whether the reports page fails while it is loaded. */
+            reportsFail: false,
+            /** Whether the members page takes a while to be unloaded. */
+            membersLinger: false,
+            /** The project that refuses to be shown, after a while. */
+            projectRefused: '',
+          };
+
+          @customElement({ name: 'home-page', template: 'home' })
+          class Home { }
+
+          @customElement({ name: 'about-page', template: 'about' })
+          class About { }
+
+          @customElement({ name: 'overview-page', template: `overview${overview}` })
+          class Overview {
+            public constructor() { created.push('overview'); }
+          }
+
+          @customElement({ name: 'tasks-page', template: 'tasks' })
+          class Tasks { }
+
+          @route({ routes: [{ path: 'overview', component: Overview }, { path: 'tasks', component: Tasks }] })
+          @customElement({ name: 'project-page', template: `project \${id}${project} <au-viewport></au-viewport>` })
+          class Project {
+            public id: string = '';
+            public constructor() { created.push('project'); }
+            public canLoad(params: Params): boolean | Promise<boolean> {
+              return params.id !== pages.projectRefused || new Promise(resolve => setTimeout(() => resolve(false), 20));
+            }
+            public loading(params: Params): void { this.id = params.id!; }
+          }
+
+          @customElement({ name: 'members-page', template: `members${members}` })
+          class Members implements IMembers {
+            public readonly context: IRouteContext = resolve(IRouteContext);
+            public hrefWhenAttached: string | null = null;
+            private readonly host: HTMLElement = resolve(INode) as HTMLElement;
+
+            public attached(): void {
+              this.hrefWhenAttached = this.host.querySelector('a')?.getAttribute('href') ?? null;
+            }
+
+            public unloading(): void | Promise<void> {
+              if (pages.membersLinger) return new Promise(resolve => setTimeout(resolve, 20));
+            }
+          }
+
+          @customElement({ name: 'admins-page', template: 'admins' })
+          class Admins { }
+
+          @route({ routes: [{ path: 'members', component: Members }, { path: 'admins', component: Admins }] })
+          @customElement({ name: 'users-page', template: 'users <au-viewport></au-viewport>' })
+          class Users { }
+
+          @route({ id: 'reports-home' })
+          @customElement({ name: 'reports-page', template: 'reports' })
+          class Reports {
+            public canLoad(): boolean { return !pages.reportsRefuse; }
+            public loading(): void {
+              if (pages.reportsFail) throw new Error('the reports are not there');
+            }
+          }
+
+          @route({ id: 'archive-year' })
+          @customElement({ name: 'archive-page', template: 'archive' })
+          class Archive { }
+
+          @route({
+            routes: [
+              { path: '', component: Home },
+              { path: 'about', component: About },
+              { path: 'projects/:id', component: Project, transitionPlan: 'invoke-lifecycles' },
+              { path: 'users', component: Users },
+              // stand-in for `component: () => import('./reports-page')`
+              { path: 'reports', component: (() => { ++imports.reports; return Promise.resolve({ default: Reports }); }) as unknown as RouteType },
+              // stand-in for `component: () => import('./archive-page')`
+              { path: 'archive/:year', component: (() => Promise.resolve({ default: Archive })) as unknown as RouteType },
+            ],
+          })
+          @customElement({ name: 'app-root', template: `${root}${viewports}` })
+          class Root {
+            public constructor() { Object.assign(this, state); }
+          }
+
+          const ctx = TestContext.create();
+          const { container } = ctx;
+          container.register(
+            // `window`, as far as the router uses it: the links of these tests are rendered for a site at `origin`.
+            Registration.instance(IWindow, {
+              name: '',
+              document: { baseURI: `${origin}/` },
+              addEventListener() { /* noop */ },
+              removeEventListener() { /* noop */ },
+            }),
+            TestRouterConfiguration.for(LogLevel.warn, [RouterLog]),
+            RouterConfiguration.customize({ useUrlFragmentHash: useHash, useEagerLoading: eager, restorePreviousRouteTreeOnError: restore }),
+            ...registrations,
+          );
+          const router = container.get(IRouter);
+          // A navigation that fails is for whoever started it to handle. What nobody handles ends up here.
+          const unhandled: unknown[] = [];
+          const onNode = (reason: unknown): void => { unhandled.push(reason); };
+          const onBrowser = (event: PromiseRejectionEvent): void => { unhandled.push(event.reason); event.preventDefault(); };
+          const inNode = typeof process !== 'undefined' && typeof process.on === 'function';
+          if (inNode) process.on('unhandledRejection', onNode);
+          else addEventListener('unhandledrejection', onBrowser);
+
+          const au = new Aurelia(container);
+          const host = ctx.createElement('div');
+          /** The views that a test rendered next to the application (`compose`). */
+          const views: IAppRoot[] = [];
+          let started = false;
+          apps.push(async () => {
+            if (inNode) process.off('unhandledRejection', onNode);
+            else removeEventListener('unhandledrejection', onBrowser);
+            // An application that did not start has nothing to stop: it would report its failure once more.
+            if (!started) return;
+            // A test that fails can leave a navigation under way. It is let finish, or the stop fails as well.
+            for (let i = 0; router.isNavigating && i < 100; ++i) await new Promise(resolve => setTimeout(resolve));
+            for (const view of views) await view.deactivate();
+            await au.stop(true);
+          });
+          await au.app({ component: Root, host }).start();
+          started = true;
+          if (at !== '') assert.strictEqual(await router.load(at), true, `opening ${at}`);
+          const location = container.get<MockBrowserHistoryLocation>(ILocation);
+
+          return {
+            host,
+            router,
+            events: container.get(IRouterEvents),
+            root: au.root.controller.viewModel as Record<string, unknown>,
+            About,
+            pages,
+            created,
+            imports,
+            log: container.getAll(ISink).find(sink => sink instanceof RouterLog) as RouterLog,
+            unhandled,
+            /** The rendered page, as the user reads it. */
+            get page(): string { return (host.textContent ?? '').replace(/\s+/g, ' ').trim(); },
+            /** The address that the application last wrote to the history. */
+            get address(): string { return location.path; },
+            link(selector: string = 'a'): HTMLAnchorElement { return host.querySelector<HTMLAnchorElement>(selector)!; },
+            /** A component that is on the page. */
+            component<T extends object>(name: string): T { return CustomElement.for<T>(host.querySelector(name)!).viewModel; },
+            /**
+             * Renders `markup` as a view of its own, with the container of `page`. That is how a page shows something
+             * outside of itself, a dialog for one: the view has the routing context of the page, and can still be there
+             * when the page is not.
+             */
+            async compose(markup: string, page: IMembers): Promise<HTMLElement> {
+              const view = ctx.createElement('div');
+              view.innerHTML = markup;
+              views.push(await au.enhance({ host: view, component: {}, container: page.context.container.createChild() }));
+              return view;
+            },
+            /** Waits until the router has finished what it is doing, and until an unhandled rejection would have been reported. */
+            async settled(): Promise<void> {
+              await tasksSettled();
+              for (let i = 0; i < 5 || router.isNavigating && i < 100; ++i) await new Promise(resolve => setTimeout(resolve));
+              await tasksSettled();
+            },
+          };
+        }
+
+        for (const eager of [false, true]) {
+          it(`the href follows the parameters of the pages above the link, where a navigation keeps those pages${eager ? ' - with useEagerLoading' : ''}`, async function () {
+            const app = await open({
+              project: '<a id="path" href="tasks"></a><a id="route" href.bind="{ route: \'tasks\' }"></a>',
+              overview: '<a id="up" href="../tasks"></a>',
+              at: 'projects/1/overview',
+              eager,
+            });
+            assert.strictEqual(app.page, 'project 1 overview');
+            const links = ['path', 'route', 'up'].map(id => app.link(`#${id}`));
+            for (const link of links) assert.strictEqual(link.getAttribute('href'), address('projects/1/tasks'), `${link.id} at project 1`);
+
+            assert.strictEqual(await app.router.load('projects/2/overview'), true);
+
+            // The pages are the ones that they were, with the links that they had.
+            assert.strictEqual(app.page, 'project 2 overview');
+            assert.deepStrictEqual(app.created, ['project', 'overview']);
+            for (const link of links) assert.strictEqual(link.getAttribute('href'), address('projects/2/tasks'), `${link.id} at project 2`);
+
+            // Which is where a click leads.
+            links[0].click();
+            await app.settled();
+            assert.strictEqual(app.page, 'project 2 tasks');
+            assert.strictEqual(app.address, address('projects/2/tasks'));
+          });
+        }
+
+        it('a link to a query or to a fragment alone has the address of the page that is shown, after every navigation', async function () {
+          // In hash mode the text behind a `#` is the route, so only a query is written like this there.
+          const app = await open({ root: `<a id="query" href="?page=2"></a>${useHash ? '' : '<a id="fragment" href="#top"></a>'}` });
+          const query = app.link('#query');
+          assert.strictEqual(query.getAttribute('href'), address('?page=2'), 'at the start page');
+
+          assert.strictEqual(await app.router.load('users/members'), true);
+          assert.strictEqual(query.getAttribute('href'), address('users/members?page=2'), 'at the members page');
+
+          assert.strictEqual(await app.router.load('about'), true);
+          assert.strictEqual(query.getAttribute('href'), address('about?page=2'), 'at the about page');
+
+          if (!useHash) {
+            const fragment = app.link('#fragment');
+            assert.strictEqual(fragment.getAttribute('href'), address('about#top'), 'the fragment at the about page');
+
+            // The fragment keeps the query that the page has by now. The query of the other link is its own.
+            assert.strictEqual(await app.router.load('?page=3'), true);
+            assert.strictEqual(fragment.getAttribute('href'), address('about?page=3#top'), 'the fragment behind the query of the page');
+            assert.strictEqual(query.getAttribute('href'), address('about?page=2'), 'the query of the link');
+          }
+
+          // The href is what a click writes to the history.
+          query.click();
+          await app.settled();
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(app.address, address('about?page=2'));
+        });
+
+        it('a link in a page that is being loaded has the address of the page before it, until the navigation ends', async function () {
+          const app = await open({ members: '<a href="?page=2"></a>', at: 'about' });
+
+          assert.strictEqual(await app.router.load('users/members'), true);
+
+          assert.strictEqual(app.component<IMembers>('members-page').hrefWhenAttached, address('about?page=2'), 'while the page is loaded');
+          assert.strictEqual(app.link().getAttribute('href'), address('users/members?page=2'), 'when the navigation has ended');
+        });
+
+        it('with LegacyUrlSyntax a link to a query has the address as that syntax writes it', async function () {
+          const app = await open({
+            root: '<a href="?page=2"></a>',
+            viewports: 'left[<au-viewport name="left"></au-viewport>] right[<au-viewport name="right"></au-viewport>]',
+            registrations: [LegacyUrlSyntax],
+          });
+
+          assert.strictEqual(await app.router.load([{ route: 'about', viewport: 'left' }, { route: 'reports', viewport: 'right' }]), true);
+          assert.strictEqual(app.page, 'left[about] right[reports]');
+          assert.strictEqual(app.link().getAttribute('href'), address('about+reports?page=2'));
+
+          app.link().click();
+          await app.settled();
+          assert.strictEqual(app.page, 'left[about] right[reports]');
+          assert.strictEqual(app.address, address('about+reports?page=2'));
+        });
+
+        it('an href that did not change is not written again', async function () {
+          const app = await open({
+            root: '<a id="fixed" href="about"></a><a id="query" href="?page=2"></a>',
+            project: '<a id="tab" href="tasks"></a>',
+            at: 'projects/1/overview',
+          });
+          const fixed = countWrites(app.link('#fixed'));
+          const query = countWrites(app.link('#query'));
+          const tab = countWrites(app.link('#tab'));
+          const writes = () => ({ fixed: fixed.count, query: query.count, tab: tab.count });
+
+          // Another tab of the same project: only the address of the page is another one.
+          assert.strictEqual(await app.router.load('projects/1/tasks'), true);
+          assert.deepStrictEqual(writes(), { fixed: 0, query: 1, tab: 0 }, 'another tab');
+          assert.strictEqual(app.link('#query').getAttribute('href'), address('projects/1/tasks?page=2'));
+
+          // The page gets the query that the link leads to: nothing is another href for it.
+          assert.strictEqual(await app.router.load('?page=2'), true);
+          assert.deepStrictEqual(writes(), { fixed: 0, query: 1, tab: 0 }, 'the query of the link');
+
+          assert.strictEqual(await app.router.load('projects/2/tasks'), true);
+          assert.deepStrictEqual(writes(), { fixed: 0, query: 2, tab: 1 }, 'another project');
+          assert.strictEqual(app.link('#fixed').getAttribute('href'), address('about'));
+          assert.strictEqual(app.link('#query').getAttribute('href'), address('projects/2/tasks?page=2'));
+          assert.strictEqual(app.link('#tab').getAttribute('href'), address('projects/2/tasks'));
+        });
+
+        it('what a link has said is not said again after a navigation, and is said again when a value changes', async function () {
+          const app = await open({
+            root: '<a id="unknown" href.bind="{ route: id }"></a><a id="both" href.bind="targets"></a>',
+            state: { id: 'nowhere', targets: ['about', 'users'] },
+          });
+          // AUR3411: a path has room for one of two targets, and a development build says which one it leaves out.
+          const leftOut = () => app.log.warnings.filter(text => text.startsWith('AUR3411:'));
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'nowhere\'.']);
+          assert.strictEqual(leftOut().length, 1, `the warnings when the link is bound: ${leftOut().join(' | ')}`);
+          assert.strictEqual(leftOut()[0].startsWith('AUR3411: The path \'about\' leaves out \'users\''), true, leftOut()[0]);
+
+          for (const path of ['about', 'users/members', 'projects/1/tasks']) assert.strictEqual(await app.router.load(path), true, path);
+
+          assert.strictEqual(app.link('#unknown').getAttribute('href'), null);
+          assert.strictEqual(app.link('#both').getAttribute('href'), address('about'));
+          assert.strictEqual(app.log.errors.length, 1, 'the errors after three navigations');
+          assert.strictEqual(leftOut().length, 1, 'the warnings after three navigations');
+
+          app.root.id = 'elsewhere';
+          app.root.targets = ['users', 'about'];
+          await app.settled();
+          assertLogged(app.log.errors, ['AUR3405', '\'nowhere\''], ['AUR3405', 'No route has the id \'elsewhere\'.']);
+          assert.strictEqual(leftOut().length, 2, 'the warnings for the other value');
+          assert.strictEqual(leftOut()[1].startsWith('AUR3411: The path \'users\' leaves out \'about\''), true, leftOut()[1]);
+
+          assert.strictEqual(await app.router.load('about'), true);
+          assert.strictEqual(app.log.errors.length, 2, 'the errors after one more navigation');
+          assert.strictEqual(leftOut().length, 2, 'the warnings after one more navigation');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('the instructions of a link are not created again: a function that gives its component is called once', async function () {
+          const app = await open({ root: '<a href.bind="target"></a>' });
+          let calls = 0;
+          app.root.target = { route: () => { ++calls; return app.About; } };
+          await app.settled();
+          assert.strictEqual(app.link().getAttribute('href'), address('about'));
+          assert.strictEqual(calls, 1, 'when the link got its value');
+
+          for (const path of ['users/members', 'projects/1/tasks', 'about']) assert.strictEqual(await app.router.load(path), true, path);
+
+          assert.strictEqual(calls, 1, 'after three navigations');
+          assert.strictEqual(app.link().getAttribute('href'), address('about'));
+        });
+
+        it('a link that still waits for its route is left as it is', async function () {
+          const app = await open({ root: '<a href.bind="target"></a>' });
+          // A module that is on its way: there is no href before its component can be looked up.
+          let arrive!: (module: { default: unknown }) => void;
+          app.root.target = new Promise(resolve => { arrive = resolve; });
+          await app.settled();
+
+          assert.strictEqual(await app.router.load('users/members'), true);
+          assert.strictEqual(app.link().getAttribute('href'), null, 'while the module is on its way');
+
+          arrive({ default: app.About });
+          await app.settled();
+          assert.strictEqual(app.link().getAttribute('href'), address('about'), 'when the module has arrived');
+          assert.deepStrictEqual(app.log.errors, []);
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a link whose module did not load is left as it is: nothing is imported for it after a navigation', async function () {
+          const app = await open({ root: '<a href.bind="target"></a>' });
+          // stand-in for `() => import('./some-page')`, where the module does not arrive
+          let imports = 0;
+          app.root.target = () => { ++imports; return Promise.reject(new Error('the module did not load')); };
+          await app.settled();
+          assert.strictEqual(app.link().getAttribute('href'), null);
+          assert.strictEqual(imports, 1, 'when the link got its value');
+          assert.strictEqual(app.log.errors.length, 1, `the errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+
+          for (const path of ['about', 'users/members']) assert.strictEqual(await app.router.load(path), true, path);
+          await app.settled();
+
+          assert.strictEqual(imports, 1, 'after two navigations');
+          assert.strictEqual(app.link().getAttribute('href'), null);
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        // Only a link that names its route by an id is looked up again: a navigation can have brought that id. A
+        // function is called where it is looked up, and a module that it imports is the same one after any navigation.
+        it('a link to a component that no route has is left as it is: the function that gives the component is called once', async function () {
+          @customElement({ name: 'orphan-page', template: 'orphan' })
+          class Orphan { }
+
+          const app = await open({ root: '<a id="value" href.bind="target"></a><a id="route" href.bind="object"></a>' });
+          // stand-in for `() => import('./orphan-page')`
+          let imports = 0;
+          app.root.target = () => { ++imports; return Promise.resolve({ default: Orphan }); };
+          app.root.object = { route: app.root.target };
+          await app.settled();
+          assert.deepStrictEqual([app.link('#value').getAttribute('href'), app.link('#route').getAttribute('href')], [null, null]);
+          assert.strictEqual(imports, 2, 'once for each link, when it got its value');
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the component \'orphan-page\'.'], ['AUR3405', 'No route has the component \'orphan-page\'.']);
+
+          for (const path of ['about', 'users/members', 'reports']) assert.strictEqual(await app.router.load(path), true, path);
+          await app.settled();
+
+          assert.strictEqual(imports, 2, 'after three navigations');
+          assert.deepStrictEqual([app.link('#value').getAttribute('href'), app.link('#route').getAttribute('href')], [null, null]);
+          assert.strictEqual(app.log.errors.length, 2, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a link by an id that only a module declares has its href when a navigation has loaded that module', async function () {
+          const app = await open({ root: '<a id="by-id" href.bind="{ route: \'reports-home\' }"></a><a id="by-path" href="reports"></a>' });
+          const link = app.link('#by-id');
+          assert.strictEqual(link.getAttribute('href'), null, 'before the module is loaded');
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'reports-home\'.']);
+
+          // The link is looked up again after a navigation, among the routes that are known. Nothing is loaded for it.
+          assert.strictEqual(await app.router.load('about'), true);
+          assert.strictEqual(link.getAttribute('href'), null, 'after a navigation that loads nothing');
+          assert.strictEqual(app.imports.reports, 0);
+
+          // Another link leads to the page, and the navigation of its click loads the module.
+          app.link('#by-path').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'reports');
+          assert.strictEqual(app.imports.reports, 1);
+          assert.strictEqual(link.getAttribute('href'), address('reports'), 'when the module is loaded');
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+
+          assert.strictEqual(await app.router.load('about'), true);
+          link.click();
+          await app.settled();
+          assert.strictEqual(app.page, 'reports', 'the page after a click on the link');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        // What a link says is what is wrong with it. Where a navigation has brought the route that it names, and
+        // that route cannot be shown with what the link has, that is another thing to say.
+        it('a link whose id a navigation has brought says once what keeps its route from being shown', async function () {
+          const app = await open({ root: '<a href.bind="{ route: \'archive-year\' }"></a>' });
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'archive-year\'.']);
+
+          // The module of the route declares the id. Its path has a parameter, and the link has no value for it.
+          assert.strictEqual(await app.router.load('archive/2020'), true);
+          assert.strictEqual(app.page, 'archive');
+          assert.strictEqual(app.link().getAttribute('href'), null);
+          assertLogged(app.log.errors, ['AUR3405', '\'archive-year\''], ['AUR3166', 'No value for the required parameter \'year\'']);
+
+          for (const path of ['about', 'archive/2021', 'users/members']) assert.strictEqual(await app.router.load(path), true, path);
+          assert.strictEqual(app.link().getAttribute('href'), null);
+          assert.strictEqual(app.log.errors.length, 2, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('nothing is brought up to date after a navigation that a page refused', async function () {
+          const app = await open({ root: '<a href.bind="{ route: \'reports-home\' }"></a>' });
+          assert.strictEqual(app.link().getAttribute('href'), null);
+
+          // The module is loaded for the navigation, and the page that it brings refuses to be loaded.
+          app.pages.reportsRefuse = true;
+          assert.strictEqual(await app.router.load('reports'), false);
+          assert.strictEqual(app.page, 'home');
+          assert.strictEqual(app.imports.reports, 1);
+          assert.strictEqual(app.link().getAttribute('href'), null, 'after the navigation that was refused');
+
+          assert.strictEqual(await app.router.load('about'), true);
+          assert.strictEqual(app.link().getAttribute('href'), address('reports'), 'after a navigation that ended');
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+        });
+
+        it('nothing is brought up to date after a navigation that failed', async function () {
+          // The router is told not to restore the page: no navigation follows the one that failed.
+          const app = await open({ root: '<a href.bind="{ route: \'reports-home\' }"></a>', restore: false });
+
+          app.pages.reportsFail = true;
+          await assert.rejects(async () => app.router.load('reports'), /the reports are not there/);
+          await app.settled();
+          assert.strictEqual(app.imports.reports, 1);
+          assert.strictEqual(app.link().getAttribute('href'), null, 'after the navigation that failed');
+
+          assert.strictEqual(await app.router.load('about'), true);
+          assert.strictEqual(app.link().getAttribute('href'), address('reports'), 'after a navigation that ended');
+        });
+
+        // Something that listens for the end of a navigation can answer it with the next navigation. Where it was there
+        // before the page with the link, it is told first, and the link is told of the end of the one navigation while
+        // the other one is under way. The link is brought up to date for the page that the first one ended with.
+        it('a link is brought up to date for the navigation that ended, also where the next one is under way and is then refused', async function () {
+          const app = await open({ project: '<a href="tasks"></a>' });
+          app.pages.projectRefused = '3';
+          let answer = false;
+          app.events.subscribe('au:router:navigation-end', () => {
+            if (!answer) return;
+            answer = false;
+            void app.router.load('projects/3/overview');
+          });
+          assert.strictEqual(await app.router.load('projects/1/overview'), true);
+          assert.strictEqual(app.link().getAttribute('href'), address('projects/1/tasks'));
+
+          answer = true;
+          assert.strictEqual(await app.router.load('projects/2/overview'), true);
+          assert.strictEqual(app.router.isNavigating, true, 'the navigation to the third project is under way');
+          assert.strictEqual(app.link().getAttribute('href'), address('projects/2/tasks'), 'while the next navigation is under way');
+
+          await app.settled();
+          assert.strictEqual(app.page, 'project 2 overview');
+          assert.strictEqual(app.link().getAttribute('href'), address('projects/2/tasks'), 'when the next navigation was refused');
+          assert.deepStrictEqual(app.log.errors, []);
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a link has nothing to report where the next navigation is taking its page away already', async function () {
+          const app = await open({ members: '<a href="details"></a>' });
+          // The navigation that answers the one to the members page takes that page away, and takes a while to do so.
+          app.pages.membersLinger = true;
+          let answered = false;
+          app.events.subscribe('au:router:navigation-end', () => {
+            if (answered) return;
+            answered = true;
+            void app.router.load('users');
+          });
+
+          assert.strictEqual(await app.router.load('users/members'), true);
+          assert.strictEqual(app.router.isNavigating, true, 'the navigation that takes the page away is under way');
+          await app.settled();
+
+          assert.strictEqual(app.page, 'users');
+          assert.deepStrictEqual(app.log.errors, []);
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a link whose routing context is not on the page any more has no href, says so once, and leaves the navigation as it is', async function () {
+          // The link is in a view that the members page shows outside of itself, and starts at that page.
+          const app = await open({ at: 'users/members' });
+          const view = await app.compose('<a href="details"></a>', app.component<IMembers>('members-page'));
+          const link = view.querySelector('a')!;
+          assert.strictEqual(link.getAttribute('href'), address('users/members/details'));
+
+          // The members page goes, and nothing takes its place: there is no path to it that the link could start from.
+          assert.strictEqual(await outcomeOf(app.router.load('users')), true, 'the navigation that the page goes with');
+          assert.strictEqual(app.page, 'users');
+          assert.strictEqual(link.getAttribute('href'), null, 'the href without the page');
+          assert.strictEqual(app.log.errors.length, 1, `the errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+          assert.instanceOf(app.log.errors[0], Error, 'logged as the error that was raised');
+
+          // The page is back in its viewport, and the link is what it was.
+          assert.strictEqual(await outcomeOf(app.router.load('users/members')), true, 'the navigation that the page comes back with');
+          assert.strictEqual(link.getAttribute('href'), address('users/members/details'), 'the href with the page');
+
+          // A navigation that waits behind the one that the page goes with runs as well.
+          app.pages.membersLinger = true;
+          const going = outcomeOf(app.router.load('users'));
+          const waiting = outcomeOf(app.router.load('about'));
+          assert.deepStrictEqual(await Promise.all([going, waiting]), [true, true]);
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(link.getAttribute('href'), null, 'the href without the page, once more');
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
           assert.deepStrictEqual(app.unhandled, []);
         });
       });

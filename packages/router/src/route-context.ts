@@ -806,14 +806,9 @@ export class RouteContext {
           if (instruction != null) parents.unshift(instruction);
           ctx = ctx.parent!;
         }
-        // The legacy syntax writes the routes above the instructions and the instructions as one expression, as it
-        // does for a link: behind a route, several instructions stand in parentheses.
-        if (options._legacyUrlSyntax !== null) return options._urlParser.stringify(vit._toPath(parents), vit.queryParams, vit.fragment, true);
-        const relativePath = vit.toUrl(true, options._urlParser, false);
-        const parentPath = parents.map(x => x.toUrlComponent(false)).filter(x => x.length > 0).join('/');
-
-        // Combine parent path and relative path
-        return `${options.useUrlFragmentHash ? '/#/' : ''}${parentPath.length === 0 ? relativePath : `${parentPath}/${relativePath}`}`;
+        // The path of the instructions stands behind the paths of those routes, as it does for a link. The legacy
+        // syntax writes all of them as one expression: behind a route, several instructions stand in parentheses.
+        return options._urlParser.stringify(vit._toPath(parents), vit.queryParams, vit.fragment, true);
       }
     );
   }

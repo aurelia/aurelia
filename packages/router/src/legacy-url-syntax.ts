@@ -137,9 +137,10 @@ const legacyUrlSyntax: ILegacyUrlSyntax = {
     const texts = writeSiblings(instructions, resolved);
     // The parents are the routes of a page that is on screen, so they were looked up.
     const routes = parents.map(parent => writeRoute(parent, true)).filter(route => route.length > 0);
-    // Behind the routes of the parents, the instructions are what is below the last of them. The `/` is written also
-    // where the instructions have no text, as a plain path has it there.
-    return routes.length > 0 ? `${routes.join('/')}/${writeGroup(texts)}` : texts.join('+');
+    if (routes.length === 0) return texts.join('+');
+    // Behind the routes of the parents, the instructions are what is below the last of them. Instructions without
+    // text leave nothing behind those routes, and no `/`, as in a plain path.
+    return texts.length === 0 ? routes.join('/') : `${routes.join('/')}/${writeGroup(texts)}`;
   },
 
   _writePath: writePath,

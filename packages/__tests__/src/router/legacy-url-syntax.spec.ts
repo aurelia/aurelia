@@ -1599,7 +1599,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           const router = RouterConfiguration.customize({ useUrlFragmentHash: useHash });
           for (const registrations of [[router, LegacyUrlSyntax], [router]]) {
             const app = await open(Root, { useHash, address: address('reports'), registrations });
-            assert.strictEqual(app.host.querySelector('a')!.href, address('reports/'), `href with ${registrations.length} registrations`);
+            assert.strictEqual(app.host.querySelector('a')!.href, address('reports'), `href with ${registrations.length} registrations`);
           }
         });
 

@@ -661,6 +661,18 @@ export class ViewportInstructionTree {
   }
 
   public toUrl(isFinalInstruction: boolean, parser: IUrlParser, isRooted: boolean): string {
+    return this._toUrl(isFinalInstruction, parser, isRooted, false);
+  }
+
+  /**
+   * `toUrl`, with `isRefresh` for whoever writes the same instructions again when a navigation has ended, as a link
+   * does. That changes two things. The instructions are written for the page that this navigation ended with, also
+   * where the next one is under way already. And nothing is said about what their path leaves out of them
+   * (AUR3411): that was said when they were written first.
+   *
+   * @internal
+   */
+  public _toUrl(isFinalInstruction: boolean, parser: IUrlParser, isRooted: boolean, isRefresh: boolean): string {
     // The instructions of the routes above the context of these instructions, outermost first.
     const parents: ViewportInstruction[] = [];
 
@@ -670,7 +682,14 @@ export class ViewportInstructionTree {
 
       while (ctx != null && !ctx.routeConfigContext.isRoot) {
         const vpa = ctx.vpa;
-        const node = vpa._currState === State.currIsActive ? vpa._currNode : vpa._nextNode;
+        // A viewport that is in a navigation has two pages: the one that the last navigation ended with, and the
+        // one that is coming. A link that is bound in the page that is coming is written with that page.
+        // Instructions that are written again when a navigation has ended are written with the page that it ended
+        // with, also where the next navigation is under way: whoever was told of the end earlier can have started
+        // that one. A viewport that shows nothing has no page to write them with.
+        const node = isRefresh
+          ? vpa._currState === State.currIsEmpty ? null : vpa._currNode
+          : vpa._currState === State.currIsActive ? vpa._currNode : vpa._nextNode;
         if (node == null) throw new Error('Invalid operation; nodes of the viewport agent are not set.');
 
         parents.unshift(node.instruction!);
@@ -678,7 +697,7 @@ export class ViewportInstructionTree {
       }
     }
 
-    return parser.stringify(this._toPath(parents), this.queryParams, this.fragment, isRooted);
+    return parser.stringify(this._toPath(parents, isRefresh), this.queryParams, this.fragment, isRooted);
   }
 
   public toPath(): string {
@@ -687,11 +706,12 @@ export class ViewportInstructionTree {
 
   /**
    * The path of these instructions, behind the paths of the routes of `parents`: the instructions of the routes
-   * above their context, outermost first, or none where the path stands by itself.
+   * above their context, outermost first, or none where the path stands by itself. With `isRefresh`, nothing is said
+   * about what the path leaves out of the instructions (`_toUrl`).
    *
    * @internal
    */
-  public _toPath(parents: readonly ViewportInstruction[]): string {
+  public _toPath(parents: readonly ViewportInstruction[], isRefresh: boolean = false): string {
     let path = this._path;
     if (path === void 0) {
       // Instructions without a route context were not created by a router: there is no legacy syntax to ask for,
@@ -701,7 +721,7 @@ export class ViewportInstructionTree {
       // These are the instructions of a link or of a path generation. A text among them that has no route was
       // not looked up, and is written as its author gave it.
       path = syntax === null ? writeOne(this.children) : syntax._write(this.children, parents, false);
-      if (__DEV__ && ctx !== null) {
+      if (__DEV__ && ctx !== null && !isRefresh) {
         // The instructions of a link or of a path generation can ask for more than a path can say, and the path is
         // all that their caller gets.
         const unwritten = describeUnwritten(this.children, syntax !== null);
@@ -717,12 +737,9 @@ export class ViewportInstructionTree {
     // Of a parent, the path of its route alone is written, as the address has it. The text of its instruction can
     // have more: with `useEagerLoading` a path is recognized as a whole, and the instruction of its first route
     // keeps all of it.
-    const parentPaths = parents.map(x => x.toUrlComponent(false));
-    if (parentPaths[0] === '') {
-      parentPaths.splice(0, 1);
-    }
-    const parentPath = parentPaths.join('/');
-    return parentPath.length > 0 ? `${parentPath}/${path}` : path;
+    // A slash stands between two parts that have text, as in an address. A route with the empty path has none, and
+    // neither have instructions that lead to the route of the last parent itself.
+    return [...parents.map(x => x.toUrlComponent(false)), path].filter(part => part.length > 0).join('/');
   }
 
   // Should not be adjust for DEV as it is also used of logging in production build.

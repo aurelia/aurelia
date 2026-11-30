@@ -28,7 +28,7 @@ export function toManagedState(state: {} | null, navId: number): ManagedState {
 /**
  * The error of an instruction that names no route which can be shown: no route is there for it, more than one route
  * has its id, or the path of its route does not take its parameters. A link raises it as well for what its `route`
- * property cannot take (`LoadCustomAttribute._getInstruction`). The mistake is in what was written, which sets such an
+ * property cannot take (`LoadCustomAttribute._getTarget`). The mistake is in what was written, which sets such an
  * error apart from what goes wrong on the way to a route, such as a module that does not load. A link tells the two
  * apart: an error of this class is logged and leaves the link without an href, and never fails the page that has
  * the link.
@@ -1278,8 +1278,10 @@ export class Router {
  * What is below a route whose component a navigation strategy picks does not count. Its routes are those of the
  * component that the strategy picks while a navigation matches the route, so nothing could look it up
  * (`RouteConfigContext._generateChildrenInstructions`): that it has no route says nothing about it.
+ *
+ * @internal
  */
-function isUnresolved(instruction: ViewportInstruction): boolean {
+export function isUnresolved(instruction: ViewportInstruction): boolean {
   if (instruction._kind === InstructionKind.route && instruction.recognizedRoute === null) return true;
   const handler = instruction.recognizedRoute?.route.endpoint.route.handler;
   return !(handler instanceof RouteConfig && handler._isNavigationStrategy) && instruction.children.some(isUnresolved);

@@ -258,10 +258,11 @@ export class ComponentAgent<T extends IRouteViewModel = IRouteViewModel> {
    * is settled. `true` lets the navigation go on, `false` stops it, and anything else is where to navigate to
    * instead, as instructions that start at the root.
    *
-   * A string among them is a path from the root. What names a route, by its id or by its component, is looked up
-   * among the routes of the root here, before the navigation takes the result. That can take a while, for a
-   * component behind a route that is loaded on demand. And a route that is not there fails the navigation that is
-   * running, as an unknown path fails one (AUR3405): no other navigation is started only to find that out.
+   * A string among them is a path from the root, and so is the path of an object that holds one. What names a route,
+   * by its id or by its component, is looked up among the routes of the root here, before the navigation takes the
+   * result. That can take a while, for a component behind a route that is loaded on demand. And a route that is not
+   * there fails the navigation that is running, as an unknown path fails one (AUR3405): no other navigation is
+   * started only to find that out.
    *
    * @internal
    */

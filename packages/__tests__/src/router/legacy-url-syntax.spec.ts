@@ -1661,6 +1661,47 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           assert.strictEqual(page.computeAbsolutePath(), 'wiki/Foo_%28bar%29', 'RouteNode.computeAbsolutePath of the page');
           assert.strictEqual(page.children[0].computeAbsolutePath(), 'wiki/Foo_%28bar%29/history', 'RouteNode.computeAbsolutePath below the page');
         });
+
+        it('percent-encode the values that fill the parameters of a path as they do the values of a route, and the address has the same text', async function () {
+          // The five characters that `encodeURIComponent` leaves in a value and the syntax reads.
+          const id = 'f(x)~it\'s!';
+          const text = 'items/f%28x%29%7Eit%27s%21';
+
+          @route({
+            routes: [
+              { id: 'item', path: 'items/:id', component: Item },
+              // The text of this route has a character of the syntax, so its path is written as it stands, values included.
+              { id: 'answer', path: 'q&a/:id', component: Item },
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<a load.bind="target"></a><au-viewport></au-viewport>' })
+          class Root {
+            public target: NavigationInstruction | null = null;
+          }
+
+          const targets: [form: string, target: NavigationInstruction, written: string][] = [
+            ['a path with params', { path: 'items/:id', params: { id } }, text],
+            ['a route with params', { route: 'item', params: { id } }, text],
+            ['a path with params, for a route with a character of the syntax', { path: 'q&a/:id', params: { id } }, `q&a/${id}`],
+            ['a route with params, for a route with a character of the syntax', { route: 'answer', params: { id } }, `q&a/${id}`],
+          ];
+          for (const [form, target, written] of targets) {
+            const app = await open(Root, { useHash });
+            CustomElement.for<Root>(app.host).viewModel.target = target;
+            await app.settled();
+
+            const link = app.host.querySelector('a')!;
+            assert.strictEqual(link.href, address(written), `href for ${form}`);
+            assert.strictEqual(await app.router.generatePath(target), rooted(written), `generated path for ${form}`);
+
+            link.click();
+            await app.settled();
+            assert.strictEqual(app.page, `item ${id}`, `page for ${form}`);
+            assert.strictEqual(app.tab.href, link.href, `address for ${form}`);
+            assert.deepStrictEqual(app.warnings, []);
+            await reopen(Root, app, useHash);
+          }
+        });
       });
 
       // Some hosts announce the history writes of their applications. The router must not take its own write for a

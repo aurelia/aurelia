@@ -15,6 +15,25 @@ function escapeSyntax(text: string): string {
 }
 
 /**
+ * Writes `path`, a path whose parameters have their values, with those values as the syntax reads them back.
+ * `pattern` is the path with the names of its parameters where `path` has the values: the path of a route as it is
+ * configured, or the path of an instruction object that names its parameters (`ILegacyUrlSyntax._writePath`).
+ */
+function writePath(pattern: string, path: string): string {
+  // In such a path, what is not fixed text is the value of a parameter, and such a value can have any character:
+  // `encodeURIComponent` leaves some in a value that was given by itself, and a value that came in with a plain
+  // path is as it was typed. Percent-encoded, it is read back as the same value.
+  // Fixed text has to stay as the route has it: percent-encoded, it would no longer match the route. So a path
+  // that has one of these characters in its fixed text is written as it stands, values included. For the syntax
+  // such a path is no expression, or an expression of something else. The address is opened as the plain path that
+  // it is unless that something else is there: where the application also has the routes and viewports that the
+  // syntax reads in the path, those are opened, and the address does not lead back to the route.
+  return pattern.split('/').some(segment => !/^[:*]/.test(segment) && escapeSyntax(segment) !== segment)
+    ? path
+    : escapeSyntax(path);
+}
+
+/**
  * The path of the route of `instruction`, with the values of its parameters as the syntax reads them back.
  * `resolved` says whether the instruction was looked up among the routes (`ILegacyUrlSyntax._write`).
  */
@@ -29,17 +48,7 @@ function writeRoute(instruction: ViewportInstruction, resolved: boolean): string
     // of a route must not change.
     return resolved ? escapeSyntax(text) : text;
   }
-  // In the path of a route, what is not fixed text is the value of a parameter, and such a value can have any
-  // character: `encodeURIComponent` leaves some in a value that was given by itself, and a value that came in with
-  // a plain path is as it was typed. Percent-encoded, it is read back as the same value.
-  // Fixed text has to stay as the route has it: percent-encoded, it would no longer match the route. So a path
-  // whose route has one of these characters in its fixed text is written as it stands, values included. For the
-  // syntax such a path is no expression, or an expression of something else. The address is opened as the plain
-  // path that it is unless that something else is there: where the application also has the routes and viewports
-  // that the syntax reads in the path, those are opened, and the address does not lead back to the route.
-  return route.endpoint.route.path.split('/').some(segment => !/^[:*]/.test(segment) && escapeSyntax(segment) !== segment)
-    ? route.path
-    : escapeSyntax(route.path);
+  return writePath(route.endpoint.route.path, route.path);
 }
 
 /**
@@ -132,6 +141,8 @@ const legacyUrlSyntax: ILegacyUrlSyntax = {
     // where the instructions have no text, as a plain path has it there.
     return routes.length > 0 ? `${routes.join('/')}/${writeGroup(texts)}` : texts.join('+');
   },
+
+  _writePath: writePath,
 };
 
 /**

@@ -38,6 +38,12 @@ export interface ILegacyUrlSyntax {
    * looked up yet, and such text is written as it stands.
    */
   _write(instructions: readonly ViewportInstruction[], parents: readonly ViewportInstruction[], resolved: boolean): string;
+  /**
+   * Writes `path`, a path whose parameters have their values, so that the syntax reads those values back as they
+   * are. `pattern` is the same path with the names of its parameters (`:name`, `*name`) where `path` has the values:
+   * it tells the values from the fixed text, which has to stay as it is.
+   */
+  _writePath(pattern: string, path: string): string;
 }
 /**
  * Has no default implementation, so that the router, which asks for it optionally, finds none unless the

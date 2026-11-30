@@ -17,7 +17,7 @@ import {
   isPromise,
   type Writable,
 } from '@aurelia/kernel';
-import { type Endpoint, RecognizedRoute, RESIDUE, RouteRecognizer } from '@aurelia/route-recognizer';
+import { type Endpoint, Parameter, RecognizedRoute, RESIDUE, RouteRecognizer } from '@aurelia/route-recognizer';
 import {
   Controller,
   CustomElement,
@@ -55,6 +55,7 @@ import {
   Routeable,
   INavigationOptions,
   IRouterOptions,
+  type ILegacyUrlSyntax,
 } from './options';
 import { IViewport } from './resources/viewport';
 import { noRoutes, resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig, RouteIdSource, RouteType } from './route';
@@ -68,7 +69,7 @@ import {
 } from './router';
 import { IRouterEvents } from './router-events';
 import { ensureArrayOfStrings, ensureString, mergeQueryParams } from './util';
-import { getInstructionTarget, isPartialChildRouteConfig, isPartialCustomElementDefinition, isPartialViewportInstruction } from './validation';
+import { getInstructionTarget, isPartialChildRouteConfig, isPartialCustomElementDefinition, isPartialViewportInstruction, isPathInstruction } from './validation';
 import { ViewportAgent, type ViewportRequest } from './viewport-agent';
 import { Events, debug, error, getMessage, logAndThrow, trace, warn } from './events';
 import { ILocationManager } from './location-manager';
@@ -158,13 +159,15 @@ function isEagerInstruction(val: NavigationInstruction | EagerInstruction): val 
 }
 
 /**
- * Checks what a path is to be generated for. A string is a path already. Anything else names a route, and a path
- * is generated from the routes that are configured: by an id, or by a component that is at hand. A module that is
- * still to be imported, and a navigation strategy, are neither.
+ * Checks what a path is to be generated for. A string is a path already, and so is an object that holds one.
+ * Anything else names a route, and a path is generated from the routes that are configured: by an id, or by a
+ * component that is at hand. A module that is still to be imported, and a navigation strategy, are neither.
+ *
+ * @internal
  */
 export function validateEagerInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): void {
   for (const instruction of isArray(instructionOrInstructions) ? instructionOrInstructions : [instructionOrInstructions]) {
-    if (typeof instruction === 'string') continue;
+    if (typeof instruction === 'string' || isPathInstruction(instruction)) continue;
     const component = isPartialViewportInstruction(instruction) ? getInstructionTarget(instruction) : instruction;
     if (
       component == null
@@ -267,6 +270,90 @@ function describeUnknownTarget(id: string | null, hasParams: boolean, searched: 
 function staticStartOf(path: string): string | null {
   const end = path.search(/\/[:*]/);
   return end > 0 ? path.slice(0, end) : null;
+}
+
+/**
+ * The value of the parameter `param` as it stands in a path: escaped, so that none of its characters is read as a
+ * part of the path. `path` is the path that has the parameter, for the reasons.
+ *
+ * Returns the empty string for an optional parameter that has no value, and `null`, with the reason added to
+ * `errors`, where the path cannot be written: a required parameter has no value, a value does not fit the constraint
+ * of its parameter, or no address can carry it. An empty string is no value.
+ */
+function writeParameter(param: Parameter, value: string | undefined, path: string, errors: string[]): string | null {
+  const key = param.name;
+  if (value == null || String(value).length === 0) {
+    if (param.isOptional) return '';
+    errors.push(`No value for the required parameter '${key}' is provided for the path: '${path}'.`);
+    return null;
+  }
+  if (!param.satisfiesPattern(value)) {
+    errors.push(`The value '${value}' for the parameter '${key}' of the path '${path}' does not satisfy the pattern '${param.pattern}'.`);
+    return null;
+  }
+  if (value === '.' || value === '..') {
+    // No escape keeps such a value in an address: a browser resolves the segment before it sends the address.
+    errors.push(`The value '${value}' for the parameter '${key}' of the path '${path}' cannot stand in an address: a browser takes a segment that is '.' or '..' for a step in the path, also when it is escaped.`);
+    return null;
+  }
+  return encodeURIComponent(value);
+}
+
+// A segment of a path that names a parameter, as the route recognizer reads the path of a route: `:name`, which can
+// have a constraint (`{{...}}`) and then the mark of an optional parameter (`?`) behind it, or `*name` for the rest
+// of a path. Here the path is that of an address, which can go on with a query or a fragment. So the segment ends at
+// a `/`, a `?` or a `#`, and a `?` is the mark of the parameter only where the segment ends behind it: any other `?`
+// starts the query.
+const pathParameter = /(^|\/)(?::([^/?#\s{}]+)(?:\{\{([^/]+?)\}\})?(\?)?|\*([^/?#\s{}]+))(?=[/?#]|$)/g;
+
+/**
+ * Writes the path of an instruction object that has values for its parameters (`{ path, params }`): each segment of
+ * `path` that names a parameter is replaced by the value of that name. Returns the path as the instruction holds
+ * it, and what `params` has beyond those values, which goes to the query.
+ *
+ * `readAsAddress` reads a path as the address that it is: its dot segments, its query and its fragment. It is called
+ * in between. The parameters are taken out of the path before, because the `?` of an optional parameter starts no
+ * query, and a constraint can hold any character. Their values come in afterwards, so that no character of a value
+ * is read as a part of the address: a value never changes what the path means.
+ *
+ * Where the application registered `LegacyUrlSyntax`, `syntax` spells the values the way it reads them back, as the
+ * address has them for a route that was looked up. So the path has one text wherever it is written.
+ *
+ * A parameter that has to have a value and has none, and a value that cannot be written, is an error (AUR3166).
+ *
+ * @internal
+ */
+export function fillPath(path: string, params: Params, readAsAddress: (path: string) => string, syntax: ILegacyUrlSyntax | null): { path: string; query: Params } {
+  // Each segment that names a parameter is reduced to its name, and what it said is kept under that name.
+  const parameters = new Map<string, Parameter>();
+  const reduced = path.replace(pathParameter, (_match: string, start: string, name?: string, constraint?: string, optional?: string, rest?: string) => {
+    const segment = name === void 0 ? `*${rest}` : `:${name}`;
+    parameters.set(segment, name === void 0
+      // As for the route recognizer, the rest of a path needs no value.
+      ? new Parameter(rest!, true, true, null)
+      : new Parameter(name, optional !== void 0, false, constraint === void 0 ? null : new RegExp(constraint)));
+    return `${start}${segment}`;
+  });
+
+  const errors: string[] = [];
+  const taken = new Set<string>();
+  const segments: string[] = [];
+  const pattern = readAsAddress(reduced);
+  for (const segment of pattern.split('/')) {
+    const param = parameters.get(segment);
+    if (param === void 0) {
+      segments.push(segment);
+      continue;
+    }
+    const value = writeParameter(param, params[param.name], path, errors);
+    if (value === null) throw new RouteTargetError(getMessage(Events.rcEagerPathGenerationFailed, `the path '${path}'`, errors));
+    // An optional parameter without a value leaves no segment behind.
+    if (value.length === 0) continue;
+    taken.add(param.name);
+    segments.push(value);
+  }
+  const filled = segments.join('/');
+  return { path: syntax === null ? filled : syntax._writePath(pattern, filled), query: Object.fromEntries(Object.entries(params).filter(([key]) => !taken.has(key))) };
 }
 
 /**
@@ -760,10 +847,12 @@ export class RouteContext {
    * viewport-instruction objects are treated as readonly here; construction of
    * internal instruction snapshots remains downstream.
    *
-   * Only a path has a prefix. An instruction that is no string names a route
-   * by its id or by its component, and is handed on as it stands: its route is
-   * looked up downstream, from the selected context upward, and the context in
-   * which it is found becomes the context of the tree.
+   * Only a path has a prefix: a string, and the path of an object that holds
+   * one (`{ path }`), which is read like the string. Any other instruction
+   * names a route by its id or by its component, and is handed on as it
+   * stands: its route is looked up downstream, from the selected context
+   * upward, and the context in which it is found becomes the context of the
+   * tree.
    *
    * The overload that can return a promise takes two more arguments.
    * `resolveLazyRoutes` says that the caller can wait: routes that are still
@@ -800,7 +889,7 @@ export class RouteContext {
     // found, which is only known downstream: a path behind it has nothing to
     // select a context from.
     const first = isArray(instructionOrInstructions) ? instructionOrInstructions[0] : '';
-    const contextIsLookedUp = first instanceof ViewportInstruction ? first._kind === InstructionKind.route : typeof first !== 'string';
+    const contextIsLookedUp = first instanceof ViewportInstruction ? first._kind === InstructionKind.route : typeof first !== 'string' && !isPathInstruction(first);
 
     // Instructions are public, caller-owned values. Context normalization may
     // need to rewrite a path, so return replacement values instead of assigning
@@ -820,11 +909,19 @@ export class RouteContext {
       resolveLazyRoutes,
     );
 
-    function normalizeInstruction(this: RouteContext, instr: NavigationInstruction): NavigationInstruction {
-      // What an object has under `route` or `component` is the id of a route or
-      // a component. Its text is looked up as it stands and is never a path,
-      // with a prefix or without one.
-      if (typeof instr !== 'string') return instr;
+    // `isSplit` says that a query and a fragment are split off the path
+    // downstream: off a scalar string, and off the path of an object.
+    function normalizeInstruction(this: RouteContext, instr: NavigationInstruction, isSplit: boolean = typeof instructionOrInstructions === 'string'): NavigationInstruction {
+      if (typeof instr !== 'string') {
+        // The path of an object is read like a string, wherever the object
+        // stands, and the object that was passed in stays as it is. What an
+        // object has under `route` or `component` is the id of a route or a
+        // component. Its text is looked up as it stands and is never a path,
+        // with a prefix or without one.
+        return isPathInstruction(instr)
+          ? { ...instr, path: normalizeInstruction.call(this, instr.path, true) as string }
+          : instr;
+      }
 
       // Scalar strings may contain the configured deployment base. When that
       // base is `/`, removing it also removes the slash that selects the
@@ -847,7 +944,7 @@ export class RouteContext {
       // dot-segment algorithm. `/` always selects the application root. A run of
       // parent prefixes, also behind one `./`, selects parent contexts unless this
       // shared tree has already been rebased. A parent prefix is `..` followed by
-      // `/`, by the end of the string, or (scalar strings only) by `?` or `#`.
+      // `/`, by the end of the string, or (where they are split off) by `?` or `#`.
       // Otherwise `./` or no prefix keeps the current context. Route recognition
       // remains in the authoritative route pipeline after this lexical context
       // selection.
@@ -877,11 +974,11 @@ export class RouteContext {
           rest[2] === '/'
           || rest.length === 2
           // The URL parser splits a query and fragment off a scalar string
-          // only. In hash mode a scalar string that contains `#` keeps a bare
-          // parent prefix in front of it: there the text after the first `#`
-          // is the route.
+          // and off the path of an object only. In hash mode such a path that
+          // contains `#` keeps a bare parent prefix in front of it: there the
+          // text after the first `#` is the route.
           || (rest[2] === '?' || rest[2] === '#')
-          && typeof instructionOrInstructions === 'string'
+          && isSplit
           && !(this._router.options.useUrlFragmentHash && rest.includes('#'))
         )) {
           rest = rest.slice(rest[2] === '/' ? 3 : 2);
@@ -1611,8 +1708,8 @@ export class RouteConfigContext {
    * Writes one path of a route with the values of `params` in the place of its parameters. What the path does not
    * take of `params` is returned as the query.
    * Returns `null`, with the reason added to `errors`, when the path cannot be written: no route is registered for
-   * it (below `parentRoutePath`, with `useEagerLoading`), a required parameter has no value, or a value does not fit
-   * the constraint of its parameter.
+   * it (below `parentRoutePath`, with `useEagerLoading`), or a parameter has no value that can be written
+   * (`writeParameter`).
    *
    * @internal
    */
@@ -1627,27 +1724,11 @@ export class RouteConfigContext {
     const consumed: Params = Object.create(null);
     for (const param of endpoint.params) {
       const key = param.name;
-      let value = params[key];
-      if (value == null || String(value).length === 0) {
-        if (!param.isOptional) {
-          errors.push(`No value for the required parameter '${key}' is provided for the path: '${configured}'.`);
-          return null;
-        }
-        value = '';
-      } else {
-        if (!param.satisfiesPattern(value)) {
-          errors.push(`The value '${value}' for the parameter '${key}' of the path '${configured}' does not satisfy the pattern '${param.pattern}'.`);
-          return null;
-        }
-        if (value === '.' || value === '..') {
-          // No escape keeps such a value in an address: a browser resolves the segment before it sends the address.
-          errors.push(`The value '${value}' for the parameter '${key}' of the path '${configured}' cannot stand in an address: a browser takes a segment that is '.' or '..' for a step in the path, also when it is escaped.`);
-          return null;
-        }
-        // RecognizedRoute decodes its parameters. Give it what goes into the path: a raw value is decoded once too
-        // often ('100%' throws).
-        consumed[key] = value = encodeURIComponent(value);
-      }
+      const value = writeParameter(param, params[key], configured, errors);
+      if (value === null) return null;
+      // RecognizedRoute decodes its parameters. Give it what goes into the path: a raw value is decoded once too
+      // often ('100%' throws).
+      if (value.length > 0) consumed[key] = value;
 
       // The value takes the place of the whole segment of the parameter: of its name and, behind the name, of a
       // constraint and of the mark of an optional parameter.

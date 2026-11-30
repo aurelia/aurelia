@@ -474,7 +474,11 @@ export class Router {
    * The route is looked up among the routes of the context of the call, then among those of each parent, nearest
    * first, and the navigation happens where it is found. For the application-level router that context is the root,
    * unless the `context` option names another one. An id or a component that names no route is an error: the
-   * returned promise rejects, and no navigation starts. For a path, pass a string.
+   * returned promise rejects, and no navigation starts.
+   *
+   * A ViewportInstruction can hold a path in the place of `route`. Such a path is read exactly like a path that is
+   * passed as a string, and the object gives it a viewport to go to, and with `params` the values for the parameters
+   * that it names.
    *
    * Examples:
    *
@@ -483,6 +487,8 @@ export class Router {
    * router.load({ route: ProductDetail, params: { id: '37' } })
    * router.load({ route: 'category', params: { id: '50' }, children: [{ route: 'product', params: { id: '20' } }] })
    * router.load([{ route: 'product-list' }, { route: 'product-detail', params: { id: '37' }, viewport: 'side' }])
+   * router.load({ path: 'product-detail/37', viewport: 'side' })
+   * router.load({ path: 'product-detail/:id', params: { id: '37' } })
    * ```
    */
   public load(viewportInstruction: IViewportInstruction, options?: INavigationOptions): boolean | Promise<boolean>;
@@ -594,9 +600,10 @@ export class Router {
   /**
    * Generate a path from the provided instructions.
    *
-   * A string is a path, as it is for `load`. Anything else names a route, by its id or by its component, which is
-   * looked up as `load` looks it up. The path is relative to the context in which the instructions are resolved:
-   * the given one, or the one that a prefix of the path selects, or the one in which the route is found.
+   * A string is a path, as it is for `load`, and so is an object that holds one (`{ path }`). Anything else names a
+   * route, by its id or by its component, which is looked up as `load` looks it up. The path is relative to the
+   * context in which the instructions are resolved: the given one, or the one that a prefix of the path selects, or
+   * the one in which the route is found.
    *
    * @param instructionOrInstructions - The navigation instruction(s) to generate the path for.
    * @param context - The context to use for relative navigation. If not provided, the root context is used.

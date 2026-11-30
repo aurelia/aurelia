@@ -167,10 +167,6 @@ describe('router/legacy-url-syntax.spec.ts', function () {
   const onAPageWithAFallback = (viewport: string, at: string, component: string, unknown: string) =>
     `viewport '${viewport}' of '${at}', showing '${component}': a fallback is shown for '${unknown}', which names no route. An address with such a part is read as a plain path, also with LegacyUrlSyntax, so it has room for one route for each level of nested viewports. Give '${unknown}' a route to keep this viewport in the address.`;
 
-  // AUR3411: what a link or a generated path was asked for and cannot say.
-  const leavesOutParameters = (path: string, instruction: string, params: string) =>
-    `AUR3411: The path '${path}' leaves out the parameters ${params} of '${instruction}': a parameter is written where the path of a route has it, and what the path does not have goes to the query. Here no route takes them, because the instruction was not resolved to one: its component has to be the id or the component of a route that is configured where the path is generated, and every required parameter needs a value.`;
-
   @customElement({ name: 'home-page', template: 'home' })
   class Home { }
 
@@ -817,7 +813,8 @@ describe('router/legacy-url-syntax.spec.ts', function () {
         it('shows the routes of both viewports again on Back and Forward', async function () {
           const app = await open(Panes, { useHash });
           assert.strictEqual(await app.router.load([{ component: 'reports', viewport: 'left' }, { component: 'notes', viewport: 'right' }]), true);
-          assert.strictEqual(await app.router.load({ component: 'search/tea', viewport: 'right' }), true);
+          // A path goes to a viewport as { path, viewport }.
+          assert.strictEqual(await app.router.load({ path: 'search/tea', viewport: 'right' }), true);
           assert.strictEqual(app.page, 'left[] right[search tea]');
           assert.strictEqual(app.tab.href, address('search/tea@right'), 'address of the second page');
 
@@ -1374,7 +1371,9 @@ describe('router/legacy-url-syntax.spec.ts', function () {
 
           it('is the plain path of the page also where that part is in a later viewport, and has no room for the part', async function () {
             const app = await open(PanesWithFallback, { useHash });
-            assert.strictEqual(await app.router.load([{ component: 'reports', viewport: 'left' }, { component: 'nowhere', viewport: 'right' }]), true);
+            // A fallback answers for a path that matches no route. An object sends such a path to a viewport as
+            // { path, viewport }; an object that names a route is never answered by a fallback.
+            assert.strictEqual(await app.router.load([{ component: 'reports', viewport: 'left' }, { path: 'nowhere', viewport: 'right' }]), true);
             assert.strictEqual(app.page, 'left[reports] right[not found]');
             assert.strictEqual(app.tab.href, address('reports'), 'address');
             assert.deepStrictEqual(app.warnings, [notCarried('/reports', onAPageWithAFallback('right', 'app-root', 'not-found', 'nowhere'))]);
@@ -1385,7 +1384,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
 
             // An address without that part is read with the syntax when it is opened, so the value of a parameter is
             // still written as the syntax reads it back.
-            assert.strictEqual(await app.router.load([{ component: 'item', params: { id: 'a(b)' }, viewport: 'left' }, { component: 'nowhere', viewport: 'right' }]), true);
+            assert.strictEqual(await app.router.load([{ component: 'item', params: { id: 'a(b)' }, viewport: 'left' }, { path: 'nowhere', viewport: 'right' }]), true);
             assert.strictEqual(app.page, 'left[item a(b)] right[not found]');
             assert.strictEqual(app.tab.href, address('items/a%28b%29'), 'address with a parameter value');
             const withValue = await open(PanesWithFallback, { useHash, address: app.tab.href });
@@ -1618,13 +1617,18 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           assert.strictEqual(paths[0], paths[1]);
         });
 
-        it('leave out parameters that no route takes, and the router says so', async function () {
+        it('are not written for an object that names no route: its text is never read as a path in the place of an id', async function () {
           const app = await open(Panes, { useHash });
-          // 'items/7' is the id of no route, so there is no route to give the tab to. The syntax has a form for the
-          // parameters of a route id. Written in that form here, as 'items/7(tab=notes)', they would be read as
-          // parameters of the segment '7'.
-          assert.strictEqual(await app.router.generatePath([{ component: 'items/7', params: { tab: 'notes' } }, 'notes']), rooted('items/7+notes'));
-          assert.deepStrictEqual(app.warnings, [leavesOutParameters('items/7+notes', 'items/7', 'tab=notes')]);
+          // An object names a route by its id, and 'items/7' is the id of no route. So no path is generated: there is
+          // no route to give the tab to, and the text is never read as a path in the place of an id. The error says how
+          // the text is written as a path, which takes its parameters as segments.
+          await assert.rejects(
+            async () => app.router.generatePath([{ component: 'items/7', params: { tab: 'notes' } }, 'notes']),
+            (err: Error) => err.message.startsWith('AUR3405: No route has the id \'items/7\'.')
+              && err.message.includes('{ path: \'/items/7\' }')
+              && err.message.includes('A path names its parameters as segments'),
+          );
+          assert.deepStrictEqual(app.warnings, []);
         });
 
         it('percent-encode a parameter value in the path of the page that asks for them as well', async function () {

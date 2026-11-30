@@ -608,9 +608,10 @@ describe('router/path-strings.spec.ts', function () {
         }
       });
 
-      // Only a string became a path. An object keeps the lookup it had, which a later step makes strict.
+      // A string is a path. An object names a route: what stands under its component, and each of its children, is an
+      // id, and is never read as a path, not even in part.
       describe('an instruction object is not a path', function () {
-        it('its component, its children and what a matched route leaves of its component may be route ids', async function () {
+        it('its component and its children are route ids, and a path in their place names no route', async function () {
           const { host, tab, router } = await start();
 
           assert.strictEqual(await router.load({ component: 'reports' }), true);
@@ -619,9 +620,13 @@ describe('router/path-strings.spec.ts', function () {
           assert.strictEqual(await router.load({ component: 'settings', children: ['profile'] }), true);
           assert.html.textContent(host, 'settings account', 'a child given by its id');
 
-          assert.strictEqual(await router.load({ component: 'settings/privacy/cookies' }), true);
-          assert.html.textContent(host, 'settings privacy tracking', 'ids in what the matched route leaves over');
-          assert.strictEqual(tab.href, address('settings/privacy/tracking'));
+          // No route has the whole text as its id. The call fails before a navigation starts, and the error says how
+          // the text is written as a path.
+          const err = await failure(() => router.load({ component: 'settings/privacy/cookies' }));
+          assertError(err, 'AUR3405', 'No route has the id \'settings/privacy/cookies\'.');
+          assertError(err, 'AUR3405', '{ path: \'/settings/privacy/cookies\' }');
+          assert.html.textContent(host, 'settings account', 'the page stays');
+          assert.strictEqual(tab.href, address('settings/account'));
         });
       });
 

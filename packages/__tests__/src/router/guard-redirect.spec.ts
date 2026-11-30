@@ -250,7 +250,9 @@ describe('router/guard-redirect.spec.ts', function () {
     }
 
     for (const [result, guard] of [
-      ['a viewport instruction', () => ({ component: 'unconfigured' })],
+      // An object with a path is read like the string. An object that names a route by its id is another case: the
+      // route is looked up before any navigation to it starts (see the tests of a canLoad result that names no route).
+      ['a viewport instruction with a path', () => ({ path: 'unconfigured' })],
       ['an array of instructions', () => ['unconfigured']],
       ['a promise for a string', () => Promise.resolve('unconfigured')],
     ] as [string, Guard][]) {

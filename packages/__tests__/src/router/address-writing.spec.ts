@@ -128,8 +128,6 @@ describe('router/address-writing.spec.ts', function () {
   const leavesOut = (path: string, what: string) => `AUR3411: The path '${path}' leaves out ${what}`;
   const furtherTargets = (...targets: string[]) =>
     `${targets.map(target => `'${target}'`).join(', ')}: a path has one route for each level of nested viewports, so of several instructions for one level it takes the first that has text. A link still loads all of them on a click; its href, like a path from generatePath, opens the first only. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into addresses.`;
-  const parametersOf = (instruction: string, params: string) =>
-    `the parameters ${params} of '${instruction}': a parameter is written where the path of a route has it, and what the path does not have goes to the query. Here no route takes them, because the instruction was not resolved to one: its component has to be the id or the component of a route that is configured where the path is generated, and every required parameter needs a value.`;
 
   @customElement({ name: 'home-page', template: 'home' })
   class Home { }
@@ -1099,7 +1097,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.deepStrictEqual(app.warnings, [leavesOut('reports', furtherTargets('notes'))]);
         });
 
-        it('a generated path leaves out parameters that no route takes, and the router says so', async function () {
+        it('a generated path has the parameters that its route does not take in the query, and none is generated for an object that names no route or lacks a value', async function () {
           @route({ routes: [{ id: 'item', path: 'items/:id', component: Item }] })
           @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
           class Root { }
@@ -1109,14 +1107,24 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(await app.router.generatePath({ component: 'item', params: { id: '7', tab: 'notes' } }), rooted('items/7?tab=notes'));
           assert.deepStrictEqual(app.warnings, []);
 
-          // 'items/7' is the id of no route, so there is no route to give the parameter to.
-          assert.strictEqual(await app.router.generatePath({ component: 'items/7', params: { tab: 'notes' } }), rooted('items/7'));
-          const unknownRoute = leavesOut('items/7', parametersOf('items/7', 'tab=notes'));
-          assert.deepStrictEqual(app.warnings, [unknownRoute]);
+          // 'items/7' is the id of no route, so there is no route to give the parameter to. An object names a route, and
+          // its text is never read as a path in the place of an id: no path is generated, and the error says how the
+          // text is written as a path.
+          await assert.rejects(
+            async () => app.router.generatePath({ component: 'items/7', params: { tab: 'notes' } }),
+            (err: Error) => err.message.startsWith('AUR3405: No route has the id \'items/7\'.')
+              && err.message.includes('{ path: \'/items/7\' }')
+              && err.message.includes('A path names its parameters as segments'),
+          );
+          assert.deepStrictEqual(app.warnings, []);
 
-          // The route is known, but its required parameter has no value yet, so the route cannot take it.
-          assert.strictEqual(await app.router.generatePath({ component: 'item', params: { id: void 0 } }), rooted('item'));
-          assert.deepStrictEqual(app.warnings, [unknownRoute, leavesOut('item', parametersOf('item', 'id=undefined'))]);
+          // The route is known, but its required parameter has no value, so no path of the route can be written.
+          await assert.rejects(
+            async () => app.router.generatePath({ component: 'item', params: { id: void 0 } }),
+            (err: Error) => err.message.startsWith('AUR3166: Unable to eagerly generate path for the route \'item\'')
+              && err.message.includes('No value for the required parameter \'id\' is provided for the path: \'items/:id\'.'),
+          );
+          assert.deepStrictEqual(app.warnings, []);
         });
       });
 

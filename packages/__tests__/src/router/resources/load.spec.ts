@@ -323,7 +323,7 @@ describe('router/resources/load.spec.ts', function () {
       name: 'ro-ot',
       template: `
     <a load="route:foo; params.bind:{id: 1}; active.bind:active1" active.class="active1"></a>
-    <a load="route:foo/2; active.bind:active2" active.class="active2"></a>
+    <a load="path:foo/2; active.bind:active2" active.class="active2"></a>
     <au-viewport></au-viewport>`
     })
     class Root { }
@@ -371,7 +371,7 @@ describe('router/resources/load.spec.ts', function () {
       name: 'ro-ot',
       template: `
     <a load="route:foo; params.bind:{id: 1}"></a>
-    <a load="route:foo/2"></a>
+    <a load="path:foo/2"></a>
     <au-viewport></au-viewport>`
     })
     class Root { }
@@ -435,7 +435,7 @@ describe('router/resources/load.spec.ts', function () {
       name: 'ro-ot',
       template: `
     <a load="route:foo; params.bind:{id: 1}"></a>
-    <a load="route:foo/2"></a>
+    <a load="path:foo/2"></a>
     <au-viewport></au-viewport>`
     })
     class Root { }
@@ -589,7 +589,8 @@ describe('router/resources/load.spec.ts', function () {
       }
     }
 
-    @customElement({ name: 'pro-ducts', template: `<a load="route:../product; params.bind:{id:'1'}"></a><a load="route:../product; params.bind:{id:'2'}"></a> products` })
+    // A prefix belongs to a path: the path names the parameter of the route, and params gives its value.
+    @customElement({ name: 'pro-ducts', template: `<a load="path:../product/:id; params.bind:{id:'1'}"></a><a load="path:../product/:id; params.bind:{id:'2'}"></a> products` })
     class Products { }
 
     @route({
@@ -633,7 +634,7 @@ describe('router/resources/load.spec.ts', function () {
   });
 
   it('allow navigating to route defined in parent context using explicit routing context', async function () {
-    @customElement({ name: 'pro-duct', template: `product \${id} <a load="route:products; context.bind:rtCtx.parent"></a>` })
+    @customElement({ name: 'pro-duct', template: `product \${id} <a load="path:products; context.bind:rtCtx.parent"></a>` })
     class Product {
       id: unknown;
       private rtCtx: IRouteContext;
@@ -644,7 +645,7 @@ describe('router/resources/load.spec.ts', function () {
       }
     }
 
-    @customElement({ name: 'pro-ducts', template: `<a load="route:product/1; context.bind:rtCtx.parent"></a><a load="route:product; params.bind:{id: 2}; context.bind:rtCtx.parent"></a> products` })
+    @customElement({ name: 'pro-ducts', template: `<a load="path:product/1; context.bind:rtCtx.parent"></a><a load="route:product; params.bind:{id: 2}; context.bind:rtCtx.parent"></a> products` })
     class Products {
       private rtCtx: IRouteContext;
       public canLoad(params: Params, next: RouteNode, _current: RouteNode): boolean {
@@ -740,9 +741,10 @@ describe('router/resources/load.spec.ts', function () {
   });
 
   it('allow navigating to route defined in grand-parent context using ../../ prefix - with parameters', async function () {
-    @customElement({ name: 'l-21', template: `l21 <a load="route:../../l12; params.bind:{id: '42'}"></a>` })
+    // A prefix belongs to a path: the path names the parameter of the route, and params gives its value.
+    @customElement({ name: 'l-21', template: `l21 <a load="path:../../l12/:id; params.bind:{id: '42'}"></a>` })
     class L21 { }
-    @customElement({ name: 'l-22', template: `l22 <a load="route:../../l11; params.bind:{id: '42'}"></a>` })
+    @customElement({ name: 'l-22', template: `l22 <a load="path:../../l11/:id; params.bind:{id: '42'}"></a>` })
     class L22 { }
 
     @route({
@@ -1022,12 +1024,12 @@ describe('router/resources/load.spec.ts', function () {
         `c1
     <a load="gc11">gc11</a>
     <a load="gc12">gc12</a>
-    <a load="route: c2; context.bind: parentCtx">c2</a>
+    <a load="path: c2; context.bind: parentCtx">c2</a>
     <au-viewport></au-viewport>`,
         `c2
     <a load="gc21">gc21</a>
     <a load="gc22">gc22</a>
-    <a load="route: c1; context.bind: parentCtx">c1</a>
+    <a load="path: c1; context.bind: parentCtx">c1</a>
     <au-viewport></au-viewport>`
       ],
       [
@@ -1057,12 +1059,12 @@ describe('router/resources/load.spec.ts', function () {
         `c1
     <a load.bind="{ component: 'r1' }">gc11</a>
     <a load.bind="{ component: 'r2' }">gc12</a>
-    <a load="route.bind: { component: 'r2' }; context.bind: parentCtx">c2</a>
+    <a load="route: r2; context.bind: parentCtx">c2</a>
     <au-viewport></au-viewport>`,
         `c2
     <a load.bind="{ component: 'r1' }">gc21</a>
     <a load.bind="{ component: 'r2' }">gc22</a>
-    <a load="route.bind: { component: 'r1' }; context.bind: parentCtx">c1</a>
+    <a load="route: r1; context.bind: parentCtx">c1</a>
     <au-viewport></au-viewport>`
       ],
       [
@@ -1568,9 +1570,12 @@ describe('router/resources/load.spec.ts', function () {
     await tasksSettled();
     assert.html.textContent(host, 'product 42');
 
+    // The second link names its route, and has no value for the parameter of that route. A target that names a route
+    // is never answered by a fallback: the link has no href, and its click opens nothing.
+    assert.strictEqual(anchors[1].hasAttribute('href'), false, 'href of a link without a value');
     anchors[1].click();
     await tasksSettled();
-    assert.html.textContent(host, 'nf');
+    assert.html.textContent(host, 'product 42');
 
     anchors[0].click();
     await tasksSettled();

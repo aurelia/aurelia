@@ -535,8 +535,9 @@ describe('router/lazy-routes.spec.ts', function () {
     assert.html.textContent(host, 'home', 'init');
     assert.strictEqual(adminCalls, 0, 'admin factory called at startup');
 
-    const path = await router.generatePath('admin-id');
-    assert.strictEqual(path, 'admin', 'generatePath(\'admin-id\')');
+    // A string is a path, for a path generator too; an object names a route by its id.
+    const path = await router.generatePath({ route: 'admin-id' });
+    assert.strictEqual(path, 'admin', 'generatePath({ route: \'admin-id\' })');
     assert.strictEqual(adminCalls, 0, 'admin factory called by generatePath');
     assert.strictEqual(reportsCalls, 0, 'reports factory called by generatePath');
 

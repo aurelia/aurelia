@@ -1052,7 +1052,8 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root]);
 
-    await router.load([{ component: 'u1', viewport: '1' }, { component: 'u2', viewport: '2' }]);
+    // A fallback answers for a path that matches no route; an object sends such a path to a viewport as { path, viewport }.
+    await router.load([{ path: 'u1', viewport: '1' }, { path: 'u2', viewport: '2' }]);
 
     assertComponentsVisible(host, [Root, [A, B]]);
 
@@ -2957,7 +2958,7 @@ describe('router/smoke-tests.spec.ts', function () {
     await router.load([
       {
         component: 'c1', /* route-id */
-        children: [{ component: 'gc-12' /* path */ }],
+        children: [{ path: 'gc-12' /* path */ }],
         viewport: 'vp2',
       },
       {
@@ -3037,7 +3038,7 @@ describe('router/smoke-tests.spec.ts', function () {
     await au.stop(true);
   });
 
-  it('children are supported as residue as well as structured children array', async function () {
+  it('children are supported as an object with a path as well as an object that names a route', async function () {
     @route('c1')
     @customElement({ name: 'c-1', template: 'c1' })
     class C1 { }
@@ -3063,9 +3064,11 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assert.html.textContent(host, 'p2');
 
+    // An object names its route by its id, and a path in that place is no id. What a path would leave of itself below the
+    // route is written as a child: a { path } next to the structured children.
     await router.load({
-      component: 'p1/c1',
-      children: [{ component: C2, viewport: '$2' }]
+      component: 'p1',
+      children: [{ path: 'c1' }, { component: C2, viewport: '$2' }]
     });
     await tasksSettled();
 
@@ -3153,13 +3156,13 @@ describe('router/smoke-tests.spec.ts', function () {
         await this.router.load({ component: 'a', params: { foo: '42' } }, { fragment: 'foobar' });
       }
       public async redirectFragmentWithVpInstrcRawUrl() {
-        await this.router.load({ component: 'a/42' }, { fragment: 'foobar' });
+        await this.router.load({ path: 'a/42' }, { fragment: 'foobar' });
       }
       public async redirectFragmentSiblingViewport() {
-        await this.router.load([{ component: 'a/42' }, { component: 'a' }], { fragment: 'foobar' });
+        await this.router.load([{ path: 'a/42' }, { component: 'a' }], { fragment: 'foobar' });
       }
       public async redirectSiblingViewport() {
-        await this.router.load([{ component: 'a/42' }, { component: 'a' }], { queryParams: { foo: 'bar' } });
+        await this.router.load([{ path: 'a/42' }, { component: 'a' }], { queryParams: { foo: 'bar' } });
       }
       public async redirectWithQueryAndFragment() {
         await this.router.load({ component: 'a', params: { foo: '42' } }, { queryParams: { foo: 'bar' }, fragment: 'foobar' });
@@ -4888,18 +4891,20 @@ describe('router/smoke-tests.spec.ts', function () {
       assert.match(location.path, /foo\/1\/awesome%2Fpossum$/);
       BaseRouteViewModel.assertAndClear('foo', [{ id: '1', b: 'awesome/possum' }, new URLSearchParams()], 'params4');
 
+      // A route that is named by its id and has no value for a required parameter of any of its paths is an error,
+      // which names the route, the path and the parameter.
       try {
         await router.load({ component: 'bar', params: { x: '1' } });
         assert.fail('expected error1');
       } catch (er) {
-        assert.match((er as Error).message, /AUR3401.+bar/);
+        assert.match((er as Error).message, /AUR3166.+the route 'bar'.+No value for the required parameter 'id' is provided for the path: 'bar\/:id'/);
       }
 
       try {
         await router.load({ component: 'fizz', params: { id: '1' } });
         assert.fail('expected error2');
       } catch (er) {
-        assert.match((er as Error).message, /AUR3401.+fizz/);
+        assert.match((er as Error).message, /AUR3166.+the route 'fizz'.+required parameter 'x'.+path: 'fizz\/:x'.+required parameter 'y'.+path: 'fizz\/:y\/:x'/);
       }
 
       // using component
@@ -4979,18 +4984,20 @@ describe('router/smoke-tests.spec.ts', function () {
       assert.match(location.path, /bar\/2$/);
       BaseRouteViewModel.assertAndClear('params1', ['bar', [{ id: '2' }, new URLSearchParams()]], ['foo', [{ id: '3' }, new URLSearchParams()]]);
 
+      // A route that is named by its id and has no value for a required parameter of any of its paths is an error,
+      // which names the route, the path and the parameter.
       try {
         await router.load([{ component: 'foo', params: { id: '3' } }, { component: 'bar', params: { x: '1' } }]);
         assert.fail('expected error1');
       } catch (er) {
-        assert.match((er as Error).message, /AUR3401.+bar/);
+        assert.match((er as Error).message, /AUR3166.+the route 'bar'.+No value for the required parameter 'id' is provided for the path: 'bar\/:id'/);
       }
 
       try {
         await router.load([{ component: 'foo', params: { id: '3' } }, { component: 'fizz', params: { id: '1' } }]);
         assert.fail('expected error2');
       } catch (er) {
-        assert.match((er as Error).message, /AUR3401.+fizz/);
+        assert.match((er as Error).message, /AUR3166.+the route 'fizz'.+required parameter 'x'.+path: 'fizz\/:x'.+required parameter 'y'.+path: 'fizz\/:y\/:x'/);
       }
 
       // using component
@@ -5104,7 +5111,9 @@ describe('router/smoke-tests.spec.ts', function () {
         }),
         true);
       assert.match(location.path, /12\/1\/24\/2\?a=3&a=4$/);
-      BaseRouteViewModel.assertAndClear('params2', ['cel12', [{ id: '1' }, new URLSearchParams([['a', '3']])]], ['cel24', [{ id: '2' }, new URLSearchParams([['a', '3'], ['a', '4']])]]);
+      // What no route takes goes to the query, and a navigation has one query: the child is looked up with its parent,
+      // so both see the whole query, as they do for the address 12/1/24/2?a=3&a=4 given as a string.
+      BaseRouteViewModel.assertAndClear('params2', ['cel12', [{ id: '1' }, new URLSearchParams([['a', '3'], ['a', '4']])]], ['cel24', [{ id: '2' }, new URLSearchParams([['a', '3'], ['a', '4']])]]);
 
       // using CE class
       assert.strictEqual(
@@ -5125,7 +5134,7 @@ describe('router/smoke-tests.spec.ts', function () {
         }),
         true);
       assert.match(location.path, /12\/1\/24\/2\?a=3&a=4$/);
-      BaseRouteViewModel.assertAndClear('params4', ['cel12', [{ id: '1' }, new URLSearchParams([['a', '3']])]], ['cel24', [{ id: '2' }, new URLSearchParams([['a', '3'], ['a', '4']])]]);
+      BaseRouteViewModel.assertAndClear('params4', ['cel12', [{ id: '1' }, new URLSearchParams([['a', '3'], ['a', '4']])]], ['cel24', [{ id: '2' }, new URLSearchParams([['a', '3'], ['a', '4']])]]);
 
       const el12 = host.querySelector('ce-l12');
       const ce12 = CustomElement.for<CeL12>(el12).viewModel;
@@ -5222,7 +5231,8 @@ describe('router/smoke-tests.spec.ts', function () {
           },
         ]
       })
-      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ component: \'ce1/2\', viewport: \'$1\' }, { component: \'ce2/1\', viewport: \'$2\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
+      // A path goes to a viewport as { path, viewport }.
+      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ path: \'ce1/2\', viewport: \'$1\' }, { path: \'ce2/1\', viewport: \'$2\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
       class Root { }
 
       const { au, host } = await start({ appRoot: Root, registrations: [CeOne] });
@@ -5327,7 +5337,8 @@ describe('router/smoke-tests.spec.ts', function () {
           },
         ]
       })
-      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ component: \'ce1/2\', viewport: \'$1\' }, { component: \'ce2/1\', viewport: \'$2\' }]"></a><a load.bind="[{ component: \'ce1/2\', viewport: \'$2\' }, { component: \'ce2/1\', viewport: \'$1\' }]"></a><a load.bind="[{ component: \'ce1/3\', viewport: \'$2\' }, { component: \'ce2/1\', viewport: \'$1\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
+      // A path goes to a viewport as { path, viewport }.
+      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ path: \'ce1/2\', viewport: \'$1\' }, { path: \'ce2/1\', viewport: \'$2\' }]"></a><a load.bind="[{ path: \'ce1/2\', viewport: \'$2\' }, { path: \'ce2/1\', viewport: \'$1\' }]"></a><a load.bind="[{ path: \'ce1/3\', viewport: \'$2\' }, { path: \'ce2/1\', viewport: \'$1\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
       class Root { }
 
       const { au, host } = await start({ appRoot: Root, registrations: [CeOne] });
@@ -5545,7 +5556,8 @@ describe('router/smoke-tests.spec.ts', function () {
           },
         ]
       })
-      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ component: \'ce1/2\', viewport: \'$1\' }, { component: \'ce2/1\', viewport: \'$2\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
+      // A path goes to a viewport as { path, viewport }.
+      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ path: \'ce1/2\', viewport: \'$1\' }, { path: \'ce2/1\', viewport: \'$2\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
       class Root { }
 
       const { au, container, host } = await start({ appRoot: Root, registrations: [CeOne] });
@@ -6962,9 +6974,16 @@ describe('router/smoke-tests.spec.ts', function () {
     await tasksSettled();
     assert.html.textContent(host, 'product 42', 'round#3');
 
-    await router.load({ component: 'product', params: { id: 'foo' } });
+    // An object names its route, and a target that names a route is never answered by a fallback. A value that the
+    // constraint of its parameter rejects is an error before a navigation starts, and the page stays.
+    await assert.rejects(
+      async () => router.load({ component: 'product', params: { id: 'foo' } }),
+      (err: Error) => err.message.startsWith('AUR3166: Unable to eagerly generate path for the route \'product\'')
+        && err.message.includes('The value \'foo\' for the parameter \'id\' of the path \'product/:id{{^\\d+$}}\' does not satisfy the pattern \'/^\\d+$/\'.'),
+      'round#4',
+    );
     await tasksSettled();
-    assert.html.textContent(host, 'nf', 'round#4');
+    assert.html.textContent(host, 'product 42', 'round#4');
 
     await au.stop(true);
   });

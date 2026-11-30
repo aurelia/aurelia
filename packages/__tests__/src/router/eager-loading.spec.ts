@@ -130,10 +130,11 @@ describe('router/eager-loading.spec.ts', function () {
 
     assert.html.textContent(host, '', 'init');
 
-    await router.load({ component: 'parent', children: ['child1/123', 'child2/456'] });
+    // An object names its routes by their ids; a route without an id of its own has its first path as its id.
+    await router.load({ component: 'parent', children: [{ component: 'child1/:id', params: { id: '123' } }, { component: 'child2/:id', params: { id: '456' } }] });
     assert.html.textContent(host, 'parent child1 123 child2 456', 'round#1');
 
-    await router.load({ component: 'parent/789', children: [{ component: 'child1/321', viewport: 'vp2' }, { component: 'child2/654', viewport: 'vp1' }] });
+    await router.load({ component: 'parent', params: { id: '789' }, children: [{ component: 'child1/:id', params: { id: '321' }, viewport: 'vp2' }, { component: 'child2/:id', params: { id: '654' }, viewport: 'vp1' }] });
     assert.html.textContent(host, 'parent 789 child2 654 child1 321', 'round#2');
 
     await au.stop(true);
@@ -259,13 +260,15 @@ describe('router/eager-loading.spec.ts', function () {
 
     assert.html.textContent(host, '', 'init');
 
-    await router.load({ component: 'parent', children: [{ component: 'child-one', children: ['grandchild-one', 'grandchild-two'] }, { component: 'child-two', children: ['grandchild-one', 'grandchild-two'] }] });
+    // An object names its routes by their ids. A route without an id of its own has its first path as its id, and
+    // params gives the values of its parameters.
+    await router.load({ component: 'parent', children: [{ component: 'child-one/:id?', children: ['grandchild-one/:id?', 'grandchild-two/:id?'] }, { component: 'child-two/:id?', children: ['grandchild-one/:id?', 'grandchild-two/:id?'] }] });
     assert.html.textContent(host, 'parent child-one grandchild-one grandchild-two child-two grandchild-one grandchild-two', 'round#1 optional parameters omitted');
 
-    await router.load({ component: 'parent/alpha', children: [{ component: 'child-two/beta', viewport: 'vp1', children: [{ component: 'grandchild-one/111', viewport: 'vp2' }, { component: 'grandchild-two/222', viewport: 'vp1' }] }, { component: 'child-one/gamma', viewport: 'vp2', children: [{ component: 'grandchild-one/333', viewport: 'vp2' }, { component: 'grandchild-two/444', viewport: 'vp1' }] }] });
+    await router.load({ component: 'parent', params: { id: 'alpha' }, children: [{ component: 'child-two/:id?', params: { id: 'beta' }, viewport: 'vp1', children: [{ component: 'grandchild-one/:id?', params: { id: '111' }, viewport: 'vp2' }, { component: 'grandchild-two/:id?', params: { id: '222' }, viewport: 'vp1' }] }, { component: 'child-one/:id?', params: { id: 'gamma' }, viewport: 'vp2', children: [{ component: 'grandchild-one/:id?', params: { id: '333' }, viewport: 'vp2' }, { component: 'grandchild-two/:id?', params: { id: '444' }, viewport: 'vp1' }] }] });
     assert.html.textContent(host, 'parent alpha child-two beta grandchild-two 222 grandchild-one 111 child-one gamma grandchild-two 444 grandchild-one 333', 'round#2 children swapped between viewports');
 
-    await router.load({ component: 'parent', children: [{ component: 'child-two', children: ['grandchild-one/777', 'grandchild-two'] }, { component: 'child-one/delta', children: ['grandchild-two', 'grandchild-one/888'] }] });
+    await router.load({ component: 'parent', children: [{ component: 'child-two/:id?', children: [{ component: 'grandchild-one/:id?', params: { id: '777' } }, 'grandchild-two/:id?'] }, { component: 'child-one/:id?', params: { id: 'delta' }, children: ['grandchild-two/:id?', { component: 'grandchild-one/:id?', params: { id: '888' } }] }] });
     assert.html.textContent(host, 'parent child-two grandchild-one 777 grandchild-two child-one delta grandchild-two grandchild-one 888', 'round#3 mixed optional params');
 
     await au.stop(true);

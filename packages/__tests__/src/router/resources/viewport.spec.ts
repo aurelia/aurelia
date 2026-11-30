@@ -63,7 +63,8 @@ describe('router/resources/viewport.spec.ts', function () {
     assert.html.textContent(vp1, 'ce1');
     assert.html.textContent(vp2, '');
 
-    await router.load([{ component: 'ce-two', viewport: '$1' }, { component: 'ce-one', viewport: '$2' }]);
+    // A path goes to a viewport as { path, viewport }. 'ce-one' is a path of the route whose id is the empty path.
+    await router.load([{ path: 'ce-two', viewport: '$1' }, { path: 'ce-one', viewport: '$2' }]);
     await tasksSettled();
     assert.html.textContent(vp1, 'ce2');
     assert.html.textContent(vp2, 'ce1');
@@ -142,7 +143,8 @@ describe('router/resources/viewport.spec.ts', function () {
     await tasksSettled();
     assert.html.textContent(host, 'ce1 ce11');
 
-    await router.load([{ component: 'ce-two', viewport: '$1' }, { component: 'ce-one', viewport: '$2' }]);
+    // A path goes to a viewport as { path, viewport }. 'ce-one' is a path of the route whose id is the empty path.
+    await router.load([{ path: 'ce-two', viewport: '$1' }, { path: 'ce-one', viewport: '$2' }]);
     await tasksSettled();
     assert.html.textContent(host, 'ce2 ce21 ce1 ce11');
 
@@ -212,7 +214,8 @@ describe('router/resources/viewport.spec.ts', function () {
     assert.html.textContent(vp1, 'ce2 ce21');
     assert.html.textContent(vp2, '');
 
-    await router.load([{ component: 'ce-two', viewport: '$2' }, { component: 'ce-one', viewport: '$1' }]);
+    // A path goes to a viewport as { path, viewport }. 'ce-one' is a path of the route whose id is the empty path.
+    await router.load([{ path: 'ce-two', viewport: '$2' }, { path: 'ce-one', viewport: '$1' }]);
     await tasksSettled();
     assert.html.textContent(vp1, 'ce1');
     assert.html.textContent(vp2, 'ce2 ce21');
@@ -261,7 +264,8 @@ describe('router/resources/viewport.spec.ts', function () {
     await tasksSettled();
     assert.html.textContent(host, 'ce1');
 
-    await router.load([{ component: 'ce-two/42', viewport: '$2' }, { component: 'ce-one', viewport: '$1' }]);
+    // A path goes to a viewport as { path, viewport }.
+    await router.load([{ path: 'ce-two/42', viewport: '$2' }, { path: 'ce-one', viewport: '$1' }]);
     await tasksSettled();
     assert.html.textContent(host, 'ce1 ce2 42');
 
@@ -320,7 +324,8 @@ describe('router/resources/viewport.spec.ts', function () {
     await tasksSettled();
     assertText(vps, ['', 'ce1', '', '', '']);
 
-    await router.load([{ component: 'ce-one', viewport: '$2' }, { component: 'ce-two/42', viewport: '$1' }]);
+    // A path goes to a viewport as { path, viewport }.
+    await router.load([{ path: 'ce-one', viewport: '$2' }, { path: 'ce-two/42', viewport: '$1' }]);
     await tasksSettled();
     assertText(vps, ['', 'ce2 42', '', 'ce1', '']);
 
@@ -394,7 +399,7 @@ describe('router/resources/viewport.spec.ts', function () {
     }
 
     try {
-      await router.load({ component: 'ce-two/42', viewport: '$2' });
+      await router.load({ path: 'ce-two/42', viewport: '$2' });
       assert.fail('expected error for loading ce-two/42@$2');
     } catch {
       /** ignore */

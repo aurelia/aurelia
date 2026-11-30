@@ -214,7 +214,9 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
   /** @internal */
   private _updateInstructions(instructions: ViewportInstructionTree | null): void {
     this._instructions = instructions;
-    const href = instructions?.toUrl(false, this._ctxRouter._options._urlParser, true) ?? null;
+    // A link to a query or to a fragment alone has the address of the page that is shown now, with that query or
+    // fragment: that is where a click on it leads.
+    const href = instructions === null ? null : this._ctxRouter._withPage(instructions).toUrl(false, this._ctxRouter._options._urlParser, true);
     const hasHref = href !== null;
     // `toUrl` owns route serialization; the location manager owns the
     // deployment base. In hash mode the serialized value is application-rooted

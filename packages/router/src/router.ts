@@ -64,6 +64,18 @@ export class Transition {
    */
   public _onUnresolved: ((err: unknown) => void) | null = null;
 
+  /**
+   * Whether this navigation keeps the page that is shown: it was asked for a string that is only a query or only a
+   * fragment, and runs with the instructions of the page (`Router._start`). Those hold all of the page, so the whole
+   * route tree is built from them before a component is asked anything (`updateNode`).
+   *
+   * This is said of the navigation, and not of its instructions: an application gets those with the events of the
+   * navigation, and can load them again from another page.
+   *
+   * @internal
+   */
+  public _keepsPage: boolean = false;
+
   private constructor(
     public readonly id: number,
     public readonly prevInstructions: ViewportInstructionTree,
@@ -83,7 +95,7 @@ export class Transition {
   ) { }
 
   /** @internal */
-  public static _create(input: Omit<Transition, '_run' | '_handleError' | '_onUnresolved' | 'erredWithUnknownRoute'>): Transition {
+  public static _create(input: Omit<Transition, '_run' | '_handleError' | '_onUnresolved' | '_keepsPage' | 'erredWithUnknownRoute'>): Transition {
     return new Transition(
       input.id,
       input.prevInstructions,
@@ -231,11 +243,11 @@ export class Router {
   /** @internal */ private _lastLocationChangeStateId: number = 0;
 
   /**
-   * The instructions of the page that is shown: those that the last navigation ended with. Before a navigation has
-   * ended they are an empty tree.
+   * The instructions of the page that is shown: those that the last navigation ended with, which have the path
+   * that was written for them. Before a navigation has ended they are those of the start page.
    *
-   * They are set where a navigation ends, and nowhere else: a navigation that is canceled leaves them as they are.
-   * What such a navigation goes back to is another matter (`Transition.prevInstructions`). That can be the
+   * They are set where a navigation ends, and nowhere else: a navigation that is cancelled leaves them as they
+   * are. What such a navigation goes back to is another matter (`Transition.prevInstructions`). That can be the
    * instructions of a request that a guard refused, which never were on screen.
    *
    * @internal
@@ -322,9 +334,13 @@ export class Router {
 
     if (!this._navigated && performInitialNavigation) {
       const options = { historyStrategy: this.options.historyStrategy !== 'none' ? 'replace' : 'none' } as const;
-      // Where the previous reading stays in charge, the address is read the way `load` reads a string.
+      // Where the previous reading stays in charge, the address is read the way `load` reads a path. It is handed
+      // over as the path of an object in a list for that. Such a path is read like a string by itself, with one
+      // difference: a string by itself that has nothing but a query keeps the page that is shown
+      // (`RouteContext.createViewportInstructions`), and an address is the page that it names. In hash mode
+      // `#?page=1` is the start page with that query.
       const instructions = this._createUrlInstructions(this._locationMgr._getRoutePath?.(), options)
-        ?? this.createViewportInstructions(this._locationMgr.getPath(), options, null);
+        ?? this.createViewportInstructions([{ path: this._locationMgr.getPath() }], options, null);
       // The first navigation is a visit to the current history entry. It carries that entry's state, if the
       // application stored any, under the id that `_enqueue` gives the transition it creates next.
       // The cast is safe: an 'api' transition never takes the synchronous exit of `_enqueue`.
@@ -391,7 +407,7 @@ export class Router {
 
   /**
    * Navigates to an address that the browser supplied: at startup, and when the browser went to another entry of
-   * its history. `instructions` are the plain reading of the address.
+   * its history. `instructions` are the plain reading of the address, and are marked as that here.
    *
    * That is the only reading, unless the application registered `LegacyUrlSyntax`. With it the address is read with
    * the legacy syntax first, also where the plain reading would resolve: an address of an earlier version can be a
@@ -405,17 +421,26 @@ export class Router {
    * @internal
    */
   private _enqueueAddress(instructions: ViewportInstructionTree, trigger: RoutingTrigger, state: ManagedState | null): boolean | Promise<boolean> {
-    return this._enqueue(this.options._legacyUrlSyntax?._read(instructions) ?? instructions, trigger, state, null);
+    // Whichever reading the navigation runs with says that it came from an address.
+    const read = this.options._legacyUrlSyntax?._read(instructions) ?? instructions;
+    read._isAddress = instructions._isAddress = true;
+    return this._enqueue(read, trigger, state, null);
   }
 
   /**
    * Loads the provided path.
+   *
+   * A path that is only a query (`?page=2`) or only a fragment (`#top`) names no route. It keeps the page that is
+   * shown, whichever context it is given with, and replaces the query of that page, or its fragment. In hash mode
+   * the text behind a `#` is the route, so only a query is written like this there.
    *
    * Examples:
    *
    * ```ts
    * // Load the path 'product-detail/37', which starts at the routes of the current component.
    * router.load('product-detail/37', { context: this });
+   * // Keep the page that is shown, and replace its query.
+   * router.load('?page=2');
    * ```
    */
   public load(path: string, options?: INavigationOptions): Promise<boolean>;
@@ -604,7 +629,8 @@ export class Router {
    * A string is a path, as it is for `load`, and so is an object that holds one (`{ path }`). Anything else names a
    * route, by its id or by its component, which is looked up as `load` looks it up. The path is relative to the
    * context in which the instructions are resolved: the given one, or the one that a prefix of the path selects, or
-   * the one in which the route is found.
+   * the one in which the route is found. A string that is only a query or only a fragment gives the path of the page
+   * that is shown, from the root, with that query or fragment.
    *
    * @param instructionOrInstructions - The navigation instruction(s) to generate the path for.
    * @param context - The context to use for relative navigation. If not provided, the root context is used.
@@ -613,7 +639,7 @@ export class Router {
     validateEagerInstructions(instructionOrInstructions);
     return onResolve(
       this.createViewportInstructions(instructionOrInstructions, { context: context ?? this._ctx }, null, true),
-      vit => vit.toUrl(true, this.options._urlParser, (vit.options.context as IRouteContext).isRoot),
+      vit => (vit = this._withPage(vit)).toUrl(true, this.options._urlParser, (vit.options.context as IRouteContext).isRoot),
     );
   }
 
@@ -766,7 +792,7 @@ export class Router {
     if (!this._isNavigating) {
       // Catch any errors that might be thrown by `run` and reject the original promise which is awaited down below
       try {
-        this._run(nextTr);
+        this._start(nextTr);
       } catch (err) {
         nextTr._handleError(err);
       }
@@ -846,6 +872,85 @@ export class Router {
     });
   }
 
+  /**
+   * What `instructions` stand for at this moment, for a navigation or for a path that is written from them.
+   *
+   * That is `instructions` as they are, unless they are those of a string that is only a query or only a fragment
+   * (`ViewportInstructionTree._keepsPage`). Those stand for the page that is shown now: the instructions that the
+   * last navigation ended with, down to the last viewport, with the path that was written for them. Its query is
+   * replaced, and its fragment with it, or its fragment alone. Nothing of the page is looked up again. Before a
+   * navigation has ended, the page is the start page.
+   *
+   * The options are those of `instructions`, which are those of the caller, and never those of the navigation that
+   * showed the page. They are a new object, because the page starts at the root, whichever component asks.
+   *
+   * What comes of it are instructions like those of any other page. They do not say that they keep the page that is
+   * shown: loaded again later, they lead to the page that they hold.
+   *
+   * @internal
+   */
+  public _withPage(instructions: ViewportInstructionTree): ViewportInstructionTree {
+    const keeps = instructions._keepsPage;
+    if (keeps === void 0) return instructions;
+
+    const page = this._instructions;
+    // A fragment keeps the query of the page. What the caller adds to it, with the `queryParams` option, stands
+    // behind it, as it stands behind the query of any string.
+    const query = new URLSearchParams(keeps.replacesQuery ? void 0 : page.queryParams);
+    for (const [key, value] of instructions.queryParams) query.append(key, value);
+
+    const kept = new ViewportInstructionTree(
+      NavigationOptions.create(this.options, { ...instructions.options, context: this._ctx }),
+      true,
+      page.children,
+      query,
+      instructions.fragment,
+    );
+    kept._path = page._path;
+    return kept;
+  }
+
+  /**
+   * Starts to run `tr`, the navigation that is next.
+   *
+   * Instructions that keep the page that is shown (`_withPage`) get that page here, and not where they were created:
+   * a link hands the same instructions to every click, and a call that had to wait behind another navigation keeps
+   * the page which that navigation has shown. The navigation runs with what comes of it, which its events carry.
+   *
+   * @internal
+   */
+  private _start(tr: Transition): void {
+    const asked = tr.instructions;
+    const instructions = this._withPage(asked);
+    if (instructions !== asked) {
+      const page = this._instructions;
+      const options = instructions.options;
+      // A navigation that leaves the address as it is adds no entry to the history, or every click on a link to
+      // `#` would add one. Where it would have pushed an entry, it replaces the one that is there. The address is
+      // taken to be the one of the page: the query and the fragment that the last navigation ended with. A caller
+      // that chose the history strategy gets that strategy.
+      const repeatsAddress = instructions.queryParams.toString() === page.queryParams.toString()
+        && (instructions.fragment ?? '') === (page.fragment ?? '');
+      const $tr = tr as Writable<Transition>;
+      $tr._keepsPage = true;
+      // The instructions are those of the page: only its query and its fragment can be other ones.
+      $tr.instructionsChanged = false;
+      $tr.instructions = $tr.finalInstructions = instructions;
+      // That rule is one of this navigation. So it is in the options of the navigation, and not in those of the
+      // instructions, which stay what the caller gave.
+      $tr.options = asked._keepsPage!.hasHistoryStrategy || !repeatsAddress
+        ? options
+        : NavigationOptions.create(this.options, {
+          ...options,
+          historyStrategy: written => {
+            const strategy = options._getHistoryStrategy(written);
+            return strategy === 'push' ? 'replace' : strategy;
+          },
+        });
+    }
+    this._run(tr);
+  }
+
   /** @internal */
   private _run(tr: Transition): void {
     this.currentTr = tr;
@@ -877,7 +982,7 @@ export class Router {
     // (in which case `this.nextTransition` will NOT be null), we short-circuit here and go straight to processing the next one.
     if (this._nextTr !== null) {
       if (__DEV__) debug(logger, Events.rtrRunCancelled, tr);
-      return this._run(this._nextTr);
+      return this._start(this._nextTr);
     }
 
     tr._run(() => {
@@ -920,7 +1025,7 @@ export class Router {
       log.trace(`updateRouteTree(rootCtx:%s,rt:%s,vit:%s)${suffix}`, rootCtx, rt, vit);
       // Wait till the promises to resolve the child routes are resolved.
       // Note that a route configuration can be a promise.
-      return onResolve(navigationContext.routeConfigContext.allResolved, () => updateNode(log, vit, navigationContext, rootCtx.node));
+      return onResolve(navigationContext.routeConfigContext.allResolved, () => updateNode(log, vit, navigationContext, rootCtx.node, tr._keepsPage));
     }, () => {
       const prev = tr.previousRouteTree.root.children;
       const next = tr.routeTree.root.children;
@@ -1157,7 +1262,7 @@ export class Router {
         const nextTr = this._nextTr;
         if (nextTr === null) return;
         try {
-          this._run(nextTr);
+          this._start(nextTr);
         } catch (err) {
           nextTr._handleError(err);
         }
@@ -1180,11 +1285,18 @@ function isUnresolved(instruction: ViewportInstruction): boolean {
   return !(handler instanceof RouteConfig && handler._isNavigationStrategy) && instruction.children.some(isUnresolved);
 }
 
+/**
+ * Builds the route tree of a navigation: gives the node of `ctx`, the context of the navigation, the children that
+ * the instructions `vit` name. `node` is where the search for that node stands, starting at the root.
+ *
+ * `keepsPage` says that the navigation keeps the page that is shown (`Transition._keepsPage`).
+ */
 function updateNode(
   log: ILogger,
   vit: ViewportInstructionTree,
   ctx: IRouteContext,
   node: RouteNode,
+  keepsPage: boolean,
 ): Promise<void> | void {
   log.trace(`updateNode(ctx:%s,node:%s)`, ctx, node);
 
@@ -1206,7 +1318,7 @@ function updateNode(
     //   - look at the default value of those viewports
     //   - create instructions, and
     //   - add the compiled nodes from those to children of the node.
-    return onResolve(
+    const appended = onResolve(
       onResolveAll(...vit.children.map(vi => createAndAppendNodes(log, node, vi))),
       () => onResolveAll(...ctx.getAvailableViewportAgents().reduce((acc, vpa) => {
         const vp = vpa.viewport;
@@ -1216,10 +1328,17 @@ function updateNode(
         return acc;
       }, [] as (void | Promise<void>)[]))
     );
+    // The instructions of a navigation that keeps the page (`Router._withPage`) have all of that page, so the whole
+    // route tree is built from them here, before a component is asked anything. Otherwise the nodes below a
+    // component that stays only follow when that component has agreed to load, and what a viewport further down
+    // shows is asked before that whether it can unload, as something that may be about to go.
+    return keepsPage
+      ? onResolve(appended, () => onResolveAll(...node.children.map(child => child.context.vpa._scheduleBelow())))
+      : appended;
   }
 
   // Drill down until we're at the node whose context matches the provided navigation context
   return onResolveAll(...node.children.map(child => {
-    return updateNode(log, vit, ctx, child);
+    return updateNode(log, vit, ctx, child, keepsPage);
   }));
 }

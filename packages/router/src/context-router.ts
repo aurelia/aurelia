@@ -25,11 +25,17 @@ export class ContextRouter {
   /**
    * Loads the provided path.
    *
+   * A path that is only a query (`?page=2`) or only a fragment (`#top`) names no route. It keeps the page that is
+   * shown, wherever in it the component of this router is, and replaces the query of that page, or its fragment.
+   * In hash mode the text behind a `#` is the route, so only a query is written like this there.
+   *
    * Examples:
    *
    * ```ts
    * // Load the path 'product-detail/37', which starts at the routes of the current component.
    * router.load('product-detail/37', { context: this });
+   * // Keep the page that is shown, and replace its query.
+   * router.load('?page=2');
    * ```
    */
   public load(path: string, options?: INavigationOptions): Promise<boolean>;
@@ -129,6 +135,11 @@ export class ContextRouter {
 
   public isActive(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): boolean {
     return this._router.isActive(instructionOrInstructions, this._context);
+  }
+
+  /** @internal */
+  public _withPage(instructions: ViewportInstructionTree): ViewportInstructionTree {
+    return this._router._withPage(instructions);
   }
 
   /** @internal */

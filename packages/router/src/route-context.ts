@@ -68,7 +68,7 @@ import {
   UnknownRouteError,
 } from './router';
 import { IRouterEvents } from './router-events';
-import { ensureArrayOfStrings, ensureString, mergeQueryParams } from './util';
+import { ensureArrayOfStrings, ensureString, mergeQueryParams, tryStringify } from './util';
 import { getInstructionTarget, isPartialChildRouteConfig, isPartialCustomElementDefinition, isPartialViewportInstruction, isPathInstruction } from './validation';
 import { ViewportAgent, type ViewportRequest } from './viewport-agent';
 import { Events, debug, error, getMessage, logAndThrow, trace, warn } from './events';
@@ -794,6 +794,8 @@ export class RouteContext {
     return onResolve(
       this.createViewportInstructions(instructionOrInstructions, null, null, true),
       vit => {
+        // A string that is only a query or only a fragment is the page that is shown, which starts at the root.
+        vit = this._router._withPage(vit);
         const options = this._router.options;
         // The instructions of the routes above the instructions, outermost first: for each routing context what its
         // viewport shows, or showed last.
@@ -821,7 +823,8 @@ export class RouteContext {
    *
    * Where the instructions are resolved in another context, the path is relative to that one: for a path that
    * starts with `../` or `/` the context that the prefix selects, and for the id of a route or a component that
-   * a parent has, the context of that parent.
+   * a parent has, the context of that parent. A string that is only a query or only a fragment gives the path of
+   * the page that is shown, from the root, with that query or fragment.
    */
   public generateRelativePath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): string | Promise<string> {
     validateEagerInstructions(instructionOrInstructions);
@@ -832,7 +835,8 @@ export class RouteContext {
       // In such cases, the upward crawl of context will happen, and thus the deciding factor will be if the ViewportInstructionTree
       // is created with the root context or not. Thus, instead of simply using `false`, the `isRoot` property of the vit context is
       // used while generating the URL.
-      vit => vit.toUrl(true, this._router.options._urlParser, (vit.options.context as IRouteContext).isRoot)
+      // The page that a string which is only a query or only a fragment stands for starts at the root as well.
+      vit => (vit = this._router._withPage(vit)).toUrl(true, this._router.options._urlParser, (vit.options.context as IRouteContext).isRoot)
     );
   }
 
@@ -853,6 +857,11 @@ export class RouteContext {
    * stands: its route is looked up downstream, from the selected context
    * upward, and the context in which it is found becomes the context of the
    * tree.
+   *
+   * A string that is only a query (`?page=2`) or only a fragment (`#top`), and
+   * an object whose path is one, names no route and selects no context. Its
+   * instructions have no children: they stand for the page that is shown when
+   * they are navigated to, with that query or fragment.
    *
    * The overload that can return a promise takes two more arguments.
    * `resolveLazyRoutes` says that the caller can wait: routes that are still
@@ -875,6 +884,38 @@ export class RouteContext {
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes?: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree>;
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren?: boolean, resolveLazyRoutes?: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree> {
     if (instructionOrInstructions instanceof ViewportInstructionTree) return instructionOrInstructions;
+
+    // Whether a string is only a query or only a fragment, and so keeps the
+    // page that is shown (`ViewportInstructionTree._keepsPage`), is told from
+    // the string as its author wrote it. So it is told here, before the
+    // deployment base and the prefixes are taken off: `/?page=2`, `./?page=2`
+    // and `../?page=2` name the route of a context, with a query. It is told of
+    // one string by itself, and of the path of one object by itself: in an
+    // array, each is the path that it reads as. And in hash mode the text
+    // behind the first `#` of a string is the route, so a string with a `#` is
+    // read there as it always was, wherever the `#` stands.
+    const alone = isArray(instructionOrInstructions) ? null : instructionOrInstructions;
+    const object = isPathInstruction(alone) ? alone : null;
+    const path = typeof alone === 'string' ? alone : object?.path ?? '';
+    const useHash = this._router.options.useUrlFragmentHash;
+    const isQuery = path.startsWith('?') && !(useHash && path.includes('#'));
+    if (isQuery || path.startsWith('#') && !useHash) {
+      // The page is kept as a whole, with what each of its viewports shows. The message says so right behind the
+      // object, in front of what an instruction is in general.
+      if ((object?.viewport?.length ?? 0) > 0) {
+        const reason = __DEV__ ? ' (a path that is only a query or only a fragment keeps the page that is shown as a whole, so its object names no viewport)' : '';
+        throw new Error(getMessage(Events.instrInvalid, `${tryStringify(object)}${reason}`));
+      }
+      // In an array the path is read as any path is. That gives what it says
+      // about the query and the fragment, together with what the caller adds
+      // to them: the `queryParams` and `fragment` options, and the `params` of
+      // an object, which go to the query of a path that has no segment for
+      // them.
+      const { options: $options, queryParams, fragment } = this.createViewportInstructions([object ?? { path }], options, null);
+      const instructions = new ViewportInstructionTree($options, true, [], queryParams, fragment);
+      instructions._keepsPage = { replacesQuery: isQuery, hasHistoryStrategy: options?.historyStrategy != null };
+      return instructions;
+    }
 
     let context: IRouteContext | null = (options?.context ?? this) as IRouteContext | null;
     // Preserve the router's existing single-context behavior for an instruction

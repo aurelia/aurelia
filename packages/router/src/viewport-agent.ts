@@ -304,20 +304,7 @@ export class ViewportAgent {
           // belong to the transition, just as in _processDynamicChildren.
           tr._run(() => {
             b1._push();
-            const ctx = next.context;
-            return onResolve(
-              ctx.routeConfigContext.allResolved,
-              () => onResolve(
-                onResolveAll(...next.residue.splice(0).map(vi => createAndAppendNodes(this._logger, next, vi))),
-                () => onResolveAll(...ctx.getAvailableViewportAgents().reduce((acc, vpa) => {
-                  const vp = vpa.viewport;
-                  const component = vp.default;
-                  if (component === null) return acc;
-                  acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction._create({ component, viewport: vp.name, }, InstructionKind.viewportDefault)));
-                  return acc;
-                }, ([] as (void | Promise<void>)[]))),
-              ),
-            );
+            return this._compileResidue(next);
           }, () => { b1._pop(); });
           return;
         }
@@ -343,6 +330,52 @@ export class ViewportAgent {
       if (__DEV__) trace(logger, Events.vpaCanLoadFinished, this);
       b._pop();
     })._start();
+  }
+
+  /**
+   * Creates the nodes below `next`, the node that this viewport is scheduled to show, while the component in the
+   * viewport stays: one for each instruction that `next` still holds, and one for the `default` of each viewport of
+   * the component that is free after that. Each of those nodes is scheduled in its own viewport.
+   *
+   * @internal
+   */
+  private _compileResidue(next: RouteNode): void | Promise<void> {
+    const ctx = next.context;
+    return onResolve(
+      ctx.routeConfigContext.allResolved,
+      () => onResolve(
+        onResolveAll(...next.residue.splice(0).map(vi => createAndAppendNodes(this._logger, next, vi))),
+        () => onResolveAll(...ctx.getAvailableViewportAgents().reduce((acc, vpa) => {
+          const vp = vpa.viewport;
+          const component = vp.default;
+          if (component === null) return acc;
+          acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction._create({ component, viewport: vp.name, }, InstructionKind.viewportDefault)));
+          return acc;
+        }, ([] as (void | Promise<void>)[]))),
+      ),
+    );
+  }
+
+  /**
+   * Schedules everything below the node that this viewport is scheduled to show, down to the last level, before a
+   * hook of the navigation runs. That is for a navigation which keeps the page (`Router._withPage`).
+   *
+   * A navigation normally learns level by level what it changes: the nodes below a component that stays are created
+   * when that component has agreed to load (`_canLoad`). Until then nothing is scheduled for the viewports further
+   * down, and what they show is asked whether it can unload, as something that may be about to go. With everything
+   * scheduled first, a component that stays where it is has a plan that says so, and is asked nothing.
+   *
+   * @internal
+   */
+  public _scheduleBelow(): void | Promise<void> {
+    // What is below a component that is replaced goes with it, and is created anew when the new component is there
+    // (`_processDynamicChildren`).
+    if (this._$plan === 'replace') return;
+    const next = this._nextNode!;
+    return onResolve(
+      this._compileResidue(next),
+      () => onResolveAll(...next.children.map(node => node.context.vpa._scheduleBelow())),
+    );
   }
 
   /** @internal */

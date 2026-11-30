@@ -99,6 +99,9 @@ export interface IViewportInstruction {
    * `:name?`, `*name`) is replaced by the value of that name, escaped. A required parameter without a value is an
    * error, and what the path does not take of `params` goes to the query. Without `params` the path is taken as it
    * is written.
+   *
+   * A path that is only a query or only a fragment (`?page=2`, `#top`) keeps the page that is shown, as such a
+   * string does. Its object names no viewport, and all of its `params` go to the query.
    */
   readonly path?: string;
   /**
@@ -444,6 +447,39 @@ export class ViewportInstructionTree {
    * @internal
    */
   public _plain?: ViewportInstructionTree;
+
+  /**
+   * Set on the instructions of a string that is only a query (`?page=2`) or only a fragment (`#top`), as its author
+   * wrote it (`RouteContext.createViewportInstructions`). Such a string names no route. It stands for the page that
+   * is shown when it is navigated to, whichever component asks, with a part of the address of that page replaced:
+   * `replacesQuery` says whether that is the query, and the fragment with it, or the fragment alone.
+   *
+   * So these instructions have no children, and nothing writes to them: a link hands the same ones to every click.
+   * Whoever navigates to them, or writes them as a path, has the router read the page in at that moment
+   * (`Router._withPage`). What comes of that are the instructions of the page, which do not have this mark: they
+   * lead to that page, whatever is shown when they are loaded.
+   *
+   * `hasHistoryStrategy` says whether the caller chose the history strategy of the options. Where it did not, a
+   * navigation that leaves the address as it is adds no entry to the history.
+   *
+   * @internal
+   */
+  public _keepsPage?: { readonly replacesQuery: boolean; readonly hasHistoryStrategy: boolean };
+
+  /**
+   * Whether these instructions are a reading of an address that the browser supplied: at startup, and when the
+   * browser went to another entry of its history. `Router._enqueueAddress` sets it on the plain reading of the
+   * address and on what the legacy syntax made of it, so the instructions of the navigation have it whichever
+   * reading it runs with.
+   *
+   * The mark says where the instructions came from, for whoever has to tell an address from what an application
+   * wrote. It is not what keeps an address from being read as a string that keeps the page (`_keepsPage`): an
+   * address is never created as such a string. `/?page=1` at an application that is deployed at `/` is the start
+   * page with that query.
+   *
+   * @internal
+   */
+  public _isAddress?: boolean;
 
   public constructor(
     public readonly options: NavigationOptions,

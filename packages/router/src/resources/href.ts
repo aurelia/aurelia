@@ -173,7 +173,9 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
     if (instructions === null) {
       this._el.removeAttribute('href');
     } else {
-      this._el.setAttribute('href', this._locationMgr.addBaseHref(instructions.toUrl(false, this._ctxRouter._options._urlParser, true)));
+      // A link to a query or to a fragment alone has the address of the page that is shown now, with that query or
+      // fragment: that is where a click on it leads.
+      this._el.setAttribute('href', this._locationMgr.addBaseHref(this._ctxRouter._withPage(instructions).toUrl(false, this._ctxRouter._options._urlParser, true)));
     }
   }
 

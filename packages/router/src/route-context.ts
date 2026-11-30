@@ -15,6 +15,7 @@ import {
   MaybePromise,
   isArray,
   isPromise,
+  type Writable,
 } from '@aurelia/kernel';
 import { type Endpoint, RecognizedRoute, RESIDUE, RouteRecognizer } from '@aurelia/route-recognizer';
 import {
@@ -36,8 +37,10 @@ import {
 import { ComponentAgent, IRouteViewModel } from './component-agent';
 import {
   IExtendedViewportInstruction,
+  InstructionKind,
   ITypedNavigationInstruction_Component,
   ITypedNavigationInstruction_string,
+  ITypedNavigationInstruction_T,
   IViewportInstruction,
   NavigationInstruction,
   NavigationInstructionType,
@@ -54,16 +57,17 @@ import {
   IRouterOptions,
 } from './options';
 import { IViewport } from './resources/viewport';
-import { noRoutes, resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig, RouteType } from './route';
+import { noRoutes, resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig, RouteIdSource, RouteType } from './route';
 import type { RouteNode } from './route-tree';
 import {
   emptyQuery,
   IRouter,
   NoAvailableViewportError,
+  UnknownRouteError,
 } from './router';
 import { IRouterEvents } from './router-events';
 import { ensureArrayOfStrings, ensureString, mergeQueryParams } from './util';
-import { isPartialChildRouteConfig, isPartialCustomElementDefinition, isPartialViewportInstruction } from './validation';
+import { getInstructionTarget, isPartialChildRouteConfig, isPartialCustomElementDefinition, isPartialViewportInstruction } from './validation';
 import { ViewportAgent, type ViewportRequest } from './viewport-agent';
 import { Events, debug, error, getMessage, logAndThrow, trace, warn } from './events';
 import { ILocationManager } from './location-manager';
@@ -89,6 +93,30 @@ export type RouteParametersOptions<TStrategy extends RouteParameterMergeStrategy
   : RouteParametersBaseOptions & { mergeStrategy: TStrategy };
 
 export type PathGenerationResult = { vi: ViewportInstruction; query: Record<string, string | string[]> };
+
+// The context in which a route was found, with the instruction for the path of that route.
+type LocatedRoute = { context: IRouteContext; result: PathGenerationResult };
+
+// The instructions for what is below an instruction, and the parameters that their paths do not take.
+type ChildrenGenerationResult = { instructions: readonly NavigationInstruction[] | undefined; query: Record<string, string | string[]> };
+
+_START_CONST_ENUM();
+/**
+ * What an instruction that names a route is in its call. The first target of a call is looked up from the context
+ * of the call upward. Everything else is looked up in one context only, and the error for a route that is not found
+ * says why it was that one (`describeUnknownTarget`).
+ *
+ * @internal
+ */
+export const enum TargetRole {
+  /** The first target of a call. The context in which its route is found is the context of the whole call. */
+  first,
+  /** A target behind the first, which is looked up in the context of the first. */
+  later,
+  /** A child of a target, which is looked up among the routes of the route above it. */
+  child,
+}
+_END_CONST_ENUM();
 
 type EagerInstruction = {
   component: string | RouteConfig | PartialCustomElementDefinition | IRouteViewModel | IChildRouteConfig | RouteType;
@@ -128,35 +156,116 @@ function isEagerInstruction(val: NavigationInstruction | EagerInstruction): val 
     ;
 }
 
-export function createEagerInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]) {
-  // The loop below replaces every entry with its normalized form. Do that in an array of our own: the caller's
-  // array may be frozen, or be reused afterwards (for example to `load` the instructions a link was generated for).
-  instructionOrInstructions = isArray(instructionOrInstructions) ? instructionOrInstructions.slice() : [instructionOrInstructions];
-
-  const numInstr = (instructionOrInstructions as NavigationInstruction[]).length;
-  for (let i = 0; i < numInstr; ++i) {
-    const instr = core((instructionOrInstructions as NavigationInstruction[])[i]);
-    if (instr == null) throw new Error(getMessage(Events.instrIncompatiblePathGenerationInstr, instructionOrInstructions));
-    (instructionOrInstructions as NavigationInstruction[])[i] = instr;
-  }
-  return instructionOrInstructions as EagerInstruction[];
-
-  function core(val: NavigationInstruction): EagerInstruction | null {
-    let component: EagerInstruction['component'];
-    if (typeof val === 'string' || typeof val === 'function') {
-      component = val;
-      val = null!;
-    } else {
-      component = (val as EagerInstruction).component;
-    }
+/**
+ * Checks what a path is to be generated for. A string is a path already. Anything else names a route, and a path
+ * is generated from the routes that are configured: by an id, or by a component that is at hand. A module that is
+ * still to be imported, and a navigation strategy, are neither.
+ */
+export function validateEagerInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): void {
+  for (const instruction of isArray(instructionOrInstructions) ? instructionOrInstructions : [instructionOrInstructions]) {
+    if (typeof instruction === 'string') continue;
+    const component = isPartialViewportInstruction(instruction) ? getInstructionTarget(instruction) : instruction;
     if (
       component == null
       || !allowedEagerComponentTypes.includes(typeof component)
       || component instanceof Promise
       || component instanceof NavigationStrategy
-    ) return null;
-    return { ...(val as object), component, params: (val as EagerInstruction)?.params ?? emptyObject };
+    ) throw new Error(getMessage(Events.instrIncompatiblePathGenerationInstr, instructionOrInstructions));
   }
+}
+
+/**
+ * The error for an instruction that names a route which is not there: no route that was searched has the id, or
+ * the component (AUR3405). It is the error of an unknown route, as the one for a path that matches no route is
+ * (AUR3401), so a navigation that meets it ends the same way.
+ *
+ * `target` is what was looked up, `searched` are the contexts whose routes were searched, nearest first, and `role`
+ * is what `instruction` is in its call.
+ */
+function createUnknownTargetError(instruction: ViewportInstruction, target: string | CustomElementDefinition, searched: readonly IRouteConfigContext[], role: TargetRole): UnknownRouteError {
+  const isId = typeof target === 'string';
+  const name = isId ? target : target.name;
+  // A production build prints the code and the parameters only.
+  return new UnknownRouteError(__DEV__
+    ? getMessage(
+      Events.instrUnknownRouteTarget,
+      `the ${isId ? 'id' : 'component'} '${name}'`,
+      describeUnknownTarget(isId ? target : null, Object.keys(instruction.params ?? emptyObject).length > 0, searched, role),
+    )
+    : getMessage(Events.instrUnknownRouteTarget, name, searched[0]._friendlyPath));
+}
+
+/**
+ * Development only (AUR3405): the routes that were searched for an id or a component, and what to write instead
+ * where those routes show what was meant. `id` is `null` for a component.
+ *
+ * Mostly an id is asked for that no route has because the route has no id of its own. Its id is then its first
+ * path, whole: not a later path, and not the part in front of a parameter. The other common case is a path in the
+ * place of an id, with a prefix that selects a context or with several segments.
+ */
+function describeUnknownTarget(id: string | null, hasParams: boolean, searched: readonly IRouteConfigContext[], role: TargetRole): string {
+  const start = searched[0];
+  const routesOf = (ctx: IRouteConfigContext) => ctx.childRoutes.filter((x): x is RouteConfig | LazyRoute => !(x instanceof Promise));
+  // The nearest route for which `test` holds, and how many contexts above the start of the search it is.
+  const find = (test: (route: RouteConfig | LazyRoute) => boolean): [route: RouteConfig | LazyRoute, level: number] | null => {
+    for (let level = 0; level < searched.length; ++level) {
+      const route = routesOf(searched[level]).find(test);
+      if (route !== void 0) return [route, level];
+    }
+    return null;
+  };
+  // How a path is written that leads from the start of the search to a route of that level.
+  const toPath = (level: number, path: string) => start.isRoot ? `/${path}` : `${'../'.repeat(level)}${path}`;
+  const asPath = (path: string) => `a path as a path: load="${path}" in a template (path: ${path} next to other options), { path: '${path}' } in code.`;
+
+  const sentences = [`Searched${searched.length > 1 ? ', nearest first' : ''}: ${searched.map(ctx => {
+    // Each id once: several routes can have one, as the routes of one component that declares its id do.
+    const ids = [...new Set(routesOf(ctx).flatMap(x => x instanceof RouteConfig && x._idBeforeLoad !== null ? [x.id, x._idBeforeLoad] : [x.id]))];
+    const lazies = ctx.childRoutes.filter(x => x instanceof LazyRoute).length;
+    return `'${ctx._friendlyPath}' (${ids.length === 0 ? 'no routes' : `route ids: ${ids.map(x => `'${x}'`).join(', ')}`}${lazies === 0 ? '' : `; ${lazies} not loaded yet`})`;
+  }).join(', ')}.`];
+  if (role === TargetRole.later) sentences.push('The targets of one call share one context: the one in which the first of them is found.');
+  if (role === TargetRole.child) sentences.push('A child is looked up among the routes of the route above it only.');
+
+  if (id !== null) {
+    const byPath = find(x => x.path.includes(id));
+    const byStart = find(x => x._idSource === RouteIdSource.path && staticStartOf(x.path[0]) === id);
+    if (byPath !== null) {
+      const [route, level] = byPath;
+      sentences.push(`'${id}' is a path of the route with the id '${route.id}' in '${searched[level]._friendlyPath}', and a path is not an id. Write ${asPath(toPath(level, id))}`);
+    } else if (byStart !== null) {
+      const [{ path: [path] }, level] = byStart;
+      sentences.push(`'${id}' is the start of '${path}', the first path of a route in '${searched[level]._friendlyPath}'. A route without an id of its own has its first path as its id. Give the route an id (id: '${id}'), or write { path: '${toPath(level, path)}', params }, or { route: '${path}', params }.`);
+    } else if (id.includes('/') || id.startsWith('.')) {
+      sentences.push(`'${id}' looks like a path, and a route id is never read as a path.`);
+      // From the root, every prefix that selects a context leads to the root.
+      const path = asPath(start.isRoot ? `/${id.replace(/^(?:\.{0,2}\/)*(?:\.{1,2}$)?/, '')}` : id);
+      // A run of `./` and `../` in front of one name selects a context for that name. Without the run, the name is
+      // looked up as an id from where the search started. That leads to the same route only when the nearest
+      // context that has the id is the one that the run selects: a nearer one would answer in its place.
+      const [, prefix, name] = /^((?:\.{1,2}\/)+)([^/]+)$/.exec(id) ?? ['', '', null];
+      const up = prefix.split('../').length - 1;
+      const byId = name === null ? null : find(x => x.id === name || x instanceof RouteConfig && x._idBeforeLoad === name);
+      if (byId !== null && (byId[1] === up || byId[1] < up && searched[byId[1]].isRoot)) {
+        const route = `the route by its id alone: route: ${name} in a template, { route: '${name}' } in code. The lookup goes on to the routes of the parents by itself, and finds '${name}' in '${searched[byId[1]]._friendlyPath}'.`;
+        // With parameters the id comes first: a path has no place for them unless it names them itself.
+        sentences.push(...(hasParams ? [`Name ${route}`, `Or write ${path}`] : [`Write ${path}`, `Or name ${route}`]));
+      } else {
+        sentences.push(`Write ${path}`);
+      }
+      if (hasParams) sentences.push('A path names its parameters as segments, such as :id, and takes their values from params.');
+    }
+  }
+
+  if (role === TargetRole.first && start.isRoot) sentences.push('The search started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component.');
+  sentences.push('A route of another branch is reached by a path, or through the route above it: { route, children: [{ route }] }.');
+  return sentences.join(' ');
+}
+
+/** The part of a configured path in front of its first parameter, or `null` for a path that has none or starts with one. */
+function staticStartOf(path: string): string | null {
+  const end = path.search(/\/[:*]/);
+  return end > 0 ? path.slice(0, end) : null;
 }
 
 /**
@@ -593,8 +702,9 @@ export class RouteContext {
    * Generates a path that is rooted to the application.
    */
   public generateRootedPath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): string | Promise<string> {
+    validateEagerInstructions(instructionOrInstructions);
     return onResolve(
-      this.createViewportInstructions(createEagerInstructions(instructionOrInstructions), null, null, true),
+      this.createViewportInstructions(instructionOrInstructions, null, null, true),
       vit => {
         const options = this._router.options;
         // The instructions of the routes above the instructions, outermost first: for each routing context what its
@@ -620,10 +730,15 @@ export class RouteContext {
 
   /**
    * Generates a path that is relative to the this context.
+   *
+   * Where the instructions are resolved in another context, the path is relative to that one: for a path that
+   * starts with `../` or `/` the context that the prefix selects, and for the id of a route or a component that
+   * a parent has, the context of that parent.
    */
   public generateRelativePath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): string | Promise<string> {
+    validateEagerInstructions(instructionOrInstructions);
     return onResolve(
-      this.createViewportInstructions(createEagerInstructions(instructionOrInstructions), null, null, true),
+      this.createViewportInstructions(instructionOrInstructions, null, null, true),
       // Note that even though this method is for generating relative paths, one can still generate a rooted path using this method.
       // For example, when instructions like `../sibling-route` is used and the parent of the current context is the root context.
       // In such cases, the upward crawl of context will happen, and thus the deciding factor will be if the ViewportInstructionTree
@@ -643,6 +758,28 @@ export class RouteContext {
    * instruction array shares one selected context. Caller-owned arrays and
    * viewport-instruction objects are treated as readonly here; construction of
    * internal instruction snapshots remains downstream.
+   *
+   * Only a path has a prefix. An instruction that is no string names a route
+   * by its id or by its component, and is handed on as it stands: its route is
+   * looked up downstream, from the selected context upward, and the context in
+   * which it is found becomes the context of the tree.
+   *
+   * The overload that can return a promise takes two more arguments.
+   * `resolveLazyRoutes` says that the caller can wait: routes that are still
+   * being resolved are waited for, a component that no known route has is
+   * looked for behind the routes that are loaded on demand, and a route that
+   * is not found is an error. Without it the instructions are returned at
+   * once: nothing is waited for, nothing is loaded, and a route that is not
+   * found, or cannot be told yet, is no error. Its instruction is left as it
+   * is, for the navigation to look up, which looks among the routes of the
+   * context of the instructions and no further: a target that may only be
+   * found by waiting is best given to `load` itself. A route that is found and
+   * cannot be shown is an error with or without waiting: its path does not
+   * take the parameters (AUR3166), or its id is written for a second route
+   * (AUR3406).
+   * `traverseChildren` is for a path that is generated: the children of an
+   * instruction are looked up as well where the component above them has to be
+   * loaded for it.
    */
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null): ViewportInstructionTree;
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes?: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree>;
@@ -657,10 +794,16 @@ export class RouteContext {
     // root for the shared tree. Independently relative entries would require a
     // separate multi-viewport semantics decision.
     let hasRebasedContext = false;
+    // The first instruction of an array selects the shared context. Where it
+    // names a route or a component, that is the context in which the route is
+    // found, which is only known downstream: a path behind it has nothing to
+    // select a context from.
+    const first = isArray(instructionOrInstructions) ? instructionOrInstructions[0] : '';
+    const contextIsLookedUp = first instanceof ViewportInstruction ? first._kind === InstructionKind.route : typeof first !== 'string';
 
     // Instructions are public, caller-owned values. Context normalization may
-    // need to rewrite a component string, so return replacement values instead
-    // of assigning into the supplied array or viewport-instruction object.
+    // need to rewrite a path, so return replacement values instead of assigning
+    // into the supplied array.
     const processedInstructions = !isArray(instructionOrInstructions)
       ? normalizeInstruction.call(this, instructionOrInstructions)
       : instructionOrInstructions.map(instruction => normalizeInstruction.call(this, instruction));
@@ -677,88 +820,143 @@ export class RouteContext {
     );
 
     function normalizeInstruction(this: RouteContext, instr: NavigationInstruction): NavigationInstruction {
+      // What an object has under `route` or `component` is the id of a route or
+      // a component. Its text is looked up as it stands and is never a path,
+      // with a prefix or without one.
+      if (typeof instr !== 'string') return instr;
+
       // Scalar strings may contain the configured deployment base. When that
       // base is `/`, removing it also removes the slash that selects the
       // application route context, so retain the semantic marker first.
-      const hadRootPrefixBeforeBaseRemoval = typeof instr === 'string' && instr.startsWith('/');
-      if (typeof instr === 'string') instr = this._locationMgr.removeBaseHref(instr);
+      const hadRootPrefixBeforeBaseRemoval = instr.startsWith('/');
+      let $instruction = this._locationMgr.removeBaseHref(instr);
 
-      const isVpInstr = isPartialViewportInstruction(instr);
-      let $instruction = isVpInstr ? (instr as IViewportInstruction).component : instr;
-      if (typeof $instruction === 'string') {
-        // These prefixes select route contexts; they are not a general URI
-        // dot-segment algorithm. `/` always selects the application root. A run of
-        // parent prefixes, also behind one `./`, selects parent contexts unless this
-        // shared tree has already been rebased. A parent prefix is `..` followed by
-        // `/`, by the end of the string, or (scalar strings only) by `?` or `#`.
-        // Otherwise `./` or no prefix keeps the current context. Route recognition
-        // remains in the authoritative route pipeline after this lexical context
-        // selection. Path generation and an object with children consume a
-        // leading run of `../` only, see below.
-        if (hadRootPrefixBeforeBaseRemoval || $instruction.startsWith('/')) {
-          context = this.root;
-          hasRebasedContext = true;
-          if ($instruction.startsWith('/')) {
-            $instruction = $instruction.slice(1);
-          }
-        } else {
-          if (context == null) logAndThrow(new Error(getMessage(Events.rcNoContextStringComponent)), this._logger);
-          let rest: string = $instruction.startsWith('./') ? $instruction.slice(2) : $instruction;
-          // Select the parent context here, before the route tree schedules
-          // updates for the current branch, also behind a `./`. Otherwise a
-          // final `..` (also what path normalization leaves of the string `../`)
-          // reaches the route tree as a component, after the viewport of the
-          // current page was scheduled for a no-op update. The tree can only
-          // cancel that update: the address moves to the parent while the page
-          // stays rendered and its unload hooks are skipped.
-          // Consume every leading parent prefix even after traversal reaches
-          // root. Leaking an excess `../` into the serialized URL would make
-          // native/reloaded navigation disagree with intercepted navigation.
-          // A prefix run traverses as a whole, or not at all once this shared
-          // tree has been rebased, so decide that before the run rebases it.
-          const traverse = !hasRebasedContext;
-          // Path generation, the only internal caller that passes `traverseChildren: true`,
-          // consumes a leading run of `../` and nothing else: nothing behind a `./` and no
-          // final `..`, so that the paths it returns stay as they were. A caller of the
-          // public overload that passes `true` gets the same.
-          const generating = traverseChildren === true;
-          // An object that carries children is read the same way: the route tree resolves
-          // the children of a `..` in the parent, while an empty component would look them
-          // up below the parent's default child.
-          const leadingOnly = generating || isVpInstr && ((instr as IViewportInstruction).children?.length ?? 0) > 0;
-          const skip = leadingOnly && rest !== $instruction;
-          while (!skip && rest.startsWith('..') && (
-            rest[2] === '/'
-            || !leadingOnly && (
-              rest.length === 2
-              // The URL parser splits a query and fragment off a scalar string
-              // only. In hash mode a scalar string that contains `#` keeps a bare
-              // parent prefix in front of it: there the text after the first `#`
-              // is the route.
-              || (rest[2] === '?' || rest[2] === '#')
-              && typeof instructionOrInstructions === 'string'
-              && !(this._router.options.useUrlFragmentHash && rest.includes('#'))
-            )
-          )) {
-            rest = rest.slice(rest[2] === '/' ? 3 : 2);
-            if (traverse) {
-              context = context.parent ?? context;
-            }
-            hasRebasedContext = true;
-          }
-          $instruction = rest;
+      if (contextIsLookedUp) {
+        // `./` keeps the context, here as anywhere. A prefix that selects
+        // another one cannot be followed: it is a mistake, and is not dropped
+        // silently.
+        if ($instruction.startsWith('./')) $instruction = $instruction.slice(2);
+        if (hadRootPrefixBeforeBaseRemoval || /^(?:\/|\.\.(?:\/|$))/.test($instruction)) {
+          throw new Error(getMessage(Events.instrParentSegmentBeyondPath, instr));
         }
+        return $instruction;
       }
-      if (isVpInstr) {
-        const viewportInstruction = instr as IViewportInstruction;
-        // Preserve readonly public inputs: return the original object when its
-        // component is unchanged; otherwise clone it with the normalized value.
-        return $instruction === viewportInstruction.component
-          ? viewportInstruction
-          : { ...viewportInstruction, component: $instruction };
+
+      // These prefixes select route contexts; they are not a general URI
+      // dot-segment algorithm. `/` always selects the application root. A run of
+      // parent prefixes, also behind one `./`, selects parent contexts unless this
+      // shared tree has already been rebased. A parent prefix is `..` followed by
+      // `/`, by the end of the string, or (scalar strings only) by `?` or `#`.
+      // Otherwise `./` or no prefix keeps the current context. Route recognition
+      // remains in the authoritative route pipeline after this lexical context
+      // selection.
+      if (hadRootPrefixBeforeBaseRemoval || $instruction.startsWith('/')) {
+        context = this.root;
+        hasRebasedContext = true;
+        if ($instruction.startsWith('/')) {
+          $instruction = $instruction.slice(1);
+        }
+      } else {
+        if (context == null) logAndThrow(new Error(getMessage(Events.rcNoContextStringComponent)), this._logger);
+        let rest: string = $instruction.startsWith('./') ? $instruction.slice(2) : $instruction;
+        // Select the parent context here, before the route tree schedules
+        // updates for the current branch, also behind a `./`. Otherwise a
+        // final `..` (also what path normalization leaves of the string `../`)
+        // reaches the route tree as a component, after the viewport of the
+        // current page was scheduled for a no-op update. The tree can only
+        // cancel that update: the address moves to the parent while the page
+        // stays rendered and its unload hooks are skipped.
+        // Consume every leading parent prefix even after traversal reaches
+        // root. Leaking an excess `../` into the serialized URL would make
+        // native/reloaded navigation disagree with intercepted navigation.
+        // A prefix run traverses as a whole, or not at all once this shared
+        // tree has been rebased, so decide that before the run rebases it.
+        const traverse = !hasRebasedContext;
+        while (rest.startsWith('..') && (
+          rest[2] === '/'
+          || rest.length === 2
+          // The URL parser splits a query and fragment off a scalar string
+          // only. In hash mode a scalar string that contains `#` keeps a bare
+          // parent prefix in front of it: there the text after the first `#`
+          // is the route.
+          || (rest[2] === '?' || rest[2] === '#')
+          && typeof instructionOrInstructions === 'string'
+          && !(this._router.options.useUrlFragmentHash && rest.includes('#'))
+        )) {
+          rest = rest.slice(rest[2] === '/' ? 3 : 2);
+          if (traverse) {
+            context = context.parent ?? context;
+          }
+          hasRebasedContext = true;
+        }
+        $instruction = rest;
       }
       return $instruction;
     }
+  }
+
+  /**
+   * With `useEagerLoading`, where one recognizer has the routes of every context: the path under which the routes
+   * of this context are registered there. That is the path of each route from the root down to this context, as it
+   * was matched: a route above can have several paths. `null` at the root, and without `useEagerLoading`.
+   *
+   * @internal
+   */
+  public get _routePath(): string | null {
+    return this._node?.pathFromRoot?.map(x => x.endpoint.route.path).join('/') ?? null;
+  }
+
+  /**
+   * Looks up the route that `instruction` names by its id or by its component: among the routes of this context,
+   * then among those of each parent, nearest first. Returns the context in which the route is found, with the
+   * instruction for its path (`RouteConfigContext._generateInstruction`). That context is where the navigation
+   * happens, so everything above it stays as it is.
+   *
+   * A component is first looked for among the routes that are known, on the whole way up. Only when none of them
+   * has it are the routes loaded that are loaded on demand, one context at a time and again nearest first: nothing
+   * is imported for a component that a route in plain sight has.
+   *
+   * With `resolveLazyRoutes` the caller can wait: routes that are still being resolved are waited for, routes are
+   * loaded as said, and a route that is not found is an error (AUR3405). Without it the answer comes at once, from
+   * what is known now, and is `null` where that does not tell. A context that still resolves its routes ends the
+   * search then, because it may turn out to have the route.
+   *
+   * @internal
+   */
+  public _locateRoute(instruction: ViewportInstruction, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes: boolean): MaybePromise<LocatedRoute | null> {
+    if (!resolveLazyRoutes && instruction.component.type === NavigationInstructionType.Promise) return null;
+
+    return onResolve(this.routeConfigContext._getTarget(instruction, traverseChildren), target => {
+      const search = (ctx: IRouteContext | null, load: boolean): MaybePromise<LocatedRoute | null> => {
+        if (ctx === null) return null;
+        const routes = ctx.routeConfigContext;
+        if (!resolveLazyRoutes && routes.allResolved !== null) return null;
+        return onResolve(routes.allResolved, () => onResolve(
+          routes._generateInstruction(instruction, target, load, ctx === this && parentRoutePath !== null ? parentRoutePath : ctx._routePath, traverseChildren, resolveLazyRoutes),
+          result => result === null ? search(ctx.parent, load) : { context: ctx, result },
+        ));
+      };
+
+      return onResolve(search(this, false), located => {
+        if (located !== null || !resolveLazyRoutes) return located;
+        // An id is part of the configuration of a route, so nothing is loaded for one.
+        return onResolve(typeof target === 'string' ? null : search(this, true), $located => {
+          if ($located === null) throw createUnknownTargetError(instruction, target, [...this.routeConfigContext.path].reverse(), TargetRole.first);
+          return $located;
+        });
+      });
+    });
+  }
+
+  /**
+   * Looks up the route that `instruction` names by its id or by its component among the routes of this context
+   * alone (`RouteConfigContext._resolveInstruction`). That is where everything is looked up that is not the first
+   * target of a call.
+   *
+   * @internal
+   */
+  public _resolveInstruction(instruction: ViewportInstruction, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes: boolean, role: TargetRole): MaybePromise<PathGenerationResult | null> {
+    return this.routeConfigContext._resolveInstruction(instruction, parentRoutePath ?? this._routePath, traverseChildren, resolveLazyRoutes, role);
   }
 
   /** @internal */
@@ -812,6 +1010,7 @@ export class LazyRoute {
   public readonly data: Record<string, unknown>;
   public readonly nav: boolean;
   public readonly redirectTo: null = null;
+  /** @internal */ public readonly _idSource: RouteIdSource;
   /** @internal */ public _config: RouteConfig | null = null;
   /** @internal */ private _promise: Promise<RouteConfig> | null = null;
 
@@ -822,6 +1021,8 @@ export class LazyRoute {
   ) {
     this.path = ensureArrayOfStrings(config.path!);
     this.id = config.id ?? ensureString(this.path);
+    // Whatever id the component declares is not known before the component is loaded.
+    this._idSource = config.id != null ? RouteIdSource.route : RouteIdSource.path;
     this.title = config.title ?? null;
     this.data = config.data ?? {};
     this.nav = config.nav ?? true;
@@ -1035,6 +1236,12 @@ export class RouteConfigContext {
             this.childRoutes[idx] = rdConfig;
             // the component's own `@route` (title, nav, data) is only known once its module is loaded
             if (navRoute !== null) navModel!._updateLazyRoute(navRoute, rdConfig);
+            // So is an id that the component declares. Whatever named the route by the id that it had until now
+            // has to find it afterwards as well: a link, for one, is there before and after.
+            if (rdConfig.id !== lazy.id) {
+              (rdConfig as Writable<RouteConfig>)._idBeforeLoad = lazy.id;
+              if (__DEV__) this._logger.warn(getMessage(Events.rcLazyRouteIdChanged, lazy.path[0], this._friendlyPath, lazy.id, rdConfig.id));
+            }
           },
         );
         for (const path of lazy.path) {
@@ -1183,97 +1390,220 @@ export class RouteConfigContext {
     });
   }
 
-  /** @internal */
-  public _generateViewportInstruction(instruction: { component: RouteConfig; params: Params }, parentRoutePath: string | null): PathGenerationResult;
-  public _generateViewportInstruction(instruction: { component: string; params: Params }, parentRoutePath: string | null): PathGenerationResult | null;
-  public _generateViewportInstruction(instruction: NavigationInstruction | EagerInstruction | IExtendedViewportInstruction, parentRoutePath: string | null): MaybePromise<PathGenerationResult | null>;
-  public _generateViewportInstruction(instruction: NavigationInstruction | EagerInstruction | IExtendedViewportInstruction, parentRoutePath: string | null, traverseChildren: true): MaybePromise<PathGenerationResult | null>;
-  public _generateViewportInstruction(instruction: NavigationInstruction | EagerInstruction | IExtendedViewportInstruction, parentRoutePath: string | null, traverseChildren: boolean | undefined, resolveLazyRoutes: boolean): MaybePromise<PathGenerationResult | null>;
-  public _generateViewportInstruction(instruction: NavigationInstruction | EagerInstruction | IExtendedViewportInstruction, parentRoutePath: string | null, traverseChildren?: boolean, resolveLazyRoutes: boolean = false): MaybePromise<PathGenerationResult | null> {
-    if (!isEagerInstruction(instruction)) return null;
-    if (!this._options.useEagerLoading) parentRoutePath = null;
-    else if (parentRoutePath == null) {
-      if (this.isRoot) parentRoutePath = '';
-      else {
-        const configuredPaths = this.config.path;
-        parentRoutePath = configuredPaths.find(p => p.length) ?? null;
-      }
-    }
-    traverseChildren ??= false;
-    const component = instruction.component;
-    let paths: string[] | undefined;
-    let throwError: boolean = false;
-    if (component instanceof RouteConfig) {
-      paths = component.path;
-      throwError = true;
-    } else if (typeof component === 'string') {
-      const $rdConfig = this.childRoutes.find((x): x is RouteConfig | LazyRoute => !(x instanceof Promise) && x.id === component);
-      if ($rdConfig === void 0) return null;
-      paths = $rdConfig.path;
-    } else if ((component as ITypedNavigationInstruction_string).type === NavigationInstructionType.string) {
-      const $rdConfig = this.childRoutes.find((x): x is RouteConfig | LazyRoute => !(x instanceof Promise) && x.id === (component as ITypedNavigationInstruction_string).value);
-      if ($rdConfig === void 0) return null;
-      paths = $rdConfig.path;
-    } else {
-      // as the component is ensured not to be a promise in here, the resolution should also be synchronous
-      const ced = (resolveCustomElementDefinition(component, this) as [ITypedNavigationInstruction_Component, CustomElementDefinition])[1];
-      paths = this.childRoutes.reduce((acc, x) => {
-        if (!(x instanceof Promise) && !(x instanceof LazyRoute) && x.component === ced.Type) {
-          acc.push(...x.path);
-        }
-        return acc;
-      }, [] as string[]);
-      if (paths.length === 0) {
-        const lazies = this.childRoutes.filter((x): x is LazyRoute => x instanceof LazyRoute);
-        if (lazies.length > 0) {
-          // The custom element type of a lazy route is unknown until its module is loaded.
-          // Type discovery is opt-in: synchronous consumers such as `isActive` must not
-          // start imports. Links can request discovery without traversing child configurations.
-          if (!resolveLazyRoutes) return null;
-          // `_onLoad` replaces each loaded `LazyRoute` entry with its `RouteConfig`; failed ones remain,
-          // so the retry must not resolve lazy routes again or it would loop.
-          return resolveLazyRoutesThen(
-            lazies,
-            () => this._generateViewportInstruction(instruction, parentRoutePath, traverseChildren as true, false),
-          );
-        }
-      }
-      throwError = true;
-    }
-    if (paths === void 0) return null;
+  /**
+   * What `instruction`, which names a route or a component, is looked up by: the id of a route, or the definition
+   * of the component. A component that is a module to import gives its definition when the module has arrived.
+   *
+   * @internal
+   */
+  public _getTarget(instruction: ViewportInstruction, generating: boolean): MaybePromise<string | CustomElementDefinition> {
+    const component = instruction.component as ITypedNavigationInstruction_T;
+    const type = component.type;
+    if (type === NavigationInstructionType.string) return component.value;
+    // A navigation strategy picks the component of a route while that route is matched. It names no route itself.
+    const isStrategy = type === NavigationInstructionType.NavigationStrategy;
+    // A path is generated from the routes that are configured, for a component that is at hand: not for a module
+    // that is still to be imported.
+    if (generating && (isStrategy || type === NavigationInstructionType.Promise)) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, instruction, emptyArray));
+    if (isStrategy) throw new Error(getMessage(Events.instrInvalid, instruction));
+    return (resolveCustomElementDefinition(component.value as Routeable, this) as [ITypedNavigationInstruction_Component, CustomElementDefinition | Promise<CustomElementDefinition>])[1];
+  }
 
-    const params = instruction.params;
-    const numPaths = paths.length;
-    const errors: string[] = [];
-    let result: EagerResolutionResult | null = null;
-    if (numPaths === 1) {
-      const result = this._generatePath(paths[0], parentRoutePath, params, errors);
+  /**
+   * Looks up the route that `instruction` names by its id or by its component among the routes of this context, and
+   * nowhere else, and creates the instruction for the path of that route (`_generateInstruction`). This is the lookup
+   * for everything but the first target of a call, which `RouteContext._locateRoute` looks up further: `role` says
+   * what `instruction` is in its call.
+   *
+   * With `resolveLazyRoutes` the caller can wait: routes that are still being resolved are waited for, a component
+   * that no known route has is looked for behind the routes that are loaded on demand, and a route that is not found
+   * is an error (AUR3405). Without it the answer comes at once, from what is known now, and is `null` where that
+   * does not tell.
+   *
+   * @internal
+   */
+  public _resolveInstruction(instruction: ViewportInstruction, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes: boolean, role: TargetRole): MaybePromise<PathGenerationResult | null> {
+    if (!resolveLazyRoutes && (instruction.component.type === NavigationInstructionType.Promise || this._allResolved !== null)) return null;
+
+    return onResolve(this._getTarget(instruction, traverseChildren), target => onResolve(this._allResolved, () => onResolve(
+      this._generateInstruction(instruction, target, resolveLazyRoutes, parentRoutePath, traverseChildren, resolveLazyRoutes),
+      result => {
+        if (result === null && resolveLazyRoutes) throw createUnknownTargetError(instruction, target, [this], role);
+        return result;
+      },
+    )));
+  }
+
+  /**
+   * Creates the instruction for the route that `target` names among the routes of this context: the id of a route,
+   * or the definition of the component of one. `instruction` is what named the route: it has the parameters for the
+   * path, and what is to be loaded below the route. Returns `null` when this context has no such route.
+   *
+   * A component can also be behind a route that is loaded on demand. With `load`, such routes are loaded for it,
+   * but only when no route that is known has the component.
+   *
+   * The path of the route is written with the parameters of `instruction`. That no path of the route takes them is
+   * an error (AUR3166), and never a reason to read the instruction as something else.
+   *
+   * The children of `instruction` are looked up among the routes of the route (`_generateChildrenInstructions`).
+   *
+   * @internal
+   */
+  public _generateInstruction(instruction: ViewportInstruction, target: string | CustomElementDefinition, load: boolean, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes: boolean): MaybePromise<PathGenerationResult | null> {
+    return onResolve(this._findPaths(target, load), paths => {
+      if (paths === null) return null;
+
+      parentRoutePath = this._getParentRoutePath(parentRoutePath);
+      const errors: string[] = [];
+      const result = this._generatePathOf(paths, parentRoutePath, instruction.params ?? emptyObject, errors);
+      if (result === null) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, typeof target === 'string' ? `the route '${target}'` : `the route of '${target.name}'`, errors));
+      return this._createPathGenerationResult(instruction, result, this._generateChildrenInstructions(instruction, result.endpoint, parentRoutePath, traverseChildren, resolveLazyRoutes));
+    });
+  }
+
+  /**
+   * The paths of the route that `target` names among the routes of this context, or `null` when none of them is
+   * that route. `target` is the id of a route, or the definition of the component of one.
+   *
+   * With `load`, a component that no known route has is looked for behind the routes that are loaded on demand,
+   * which loads all of them. An id needs no loading: a route has it from its configuration.
+   *
+   * @internal
+   */
+  private _findPaths(target: string | CustomElementDefinition, load: false): string[] | null;
+  /** @internal */
+  private _findPaths(target: string | CustomElementDefinition, load: boolean): MaybePromise<string[] | null>;
+  /** @internal */
+  private _findPaths(target: string | CustomElementDefinition, load: boolean): MaybePromise<string[] | null> {
+    const routes = typeof target === 'string'
+      ? this._findById(target)
+      // The route of a navigation strategy has no component to compare with: the strategy picks one while the
+      // route is matched. Asked for it before that, the route throws.
+      : this.childRoutes.filter((x): x is RouteConfig => x instanceof RouteConfig && !x._isNavigationStrategy && x.component === target.Type);
+    if (routes.length > 0) return routes.flatMap(x => x.path);
+    if (!load || typeof target === 'string') return null;
+
+    const lazies = this.childRoutes.filter((x): x is LazyRoute => x instanceof LazyRoute);
+    // `_onLoad` replaces each loaded `LazyRoute` entry with its `RouteConfig`; failed ones remain,
+    // so the retry must not load again or it would loop.
+    return lazies.length === 0 ? null : resolveLazyRoutesThen(lazies, () => this._findPaths(target, false));
+  }
+
+  /**
+   * The routes of this context that `id` names.
+   *
+   * An id that is written wins over the same text as the first path of another route. Written on two routes it
+   * names neither (AUR3406), with one exception: the routes of one component that all have the id which that
+   * component declares are one route with several paths, as the component would be with several paths of its own.
+   * A route that was loaded on demand also answers to the id that it had before (`RouteConfig._idBeforeLoad`).
+   *
+   * @internal
+   */
+  private _findById(id: string): (RouteConfig | LazyRoute)[] {
+    const routes = this.childRoutes.filter((x): x is RouteConfig | LazyRoute => !(x instanceof Promise));
+    const written = routes.filter(x => x._idSource !== RouteIdSource.path && x.id === id);
+    if (written.length === 0) return routes.filter(x => x.id === id || x instanceof RouteConfig && x._idBeforeLoad === id);
+
+    const [first, second] = written;
+    if (second !== void 0 && !written.every(x => x instanceof RouteConfig && x._idSource === RouteIdSource.component && x.component === (first as RouteConfig).component)) {
+      throw new Error(getMessage(Events.instrDuplicateRouteId, id, this._friendlyPath, `'${first.path[0]}' and '${second.path[0]}'`));
+    }
+    return written;
+  }
+
+  /**
+   * With `useEagerLoading`, the path under which the routes of this context are registered with the recognizer,
+   * which all contexts share then: `parentRoutePath` where the caller knows it, and else the first path of the
+   * route of this context. `null` without `useEagerLoading`.
+   *
+   * @internal
+   */
+  private _getParentRoutePath(parentRoutePath: string | null): string | null {
+    if (!this._options.useEagerLoading) return null;
+    return parentRoutePath ?? (this.isRoot ? '' : this.config.path.find(p => p.length) ?? null);
+  }
+
+  /**
+   * Looks up what a string of a configuration names among the routes of this context, where that string can be the
+   * id of a route: what the `default` of a viewport names, and a segment of the legacy syntax. Returns the
+   * instruction for the path of the route, or `null` when the context has no route with that id. Unlike what an
+   * application names a route by (`_generateInstruction`), such a string can be a path as well: it is `null` too
+   * when no path of the route takes the parameters, and the caller goes on to read the string as a path.
+   *
+   * The `default` of a viewport can also be a component. Its route is looked up likewise, and with
+   * `resolveLazyRoutes` behind the routes that are loaded on demand. A component has no other reading, so for it
+   * a route that is missing, or that does not take the parameters, is an error (AUR3166).
+   *
+   * @internal
+   */
+  public _generateViewportInstruction(instruction: { component: RouteConfig; params: Params }, parentRoutePath: string | null): PathGenerationResult;
+  /** @internal */
+  public _generateViewportInstruction(instruction: { component: string; params: Params }, parentRoutePath: string | null): PathGenerationResult | null;
+  /** @internal */
+  public _generateViewportInstruction(instruction: NavigationInstruction | EagerInstruction | IExtendedViewportInstruction, parentRoutePath: string | null): MaybePromise<PathGenerationResult | null>;
+  /** @internal */
+  public _generateViewportInstruction(instruction: NavigationInstruction | EagerInstruction | IExtendedViewportInstruction, parentRoutePath: string | null, resolveLazyRoutes: boolean): MaybePromise<PathGenerationResult | null>;
+  /** @internal */
+  public _generateViewportInstruction(instruction: NavigationInstruction | EagerInstruction | IExtendedViewportInstruction, parentRoutePath: string | null, resolveLazyRoutes: boolean = false): MaybePromise<PathGenerationResult | null> {
+    if (!isEagerInstruction(instruction)) return null;
+    parentRoutePath = this._getParentRoutePath(parentRoutePath);
+
+    const generate = (paths: string[], throwError: boolean): MaybePromise<PathGenerationResult | null> => {
+      const errors: string[] = [];
+      const result = this._generatePathOf(paths, parentRoutePath, instruction.params, errors);
       if (result === null) {
         if (throwError) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, instruction, errors));
         if (__DEV__) debug(this._logger, Events.rcEagerPathGenerationFailed, instruction, errors);
         return null;
       }
-      return this._createPathGenerationResult(instruction, result, parentRoutePath, traverseChildren);
+      // What is below the instruction is resolved where its route node is created.
+      return this._createPathGenerationResult(instruction, result, { instructions: (instruction as IViewportInstruction).children, query: emptyObject });
+    };
+
+    const component = instruction.component;
+    if (component instanceof RouteConfig) return generate(component.path, true);
+
+    const id = typeof component === 'string'
+      ? component
+      : (component as ITypedNavigationInstruction_string).type === NavigationInstructionType.string
+        ? (component as ITypedNavigationInstruction_string).value
+        : null;
+    if (id !== null) {
+      const paths = this._findPaths(id, false);
+      return paths === null ? null : generate(paths, false);
     }
 
+    // as the component is ensured not to be a promise in here, the resolution should also be synchronous
+    const ced = (resolveCustomElementDefinition(component, this) as [ITypedNavigationInstruction_Component, CustomElementDefinition])[1];
+    return onResolve(this._findPaths(ced, resolveLazyRoutes), paths => {
+      // The custom element type of a lazy route is unknown until its module is loaded.
+      // Type discovery is opt-in: without it, a route that is not loaded can still turn out to have the component.
+      if (paths === null && !resolveLazyRoutes && this.childRoutes.some(x => x instanceof LazyRoute)) return null;
+      return generate(paths ?? [], true);
+    });
+  }
+
+  /**
+   * Writes the path of a route with the values of `params` in the place of its parameters: of several `paths`, the
+   * one that takes most of them. Returns `null`, with the reason for each path added to `errors`, when none of the
+   * paths can be written (`_generatePath`).
+   *
+   * @internal
+   */
+  private _generatePathOf(paths: string[], parentRoutePath: string | null, params: Params, errors: string[]): EagerResolutionResult | null {
+    let result: EagerResolutionResult | null = null;
     let maxScore = 0;
-    for (let i = 0; i < numPaths; i++) {
-      const res = this._generatePath(paths[i], parentRoutePath, params, errors);
+    for (const path of paths) {
+      const res = this._generatePath(path, parentRoutePath, params, errors);
       if (res === null) continue;
-      if (result === null) {
+      const score = Object.keys(res.consumed).length;
+      // Of two paths that take the same number of parameters, the first stays.
+      if (result === null || score > maxScore) {
         result = res;
-        maxScore = Object.keys(res.consumed).length;
-      } else if (Object.keys(res.consumed).length > maxScore) { // ignore anything other than monotonically increasing consumption
-        result = res;
+        maxScore = score;
       }
     }
-
-    if (result === null) {
-      if (throwError) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, instruction, errors));
-      if (__DEV__) debug(this._logger, Events.rcEagerPathGenerationFailed, instruction, errors);
-      return null;
-    }
-    return this._createPathGenerationResult(instruction, result, parentRoutePath, traverseChildren);
+    return result;
   }
 
   /**
@@ -1291,19 +1621,26 @@ export class RouteConfigContext {
       errors.push(`No endpoint found for the path: '${path}'.`);
       return null;
     }
+    // The path as it is configured, for the reasons: below, the values take the place of its parameters.
+    const configured = path;
     const consumed: Params = Object.create(null);
     for (const param of endpoint.params) {
       const key = param.name;
       let value = params[key];
       if (value == null || String(value).length === 0) {
         if (!param.isOptional) {
-          errors.push(`No value for the required parameter '${key}' is provided for the path: '${path}'.`);
+          errors.push(`No value for the required parameter '${key}' is provided for the path: '${configured}'.`);
           return null;
         }
         value = '';
       } else {
         if (!param.satisfiesPattern(value)) {
-          errors.push(`The value '${value}' for the parameter '${key}' does not satisfy the pattern '${param.pattern}'.`);
+          errors.push(`The value '${value}' for the parameter '${key}' of the path '${configured}' does not satisfy the pattern '${param.pattern}'.`);
+          return null;
+        }
+        if (value === '.' || value === '..') {
+          // No escape keeps such a value in an address: a browser resolves the segment before it sends the address.
+          errors.push(`The value '${value}' for the parameter '${key}' of the path '${configured}' cannot stand in an address: a browser takes a segment that is '.' or '..' for a step in the path, also when it is escaped.`);
           return null;
         }
         // RecognizedRoute decodes its parameters. Give it what goes into the path: a raw value is decoded once too
@@ -1311,13 +1648,10 @@ export class RouteConfigContext {
         consumed[key] = value = encodeURIComponent(value);
       }
 
-      const pattern = param.isStar
-        ? `*${key}`
-        : param.isOptional
-          ? `:${key}?`
-          : `:${key}`;
-
-      path = path.replace(pattern, value);
+      // The value takes the place of the whole segment of the parameter: of its name and, behind the name, of a
+      // constraint and of the mark of an optional parameter.
+      const name = param.isStar ? `*${key}` : `:${key}`;
+      path = path.split('/').map(x => x === name || !param.isStar && (x === `${name}?` || x.startsWith(`${name}{{`)) ? value : x).join('/');
     }
     const consumedKeys = Object.keys(consumed);
     const query = Object.fromEntries(Object.entries(params).filter(([key]) => !consumedKeys.includes(key)));
@@ -1325,83 +1659,84 @@ export class RouteConfigContext {
   }
 
   /**
-   * Generates the instructions for the children of `instruction`, among the child routes of the route that
-   * `instruction` itself names in this context (`parentConfig`; `parentPath` is its path, which those routes are
-   * registered under with `useEagerLoading`). Their own children follow in the same way. A child that names none of
-   * those routes is an error.
+   * The instructions for the children of `instruction`, with the parameters that their paths do not take.
+   * `instruction` names the route of `endpoint` in this context, and its children are looked up among the routes of
+   * that route and nowhere else: not among the routes of this context, and not above it. A child that names none of
+   * those routes is an error (`_resolveInstruction`). Their own children follow in the same way.
+   *
+   * The routes of a route are those of its component, so they are only known with the component. For a path that
+   * is generated (`traverseChildren`), a component that is loaded on demand is loaded for this. Anything else looks
+   * the children up where that needs nothing which a navigation would bring: the component is there, and it does
+   * not configure its routes in a hook of its instance. Where it is not so, the children are returned as they are,
+   * and are looked up when the navigation has created their parent (`createAndAppendNodes`).
    *
    * @internal
    */
-  private async _generateChildrenInstructions(instruction: EagerInstruction, parentConfig: RouteConfig, parentPath: string): Promise<{ instructions: ViewportInstruction[]; query: Record<string, string | string[]> }> {
-    const children = (instruction as IExtendedViewportInstruction).children;
-    const numChildren = children?.length ?? 0;
-    if (numChildren === 0) return { instructions: emptyArray, query: emptyObject };
+  private _generateChildrenInstructions(instruction: ViewportInstruction, endpoint: Endpoint<RouteTableEntry>, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes: boolean): MaybePromise<ChildrenGenerationResult> {
+    const children = instruction.children;
+    const asGiven: ChildrenGenerationResult = { instructions: children, query: emptyObject };
+    if (children.length === 0) return asGiven;
 
-    const parentComponent = parentConfig.component;
-    const parentDefn = CustomElement.isType(parentComponent) ? CustomElement.getDefinition(parentComponent) : resolveCustomElementDefinition(parentComponent, this)[1] as CustomElementDefinition;
-    return onResolve(
-      onResolve(
-        RouteConfigContext.getOrCreate(parentConfig, parentDefn, null, this.config, this, this._rootContainer, this._options),
-        x => onResolve(x.allResolved, () => x)
-      ),
-      $routeConfigContext => {
-        const promises: MaybePromise<void>[] = new Array(numChildren);
-        const instructions: ViewportInstruction[] = new Array(numChildren);
-        let query: Record<string, string | string[]> = Object.create(null);
-        for (let i = 0; i < numChildren; ++i) {
-          const child = children![i];
-          promises[i] = onResolve(
-            $routeConfigContext._generateViewportInstruction(
-              isPartialViewportInstruction(child) ? { ...child, params: child.params ?? emptyObject } : { component: child, params: emptyObject },
-              parentPath,
-              true,
-              true,
-            ),
-            eagerVi => {
-              if (eagerVi == null) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, child));
-              instructions[i] = eagerVi.vi;
-              query = mergeQueryParams(query, eagerVi.query);
-            }
+    const handler = endpoint.route.handler;
+    const config = handler instanceof LazyRoute ? traverseChildren ? handler._resolve() : handler._config : handler;
+    // A module that is on its way is only waited for by a caller that can wait.
+    if (config === null || !resolveLazyRoutes && isPromise(config)) return asGiven;
+
+    return onResolve(config, $config => {
+      // A redirect has its children below the route that it leads to, and a navigation strategy picks its
+      // component while the navigation matches the route.
+      if (!traverseChildren && ($config.redirectTo !== null || $config._isNavigationStrategy)) return asGiven;
+
+      const component = $config.component;
+      const definition = CustomElement.isType(component) ? CustomElement.getDefinition(component) : resolveCustomElementDefinition(component, this)[1] as CustomElementDefinition;
+      return onResolve(
+        RouteConfigContext.getOrCreate($config, definition, null, this.config, this, this._rootContainer, this._options),
+        routes => {
+          if (!traverseChildren && !routes._childRoutesConfigured) return asGiven;
+
+          // With `useEagerLoading` the routes of the route are registered under its path.
+          const routePath = parentRoutePath !== null && parentRoutePath.length > 0 ? `${parentRoutePath}/${endpoint.route.path}` : endpoint.route.path;
+          const instructions = children.slice();
+          let query: Record<string, string | string[]> = Object.create(null);
+          return onResolve(
+            onResolveAll(...children.map((child, i) => child._kind !== InstructionKind.route || child.recognizedRoute !== null
+              // What is no name of a route is resolved where its route node is created, like the rest of a path.
+              ? void 0
+              : onResolve(
+                routes._resolveInstruction(child, routePath, traverseChildren, resolveLazyRoutes, TargetRole.child),
+                result => {
+                  // Without a result the child stays as it is, for the navigation to look up.
+                  if (result === null) return;
+                  instructions[i] = result.vi;
+                  query = mergeQueryParams(query, result.query);
+                },
+              ))),
+            () => ({ instructions, query }),
           );
-        }
-        return onResolve(Promise.all(promises), () => ({ instructions, query }));
-      }
-    );
+        },
+      );
+    });
   }
 
   /**
    * Creates the instruction for the route that `instruction` names in this context, from the path that was written
-   * for it (`result`). With `traverseChildren` the children of `instruction` are generated as well, which loads the
-   * component of the route when it is not loaded yet; without it they are carried over as they are.
+   * for it (`result`). `children` are the instructions for what is below it, with the parameters that their paths
+   * do not take.
    *
    * @internal
    */
-  private _createPathGenerationResult(instruction: EagerInstruction, result: EagerResolutionResult, parentRoutePath: string | null, traverseChildren: boolean): PathGenerationResult | Promise<PathGenerationResult> {
-    const handler = result.endpoint.route.handler;
-    return onResolve(
-      (traverseChildren && ((instruction as IExtendedViewportInstruction).children?.length ?? 0) > 0
-        ? onResolve(
-          handler instanceof LazyRoute ? handler._resolve() : handler,
-          cfg => this._generateChildrenInstructions(
-            instruction,
-            cfg,
-            parentRoutePath != null && parentRoutePath.length > 0 ? `${parentRoutePath}/${result.endpoint.route.path}` : result.endpoint.route.path
-          )
-        ) as Promise<{ instructions: NavigationInstruction[]; query: Record<string, string | string[]> }>
-        : { instructions: (instruction as IViewportInstruction).children, query: emptyObject }),
-      ({ instructions: children, query: $query }) => {
-        return {
-          vi: ViewportInstruction.create({
-            recognizedRoute: new $RecognizedRoute(new RecognizedRoute(result.endpoint, result.path, result.consumed), null),
-            component: result.path,
-            children,
-            viewport: (instruction as IViewportInstruction).viewport,
-            open: (instruction as IExtendedViewportInstruction).open,
-            close: (instruction as IExtendedViewportInstruction).close,
-          }),
-          query: mergeQueryParams(result.query as Record<string, string | string[]>, $query),
-        };
-      });
+  private _createPathGenerationResult(instruction: EagerInstruction | ViewportInstruction, result: EagerResolutionResult, children: MaybePromise<ChildrenGenerationResult>): PathGenerationResult | Promise<PathGenerationResult> {
+    return onResolve(children, ({ instructions, query }) => ({
+      vi: ViewportInstruction.create({
+        recognizedRoute: new $RecognizedRoute(new RecognizedRoute(result.endpoint, result.path, result.consumed), null),
+        component: result.path,
+        children: instructions,
+        viewport: (instruction as IViewportInstruction).viewport,
+        open: (instruction as IExtendedViewportInstruction).open,
+        close: (instruction as IExtendedViewportInstruction).close,
+      }),
+      query: mergeQueryParams(result.query as Record<string, string | string[]>, query),
+    }));
   }
 
   public recognize(path: string, searchAncestor: boolean = false, relativeTo: RecognizedRoute<RouteTableEntry>[] | null = null): $RecognizedRoute[] | null {

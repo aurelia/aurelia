@@ -20,8 +20,8 @@ import {
 
 import { IRouteViewModel } from './component-agent';
 import { RouteType } from './route';
-import { type $RecognizedRoute, IRouteContext, RouteContext } from './route-context';
-import { expectType, isPartialCustomElementDefinition, isPartialViewportInstruction, shallowEquals } from './validation';
+import { type $RecognizedRoute, IRouteContext, RouteContext, TargetRole } from './route-context';
+import { expectType, getInstructionTarget, isPartialCustomElementDefinition, isPartialViewportInstruction, shallowEquals } from './validation';
 import { INavigationOptions, NavigationOptions, type RouterOptions } from './options';
 import { mergeURLSearchParams, tryStringify } from './util';
 import { Events, getMessage } from './events';
@@ -62,15 +62,23 @@ export type IRecognizedRouteInstruction = IExtendedViewportInstruction & { reado
 
 export interface IViewportInstruction {
   /**
-   * The component to load.
+   * The route to load, named by its id or by its component.
    *
-   * - `string`: A string representing the component name. Must be resolveable via DI from the context of the component relative to which the navigation occurs (specified in the `dependencies` array, `<import>`ed in the view, declared as an inline template, or registered globally).
+   * - `string`: the id of a route. That is the `id` that is written on the route or that its component declares; a route without one has its first path as its id.
    * - `RouteType`: a custom element class with optional static properties that specify routing-specific attributes.
    * - `PartialCustomElementDefinition`: either a complete `CustomElementDefinition` or a partial definition (e.g. an object literal with at least the `name` property)
    * - `IRouteViewModel`: an existing component instance.
+   * - a function that returns the class, and a module that is to be imported (the promise of an `import()`), from which the class is taken.
    *
+   * The route is looked up among the routes of the component that asks, then among those of each parent, nearest first,
+   * and the navigation happens where it is found. What stands here is never read as a path, and no `fallback` answers
+   * for it: an id or a component that names no route is an error. A path is given as a string.
    */
-  readonly component: string | RouteableComponent;
+  readonly route?: string | RouteableComponent;
+  /**
+   * Another name for `route`. An instruction has one of the two.
+   */
+  readonly component?: string | RouteableComponent;
   /**
    * The name of the viewport this component should be loaded into.
    */
@@ -106,8 +114,9 @@ _START_CONST_ENUM();
  */
 export const enum InstructionKind {
   /**
-   * An object (`{ component }`), a component type, definition or instance, and the `children` of such an object.
-   * Looked up as before: by route id and by path.
+   * An object (`{ route }` or `{ component }`), a component type, definition or instance, and the `children` of such
+   * an object. It names a route by its id or by its component, and is looked up as that and nothing else: its text
+   * is never matched against a path, and no fallback answers for it.
    */
   route,
   /**
@@ -154,7 +163,7 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
     if (instruction instanceof ViewportInstruction) return instruction as ViewportInstruction; // eslint is being really weird here
 
     if (isPartialViewportInstruction(instruction)) {
-      const component = TypedNavigationInstruction.create(instruction.component);
+      const component = TypedNavigationInstruction.create(getInstructionTarget(instruction));
       // A child is resolved like its parent. In particular, a string under an object is not an address.
       const children = instruction.children?.map(child => ViewportInstruction._create(child, kind)) ?? [];
 
@@ -164,7 +173,9 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
         instruction.recognizedRoute ?? null,
         component as ITypedNavigationInstruction_Component,
         instruction.viewport ?? null,
-        Object.freeze(instruction.params ?? null),
+        // The instruction keeps the parameters as they are now. The object that holds them is the caller's own:
+        // it stays as it is, and can be changed for the next call.
+        instruction.params == null ? null : Object.freeze({ ...instruction.params }),
         children,
         kind,
       );
@@ -232,6 +243,35 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
       [...this.children],
       this._kind,
     ) as this;
+  }
+
+  /**
+   * This instruction as a new call takes it, with what is below it.
+   *
+   * An instruction that the router handed out, as those of a finished navigation are, has the route that it was
+   * resolved to, and that is a route of the context in which that navigation found it. A new call resolves the
+   * instruction again, from its own context and as what the instruction is. So the copy has no route. Text that is
+   * a path stays that path. What named a route names it again: by the id of that route, with the parameters that
+   * its path took.
+   *
+   * @internal
+   */
+  public _asTarget(): ViewportInstruction {
+    const route = this._kind === InstructionKind.route ? this.recognizedRoute?.route : void 0;
+    const handler = route?.endpoint.route.handler;
+    // A route whose component is still on its way as a module is known to its recognizer by that promise, which
+    // has no id. The instruction keeps its text then.
+    const hasId = handler !== void 0 && !(handler instanceof Promise);
+    return new ViewportInstruction(
+      this.open,
+      this.close,
+      null,
+      (hasId ? TypedNavigationInstruction.create(handler.id) : this.component._clone()) as ITypedNavigationInstruction_Component,
+      this.viewport,
+      hasId ? route!.params : this.params,
+      this.children.map(x => x._asTarget()),
+      this._kind,
+    );
   }
 
   /**
@@ -308,9 +348,11 @@ function describeUnwritten(instructions: readonly ViewportInstruction[], legacy:
       ? Object.entries(instruction.params)
       : [];
     if (params.length > 0) {
-      // Each value is written as it stands: JSON would drop a parameter that has no value, and a required parameter
-      // without a value is one of the reasons why no route took them.
-      return `the parameters ${params.map(([key, value]) => `${key}=${String(value)}`).join(', ')} of '${instruction.toUrlComponent(false)}': a parameter is written where the path of a route has it, and what the path does not have goes to the query. Here no route takes them, because the instruction was not resolved to one: its component has to be the id or the component of a route that is configured where the path is generated, and every required parameter needs a value.`;
+      // An instruction that names a route is looked up when it is created, and gets its route there, or is an error.
+      // One that still has none could not be looked up then: the routes to look among come later, with a component
+      // that is loaded on demand or that configures its routes in a hook.
+      // Each value is written as it stands: JSON would drop a parameter that has no value.
+      return `the parameters ${params.map(([key, value]) => `${key}=${String(value)}`).join(', ')} of '${instruction.toUrlComponent(false)}': a parameter is written where the path of a route has it, and what the path does not have goes to the query. Here no route has taken them yet: the instruction is only looked up among the routes when it is loaded, because those routes were not known when the path was written. That is so below a component that is loaded on demand, or that configures its routes in a hook.`;
     }
     const below = describeUnwritten(instruction.children, legacy);
     // A plain path has nothing of the instructions behind this one. The legacy syntax has them, so look at them too.
@@ -409,41 +451,6 @@ export class ViewportInstructionTree {
     }
     const hasContext = context != null;
 
-    if (instructionOrInstructions instanceof Array) {
-      // Links may discover a component type without loading its child route configuration.
-      const len = instructionOrInstructions.length;
-      const children = new Array(len);
-      const query = new URLSearchParams(options.queryParams ?? emptyObject);
-      const promises: (Promise<void> | void)[] = new Array(len);
-      for (let i = 0; i < len; i++) {
-        const instruction = instructionOrInstructions[i];
-        promises[i] = onResolve(
-          hasContext ? context.routeConfigContext._generateViewportInstruction(
-            // Preserve string/DSL entries; component targets need the same normalization as a scalar target.
-            typeof instruction === 'string'
-              ? instruction
-              : isPartialViewportInstruction(instruction)
-                ? { ...instruction, params: instruction.params ?? emptyObject }
-                : { component: instruction, params: emptyObject },
-            parentRoutePath,
-            traverseChildren as true,
-            resolveLazyRoutes,
-          ) : null,
-          eagerVi => {
-            if (eagerVi !== null) {
-              children[i] = eagerVi.vi;
-              mergeURLSearchParams(query, eagerVi.query, false);
-            } else {
-              // A string element is a path as well. As before, it is taken as it stands: unlike a scalar string it
-              // is not split into path, query and fragment, and its dot segments stay.
-              children[i] = ViewportInstruction.create(instruction);
-            }
-          }
-        );
-      }
-      return onResolve(onResolveAll(...promises), () => new ViewportInstructionTree(options as NavigationOptions, false, children, query, (options as NavigationOptions).fragment));
-    }
-
     if (typeof instructionOrInstructions === 'string') {
       // A string is an application path. Apart from the `?` and `#` that the URL parser takes off, only `/` has a
       // meaning in it: `+ @ ( ) ! , ; ' ~ & =` are ordinary characters, as they are in the address bar. The whole
@@ -481,34 +488,48 @@ export class ViewportInstructionTree {
       );
     }
 
+    // A string in an array is a path as well. As before, it is taken as it stands: unlike a scalar string it is not
+    // split into path, query and fragment, and its dot segments stay. Everything else names a route or a component.
+    // An instruction that the router handed out earlier is resolved again here, as what it is (`_asTarget`).
+    const instructions = (instructionOrInstructions instanceof Array ? instructionOrInstructions : [instructionOrInstructions])
+      .map(x => x instanceof ViewportInstruction ? x._asTarget() : ViewportInstruction.create(x));
+    const query = new URLSearchParams(options.queryParams ?? emptyObject);
+    const generating = traverseChildren === true;
+
     return onResolve(
-      hasContext
-        ? context.routeConfigContext._generateViewportInstruction(
-          isPartialViewportInstruction(instructionOrInstructions)
-            ? { ...instructionOrInstructions, params: instructionOrInstructions.params ?? emptyObject }
-            : { component: instructionOrInstructions, params: emptyObject },
-          parentRoutePath,
-          traverseChildren as true,
-          resolveLazyRoutes
-        )
+      // The first target selects the context for all targets of a call. A path has done so with its prefix, before
+      // it got here. What names a route or a component is looked up from the given context upward, and the context
+      // in which it is found is the one.
+      hasContext && instructions.length > 0 && instructions[0]._kind === InstructionKind.route
+        ? context._locateRoute(instructions[0], parentRoutePath, generating, resolveLazyRoutes)
         : null,
-      eagerVi => {
-        const query = new URLSearchParams(options.queryParams ?? emptyObject);
-        return eagerVi !== null
-          ? new ViewportInstructionTree(
-            options as NavigationOptions,
-            false,
-            [eagerVi.vi],
-            mergeURLSearchParams(query, eagerVi.query, false),
-            (options as NavigationOptions).fragment,
-          )
-          : new ViewportInstructionTree(
-            options as NavigationOptions,
-            false,
-            [ViewportInstruction.create(instructionOrInstructions)],
-            query,
-            (options as NavigationOptions).fragment,
-          );
+      located => {
+        let anchor = context;
+        if (located !== null) {
+          instructions[0] = located.result.vi;
+          mergeURLSearchParams(query, located.result.query, false);
+          if (located.context !== context) {
+            // These instructions get options of their own for it. The given ones can be the caller's, which stay
+            // as they are, so that the next call with them starts at the same component again.
+            options = NavigationOptions.create(routerOptions, { ...options, context: anchor = located.context });
+          }
+        }
+        return onResolve(
+          // A later target is looked up in that one context, and not above it.
+          onResolveAll(...instructions.map((instruction, i) => !hasContext || i === 0 || instruction._kind !== InstructionKind.route
+            ? void 0
+            : onResolve(
+              anchor._resolveInstruction(instruction, anchor === context ? parentRoutePath : null, generating, resolveLazyRoutes, TargetRole.later),
+              result => {
+                // Without a result the instruction stays as it is, for the navigation to look up (`createAndAppendNodes`).
+                if (result === null) return;
+                instructions[i] = result.vi;
+                mergeURLSearchParams(query, result.query, false);
+              }
+            )
+          )),
+          () => new ViewportInstructionTree(options as NavigationOptions, false, instructions, query, (options as NavigationOptions).fragment),
+        );
       }
     );
   }
@@ -583,7 +604,10 @@ export class ViewportInstructionTree {
     // Without parents the path stands by itself.
     if (parents.length === 0) return path;
 
-    const parentPaths = parents.map(x => x.component.toUrlComponent());
+    // Of a parent, the path of its route alone is written, as the address has it. The text of its instruction can
+    // have more: with `useEagerLoading` a path is recognized as a whole, and the instruction of its first route
+    // keeps all of it.
+    const parentPaths = parents.map(x => x.toUrlComponent(false));
     if (parentPaths[0] === '') {
       parentPaths.splice(0, 1);
     }

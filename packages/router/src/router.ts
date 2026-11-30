@@ -1,7 +1,7 @@
-import { IContainer, ILogger, DI, IDisposable, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction, optional } from '@aurelia/kernel';
+import { IContainer, ILogger, DI, IDisposable, noop, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction, optional } from '@aurelia/kernel';
 import { CustomElement, CustomElementDefinition, IPlatform } from '@aurelia/runtime-html';
 
-import { createEagerInstructions, IRouteContext, RouteConfigContext, RouteContext } from './route-context';
+import { IRouteContext, RouteConfigContext, RouteContext, validateEagerInstructions } from './route-context';
 import { IRouterEvents, NavigationStartEvent, NavigationEndEvent, NavigationCancelEvent, ManagedState, AuNavId, RoutingTrigger, NavigationErrorEvent } from './router-events';
 import { ILocationManager } from './location-manager';
 import { RouteConfig, RouteType } from './route';
@@ -197,6 +197,21 @@ export class Router {
 
   /** @internal */ private _navigated: boolean = false;
   /** @internal */ private _navigationId: number = 0;
+  /**
+   * The number of navigations that were asked for so far: by a call, or by the browser. The navigations that the
+   * router adds to one of them itself, to restore a page or to follow a guard, do not count. Each request has its
+   * number from here, so a higher number is a later request.
+   *
+   * @internal
+   */
+  private _requests: number = 0;
+  /**
+   * The number of the latest request whose navigation was started, or queued behind the running one. A call can
+   * have to wait before it gets that far, and by then a later request can have overtaken it (`load`).
+   *
+   * @internal
+   */
+  private _startedRequest: number = 0;
 
   /** @internal */ private _lastLocationChangeStateId: number = 0;
 
@@ -384,7 +399,7 @@ export class Router {
    * Examples:
    *
    * ```ts
-   * // Load the route 'product-detail', as a child of the current component, with child route '37'.
+   * // Load the path 'product-detail/37', which starts at the routes of the current component.
    * router.load('product-detail/37', { context: this });
    * ```
    */
@@ -401,6 +416,11 @@ export class Router {
   public load(paths: readonly string[], options?: INavigationOptions): Promise<boolean>;
   /**
    * Loads the provided component type. Must be a custom element.
+   *
+   * The route of the component is looked up as it is for a ViewportInstruction. Where no known route has the
+   * component, the routes that are loaded on demand are loaded to find it, so the navigation can start later than
+   * the call. Should a later call start its navigation in the meantime, this one starts none, and its promise never
+   * settles: it ends as a navigation does that a newer one replaced before it started.
    *
    * Examples:
    *
@@ -434,29 +454,48 @@ export class Router {
    */
   public load(componentInstance: IRouteViewModel, options?: INavigationOptions): Promise<boolean>;
   /**
-   * Loads the provided ViewportInstruction, with component specified in any of the ways as described
-   * in the other method overloads, and optional additional properties.
+   * Loads the route that the provided ViewportInstruction names: by the id of the route, or by its component in any
+   * of the ways as described in the other method overloads. `component` is another name for `route`.
+   *
+   * The route is looked up among the routes of the context of the call, then among those of each parent, nearest
+   * first, and the navigation happens where it is found. For the application-level router that context is the root,
+   * unless the `context` option names another one. An id or a component that names no route is an error: the
+   * returned promise rejects, and no navigation starts. For a path, pass a string.
    *
    * Examples:
    *
    * ```ts
-   * router.load({ component: 'product-detail', parameters: { id: 37 } })
-   * router.load({ component: ProductDetail, parameters: { id: 37 } })
-   * router.load({ component: 'category', children: ['product(id=20)'] })
-   * router.load({ component: 'category', children: [{ component: 'product', parameters: { id: 20 } }] })
+   * router.load({ route: 'product-detail', params: { id: '37' } })
+   * router.load({ route: ProductDetail, params: { id: '37' } })
+   * router.load({ route: 'category', params: { id: '50' }, children: [{ route: 'product', params: { id: '20' } }] })
+   * router.load([{ route: 'product-list' }, { route: 'product-detail', params: { id: '37' }, viewport: 'side' }])
    * ```
    */
   public load(viewportInstruction: IViewportInstruction, options?: INavigationOptions): boolean | Promise<boolean>;
   public load(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options?: INavigationOptions): boolean | Promise<boolean>;
   public load(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options?: INavigationOptions): boolean | Promise<boolean> {
-    return onResolve(
-      this.createViewportInstructions(instructionOrInstructions, options ?? null, null),
-      instructions => {
-        if (__DEV__) trace(this._logger, Events.rtrLoading, instructions);
+    // The call is a request from here on, also while it waits for its instructions.
+    const request = ++this._requests;
+    try {
+      return onResolve(
+        // The call can wait for its instructions: for routes that are still being resolved, and for a component
+        // that has to be loaded before its route is known.
+        this.createViewportInstructions(instructionOrInstructions, options ?? null, null, false, true),
+        instructions => {
+          // While this call waited, a later request has started its navigation. This one starts none, and ends as a
+          // navigation does that a newer one replaced before it started: its promise is left as it is.
+          // An earlier request is no reason for that, whenever it started: this call is the later one of the two.
+          if (request < this._startedRequest) return new Promise<boolean>(noop);
 
-        return this._enqueue(instructions, 'api', null, null);
-      }
-    );
+          if (__DEV__) trace(this._logger, Events.rtrLoading, instructions);
+
+          return this._enqueue(instructions, 'api', null, null, request);
+        }
+      );
+    } catch (err) {
+      // Whatever is wrong with the instructions reaches the caller where a failed navigation does: in the promise.
+      return Promise.reject(err);
+    }
   }
 
   public isActive(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], context: RouteContextLike): boolean {
@@ -528,12 +567,17 @@ export class Router {
   /**
    * Generate a path from the provided instructions.
    *
+   * A string is a path, as it is for `load`. Anything else names a route, by its id or by its component, which is
+   * looked up as `load` looks it up. The path is relative to the context in which the instructions are resolved:
+   * the given one, or the one that a prefix of the path selects, or the one in which the route is found.
+   *
    * @param instructionOrInstructions - The navigation instruction(s) to generate the path for.
    * @param context - The context to use for relative navigation. If not provided, the root context is used.
    */
   public generatePath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], context?: RouteContextLike): string | Promise<string> {
+    validateEagerInstructions(instructionOrInstructions);
     return onResolve(
-      this.createViewportInstructions(createEagerInstructions(instructionOrInstructions), { context: context ?? this._ctx }, null, true),
+      this.createViewportInstructions(instructionOrInstructions, { context: context ?? this._ctx }, null, true),
       vit => vit.toUrl(true, this.options._urlParser, (vit.options.context as IRouteContext).isRoot),
     );
   }
@@ -544,7 +588,13 @@ export class Router {
     if (instructionOrInstructions instanceof ViewportInstructionTree) return instructionOrInstructions;
 
     let context: IRouteContext | null = (options?.context ?? null) as IRouteContext | null;
-    if (context !== null) context = (options as Writable<INavigationOptions>).context = this._resolveContext(context);
+    if (context !== null) {
+      const given = context;
+      context = this._resolveContext(given);
+      // The options are the caller's own, and keep what the caller wrote: the next call with them starts at the
+      // same component again.
+      if (context !== given) options = { ...options, context };
+    }
     return (context ?? this._$ctx)!.createViewportInstructions(instructionOrInstructions, options, parentRoutePath, traverseChildren as true, resolveLazyRoutes);
   }
 
@@ -611,6 +661,7 @@ export class Router {
    * @param trigger - `'popstate'` or `'hashchange'` if initiated by a browser event, or `'api'` for manually initiated transitions via the `load` api.
    * @param state - The state to restore, if any.
    * @param failedTr - If this is a redirect / fallback from a failed transition, the previous transition is passed forward to ensure the original promise resolves with the latest result.
+   * @param request - The number of the request, where it was made before this moment (`load`). A request without one is made now.
    *
    * @internal
    */
@@ -619,6 +670,7 @@ export class Router {
     trigger: RoutingTrigger,
     state: ManagedState | null,
     failedTr: Transition | null,
+    request?: number,
   ): boolean | Promise<boolean> {
     const lastTr = this.currentTr;
     const logger = this._logger;
@@ -630,6 +682,8 @@ export class Router {
       if (state !== null) lastTr.finalInstructions._entryState = state;
       return true;
     }
+
+    if (failedTr === null) this._startedRequest = request ?? ++this._requests;
 
     let resolve: Exclude<Transition['resolve'], null> = (void 0)!; // Need this initializer because TS doesn't know the promise executor will run synchronously
     let reject: Exclude<Transition['reject'], null> = (void 0)!;

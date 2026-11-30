@@ -31,6 +31,7 @@ import {
 import {
   $RecognizedRoute,
   LazyRoute,
+  TargetRole,
   type IRouteContext,
   type PathGenerationResult,
   type RouteTableEntry,
@@ -758,6 +759,10 @@ export function createAndAppendNodes(
 ): void | Promise<void> {
   log.trace(`createAndAppendNodes(node:%s,vi:%s`, node, vi);
 
+  // What names a route by its id or by its component is that and nothing else, whatever its text: `..` is an id
+  // for it like any other.
+  if (vi._kind === InstructionKind.route) return createNodeFromRouteInstruction(log, node, vi);
+
   switch (vi.component.type) {
     case NavigationInstructionType.string:
       switch (vi.component.value) {
@@ -774,6 +779,8 @@ export function createAndAppendNodes(
           log.trace(`createAndAppendNodes invoking createNode`);
           return createNodeFromStringInstruction(log, node, vi);
       }
+    // A component that does not come from an instruction of the application: the `default` of a viewport can be
+    // bound to one.
     case NavigationInstructionType.Promise:
     case NavigationInstructionType.IRouteViewModel:
     case NavigationInstructionType.CustomElementDefinition:
@@ -782,12 +789,14 @@ export function createAndAppendNodes(
 }
 
 /**
- * Creates the node for an instruction that holds a string other than '.' and '..', and appends it to `node`.
+ * Creates the node for an instruction that holds a string other than '.' and '..', and appends it to `node`. The
+ * string is a path, or a string of a configuration: what names a route by its id does not come here
+ * (`createNodeFromRouteInstruction`).
  *
  * The string, joined with the chain of single string children below it, is recognized as a path among the routes of
  * the context of `node`. What the matched route leaves of that path goes to the children of the instruction, for the
- * context of the new node to resolve. A string that is not an address (`InstructionKind.path`) can be a route id as
- * well.
+ * context of the new node to resolve. A string of a configuration, which is not an address (`InstructionKind.path`),
+ * can be a route id as well.
  */
 function createNodeFromStringInstruction(
   log: ILogger,
@@ -940,6 +949,42 @@ function createNodeFromStringInstruction(
   return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
 }
 
+/**
+ * Creates the node for an instruction that names a route by its id or by its component, and appends it to `node`.
+ *
+ * Such an instruction is looked up where the instructions of a call are created, and mostly arrives with its route
+ * (`ViewportInstructionTree.create`). It arrives without one when the routes to look among were not known then: for
+ * a child of a route whose component is loaded on demand, or configures its routes in a hook of its instance, and
+ * for instructions that were created without waiting. It is then looked up here, among the routes of the context of
+ * `node`. Its text is never read as a path, and no fallback answers for it: a route that is not found is the error
+ * of an unknown route (AUR3405).
+ */
+function createNodeFromRouteInstruction(
+  log: ILogger,
+  node: RouteNode,
+  vi: ViewportInstruction,
+): void | Promise<void> {
+  // The route node completes a copy, and the instruction that was passed in stays as authored, as for a path
+  // (`createNodeFromStringInstruction`).
+  const originalInstruction = vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>;
+  vi = originalInstruction._clone();
+  const rr = vi.recognizedRoute;
+  if (rr !== null) return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>, rr, originalInstruction));
+
+  const ctx = node.context;
+  // For the message of a development build, should the route not be found: what the instruction is in the call of
+  // the navigation. A production build prints no such sentence, and does not look.
+  let role = TargetRole.child;
+  if (__DEV__) {
+    const index = ctx.container.get(IRouter).currentTr.instructions.children.indexOf(originalInstruction);
+    if (index >= 0) role = index === 0 ? TargetRole.first : TargetRole.later;
+  }
+  return onResolve(
+    ctx._resolveInstruction(vi, null, false, true, role),
+    result => createNodeFromGeneratedInstruction(log, node, originalInstruction, result!),
+  );
+}
+
 function createNodeFromComponentInstruction(
   log: ILogger,
   node: RouteNode,
@@ -960,7 +1005,6 @@ function createNodeFromComponentInstruction(
           children: vi.children,
         },
         node.instruction?.recognizedRoute?.route.endpoint.route.path ?? null,
-        void 0,
         true,
       ),
       result => createNodeFromGeneratedInstruction(log, node, vi, result!))
@@ -1147,10 +1191,12 @@ function createConfiguredNode(
 ): RouteNode | Promise<RouteNode> {
   const ctx = node.context;
   const rt = node._tree;
-  if (__DEV__ && /^[:*]/.test(route.path) && typeof originalVi?.component.value === 'string') {
+  if (__DEV__ && /^[:*]/.test(route.path) && originalVi?._kind === InstructionKind.path && typeof originalVi.component.value === 'string') {
     // A route that begins with a parameter matches every name, the name of a page of the parent included: a link to
     // that page, written without '../', then shows this route with the name as its parameter value, and nothing
     // fails. The same happens to the links of a page that gets its first child routes.
+    // That is about a path. An instruction that names this route by its id or by its component has the value where
+    // its author put it.
     const found = findRouteOfAncestor(ctx, originalVi.component.value, originalVi);
     if (found !== null) log.warn(getMessage(Events.instrParameterRouteTakesName, originalVi.component.value, route.path, ctx.routeConfigContext.component.name, found[0], ctx.routeConfigContext.component.name, found[2]));
   }

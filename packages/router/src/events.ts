@@ -78,6 +78,7 @@ export const enum Events {
   rcUnexpectedEmptyPathForEagerLoading = 3176,
   rcParamterizedPathHasChildren = 3177,
   rcNoContextStringComponent = 3178,
+  rcLazyRouteIdChanged = 3179,
   // #endregion
   // #region router events
   rePublishingEvent = 3200,
@@ -176,7 +177,8 @@ export const enum Events {
   instrUnknownRedirect = 3402,
   instrInvalidUrlComponentOperation = 3403,
   instrIncompatiblePathGenerationInstr = 3404,
-  // 3405 and 3406 are kept free for the errors of route identity.
+  instrUnknownRouteTarget = 3405,
+  instrDuplicateRouteId = 3406,
   instrViewportsNotInAddress = 3407,
   instrParentSegmentBeyondPath = 3408,
   instrParameterRouteTakesName = 3409,
@@ -267,6 +269,7 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rcUnexpectedEmptyPathForEagerLoading]: 'Empty path encountered (%s) while the router is configured for eager loading. This may result in unexpected behavior. Consider using non-empty paths and/or "default" attribute for au-viewports.',
   [Events.rcParamterizedPathHasChildren]: 'The parameterized path %s has child routes while the router is configured without eager loading. This may result in unexpected behavior.',
   [Events.rcNoContextStringComponent]: 'Expected context for string component, got none.',
+  [Events.rcLazyRouteIdChanged]: 'The route with the path \'%s\' of \'%s\' was known by the id \'%s\' until its component was loaded, which declares the id \'%s\'. From now on the route answers to both. Write the id on the route, next to its path, and the route has that one id from the start.',
   // #endregion
 
   // #region router events
@@ -364,16 +367,20 @@ const eventMessageMap: Record<Events, string> = {
   // #endregion
 
   // #region instruction
-  [Events.instrInvalid]: 'Invalid component %s: must be either a class, a custom element ViewModel, or a (partial) custom element definition',
+  [Events.instrInvalid]: 'Invalid instruction %s: an instruction is a path (a string), a component (a class, a custom element ViewModel or a (partial) custom element definition), or an object that names a route or a component: { route, params?, viewport?, children? }. The id of the route, or the component, goes under \'route\'; \'component\' is another name for \'route\'. Such an object has one of the two names, and no \'path\'.',
   // The last %s is the hint. createFallbackNode (route-tree.ts) writes it: which hint is true depends on the routes of the ancestors.
   [Events.instrNoFallback]: 'Neither the route \'%s\' matched any configured route at \'%s\' nor a fallback is configured for the viewport \'%s\' - %s',
   [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route or registered component name at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
   [Events.instrIncompatiblePathGenerationInstr]: 'The given instruction is not compatible for eagerly generating path: %s',
+  // The first %s says what was asked for: an id, or a component. The last %s lists the routes that were searched and
+  // says what to write instead. describeUnknownTarget (route-context.ts) writes it: that depends on those routes.
+  [Events.instrUnknownRouteTarget]: 'No route has %s. %s',
+  [Events.instrDuplicateRouteId]: 'The id \'%s\' is written for more than one route of \'%s\': the routes with the paths %s. An id names one route, so give each of them an id of its own.',
   // The second %s says what an address has room for. The router (router.ts) writes it: that depends on whether LegacyUrlSyntax is registered.
   // The last %s is a line for each viewport. describeUnwrittenViewports (route-tree.ts) writes them: what keeps a component in the address depends on its siblings.
   [Events.instrViewportsNotInAddress]: 'The address \'%s\' does not carry everything that is on screen. %s What it leaves out is not there after a reload, in a bookmark or on Back:%s',
-  [Events.instrParentSegmentBeyondPath]: 'The path \'%s\' goes above its own start with \'..\'. Inside a path, \'..\' only removes the segment in front of it. To navigate from the parent route start the path with \'../\', to navigate from the application root start it with \'/\'.',
+  [Events.instrParentSegmentBeyondPath]: 'The path \'%s\' cannot be resolved where it stands. Inside a path, \'..\' only removes the segment in front of it: a path cannot go above its own start with it. To navigate from the parent route start the path with \'../\', to navigate from the application root start it with \'/\'. Behind a route or a component in the same call, a path can start with neither: the targets of one call share one context, the one in which the first of them is found.',
   [Events.instrParameterRouteTakesName]: '\'%s\' is shown by the route \'%s\' of \'%s\', which takes it as a parameter. It also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
   [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matched no configured route at \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
   // The last %s says what is left out, and why. describeUnwritten (instructions.ts) writes it: it is a different thing for several targets and for parameters.

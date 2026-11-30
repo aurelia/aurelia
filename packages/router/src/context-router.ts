@@ -28,7 +28,7 @@ export class ContextRouter {
    * Examples:
    *
    * ```ts
-   * // Load the route 'product-detail', as a child of the current component, with child route '37'.
+   * // Load the path 'product-detail/37', which starts at the routes of the current component.
    * router.load('product-detail/37', { context: this });
    * ```
    */
@@ -45,6 +45,11 @@ export class ContextRouter {
   public load(paths: readonly string[], options?: INavigationOptions): Promise<boolean>;
   /**
    * Loads the provided component type. Must be a custom element.
+   *
+   * The route of the component is looked up as it is for a ViewportInstruction. Where no known route has the
+   * component, the routes that are loaded on demand are loaded to find it, so the navigation can start later than
+   * the call. Should a later call start its navigation in the meantime, this one starts none, and its promise never
+   * settles: it ends as a navigation does that a newer one replaced before it started.
    *
    * Examples:
    *
@@ -78,16 +83,20 @@ export class ContextRouter {
    */
   public load(componentInstance: IRouteViewModel, options?: INavigationOptions): Promise<boolean>;
   /**
-   * Loads the provided ViewportInstruction, with component specified in any of the ways as described
-   * in the other method overloads, and optional additional properties.
+   * Loads the route that the provided ViewportInstruction names: by the id of the route, or by its component in any
+   * of the ways as described in the other method overloads. `component` is another name for `route`.
+   *
+   * The route is looked up among the routes of the component that this router belongs to, then among those of each
+   * parent, nearest first, and the navigation happens where it is found. An id or a component that names no route is
+   * an error: the returned promise rejects, and no navigation starts. For a path, pass a string.
    *
    * Examples:
    *
    * ```ts
-   * router.load({ component: 'product-detail', parameters: { id: 37 } })
-   * router.load({ component: ProductDetail, parameters: { id: 37 } })
-   * router.load({ component: 'category', children: ['product(id=20)'] })
-   * router.load({ component: 'category', children: [{ component: 'product', parameters: { id: 20 } }] })
+   * router.load({ route: 'product-detail', params: { id: '37' } })
+   * router.load({ route: ProductDetail, params: { id: '37' } })
+   * router.load({ route: 'category', params: { id: '50' }, children: [{ route: 'product', params: { id: '20' } }] })
+   * router.load([{ route: 'product-list' }, { route: 'product-detail', params: { id: '37' }, viewport: 'side' }])
    * ```
    */
   public load(viewportInstruction: IViewportInstruction, options?: INavigationOptions): boolean | Promise<boolean>;

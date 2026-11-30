@@ -1,0 +1,1554 @@
+import { Class, ILogEvent, ISink, LogLevel, LoggerConfiguration, Registration, resolve } from '@aurelia/kernel';
+import { IChildRouteConfig, IContextRouter, IRouteConfig, IRouteContext, IRouter, IRouterEvents, NavigationEndEvent, NavigationInstruction, NavigationStrategy, Params, route, RouterConfiguration, RouteType } from '@aurelia/router';
+import { tasksSettled } from '@aurelia/runtime';
+import { Aurelia, CustomElement, customElement, IHistory, ILocation, IWindow } from '@aurelia/runtime-html';
+import { assert, TestContext } from '@aurelia/testing';
+
+/**
+ * An object that an application hands to the router names a route: by the id of the route, or by its component.
+ * `{ route }` is such an object, and `component` is another name for `route`; a component given by itself is one
+ * too. The route is looked up among the routes of the component that asks, then among those of each parent, nearest
+ * first, and the navigation happens where it is found. What such an object names is never read as a path, and no
+ * fallback answers for it: a route that is not found is an error, raised before any navigation starts.
+ */
+describe('router/route-identity.spec.ts', function () {
+  const origin = 'https://example.test/';
+
+  /**
+   * What the router sees of a browser tab: the address bar and its session history. Every address goes through the
+   * platform's URL parser, as it does in a browser.
+   */
+  class BrowserTab {
+    public readonly document: { baseURI: string } = { baseURI: origin };
+    private readonly entries: URL[];
+    private index: number = 0;
+
+    public constructor(address: string) {
+      this.entries = [new URL(address)];
+    }
+
+    public get href(): string { return this.entries[this.index].href; }
+    public get pathname(): string { return this.entries[this.index].pathname; }
+    public get search(): string { return this.entries[this.index].search; }
+    public get hash(): string { return this.entries[this.index].hash; }
+    /** The number of history entries of the tab. */
+    public get length(): number { return this.entries.length; }
+
+    public pushState(_state: unknown, _title: string, url: string): void {
+      this.entries.splice(++this.index, this.entries.length, new URL(url, origin));
+    }
+
+    public replaceState(_state: unknown, _title: string, url: string): void {
+      this.entries[this.index] = new URL(url, origin);
+    }
+
+    public addEventListener(): void { /* no test of this spec goes Back */ }
+    public removeEventListener(): void { /* see above */ }
+  }
+
+  /**
+   * What a developer reads in the console from the router: its warnings and errors, without the link to the
+   * documentation. One warning is left out, which every application with a start page gets for its empty path.
+   */
+  class RouterLog implements ISink {
+    public readonly lines: string[] = [];
+    public handleEvent(event: ILogEvent): void {
+      const message = String(event.message);
+      if (event.severity >= LogLevel.warn && !message.startsWith('AUR3176:')) this.lines.push(message.split('\n\nFor more information')[0]);
+    }
+  }
+
+  /**
+   * The error of a call that the router does not carry out. `load` hands every such error over as a promise that
+   * rejects, so that one `catch` behind the call sees it: a call that throws fails the test.
+   */
+  async function rejection(call: () => unknown): Promise<Error> {
+    let returned: unknown;
+    try {
+      returned = call();
+    } catch (err) {
+      throw new Error(`The call threw, where it has to return a promise that rejects: ${(err as Error).message}`);
+    }
+    assert.instanceOf(returned, Promise, 'the call returns a promise');
+    try {
+      await returned;
+    } catch (err) {
+      return err as Error;
+    }
+    throw new Error('The call succeeded.');
+  }
+
+  /** The error of a path generation that must fail, whether it throws at once or rejects. */
+  async function failure(generate: () => unknown): Promise<Error> {
+    try {
+      await generate();
+    } catch (err) {
+      return err as Error;
+    }
+    throw new Error('A path was generated.');
+  }
+
+  function assertError(err: Error, code: string, ...texts: string[]): void {
+    assert.strictEqual(err.message.startsWith(`${code}:`), true, `expected ${code}, got: ${err.message}`);
+    for (const text of texts) {
+      assert.strictEqual(err.message.includes(text), true, `expected '${text}' in: ${err.message}`);
+    }
+  }
+
+  /**
+   * Asserts that `actual` is the object `expected`. A routing context, and a component that holds one, is not handed
+   * to `assert.strictEqual` itself: where that fails, it writes both objects out for its message, and from a context
+   * that is most of the application.
+   */
+  function assertSame(actual: unknown, expected: object, message: string): void {
+    assert.strictEqual(actual === expected, true, message);
+  }
+
+  // The parts of AUR3405, the error for an id or a component that names no route.
+  const noRouteWithId = (id: string) => `AUR3405: No route has the id '${id}'.`;
+  const noRouteWithComponent = (name: string) => `AUR3405: No route has the component '${name}'.`;
+  /** The routes of one component, as the error lists them: the ids, and how many routes are not loaded yet. */
+  const routesOf = (component: string, ids: string[], notLoaded: number = 0) =>
+    `'${component}' (${ids.length === 0 ? 'no routes' : `route ids: ${ids.map(id => `'${id}'`).join(', ')}`}${notLoaded === 0 ? '' : `; ${notLoaded} not loaded yet`})`;
+  const searched = (...routes: string[]) => `Searched${routes.length > 1 ? ', nearest first' : ''}: ${routes.join(', ')}.`;
+  const sharedContext = 'The targets of one call share one context: the one in which the first of them is found.';
+  const childrenOnly = 'A child is looked up among the routes of the route above it only.';
+  const startedAtRoot = 'The search started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component.';
+  const otherBranch = 'A route of another branch is reached by a path, or through the route above it: { route, children: [{ route }] }.';
+  const asPath = (path: string) => `load="${path}" in a template (path: ${path} next to other options), { path: '${path}' } in code`;
+  const isPathOfRoute = (id: string, routeId: string, component: string, path: string) =>
+    `'${id}' is a path of the route with the id '${routeId}' in '${component}', and a path is not an id. Write a path as a path: ${asPath(path)}.`;
+  const isStartOfPath = (id: string, firstPath: string, component: string, path: string) =>
+    `'${id}' is the start of '${firstPath}', the first path of a route in '${component}'. A route without an id of its own has its first path as its id. Give the route an id (id: '${id}'), or write { path: '${path}', params }, or { route: '${firstPath}', params }.`;
+  const looksLikePath = (id: string) => `'${id}' looks like a path, and a route id is never read as a path.`;
+  const writeAsPath = (path: string) => `Write a path as a path: ${asPath(path)}.`;
+  const byIdAlone = (id: string, component: string) =>
+    `route: ${id} in a template, { route: '${id}' } in code. The lookup goes on to the routes of the parents by itself, and finds '${id}' in '${component}'.`;
+
+  @customElement({ name: 'home-page', template: 'home' })
+  class Home { }
+
+  @customElement({ name: 'about-page', template: 'about' })
+  class About { }
+
+  @customElement({ name: 'contact-page', template: 'contact' })
+  class Contact { }
+
+  @customElement({ name: 'not-found-page', template: 'not found' })
+  class NotFound { }
+
+  @customElement({ name: 'item-page', template: 'item ${id}' })
+  class Item {
+    public id: string = '';
+    public loading(params: Params): void { this.id = params.id!; }
+  }
+
+  @customElement({ name: 'order-page', template: 'order ${no}' })
+  class Order {
+    public no: string = '';
+    public loading(params: Params): void { this.no = params.no!; }
+  }
+
+  @customElement({ name: 'admins-page', template: 'admins' })
+  class Admins { }
+
+  @customElement({ name: 'local-about-page', template: 'about the users' })
+  class LocalAbout { }
+
+  @customElement({ name: 'section-page', template: 'section ${section}' })
+  class Section {
+    public section: string = '';
+    public loading(params: Params): void { this.section = params.section!; }
+  }
+
+  /** A component that asks the router from where it stands: with its own router, and with its own routing context. */
+  abstract class Asking {
+    public readonly router: IRouter = resolve(IRouter);
+    public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+    public readonly context: IRouteContext = resolve(IRouteContext);
+  }
+
+  // A page without child routes: every route that it can name is a route of one of its parents.
+  @customElement({ name: 'members-page', template: 'members' })
+  class Members extends Asking { }
+
+  const apps: Aurelia[] = [];
+  afterEach(async function () {
+    for (const au of apps.splice(0)) {
+      if (au.isRunning) await au.stop(true);
+    }
+  });
+
+  for (const useHash of [false, true]) {
+    describe(useHash ? 'hash mode' : 'history mode', function () {
+      /** The address of an application path, as the tab shows it. */
+      const address = (path: string) => `${origin}${useHash ? '#/' : ''}${path}`;
+      /** A generated path that starts at the application root. */
+      const rooted = (path: string) => `${useHash ? '/#/' : ''}${path}`;
+
+      interface IOpenOptions {
+        /** The application path in the address bar when the tab opens the application. */
+        at?: string;
+        /** The router option `useEagerLoading`: every route configuration is read when the application starts. */
+        eager?: boolean;
+      }
+
+      async function open(root: Class<object>, { at = '', eager = false }: IOpenOptions = {}) {
+        const ctx = TestContext.create();
+        const { container } = ctx;
+        const tab = new BrowserTab(address(at));
+        container.register(
+          LoggerConfiguration.create({ level: LogLevel.warn, sinks: [RouterLog] }),
+          RouterConfiguration.customize({ useUrlFragmentHash: useHash, useEagerLoading: eager }),
+          Registration.instance(IWindow, tab),
+          Registration.instance(IHistory, tab),
+          Registration.instance(ILocation, tab),
+        );
+        const host = ctx.createElement('div');
+        const au = new Aurelia(container);
+        apps.push(au);
+        await au.app({ component: root, host }).start();
+
+        const router = container.get(IRouter);
+        const events = container.get(IRouterEvents);
+        const navigations: string[] = [];
+        let ended: NavigationEndEvent['finalInstructions'] | null = null;
+        events.subscribe('au:router:navigation-start', () => { navigations.push('start'); });
+        events.subscribe('au:router:navigation-end', event => { navigations.push('end'); ended = event.finalInstructions; });
+        events.subscribe('au:router:navigation-cancel', () => { navigations.push('cancel'); });
+        events.subscribe('au:router:navigation-error', () => { navigations.push('error'); });
+        return {
+          host,
+          tab,
+          router,
+          log: (container.getAll(ISink).find(sink => sink instanceof RouterLog) as RouterLog).lines,
+          /** The events of every navigation since the application opened. */
+          navigations,
+          /** The instructions that the last navigation ended with, as the router hands them to the application. */
+          get finalInstructions(): NavigationEndEvent['finalInstructions'] { return ended!; },
+          /** The rendered page, as the user reads it. */
+          get page(): string { return (host.textContent ?? '').replace(/\s+/g, ' ').trim(); },
+          /** The view model of a component that is on the page. */
+          component<T extends object>(name: string): T { return CustomElement.for<T>(host.querySelector(name)!).viewModel; },
+          /** Waits until the router has finished what it is doing, a navigation that restores the previous page included. */
+          async settled(): Promise<void> {
+            await tasksSettled();
+            for (let i = 0; router.isNavigating && i < 100; ++i) await new Promise(resolve => setTimeout(resolve));
+            await tasksSettled();
+          },
+        };
+      }
+
+      type App = Awaited<ReturnType<typeof open>>;
+
+      /**
+       * What a call leaves behind that the router did not carry out, because it raised the error before any
+       * navigation started: no event of a navigation, no entry in the history, and the page as it was.
+       */
+      function assertNothingHappened(app: App, page: string, path: string, entries: number = app.tab.length): void {
+        assert.deepStrictEqual(app.navigations, [], 'no navigation started');
+        assert.strictEqual(app.page, page, 'the page stays as it was');
+        assert.strictEqual(app.tab.href, address(path), 'the address stays as it was');
+        assert.strictEqual(app.tab.length, entries, 'the history has no new entry');
+      }
+
+      interface IAppOptions {
+        /** The `fallback` of the root component: the id of the route for a path that names no route. */
+        fallback?: boolean;
+        /** Whether the users layout has a route with the id `about`, like the root. */
+        localAbout?: boolean;
+        /** Whether the users layout has a route that takes any name as its parameter. */
+        section?: boolean;
+        /** Whether the users layout has a second viewport, named `side`. */
+        side?: boolean;
+        /** Whether the root has a second viewport, named `side`. */
+        rootSide?: boolean;
+      }
+
+      // An application with a few pages, and a users layout with pages of its own. A route with an `id` is named by it;
+      // any other route has its first path as its id.
+      //
+      //     app-root        '' and home | about (path about-us) | users | items/:id | order (path orders/:no) | old-about (a redirect)
+      //       users-page    members | managers (path admins)
+      function createApp({ fallback = false, localAbout = false, section = false, side = false, rootSide = false }: IAppOptions = {}) {
+        // Without a default of its own, the viewport of the root would show the start page.
+        const sideViewport = ' [<au-viewport name="side" default.bind="null"></au-viewport>]';
+
+        @route({
+          routes: [
+            { path: 'members', component: Members },
+            { id: 'managers', path: 'admins', component: Admins },
+            ...(localAbout ? [{ id: 'about', path: 'about-users', component: LocalAbout }] : []),
+            ...(section ? [{ id: 'section', path: ':section', component: Section }] : []),
+          ],
+        })
+        @customElement({ name: 'users-page', template: `users <au-viewport></au-viewport>${side ? sideViewport : ''}` })
+        class Users extends Asking {
+          public static created: number = 0;
+          public constructor() {
+            super();
+            ++Users.created;
+          }
+        }
+
+        @route({
+          ...(fallback ? { fallback: 'not-found' } : {}),
+          routes: [
+            { path: ['', 'home'], component: Home },
+            { id: 'about', path: 'about-us', component: About },
+            { path: 'users', component: Users },
+            { path: 'items/:id', component: Item },
+            { id: 'order', path: 'orders/:no{{^\\d+$}}', component: Order },
+            { path: 'old-about', redirectTo: 'about-us' },
+            ...(fallback ? [{ path: 'not-found', component: NotFound }] : []),
+          ],
+        })
+        @customElement({ name: 'app-root', template: `<au-viewport></au-viewport>${rootSide ? sideViewport : ''}` })
+        class Root { }
+
+        return { Root, Users };
+      }
+
+      const rootIds = ['', 'about', 'users', 'items/:id', 'order', 'old-about'];
+      const usersIds = ['members', 'managers'];
+      const atRoot = routesOf('app-root', rootIds);
+      const atUsers = routesOf('app-root/users-page', usersIds);
+      const atMembers = routesOf('app-root/users-page/members-page', []);
+
+      /** Opens the application at the members page, which is where most of the tests ask from. */
+      async function openAtMembers(options: IAppOptions = {}) {
+        const { Root, Users } = createApp(options);
+        const app = await open(Root, { at: 'users/members' });
+        assert.strictEqual(app.page, `users members${options.side ? ' []' : ''}${options.rootSide ? ' []' : ''}`);
+        app.navigations.length = 0;
+        // Added to the application itself, which reads the page and the last instructions when it is asked.
+        return Object.assign(app, { Users, members: app.component<Members>('members-page'), users: app.component<Asking>('users-page') });
+      }
+
+      describe('what names a route', function () {
+        it('{ route } names a route by its id, and component is another name for route', async function () {
+          const app = await open(createApp().Root);
+          assert.strictEqual(app.page, 'home');
+
+          assert.strictEqual(await app.router.load({ route: 'about' }), true);
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(app.tab.href, address('about-us'));
+
+          assert.strictEqual(await app.router.load({ component: 'users' }), true);
+          assert.strictEqual(app.page, 'users');
+          assert.strictEqual(app.tab.href, address('users'));
+
+          assert.strictEqual(await app.router.load({ route: 'items/:id', params: { id: '7' } }), true);
+          assert.strictEqual(app.page, 'item 7');
+          assert.strictEqual(app.tab.href, address('items/7'));
+        });
+
+        it('the empty id is an id like any other', async function () {
+          const app = await open(createApp().Root, { at: 'about-us' });
+          assert.strictEqual(app.page, 'about');
+
+          // The first path of the start page is the empty path, and so that is its id.
+          assert.strictEqual(await app.router.load({ route: '' }), true);
+          assert.strictEqual(app.page, 'home');
+          assert.strictEqual(app.tab.href, address(''));
+        });
+
+        // A route is also named by its component: the class, its definition, an instance, or a function that
+        // returns the class. Both keys take each of them, and so does the place of the object itself.
+        const byComponent: [form: string, target: () => NavigationInstruction][] = [
+          ['the class', () => About],
+          ['the class under route', () => ({ route: About })],
+          ['the class under component', () => ({ component: About })],
+          ['the definition under route', () => ({ route: CustomElement.getDefinition(About) })],
+          ['an instance under route', () => ({ route: new About() })],
+          ['a function that returns the class, under route', () => ({ route: () => About })],
+          ['a function that returns the class, under component', () => ({ component: () => About })],
+        ];
+        for (const [form, target] of byComponent) {
+          it(`a component names its route: ${form}`, async function () {
+            const app = await open(createApp().Root);
+
+            assert.strictEqual(await app.router.load(target()), true);
+
+            assert.strictEqual(app.page, 'about');
+            assert.strictEqual(app.tab.href, address('about-us'));
+          });
+        }
+
+        // A module stands in for `import('./about-page')`. It is imported first, and then its component is looked up.
+        const byModule: [form: string, target: () => NavigationInstruction][] = [
+          ['a module under route', () => ({ route: Promise.resolve({ default: About }) })],
+          ['a module under component', () => ({ component: Promise.resolve({ default: About }) })],
+          ['a function that returns a module, under route', () => ({ route: (() => Promise.resolve({ default: About })) as unknown as RouteType })],
+        ];
+        for (const [form, target] of byModule) {
+          it(`a component that has to be imported names its route: ${form}`, async function () {
+            const app = await open(createApp().Root);
+
+            assert.strictEqual(await app.router.load(target()), true);
+
+            assert.strictEqual(app.page, 'about');
+            assert.strictEqual(app.tab.href, address('about-us'));
+          });
+        }
+
+        it('a child is named like its parent: a string below an object is an id', async function () {
+          const app = await open(createApp().Root);
+
+          assert.strictEqual(await app.router.load({ route: 'users', children: ['managers'] }), true);
+          assert.strictEqual(app.page, 'users admins');
+          assert.strictEqual(app.tab.href, address('users/admins'));
+
+          assert.strictEqual(await app.router.load({ route: 'users', children: [{ route: 'members' }] }), true);
+          assert.strictEqual(app.page, 'users members');
+          assert.strictEqual(app.tab.href, address('users/members'));
+
+          // `admins` is the path of the managers page, and not its id.
+          app.navigations.length = 0;
+          const err = await rejection(() => app.router.load({ route: 'users', children: ['admins'] }));
+          assertError(err, 'AUR3405', noRouteWithId('admins'), searched(atUsers), childrenOnly, isPathOfRoute('admins', 'managers', 'app-root/users-page', 'admins'));
+          assertNothingHappened(app, 'users members', 'users/members');
+        });
+
+        const unreadable: [what: string, instruction: object][] = [
+          ['both route and component', { route: 'about', component: 'users' }],
+          ['a viewport and nothing to load', { viewport: 'side' }],
+          ['parameters and nothing to load', { params: { id: '7' } }],
+          ['a route that has no value', { route: void 0, params: { id: '7' } }],
+          ['a component that is null', { component: null }],
+          ['a name where route belongs', { name: 'about', params: { id: '7' } }],
+          ['a path next to route', { route: 'about', path: 'about-us' }],
+          ['the keys of a route configuration', { path: 'about-us', component: About, title: 'About' }],
+        ];
+        for (const [what, instruction] of unreadable) {
+          it(`an object with ${what} is an error`, async function () {
+            const app = await open(createApp().Root);
+            app.navigations.length = 0;
+
+            const err = await rejection(() => app.router.load(instruction as NavigationInstruction));
+
+            assertError(
+              err,
+              'AUR3400',
+              `Invalid instruction ${JSON.stringify(instruction)}`,
+              'an object that names a route or a component: { route, params?, viewport?, children? }. The id of the route, or the component, goes under \'route\'; \'component\' is another name for \'route\'. Such an object has one of the two names, and no \'path\'.',
+            );
+            assertNothingHappened(app, 'home', '');
+          });
+        }
+
+        it('a name without a value counts as not written', async function () {
+          const app = await open(createApp().Root);
+
+          assert.strictEqual(await app.router.load({ route: 'about', component: void 0 }), true);
+
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(app.tab.href, address('about-us'));
+        });
+
+        it('a navigation strategy names no route', async function () {
+          const app = await open(createApp().Root);
+          app.navigations.length = 0;
+
+          const err = await rejection(() => app.router.load({ route: new NavigationStrategy(() => About) }));
+
+          assertError(err, 'AUR3400', 'Invalid instruction');
+          assertNothingHappened(app, 'home', '');
+        });
+      });
+
+      describe('the id of a route', function () {
+        @route({ id: 'declared', path: 'two' })
+        @customElement({ name: 'two-page', template: 'two' })
+        class Two { }
+
+        @customElement({ name: 'three-page', template: 'three' })
+        class Three {
+          public static id: string = 'static-id';
+        }
+
+        @route('five')
+        @customElement({ name: 'five-page', template: 'five' })
+        class Five { }
+
+        @customElement({ name: 'six-page', template: 'six' })
+        class Six { }
+
+        function createRoot() {
+          @route({
+            routes: [
+              { id: 'written', path: 'one', component: Home },
+              Two,
+              { path: 'three', component: Three },
+              { path: ['four', 'fourth'], component: About },
+              { path: 'fifth', component: Five },
+              Six,
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+          return Root;
+        }
+        const ids = ['written', 'declared', 'static-id', 'four', 'fifth', 'six-page'];
+
+        for (const [id, what, page, path] of [
+          ['written', 'the id that is written on the route', 'home', 'one'],
+          ['declared', 'the id that the route decorator of the component declares', 'two', 'two'],
+          ['static-id', 'the static id of the component', 'three', 'three'],
+          ['four', 'the first path of a route without an id', 'about', 'four'],
+          ['fifth', 'the first path under which the parent mounts a component, whatever path the component declares', 'five', 'fifth'],
+          ['six-page', 'the name of a component that is a route without any configuration', 'six', 'six-page'],
+        ]) {
+          it(`is ${what}`, async function () {
+            const app = await open(createRoot());
+
+            assert.strictEqual(await app.router.load({ route: id }), true);
+
+            assert.strictEqual(app.page, page);
+            assert.strictEqual(app.tab.href, address(path));
+          });
+        }
+
+        for (const [id, why, hint] of [
+          ['fourth', 'a path that is not the first', isPathOfRoute('fourth', 'four', 'app-root', '/fourth')],
+          ['one', 'the path of a route that has an id', isPathOfRoute('one', 'written', 'app-root', '/one')],
+          ['three', 'the path of a route whose component has an id', isPathOfRoute('three', 'static-id', 'app-root', '/three')],
+          ['five', 'the path that a component declares, where the parent mounts it under another', ''],
+        ]) {
+          it(`is not ${why}`, async function () {
+            const app = await open(createRoot());
+            app.navigations.length = 0;
+
+            const err = await rejection(() => app.router.load({ route: id }));
+
+            assertError(err, 'AUR3405', noRouteWithId(id), searched(routesOf('app-root', ids)), hint);
+            assertNothingHappened(app, '', '');
+          });
+        }
+
+        it('an id that is written wins over the same text as the first path of another route', async function () {
+          @route({
+            routes: [
+              { path: 'reports', component: Home },
+              { id: 'reports', path: 'archive', component: About },
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+          const app = await open(Root);
+
+          assert.strictEqual(await app.router.load({ route: 'reports' }), true);
+
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(app.tab.href, address('archive'));
+        });
+
+        @route({ id: 'same' })
+        @customElement({ name: 'left-page', template: 'left' })
+        class Left { }
+
+        @route({ id: 'same' })
+        @customElement({ name: 'right-page', template: 'right' })
+        class Right { }
+
+        const duplicates: [how: string, routes: IChildRouteConfig[]][] = [
+          ['is written on two routes', [{ id: 'same', path: 'a', component: Home }, { id: 'same', path: 'b', component: About }]],
+          ['is written on two routes of one component', [{ id: 'same', path: 'a', component: Home }, { id: 'same', path: 'b', component: Home }]],
+          ['is declared by the components of two routes', [{ path: 'a', component: Left }, { path: 'b', component: Right }]],
+          ['is written on one route and declared by the component of another', [{ id: 'same', path: 'a', component: Home }, { path: 'b', component: Right }]],
+        ];
+        for (const [how, routes] of duplicates) {
+          it(`an id that ${how} names none of them`, async function () {
+            @route({ routes: [...routes, { path: 'c', component: Contact }] })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class Root { }
+            const app = await open(Root);
+            app.navigations.length = 0;
+
+            const err = await rejection(() => app.router.load({ route: 'same' }));
+
+            assertError(err, 'AUR3406', 'The id \'same\' is written for more than one route of \'app-root\': the routes with the paths \'a\' and \'b\'.');
+            assertNothingHappened(app, '', '');
+
+            // The mistake is only met by whoever asks for that id.
+            assert.strictEqual(await app.router.load({ route: 'c' }), true);
+            assert.strictEqual(app.page, 'contact');
+          });
+        }
+
+        it('the routes of one component share the id that the component declares, and the path that takes most of the parameters is used', async function () {
+          @route({ id: 'editor' })
+          @customElement({ name: 'editor-page', template: 'editor ${text}' })
+          class Editor {
+            public text: string = '';
+            public loading(params: Params): void { this.text = Object.entries(params).map(([key, value]) => `${key}=${value}`).join(' '); }
+          }
+
+          @route({
+            routes: [
+              { path: 'new', component: Editor },
+              { path: 'edit/:id', component: Editor },
+              { path: 'edit/:id/:tab/:mode', component: Editor },
+              { path: 'edit/:id/:tab', component: Editor },
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+          const app = await open(Root);
+
+          assert.strictEqual(await app.router.load({ route: 'editor' }), true);
+          assert.strictEqual(app.tab.href, address('new'));
+
+          assert.strictEqual(await app.router.load({ route: 'editor', params: { id: '7' } }), true);
+          assert.strictEqual(app.page, 'editor id=7');
+          assert.strictEqual(app.tab.href, address('edit/7'));
+
+          assert.strictEqual(await app.router.load({ route: 'editor', params: { id: '7', tab: 'text', mode: 'draft' } }), true);
+          assert.strictEqual(app.page, 'editor id=7 tab=text mode=draft');
+          assert.strictEqual(app.tab.href, address('edit/7/text/draft'));
+
+          assert.strictEqual(await app.router.load({ route: 'editor', params: { id: '8', tab: 'text' } }), true);
+          assert.strictEqual(app.page, 'editor id=8 tab=text');
+          assert.strictEqual(app.tab.href, address('edit/8/text'));
+
+          // Where the routes are listed, in the error for an id that none of them has, their one id is there once.
+          const err = await rejection(() => app.router.load({ route: 'viewer' }));
+          assertError(err, 'AUR3405', noRouteWithId('viewer'), searched(routesOf('app-root', ['editor'])));
+        });
+
+        it('a route that is loaded on demand keeps the id that it had, and gets the id that its component declares when that is loaded', async function () {
+          @route({ id: 'reports-home' })
+          @customElement({ name: 'reports-page', template: 'reports' })
+          class Reports { }
+
+          @route({
+            routes: [
+              { path: '', component: Home },
+              // stand-in for `component: () => import('./reports-page')`
+              { path: 'reports', component: (() => Promise.resolve({ default: Reports })) as unknown as RouteType },
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+          const app = await open(Root);
+          app.navigations.length = 0;
+
+          // Before the component is loaded, nobody knows the id that it declares.
+          const err = await rejection(() => app.router.load({ route: 'reports-home' }));
+          assertError(err, 'AUR3405', noRouteWithId('reports-home'), searched(routesOf('app-root', ['', 'reports'], 1)));
+          assertNothingHappened(app, 'home', '');
+          assert.deepStrictEqual(app.log, []);
+
+          assert.strictEqual(await app.router.load({ route: 'reports' }), true);
+          assert.strictEqual(app.page, 'reports');
+          assert.deepStrictEqual(app.log, [
+            'AUR3179: The route with the path \'reports\' of \'app-root\' was known by the id \'reports\' until its component was loaded, which declares the id \'reports-home\'. From now on the route answers to both. Write the id on the route, next to its path, and the route has that one id from the start.',
+          ]);
+
+          for (const id of ['reports-home', 'reports']) {
+            assert.strictEqual(await app.router.load({ route: '' }), true);
+            assert.strictEqual(app.page, 'home');
+            assert.strictEqual(await app.router.load({ route: id }), true, id);
+            assert.strictEqual(app.page, 'reports', id);
+            assert.strictEqual(app.tab.href, address('reports'), id);
+          }
+        });
+
+        it('a route that has several paths has the first of them as its id, and the error says so for another one', async function () {
+          const app = await open(createApp().Root, { at: 'about-us' });
+          app.navigations.length = 0;
+
+          const err = await rejection(() => app.router.load({ route: 'home' }));
+
+          assertError(err, 'AUR3405', noRouteWithId('home'), searched(atRoot), isPathOfRoute('home', '', 'app-root', '/home'), startedAtRoot, otherBranch);
+          assertNothingHappened(app, 'about', 'about-us');
+        });
+
+        it('a route with a parameter in its first path has that whole path as its id, and the error says so for the start of it', async function () {
+          const app = await open(createApp().Root);
+          app.navigations.length = 0;
+
+          const err = await rejection(() => app.router.load({ route: 'items', params: { id: '7' } }));
+
+          assertError(err, 'AUR3405', noRouteWithId('items'), searched(atRoot), isStartOfPath('items', 'items/:id', 'app-root', '/items/:id'));
+          assertNothingHappened(app, 'home', '');
+        });
+      });
+
+      describe('where a route is looked up', function () {
+        it('among the routes of the component that asks, then of each parent, nearest first', async function () {
+          const app = await openAtMembers();
+
+          // The members page has no routes. The route is one of the users layout, which stays as it is.
+          assert.strictEqual(await app.members.contextRouter.load({ route: 'managers' }), true);
+          assert.strictEqual(app.page, 'users admins');
+          assert.strictEqual(app.tab.href, address('users/admins'));
+          assert.strictEqual(app.Users.created, 1, 'the users layout stays');
+          assert.strictEqual(app.component<Asking>('users-page'), app.users);
+        });
+
+        it('up to the root, where the navigation then replaces what is below the root', async function () {
+          const app = await openAtMembers();
+
+          assert.strictEqual(await app.members.contextRouter.load({ route: 'about' }), true);
+
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(app.tab.href, address('about-us'));
+        });
+
+        it('the nearest route with the id wins', async function () {
+          const app = await openAtMembers({ localAbout: true });
+
+          assert.strictEqual(await app.members.contextRouter.load({ route: 'about' }), true);
+          assert.strictEqual(app.page, 'users about the users');
+          assert.strictEqual(app.tab.href, address('users/about-users'));
+
+          // The same id from the root is the route of the root.
+          assert.strictEqual(await app.router.load({ route: 'about' }), true);
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(app.tab.href, address('about-us'));
+        });
+
+        it('IRouter starts at the root, and with the context option at that component', async function () {
+          const app = await openAtMembers();
+
+          const err = await rejection(() => app.members.router.load({ route: 'managers' }));
+          assertError(err, 'AUR3405', noRouteWithId('managers'), searched(atRoot), startedAtRoot, otherBranch);
+          assertNothingHappened(app, 'users members', 'users/members');
+
+          assert.strictEqual(await app.members.router.load({ route: 'managers' }, { context: app.members }), true);
+          assert.strictEqual(app.page, 'users admins');
+        });
+
+        it('an id that only another branch has is not found, and the error lists what was searched', async function () {
+          const { Root } = createApp();
+          const app = await open(Root, { at: 'about-us' });
+          app.navigations.length = 0;
+
+          // From the root, the pages of the users layout are another branch.
+          const err = await rejection(() => app.router.load({ route: 'members' }));
+          assertError(err, 'AUR3405', `${noRouteWithId('members')} ${searched(atRoot)} ${startedAtRoot} ${otherBranch}`);
+          assertNothingHappened(app, 'about', 'about-us');
+
+          assert.strictEqual(await app.router.load({ route: 'users', children: [{ route: 'members' }] }), true);
+          assert.strictEqual(app.page, 'users members');
+        });
+
+        it('the error lists every component that was searched, nearest first', async function () {
+          const app = await openAtMembers();
+
+          const err = await rejection(() => app.members.contextRouter.load({ route: 'nowhere' }));
+
+          assertError(err, 'AUR3405', `${noRouteWithId('nowhere')} ${searched(atMembers, atUsers, atRoot)} ${otherBranch}`);
+          assertNothingHappened(app, 'users members', 'users/members');
+        });
+
+        it('the context in which the route is found is the context of the instructions, and the options of the caller stay as they are', async function () {
+          const app = await openAtMembers();
+          const options = { context: app.members };
+
+          const toAbout = await app.router.createViewportInstructions({ route: 'about' }, options, null, false, true);
+          assertSame(toAbout.options.context, app.members.context.root, 'found at the root');
+          assertSame(options.context, app.members, 'the options of the caller');
+
+          // The same options start the next lookup at the members page again.
+          const toManagers = await app.router.createViewportInstructions({ route: 'managers' }, options, null, false, true);
+          assertSame(toManagers.options.context, app.users.context, 'found in the users layout');
+          assertSame(options.context, app.members, 'the options of the caller');
+        });
+
+        it('a viewport takes no part in the lookup', async function () {
+          const app = await openAtMembers({ localAbout: true, rootSide: true });
+
+          // The root has a route with the id about and a viewport named side. The users layout is nearer and has the
+          // id as well, so its route is the one that is named. It has no such viewport, which is the error that a
+          // missing viewport always was.
+          const err = await rejection(() => app.members.contextRouter.load({ route: 'about', viewport: 'side' }));
+          await app.settled();
+
+          assertError(err, 'AUR3174');
+          assert.strictEqual(app.page, 'users members []');
+        });
+
+        describe('the targets of one call share the context of the first', function () {
+          it('a later route is looked up in the context in which the first was found', async function () {
+            const app = await openAtMembers({ side: true });
+
+            assert.strictEqual(await app.members.contextRouter.load([{ route: 'managers' }, { route: 'members', viewport: 'side' }]), true);
+
+            assert.strictEqual(app.page, 'users admins [members]');
+          });
+
+          it('a later route that this context does not have is not found, although the component that asks has it', async function () {
+            const app = await openAtMembers({ side: true });
+
+            // The first is found at the root. The users layout, which asks, has the second; the root has not.
+            const err = await rejection(() => app.users.contextRouter.load([{ route: 'about' }, { route: 'managers', viewport: 'side' }]));
+
+            assertError(err, 'AUR3405', `${noRouteWithId('managers')} ${searched(atRoot)} ${sharedContext} ${otherBranch}`);
+            assertNothingHappened(app, 'users members []', 'users/members');
+          });
+
+          it('a later path is a path in that context, and ./ in front of it means nothing', async function () {
+            for (const path of ['members', './members']) {
+              const app = await openAtMembers({ side: true });
+
+              assert.strictEqual(await app.members.contextRouter.load([{ route: 'managers' }, path]), true, path);
+
+              assert.strictEqual(app.page, 'users admins [members]', path);
+            }
+          });
+
+          for (const path of ['../about-us', '/about-us', './../about-us', '..']) {
+            it(`a later path cannot select another context: ${path}`, async function () {
+              const app = await openAtMembers({ side: true });
+
+              const err = await rejection(() => app.members.contextRouter.load([{ route: 'managers' }, path]));
+
+              assertError(err, 'AUR3408', `The path '${path}'`, 'Behind a route or a component in the same call, a path can start with neither');
+              assertNothingHappened(app, 'users members []', 'users/members');
+            });
+          }
+
+          it('behind a path, a route is looked up in the context that the path selects, and nowhere else', async function () {
+            const app = await openAtMembers({ side: true });
+
+            assert.strictEqual(await app.members.contextRouter.load(['../admins', { route: 'members', viewport: 'side' }]), true);
+            assert.strictEqual(app.page, 'users admins [members]');
+
+            // The path selects the users layout. The root has the route with the id about; the users layout has not.
+            app.navigations.length = 0;
+            const err = await rejection(() => app.users.contextRouter.load(['admins', { route: 'about', viewport: 'side' }]));
+            assertError(err, 'AUR3405', `${noRouteWithId('about')} ${searched(atUsers)} ${sharedContext} ${otherBranch}`);
+            assertNothingHappened(app, 'users admins [members]', 'users/admins');
+          });
+        });
+
+        it('a child is looked up among the routes of its parent, and not above', async function () {
+          const app = await open(createApp().Root);
+          app.navigations.length = 0;
+
+          const err = await rejection(() => app.router.load({ route: 'users', children: [{ route: 'about' }] }));
+
+          assertError(err, 'AUR3405', `${noRouteWithId('about')} ${searched(atUsers)} ${childrenOnly} ${otherBranch}`);
+          assertNothingHappened(app, 'home', '');
+        });
+
+        describe('by component', function () {
+          @customElement({ name: 'profile-page', template: 'profile' })
+          class Profile { }
+
+          /**
+           * The users layout has the profile page behind a route that is loaded on demand. The root has it too:
+           * as a route that is known from the start, or behind another route that is loaded on demand.
+           */
+          function createProfileApp(rootHasItLoaded: boolean) {
+            const imports = { users: 0, root: 0 };
+
+            @route({
+              routes: [
+                { path: 'members', component: Members },
+                // stand-in for `component: () => import('./profile-page')`
+                { path: 'profile', component: (() => { ++imports.users; return Promise.resolve({ default: Profile }); }) as unknown as RouteType },
+              ],
+            })
+            @customElement({ name: 'users-page', template: 'users <au-viewport></au-viewport>' })
+            class Users { }
+
+            @route({
+              routes: [
+                { path: '', component: Home },
+                { path: 'users', component: Users },
+                { path: 'me', component: rootHasItLoaded ? Profile : (() => { ++imports.root; return Promise.resolve({ default: Profile }); }) as unknown as RouteType },
+              ],
+            })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class Root { }
+
+            return { Root, imports };
+          }
+
+          it('a component is found in the routes of a parent', async function () {
+            const app = await openAtMembers();
+
+            assert.strictEqual(await app.members.contextRouter.load(About), true);
+
+            assert.strictEqual(app.page, 'about');
+            assert.strictEqual(app.tab.href, address('about-us'));
+          });
+
+          it('a route that is known wins over a nearer route that is not loaded yet, until that one is loaded', async function () {
+            const { Root, imports } = createProfileApp(true);
+            const app = await open(Root, { at: 'users/members' });
+            const members = app.component<Members>('members-page');
+
+            // Nothing tells that the users layout has the component as well: its route is not loaded.
+            assert.strictEqual(await members.contextRouter.load(Profile), true);
+            assert.strictEqual(app.page, 'profile');
+            assert.strictEqual(app.tab.href, address('me'));
+            assert.deepStrictEqual(imports, { users: 0, root: 0 });
+
+            // A visit loads the route of the users layout. From then on it is the nearest route that is known.
+            assert.strictEqual(await app.router.load('users/profile'), true);
+            assert.strictEqual(await app.router.load('users/members'), true);
+            assert.strictEqual(await app.component<Members>('members-page').contextRouter.load({ route: Profile }), true);
+            assert.strictEqual(app.page, 'users profile');
+            assert.strictEqual(app.tab.href, address('users/profile'));
+          });
+
+          it('a component that no known route has is looked for behind the routes that are loaded on demand, nearest first', async function () {
+            const { Root, imports } = createProfileApp(false);
+            const app = await open(Root, { at: 'users/members' });
+            const members = app.component<Members>('members-page');
+
+            assert.strictEqual(await members.contextRouter.load(Profile), true);
+
+            assert.strictEqual(app.page, 'users profile');
+            assert.strictEqual(app.tab.href, address('users/profile'));
+            assert.deepStrictEqual(imports, { users: 1, root: 0 }, 'the routes of the root are not loaded for it');
+          });
+
+          it('a component that no route has is not found, and the error names it by its element name', async function () {
+            const app = await openAtMembers();
+
+            const err = await rejection(() => app.members.contextRouter.load({ route: Contact }));
+
+            assertError(err, 'AUR3405', `${noRouteWithComponent('contact-page')} ${searched(atMembers, atUsers, atRoot)} ${otherBranch}`);
+            assertNothingHappened(app, 'users members', 'users/members');
+          });
+
+          it('a route whose component a navigation strategy picks is passed over', async function () {
+            @route({ routes: [{ path: 'members', component: Members }] })
+            @customElement({ name: 'users-page', template: 'users <au-viewport></au-viewport>' })
+            class Users { }
+
+            @route({
+              routes: [
+                { path: 'users', component: Users },
+                { path: 'picked', component: new NavigationStrategy(() => Contact) },
+                { path: 'about-us', component: About },
+              ],
+            })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class Root { }
+            const app = await open(Root, { at: 'users/members' });
+            const members = app.component<Members>('members-page');
+            app.navigations.length = 0;
+
+            const err = await rejection(() => members.contextRouter.load(Contact));
+            assertError(err, 'AUR3405', noRouteWithComponent('contact-page'));
+            assertNothingHappened(app, 'users members', 'users/members');
+
+            assert.strictEqual(await members.contextRouter.load(About), true);
+            assert.strictEqual(app.page, 'about');
+          });
+        });
+
+        it('routes that are still being resolved are waited for', async function () {
+          // The module of the late page arrives after the first call. Until then nobody knows the route.
+          let arrive!: (module: { default: Class<object> }) => void;
+          const module = new Promise<{ default: Class<object> }>(resolve => { arrive = resolve; });
+
+          @route({ routes: [{ path: '', component: Home }, { path: 'late', component: module as unknown as RouteType }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          const ctx = TestContext.create();
+          const { container } = ctx;
+          const tab = new BrowserTab(address(''));
+          container.register(
+            LoggerConfiguration.create({ level: LogLevel.fatal }),
+            RouterConfiguration.customize({ useUrlFragmentHash: useHash }),
+            Registration.instance(IWindow, tab),
+            Registration.instance(IHistory, tab),
+            Registration.instance(ILocation, tab),
+          );
+          const host = ctx.createElement('div');
+          const au = new Aurelia(container);
+          apps.push(au);
+
+          // The application asks for the late page as soon as its first navigation starts.
+          const asked: { result: Promise<boolean> | null } = { result: null };
+          const subscription = container.get(IRouterEvents).subscribe('au:router:navigation-start', () => {
+            subscription.dispose();
+            asked.result = container.get(IRouter).load({ route: 'late' }) as Promise<boolean>;
+          });
+          const started = au.app({ component: Root, host }).start();
+          for (let i = 0; asked.result === null && i < 100; ++i) await new Promise(resolve => setTimeout(resolve));
+          assert.notStrictEqual(asked.result, null, 'the application has asked');
+
+          arrive({ default: About });
+          await started;
+
+          assert.strictEqual(await asked.result, true);
+          assert.strictEqual(host.textContent, 'about');
+          assert.strictEqual(tab.href, address('late'));
+        });
+
+        it('with useEagerLoading, also below the first level', async function () {
+          @route({ routes: [{ id: 'entry', path: 'entries/:id', component: Item }, { path: 'summary', component: About }] })
+          @customElement({ name: 'team-page', template: 'team <au-viewport></au-viewport>' })
+          class Team extends Asking { }
+
+          @route({ routes: [{ path: 'team', component: Team }, { path: 'members', component: Members }] })
+          @customElement({ name: 'users-page', template: 'users <au-viewport></au-viewport>' })
+          class Users { }
+
+          @route({ routes: [{ path: 'home', component: Home }, { path: 'users', component: Users }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          const app = await open(Root, { at: 'users/team/summary', eager: true });
+          assert.strictEqual(app.page, 'users team about');
+          const team = app.component<Asking>('team-page');
+
+          assert.strictEqual(await team.contextRouter.generatePath({ route: 'entry', params: { id: '7' } }), 'entries/7');
+          assert.strictEqual(await team.context.generateRootedPath({ route: 'entry', params: { id: '7' } }), rooted('users/team/entries/7'));
+
+          assert.strictEqual(await team.contextRouter.load({ route: 'entry', params: { id: '7' } }), true);
+          assert.strictEqual(app.page, 'users team item 7');
+          assert.strictEqual(app.tab.href, address('users/team/entries/7'));
+
+          // One level up, from the same component.
+          assert.strictEqual(await team.contextRouter.load({ route: 'members' }), true);
+          assert.strictEqual(app.page, 'users members');
+          assert.strictEqual(app.tab.href, address('users/members'));
+
+          // And a child that is looked up below a route that the same call names.
+          assert.strictEqual(await app.router.load({ route: 'users', children: [{ route: 'team', children: [{ route: 'entry', params: { id: '8' } }] }] }), true);
+          assert.strictEqual(app.page, 'users team item 8');
+          assert.strictEqual(app.tab.href, address('users/team/entries/8'));
+        });
+
+        for (const eager of [false, true]) {
+          it(`a link to a route of a parent has the address that its click opens as its href${eager ? ', also with useEagerLoading' : ''}`, async function () {
+            // The links are in a page of the users layout, and their route is a route of that layout.
+            @customElement({ name: 'team-page', template: `<a id="route" load.bind="{ route: 'managers' }"></a><a id="path" load="../admins"></a>team` })
+            class Team extends Asking { }
+
+            @route({ routes: [{ path: 'team', component: Team }, { id: 'managers', path: 'admins', component: Admins }] })
+            @customElement({ name: 'users-page', template: 'users <au-viewport></au-viewport>' })
+            class Users { }
+
+            @route({ routes: [{ path: 'home', component: Home }, { path: 'users', component: Users }] })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class Root { }
+
+            for (const id of ['route', 'path']) {
+              const app = await open(Root, { at: 'users/team', eager });
+              assert.strictEqual(app.page, 'users team');
+              const link = app.host.querySelector<HTMLElement>(`#${id}`)!;
+
+              assert.strictEqual(link.getAttribute('href'), address('users/admins'), `the href of the link with a ${id}`);
+              assert.strictEqual(await app.component<Asking>('team-page').context.generateRootedPath({ route: 'managers' }), rooted('users/admins'));
+
+              link.click();
+              await app.settled();
+              assert.strictEqual(app.page, 'users admins', `the page after a click on the link with a ${id}`);
+              assert.strictEqual(app.tab.href, address('users/admins'));
+              assert.deepStrictEqual(app.log, []);
+            }
+          });
+        }
+      });
+
+      describe('what names a route is never read as a path', function () {
+        it('the path of a route is not its id', async function () {
+          const app = await open(createApp().Root);
+          app.navigations.length = 0;
+
+          const err = await rejection(() => app.router.load({ route: 'about-us' }));
+
+          assertError(err, 'AUR3405', noRouteWithId('about-us'), searched(atRoot), isPathOfRoute('about-us', 'about', 'app-root', '/about-us'));
+          assertNothingHappened(app, 'home', '');
+
+          // The path itself keeps working as a path.
+          assert.strictEqual(await app.router.load('about-us'), true);
+          assert.strictEqual(app.page, 'about');
+        });
+
+        it('no fallback answers for it', async function () {
+          const app = await open(createApp({ fallback: true }).Root);
+          app.navigations.length = 0;
+
+          const err = await rejection(() => app.router.load({ route: 'nowhere' }));
+          assertError(err, 'AUR3405', noRouteWithId('nowhere'));
+          assertNothingHappened(app, 'home', '');
+
+          const errByComponent = await rejection(() => app.router.load({ component: Contact }));
+          assertError(errByComponent, 'AUR3405', noRouteWithComponent('contact-page'));
+          assertNothingHappened(app, 'home', '');
+
+          // The fallback is for a path that names no route.
+          assert.strictEqual(await app.router.load('nowhere'), true);
+          assert.strictEqual(app.page, 'not found');
+        });
+
+        it('no route with a parameter takes it for a value', async function () {
+          const app = await openAtMembers({ section: true });
+
+          const err = await rejection(() => app.members.contextRouter.load({ route: 'nowhere' }));
+          assertError(err, 'AUR3405', noRouteWithId('nowhere'));
+          assertNothingHappened(app, 'users members', 'users/members');
+
+          // The same text as a path is a value for the parameter.
+          assert.strictEqual(await app.users.contextRouter.load('nowhere'), true);
+          assert.strictEqual(app.page, 'users section nowhere');
+        });
+
+        it('a route that starts with a parameter is named by its id without the warning for a name of the parent', async function () {
+          const app = await openAtMembers({ section: true });
+
+          // `about-us` is a route of the root, and here it is the value of the parameter, as the call says.
+          assert.strictEqual(await app.members.contextRouter.load({ route: 'section', params: { section: 'about-us' } }), true);
+
+          assert.strictEqual(app.page, 'users section about-us');
+          assert.strictEqual(app.tab.href, address('users/about-us'));
+          assert.deepStrictEqual(app.log, []);
+        });
+
+        describe('a prefix that selects a context belongs to a path', function () {
+          it('../ in front of an id of the parent: the error names the path and the id alone', async function () {
+            const app = await openAtMembers();
+
+            const err = await rejection(() => app.members.contextRouter.load({ component: '../managers' }));
+
+            assertError(
+              err,
+              'AUR3405',
+              `${noRouteWithId('../managers')} ${searched(atMembers, atUsers, atRoot)} ${looksLikePath('../managers')} ${writeAsPath('../managers')} Or name the route by its id alone: ${byIdAlone('managers', 'app-root/users-page')} ${otherBranch}`,
+            );
+            assertNothingHappened(app, 'users members', 'users/members');
+          });
+
+          it('with parameters, the error names the id first and says how a path takes parameters', async function () {
+            const app = await openAtMembers();
+
+            const err = await rejection(() => app.members.contextRouter.load({ route: '../../order', params: { no: '7' } }));
+
+            assertError(
+              err,
+              'AUR3405',
+              `${looksLikePath('../../order')} Name the route by its id alone: ${byIdAlone('order', 'app-root')} Or write a path as a path: ${asPath('../../order')}. A path names its parameters as segments, such as :id, and takes their values from params.`,
+            );
+            assertNothingHappened(app, 'users members', 'users/members');
+          });
+
+          it('../ in front of an id that a nearer component has as well: the error names the path only', async function () {
+            const app = await openAtMembers({ localAbout: true });
+
+            // Without the prefix, the id is the route of the users layout, and not the route of the root that the
+            // prefix selects from there.
+            const err = await rejection(() => app.users.contextRouter.load({ route: '../about' }));
+
+            assertError(err, 'AUR3405', `${looksLikePath('../about')} ${writeAsPath('../about')} ${otherBranch}`);
+            assertNothingHappened(app, 'users members', 'users/members');
+          });
+
+          for (const [written, path] of [['/about-us', '/about-us'], ['./about-us', '/about-us'], ['..', '/'], ['.', '/'], ['users/admins', '/users/admins']]) {
+            it(`from the root, the error names the path from the root: ${written}`, async function () {
+              const app = await open(createApp().Root);
+              app.navigations.length = 0;
+
+              const err = await rejection(() => app.router.load({ component: written }));
+
+              assertError(err, 'AUR3405', `${noRouteWithId(written)} ${searched(atRoot)} ${looksLikePath(written)} ${writeAsPath(path)} ${startedAtRoot} ${otherBranch}`);
+              assertNothingHappened(app, 'home', '');
+            });
+          }
+
+          it('.. and . are ids like any other text, and are not found', async function () {
+            const app = await openAtMembers();
+
+            for (const written of ['..', '.']) {
+              const err = await rejection(() => app.members.contextRouter.load({ component: written, children: [{ component: 'about' }] }));
+              assertError(err, 'AUR3405', `${noRouteWithId(written)} ${searched(atMembers, atUsers, atRoot)} ${looksLikePath(written)} ${writeAsPath(written)} ${otherBranch}`);
+              assertNothingHappened(app, 'users members', 'users/members');
+            }
+          });
+        });
+
+        describe('a child whose routes are only known once its parent is there', function () {
+          function createLateApp() {
+            const imports = { lazy: 0 };
+
+            @route({ routes: [{ id: 'inner', path: 'in', component: About }] })
+            @customElement({ name: 'lazy-page', template: 'lazy <au-viewport></au-viewport>' })
+            class Lazy { }
+
+            // The routes of this page come from a hook of its instance.
+            @customElement({ name: 'hooked-page', template: 'hooked <au-viewport></au-viewport>' })
+            class Hooked {
+              public getRouteConfig(): IRouteConfig {
+                return { routes: [{ id: 'inner', path: 'in', component: About }] };
+              }
+            }
+
+            @route({
+              routes: [
+                { path: '', component: Home },
+                { path: 'hooked', component: Hooked },
+                // stand-in for `component: () => import('./lazy-page')`
+                { path: 'lazy', component: (() => { ++imports.lazy; return Promise.resolve({ default: Lazy }); }) as unknown as RouteType },
+              ],
+            })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class Root { }
+
+            return { Root, imports };
+          }
+
+          for (const parent of ['hooked', 'lazy']) {
+            it(`is looked up while the navigation runs: below ${parent}`, async function () {
+              const { Root } = createLateApp();
+              const app = await open(Root);
+
+              assert.strictEqual(await app.router.load({ route: parent, children: [{ route: 'inner' }] }), true);
+
+              assert.strictEqual(app.page, `${parent} about`);
+              assert.strictEqual(app.tab.href, address(`${parent}/in`));
+            });
+
+            it(`is an unknown route when it is not found then, and the previous page is restored: below ${parent}`, async function () {
+              const { Root, imports } = createLateApp();
+              const app = await open(Root);
+              app.navigations.length = 0;
+              const entries = app.tab.length;
+
+              const err = await rejection(() => app.router.load({ route: parent, children: [{ route: 'nowhere' }] }));
+              await app.settled();
+
+              assertError(err, 'AUR3405', `${noRouteWithId('nowhere')} ${searched(routesOf(`app-root/${parent}-page`, ['inner']))} ${childrenOnly} ${otherBranch}`);
+              // What an unknown path does as well: the navigation is cancelled, and another one restores the page.
+              assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
+              assert.strictEqual(app.page, 'home');
+              assert.strictEqual(app.tab.href, address(''));
+              assert.strictEqual(app.tab.length, entries, 'the history has no new entry');
+              if (parent === 'lazy') assert.strictEqual(imports.lazy, 1, 'the page was loaded by the navigation');
+
+              // The router is ready for the next navigation.
+              assert.strictEqual(await app.router.load({ route: parent, children: ['inner'] }), true);
+              assert.strictEqual(app.page, `${parent} about`);
+            });
+          }
+
+          it('a route that is loaded on demand is not loaded to look its children up before the navigation', async function () {
+            const { Root, imports } = createLateApp();
+            const app = await open(Root);
+
+            const instructions = await app.router.createViewportInstructions({ route: 'lazy', children: [{ route: 'inner', params: { tab: 'notes' } }] }, null, null, false, true);
+
+            assert.strictEqual(imports.lazy, 0);
+            assert.strictEqual(instructions.children[0].children[0].recognizedRoute, null, 'the child has no route yet');
+            // A path that is written for them has the id of the child as its text, and the router says what it could
+            // not place.
+            assert.strictEqual(instructions.toPath(), 'lazy/inner');
+            assert.deepStrictEqual(app.log, [
+              'AUR3411: The path \'lazy/inner\' leaves out the parameters tab=notes of \'inner\': a parameter is written where the path of a route has it, and what the path does not have goes to the query. Here no route has taken them yet: the instruction is only looked up among the routes when it is loaded, because those routes were not known when the path was written. That is so below a component that is loaded on demand, or that configures its routes in a hook.',
+            ]);
+
+            // The navigation looks the child up when its parent is there.
+            assert.strictEqual(await app.router.load(instructions), true);
+            assert.strictEqual(app.page, 'lazy about');
+            assert.strictEqual(app.tab.href, address('lazy/in?tab=notes'));
+          });
+        });
+      });
+
+      describe('errors of a call', function () {
+        it('a required parameter without a value: the error names the route, the path and the parameter', async function () {
+          const app = await open(createApp().Root);
+          app.navigations.length = 0;
+
+          const err = await rejection(() => app.router.load({ route: 'items/:id' }));
+          assertError(err, 'AUR3166', 'for the route \'items/:id\'', 'No value for the required parameter \'id\' is provided for the path: \'items/:id\'.');
+          assertNothingHappened(app, 'home', '');
+
+          const errByComponent = await rejection(() => app.router.load({ route: Item, params: { key: '7' } }));
+          assertError(errByComponent, 'AUR3166', 'for the route of \'item-page\'', 'No value for the required parameter \'id\' is provided for the path: \'items/:id\'.');
+          assertNothingHappened(app, 'home', '');
+        });
+
+        it('a value that the constraint of its parameter rejects: the error names the route, the path, the parameter and the pattern', async function () {
+          const app = await open(createApp().Root);
+          app.navigations.length = 0;
+
+          const err = await rejection(() => app.router.load({ route: 'order', params: { no: 'seven' } }));
+
+          assertError(err, 'AUR3166', 'for the route \'order\'', 'The value \'seven\' for the parameter \'no\' of the path \'orders/:no{{^\\d+$}}\' does not satisfy the pattern \'/^\\d+$/\'.');
+          assertNothingHappened(app, 'home', '');
+
+          // A value that passes takes the place of the parameter with its constraint.
+          assert.strictEqual(await app.router.load({ route: 'order', params: { no: '7' } }), true);
+          assert.strictEqual(app.page, 'order 7');
+          assert.strictEqual(app.tab.href, address('orders/7'));
+        });
+
+        for (const value of ['..', '.']) {
+          it(`a value that no address can carry: ${value}`, async function () {
+            const app = await open(createApp().Root);
+            app.navigations.length = 0;
+
+            const err = await rejection(() => app.router.load({ route: 'items/:id', params: { id: value } }));
+
+            assertError(err, 'AUR3166', 'for the route \'items/:id\'', `The value '${value}' for the parameter 'id' of the path 'items/:id' cannot stand in an address`);
+            assertNothingHappened(app, 'home', '');
+          });
+        }
+
+        it('parameters that the path does not take go to the query', async function () {
+          const app = await open(createApp().Root);
+
+          assert.strictEqual(await app.router.load({ route: 'items/:id', params: { id: '7', tab: 'notes' } }), true);
+
+          assert.strictEqual(app.page, 'item 7');
+          assert.strictEqual(app.tab.href, address('items/7?tab=notes'));
+          assert.deepStrictEqual(app.log, []);
+        });
+
+        it('the object with the parameters stays the caller\'s own, and can be changed for the next call', async function () {
+          const app = await open(createApp().Root);
+          const params: Params = { id: '7' };
+
+          assert.strictEqual(await app.router.load({ route: 'items/:id', params }), true);
+          assert.strictEqual(app.page, 'item 7');
+
+          params.id = '8';
+          assert.strictEqual(await app.router.load({ route: 'items/:id', params }), true);
+          assert.strictEqual(app.page, 'item 8');
+          assert.strictEqual(app.tab.href, address('items/8'));
+        });
+
+        it('every error of a call is a promise that rejects, also for a path and for the context option', async function () {
+          const app = await openAtMembers();
+
+          assertError(await rejection(() => app.members.contextRouter.load('settings/../../about-us')), 'AUR3408');
+          assertError(await rejection(() => app.router.load('about-us', { context: 42 as unknown as IRouteContext })), 'AUR3170');
+          assertNothingHappened(app, 'users members', 'users/members');
+        });
+
+        it('a call that still waits for its routes when a later call has started its navigation starts none', async function () {
+          // The module of the slow page arrives when the test says so.
+          let arrive!: () => void;
+          const arrived = new Promise<void>(resolve => { arrive = resolve; });
+
+          @customElement({ name: 'slow-page', template: 'slow' })
+          class Slow { }
+
+          @route({
+            routes: [
+              { path: '', component: Home },
+              { path: 'about-us', component: About },
+              // stand-in for `component: () => import('./slow-page')`
+              { path: 'slow', component: (() => arrived.then(() => ({ default: Slow }))) as unknown as RouteType },
+            ],
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+          const app = await open(Root);
+          app.navigations.length = 0;
+
+          // The class can only be found once its route is loaded.
+          let settled = false;
+          void (app.router.load(Slow) as Promise<boolean>).then(() => { settled = true; }, () => { settled = true; });
+          assert.strictEqual(await app.router.load('about-us'), true);
+          assert.strictEqual(app.page, 'about');
+
+          arrive();
+          await new Promise(resolve => setTimeout(resolve, 10));
+          await app.settled();
+
+          assert.strictEqual(app.page, 'about', 'the later call is what the application shows');
+          assert.strictEqual(app.tab.href, address('about-us'));
+          assert.deepStrictEqual(app.navigations, ['start', 'end'], 'one navigation');
+          assert.strictEqual(settled, false, 'the earlier call ends like a navigation that a newer one replaced');
+
+          // Nor does it start one afterwards: the next navigation is the second, and the call is still not answered.
+          assert.strictEqual(await app.router.load(''), true);
+          assert.deepStrictEqual(app.navigations, ['start', 'end', 'start', 'end']);
+          assert.strictEqual(settled, false);
+        });
+
+        for (const first of ['earlier', 'later'] as const) {
+          it(`of two calls that wait for their routes, the later one decides what is shown: the ${first} one is ready first`, async function () {
+            @route({
+              routes: [
+                { path: '', component: Home },
+                { path: 'about-us', component: About },
+                { path: 'contact', component: Contact },
+              ],
+            })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class Root { }
+            const app = await open(Root);
+            app.navigations.length = 0;
+
+            // Each call names its page by a module, a stand-in for `import('./about-page')`, and has to wait until
+            // that module has arrived.
+            const arrive: Record<string, () => void> = {};
+            const answered: Record<string, boolean> = {};
+            const load = (call: 'earlier' | 'later', page: Class<object>): void => {
+              const module = new Promise<{ default: Class<object> }>(resolve => { arrive[call] = () => resolve({ default: page }); });
+              void (app.router.load(module as unknown as RouteType) as Promise<boolean>).then(ok => { answered[call] = ok; });
+            };
+            // The module of a call arrives when the test says so. It is taken in without a timer: after one, the call
+            // has started its navigation or has given up, and the router is waited for.
+            const arrived = async (call: 'earlier' | 'later'): Promise<void> => {
+              arrive[call]();
+              await new Promise(resolve => setTimeout(resolve));
+              await app.settled();
+            };
+            load('earlier', About);
+            load('later', Contact);
+
+            if (first === 'earlier') {
+              // No later call has started its navigation yet, so the earlier one starts its own.
+              await arrived('earlier');
+              assert.strictEqual(answered.earlier, true);
+              assert.strictEqual(app.page, 'about');
+
+              // That an earlier call has navigated in the meantime is no reason for the later one to give up.
+              await arrived('later');
+              assert.strictEqual(answered.later, true, 'the later call navigates');
+              assert.deepStrictEqual(app.navigations, ['start', 'end', 'start', 'end']);
+            } else {
+              await arrived('later');
+              assert.strictEqual(answered.later, true);
+
+              await arrived('earlier');
+              assert.deepStrictEqual(app.navigations, ['start', 'end'], 'the earlier call starts no navigation');
+              assert.strictEqual(answered.earlier, void 0, 'the earlier call ends like a navigation that a newer one replaced');
+            }
+
+            assert.strictEqual(app.page, 'contact');
+            assert.strictEqual(app.tab.href, address('contact'));
+          });
+        }
+      });
+
+      describe('instructions that are created without waiting', function () {
+        it('have the route that is known, and keep what is not known for the navigation to look up', async function () {
+          const app = await openAtMembers();
+
+          // The form that returns at once: nothing is waited for, nothing is loaded, and a miss is no error yet.
+          const found = app.members.contextRouter.createViewportInstructions({ route: 'managers' }, null, null);
+          assertSame(found.options.context, app.users.context, 'found in the users layout');
+          assert.strictEqual(found.children[0].recognizedRoute?.route.endpoint.route.path, 'admins');
+
+          const missing = app.members.contextRouter.createViewportInstructions({ route: 'nowhere' }, null, null);
+          assertSame(missing.options.context, app.members.context, 'not found: the context of the caller');
+          assert.strictEqual(missing.children[0].recognizedRoute, null);
+          assertNothingHappened(app, 'users members', 'users/members');
+
+          // Loaded as they are, they fail the way a child does that is only found missing while the navigation runs.
+          const err = await rejection(() => app.router.load(missing));
+          await app.settled();
+          assertError(err, 'AUR3405', noRouteWithId('nowhere'), searched(atMembers));
+          assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
+          assert.strictEqual(app.page, 'users members');
+        });
+      });
+
+      describe('path generation', function () {
+        it('a string is a path, as it is for load', async function () {
+          const app = await openAtMembers();
+
+          // The id of a route is not looked up: the string is written as the path that it is.
+          assert.strictEqual(await app.router.generatePath('about'), rooted('about'));
+          assert.strictEqual(await app.router.generatePath('users/admins?tab=notes'), rooted('users/admins?tab=notes'));
+          assert.strictEqual(await app.router.generatePath('/users/./admins'), rooted('users/admins'));
+          // A path with ../ is relative to the context that the prefix selects.
+          assert.strictEqual(await app.members.contextRouter.generatePath('../admins'), 'admins');
+          assert.strictEqual(await app.members.context.generateRelativePath('./admins'), 'admins');
+          assert.strictEqual(await app.members.context.generateRootedPath('../admins'), rooted('users/admins'));
+          assert.strictEqual(await app.members.contextRouter.generatePath('../../about-us'), rooted('about-us'));
+          assertNothingHappened(app, 'users members', 'users/members');
+        });
+
+        it('an object names a route, and the path is relative to the context in which the route is found', async function () {
+          const app = await openAtMembers();
+
+          assert.strictEqual(await app.members.contextRouter.generatePath({ route: 'managers' }), 'admins');
+          assert.strictEqual(await app.members.context.generateRelativePath({ route: 'managers' }), 'admins');
+          assert.strictEqual(await app.members.context.generateRootedPath({ route: 'managers' }), rooted('users/admins'));
+
+          assert.strictEqual(await app.members.contextRouter.generatePath({ route: 'about' }), rooted('about-us'));
+          assert.strictEqual(await app.members.context.generateRootedPath({ route: 'about' }), rooted('about-us'));
+          assert.strictEqual(await app.members.contextRouter.generatePath({ route: 'items/:id', params: { id: '7', tab: 'notes' } }), rooted('items/7?tab=notes'));
+          assert.strictEqual(await app.router.generatePath({ route: 'users', children: ['managers'] }), rooted('users/admins'));
+          assertNothingHappened(app, 'users members', 'users/members');
+        });
+
+        it('an id or a component that names no route, and a parameter without a value, are the errors that they are for load', async function () {
+          const app = await openAtMembers();
+
+          assertError(await failure(() => app.router.generatePath({ route: 'managers' })), 'AUR3405', noRouteWithId('managers'), searched(atRoot), startedAtRoot);
+          assertError(await failure(() => app.members.contextRouter.generatePath({ route: 'about-us' })), 'AUR3405', noRouteWithId('about-us'));
+          assertError(await failure(() => app.members.contextRouter.generatePath(Contact)), 'AUR3405', noRouteWithComponent('contact-page'));
+          assertError(await failure(() => app.router.generatePath({ route: 'users', children: ['admins'] })), 'AUR3405', noRouteWithId('admins'), searched(atUsers), childrenOnly);
+          assertError(await failure(() => app.members.context.generateRootedPath({ route: 'items/:id' })), 'AUR3166', 'No value for the required parameter \'id\'');
+          assertNothingHappened(app, 'users members', 'users/members');
+        });
+      });
+
+      describe('what follows from it', function () {
+        it('a redirect on the route that is named is followed', async function () {
+          const app = await openAtMembers();
+
+          assert.strictEqual(await app.members.contextRouter.load({ route: 'old-about' }), true);
+
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(app.tab.href, address('about-us'));
+        });
+
+        it('a page without child routes names the routes of its parents like any other component', async function () {
+          const app = await openAtMembers();
+
+          assert.strictEqual(await app.members.contextRouter.load({ component: 'managers' }), true);
+          assert.strictEqual(app.page, 'users admins');
+
+          assert.strictEqual(await app.router.load('users/members'), true);
+          assert.strictEqual(await app.component<Members>('members-page').contextRouter.load({ component: 'users', children: [{ component: 'managers' }] }), true);
+          assert.strictEqual(app.page, 'users admins');
+          assert.strictEqual(app.tab.href, address('users/admins'));
+        });
+
+        it('an instruction of a finished navigation is resolved again where it is passed in: what names a route, by the lookup', async function () {
+          const app = await open(createApp().Root);
+          assert.strictEqual(await app.router.load({ route: 'order', params: { no: '7' } }), true);
+          const [toOrder] = app.finalInstructions.children;
+
+          assert.strictEqual(await app.router.load('users/members'), true);
+          const members = app.component<Members>('members-page');
+
+          // The members page finds the route where it finds the id: at the root.
+          assert.strictEqual(await members.contextRouter.generatePath(toOrder), rooted('orders/7'));
+          assert.strictEqual(await members.contextRouter.load(toOrder), true);
+          assert.strictEqual(app.page, 'order 7');
+          assert.strictEqual(app.tab.href, address('orders/7'));
+        });
+
+        it('an instruction of a finished navigation is resolved again where it is passed in: a path, as a path', async function () {
+          const app = await open(createApp().Root);
+          assert.strictEqual(await app.router.load('orders/7'), true);
+          const [toOrder] = app.finalInstructions.children;
+
+          assert.strictEqual(await app.router.load('users/members'), true);
+          const members = app.component<Members>('members-page');
+          app.navigations.length = 0;
+
+          // From the members page the path names nothing, as the string would not.
+          const err = await rejection(() => members.contextRouter.load(toOrder));
+          await app.settled();
+          assertError(err, 'AUR3401', 'orders/7');
+          assert.strictEqual(app.page, 'users members');
+
+          // From the root it is the path of the order again.
+          assert.strictEqual(await app.router.load(toOrder), true);
+          assert.strictEqual(app.page, 'order 7');
+          assert.strictEqual(app.tab.href, address('orders/7'));
+        });
+      });
+    });
+  }
+});

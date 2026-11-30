@@ -45,15 +45,36 @@ export function isPartialRedirectRouteConfig(value: RouteableComponent | IChildR
   );
 }
 
-// Yes, `isPartialChildRouteConfig` and `isPartialViewportInstruction` have identical logic but since that is coincidental,
-// and the two are intended to be used in specific contexts, we keep these as two separate functions for now.
+const viewportInstructionKeys = ['route', 'component', 'params', 'viewport', 'children'] as const;
+
 export function isPartialViewportInstruction(value: RouteableComponent | IViewportInstruction | null | undefined): value is IExtendedViewportInstruction {
-  // 'component' is the only mandatory property of a INavigationInstruction
-  // It may overlap with RouteType and CustomElementViewModel, so this ducktype check is only valid when those are ruled out *first*
+  // An instruction names what to load under 'route', or under 'component', which is another name for it.
+  // An object that has another key of an instruction and neither of the two is an instruction all the same, one
+  // that does not say what to load. It is told so (`getInstructionTarget`): taken for a component, an object with a
+  // 'name' next to 'params' would pass for the definition of a custom element.
+  // These keys may overlap with RouteType and CustomElementViewModel, so this ducktype check is only valid when those are ruled out *first*
   return (
     isNotNullishOrTypeOrViewModel(value) &&
-    Object.prototype.hasOwnProperty.call(value, 'component') === true
+    viewportInstructionKeys.some(key => Object.prototype.hasOwnProperty.call(value, key) === true)
   );
+}
+
+/**
+ * What an instruction object names: the id of a route or a component. It stands under `route`, or under
+ * `component`, which is another name for `route`. A name without a value counts as not written: that is what a
+ * variable leaves behind that was not set.
+ *
+ * An object that has both names says two things, and one that has neither says nothing. A `path` next to one of them
+ * is what a route configuration has, which is no instruction. Each of these is an error, and none is guessed at.
+ *
+ * @internal
+ */
+export function getInstructionTarget(instruction: IViewportInstruction): string | RouteableComponent {
+  const { route, component } = instruction;
+  if ((route == null) === (component == null) || (instruction as { path?: unknown }).path != null) {
+    throw new Error(getMessage(Events.instrInvalid, tryStringify(instruction)));
+  }
+  return (route ?? component)!;
 }
 
 export function expectType(expected: string, prop: string, value: unknown): never {

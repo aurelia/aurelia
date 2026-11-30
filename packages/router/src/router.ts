@@ -27,10 +27,11 @@ export function toManagedState(state: {} | null, navId: number): ManagedState {
 
 /**
  * The error of an instruction that names no route which can be shown: no route is there for it, more than one route
- * has its id, or the path of its route does not take its parameters. The mistake is in what was written, which sets
- * such an error apart from what goes wrong on the way to a route, such as a module that does not load. A link tells
- * the two apart: an error of this class is logged and leaves the link without an href, and never fails the page
- * that has the link.
+ * has its id, or the path of its route does not take its parameters. A link raises it as well for what its `route`
+ * property cannot take (`LoadCustomAttribute._getInstruction`). The mistake is in what was written, which sets such an
+ * error apart from what goes wrong on the way to a route, such as a module that does not load. A link tells the two
+ * apart: an error of this class is logged and leaves the link without an href, and never fails the page that has
+ * the link.
  *
  * @internal
  */

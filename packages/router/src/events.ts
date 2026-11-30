@@ -184,6 +184,7 @@ export const enum Events {
   instrParameterRouteTakesName = 3409,
   instrFallbackForRouteOfAncestor = 3410,
   instrInstructionsNotInPath = 3411,
+  instrInvalidLinkRoute = 3412,
   // #endregion
   // #region navigation model
   nmNoEndpoint = 3450,
@@ -385,6 +386,8 @@ const eventMessageMap: Record<Events, string> = {
   [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matched no configured route at \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
   // The last %s says what is left out, and why. describeUnwritten (instructions.ts) writes it: it is a different thing for several targets and for parameters.
   [Events.instrInstructionsNotInPath]: 'The path \'%s\' leaves out %s',
+  // The %s says what the link has. LoadCustomAttribute (resources/load.ts) writes it.
+  [Events.instrInvalidLinkRoute]: 'The load attribute of a link has %s. A link goes by its path or by its route, not by both. Its \'route\' names one route, by the id of that route or by its component, with \'params\' for the parameters of the route, and takes nothing else. An instruction object ({ route, params?, viewport?, children? } or { path, params?, viewport? }) and an array of targets are bound to the attribute itself: load.bind="..." (path.bind: ... next to other options). A path is the value of the attribute: load="some/path" (path: some/path next to other options).',
   // #endregion
 
   // #region navigation model

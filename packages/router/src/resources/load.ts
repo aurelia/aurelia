@@ -1,4 +1,4 @@
-import { IDisposable, IIndexable, isPromise, noop, resolve } from '@aurelia/kernel';
+import { IDisposable, IIndexable, isArray, isPromise, noop, resolve } from '@aurelia/kernel';
 import {
   ICustomAttributeViewModel,
   INode,
@@ -8,13 +8,20 @@ import {
 } from '@aurelia/runtime-html';
 
 import { IRouteContext } from '../route-context';
-import { NavigationInstruction, Params, ViewportInstructionTree } from '../instructions';
+import { IViewportInstruction, NavigationInstruction, Params, RouteableComponent, ViewportInstructionTree } from '../instructions';
 import { IRouterEvents } from '../router-events';
 import { ILocationManager } from '../location-manager';
-import { bmFromView, bmToView } from '../util';
+import { bmFromView, bmToView, tryStringify } from '../util';
 import { IContextRouter } from '../context-router';
-import { Events, error } from '../events';
+import { Events, error, getMessage } from '../events';
 import { RouteTargetError } from '../router';
+import { isPartialViewportInstruction, isPathInstruction } from '../validation';
+
+/**
+ * What `params` holds as long as nothing is bound to it. A binding that has no value yet leaves `undefined` there,
+ * and for a path the two are not the same (`LoadCustomAttribute._getInstruction`).
+ */
+const unbound: Params = Object.freeze({});
 
 export class LoadCustomAttribute implements ICustomAttributeViewModel {
 
@@ -23,8 +30,25 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
   /** @internal */ private readonly _events: IRouterEvents = resolve(IRouterEvents);
   /** @internal */ private readonly _locationMgr: ILocationManager = resolve(ILocationManager);
 
+  /**
+   * Where the link goes, as a path. This is the default property, so `load="some/path"` sets it. The path is read
+   * like a path that is passed to `load()`, and next to `params` it takes the values for the parameters that it
+   * names.
+   *
+   * When it is bound, it also takes whatever else can be navigated to: an instruction object, a component, or an
+   * array of these.
+   */
+  public path: unknown;
+  /**
+   * Where the link goes, as a route: the id of the route, or its component. The route is looked up as it is for an
+   * instruction object that has the same value under `route`.
+   */
   public route: unknown;
-  public params?: Params;
+  /**
+   * The values for the parameters of the path of the `route`, or for the parameters that the `path` names. What that
+   * path does not take goes to the query.
+   */
+  public params?: Params = unbound;
   public attribute: string = 'href';
   public active: boolean = false;
 
@@ -94,13 +118,12 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
   public valueChanged(): void {
     // Unlike binding and attaching, a bindable change has no lifecycle owner to receive
     // a failed lazy mapping, so report it here instead of leaving the rejection unhandled.
-    this._update()?.catch(err => error(this._ctxRouter._logger, Events.rcEagerPathGenerationFailed, this.route, err));
+    this._update()?.catch(err => error(this._ctxRouter._logger, Events.rcEagerPathGenerationFailed, this.route ?? this.path, err));
   }
 
   /** @internal */
   private _update(): void | Promise<void> {
     this._pending = void 0;
-    const component = this.route as NavigationInstruction;
     // this allows binding context to null for navigation from root; unbound vs explicit null binding
     const ctx = this.context;
     if (ctx === null) {
@@ -109,18 +132,9 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
       this._ctxRouter = this._ctxRouter._copyWith(ctx);
     }
     let instructions: ViewportInstructionTree | Promise<ViewportInstructionTree> | null = null;
-    if (component != null && this._ctxRouter._allResolved === null) {
-      const params = this.params;
+    if ((this.path != null || this.route != null) && this._ctxRouter._allResolved === null) {
       try {
-        instructions = this._ctxRouter.createViewportInstructions(
-          typeof params === 'object' && params !== null
-            ? { component, params }
-            : component,
-          null,
-          null,
-          false,
-          true,
-        );
+        instructions = this._ctxRouter.createViewportInstructions(this._getInstruction(), null, null, false, true);
       } catch (err) {
         this._reportTargetError(err);
       }
@@ -147,6 +161,41 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
       return pending;
     }
     this._updateInstructions(instructions);
+  }
+
+  /**
+   * What this link says to navigate to, as the router takes it: its path or its route, with the parameters.
+   *
+   * A link has one of the two. `route` names one route, by the id of that route or by its component, and whatever
+   * else can be navigated to belongs to `path`. A path next to a route, and an instruction object or an array in the
+   * place of a route, is a mistake of the page, as a route that is not there is one, and is reported in the same way
+   * (`_reportTargetError`).
+   *
+   * @internal
+   */
+  private _getInstruction(): NavigationInstruction | readonly NavigationInstruction[] {
+    const { path, route } = this;
+    // Only an object has values. Here `params` is `undefined` where nothing is bound to it, and `null` where what
+    // is bound has none.
+    const params = this.params === unbound ? void 0 : typeof this.params === 'object' ? this.params : null;
+    if (route == null) {
+      // Next to `params`, a path names its parameters. That holds while the binding of `params` has no value yet:
+      // the values are missing then, and the path is not taken as it is written. Whatever else is bound to `path`
+      // is the target that it is and names no parameters, so a `params` without values says nothing next to it.
+      const asItIs = params === void 0 || params === null && typeof path !== 'string';
+      return (asItIs ? path : { path, params }) as NavigationInstruction;
+    }
+
+    const mistake = path != null
+      ? 'both a path and a route'
+      : isArray(route)
+        ? `an array under 'route': ${tryStringify(route)}`
+        : isPartialViewportInstruction(route as IViewportInstruction) || isPathInstruction(route as IViewportInstruction)
+          ? `an instruction object under 'route': ${tryStringify(route)}`
+          : null;
+    if (mistake !== null) throw new RouteTargetError(getMessage(Events.instrInvalidLinkRoute, mistake));
+
+    return { route: route as string | RouteableComponent, params };
   }
 
   /**
@@ -213,8 +262,9 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
 }
 CustomAttribute.define({
   name: 'load',
-  defaultProperty: 'route',
+  defaultProperty: 'path',
   bindables: {
+    path: { mode: bmToView, callback: 'valueChanged' },
     route: { mode: bmToView, callback: 'valueChanged' },
     params: { mode: bmToView, callback: 'valueChanged' },
     attribute: { mode: bmToView },

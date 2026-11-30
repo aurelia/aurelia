@@ -1645,12 +1645,15 @@ describe('router/resources/load.spec.ts', function () {
   }
 
   /**
-   * A link names a route where its value is an object or a component, or the id of a route next to `params`. The
-   * route is looked up when the link is bound, and again whenever a value of the link changes. What is wrong with
+   * A link says where it goes in one of two properties. `path`, the default property, has a path. When it is bound it
+   * takes whatever else can be navigated to as well: an object, an array of targets, a component. `route` names one
+   * route, by its id or by its component, as an object does under `route`, and takes nothing else.
+   *
+   * A route is looked up when the link is bound, and again whenever a value of the link changes. What is wrong with
    * such a target is for the link to report: the error is logged once, as the error that it is, the link has no href,
    * and the page that has the link is none the worse for it.
    */
-  describe('a link that names a route', function () {
+  describe('the path and the route of a link', function () {
     /** What the router logs as an error: an error that was raised, or the text of a message. */
     class ErrorLog implements ISink {
       public readonly entries: (string | Error)[] = [];
@@ -1708,7 +1711,10 @@ describe('router/resources/load.spec.ts', function () {
         //     app-root        '' (home) | about (path about-us) | users | order (path orders/:no) | reports | same, twice
         //       users-page    members | managers (path admins) | profile
         //       reports-page  summary (path overview)
-        async function open(template: string, state: Record<string, unknown> = {}) {
+        //
+        // `template` is that of the root, with the links of a test, and `state` is what they are bound to. `users` has
+        // the links of a test that belong to a component below the root: they are in the users page.
+        async function open(template: string, state: Record<string, unknown> = {}, users: string = '') {
           const imports = { reports: 0, profile: 0 };
 
           @route({
@@ -1719,8 +1725,11 @@ describe('router/resources/load.spec.ts', function () {
               { path: 'profile', component: (() => { ++imports.profile; return Promise.resolve({ default: Profile }); }) as unknown as RouteType },
             ],
           })
-          @customElement({ name: 'users-page', template: 'users <au-viewport></au-viewport>' })
-          class Users { }
+          @customElement({ name: 'users-page', template: `users ${users}<au-viewport></au-viewport>` })
+          class Users {
+            /** The routing context of the root, for a link that is to start there. */
+            public readonly parent: IRouteContext | null = resolve(IRouteContext).parent;
+          }
 
           @route({
             routes: [
@@ -1812,7 +1821,7 @@ describe('router/resources/load.spec.ts', function () {
           else assert.strictEqual(href?.endsWith(to(path)), true, `${message ?? 'href'}: expected ${to(path)}, got ${href}`);
         }
 
-        it('a string alone is a path, and next to params the same text is the id of a route', async function () {
+        it('a string alone is a path, and under route the same text is the id of a route', async function () {
           const app = await open(`
             <a id="alone" load="about"></a>
             <a id="with-params" load="route: about; params.bind: { tab: 'notes' }"></a>
@@ -1821,7 +1830,7 @@ describe('router/resources/load.spec.ts', function () {
             <au-viewport></au-viewport>`);
 
           // `about` is the id of the route with the path `about-us`. Alone it is a path, which a link writes as it
-          // stands. Next to params it names the route.
+          // stands. Under `route` it names the route.
           assertHref(app.link('#alone'), 'about');
           assertHref(app.link('#with-params'), 'about-us?tab=notes');
           assertHref(app.link('#order'), 'orders/7');
@@ -1832,6 +1841,258 @@ describe('router/resources/load.spec.ts', function () {
           await app.settled();
           assert.strictEqual(app.page, 'order 7');
           assert.strictEqual(app.link('#order').classList.contains('active'), true);
+        });
+
+        it('a string is a path: as the text of the attribute, from a binding, and under the name of the property', async function () {
+          const app = await open(`
+            <a id="text" load="about-us"></a>
+            <a id="bound" load.bind="path"></a>
+            <a id="named" load="path: about-us"></a>
+            <a id="named-bound" load="path.bind: path"></a>
+            <a id="id" load.bind="id"></a>
+            <au-viewport></au-viewport>`, { path: 'about-us', id: 'about' });
+
+          for (const id of ['text', 'bound', 'named', 'named-bound']) assertHref(app.link(`#${id}`), 'about-us', id);
+          // A string that is bound is a path as well, also where it is the id of a route.
+          assertHref(app.link('#id'), 'about');
+          assert.deepStrictEqual(app.errors, []);
+
+          app.link('#named').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'about');
+
+          app.root.path = 'users/members';
+          await app.settled();
+          assertHref(app.link('#bound'), 'users/members');
+          assertHref(app.link('#named-bound'), 'users/members');
+
+          app.link('#named-bound').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'users members');
+        });
+
+        it('an object, an array and a component that are bound to the attribute are the instruction that they are', async function () {
+          const app = await open(`
+            <a id="route" load.bind="{ route: 'order', params: { no: 7 } }"></a>
+            <a id="path" load.bind="{ path: 'orders/:no', params: { no: 8 } }"></a>
+            <a id="array" load.bind="[{ route: 'about' }]"></a>
+            <a id="component" load.bind="About"></a>
+            <a id="named" load="path.bind: target"></a>
+            <a id="without-values" load="path.bind: target; params.bind: nothing"></a>
+            <au-viewport></au-viewport>`, { About, target: { route: 'users', children: [{ route: 'managers' }] }, nothing: void 0 });
+
+          assertHref(app.link('#route'), 'orders/7');
+          assertHref(app.link('#path'), 'orders/8');
+          assertHref(app.link('#array'), 'about-us');
+          assertHref(app.link('#component'), 'about-us');
+          assertHref(app.link('#named'), 'users/admins');
+          // Such a target names no parameters, so a params that has no values says nothing next to it.
+          assertHref(app.link('#without-values'), 'users/admins');
+          assert.deepStrictEqual(app.errors, []);
+
+          app.root.target = [About];
+          await app.settled();
+          for (const id of ['named', 'without-values']) assertHref(app.link(`#${id}`), 'about-us', `an array: ${id}`);
+
+          app.root.target = About;
+          await app.settled();
+          for (const id of ['named', 'without-values']) assertHref(app.link(`#${id}`), 'about-us', `a component: ${id}`);
+          assert.deepStrictEqual(app.errors, []);
+        });
+
+        it('a path next to params takes the values for the parameters that it names', async function () {
+          const app = await open(`
+            <a id="filled" load="path: orders/:no; params.bind: { no: 7 }"></a>
+            <a id="rest" load="path: orders/:no; params.bind: { no: 7, tab: 'notes' }"></a>
+            <a id="alone" load="path: orders/:no"></a>
+            <a id="bound" load="path.bind: path; params.bind: params"></a>
+            <au-viewport></au-viewport>`, { path: 'orders/:no', params: { no: '8' } });
+
+          assertHref(app.link('#filled'), 'orders/7');
+          // What the path does not take goes to the query.
+          assertHref(app.link('#rest'), 'orders/7?tab=notes');
+          // Without params the path is as literal as it is in a string.
+          assertHref(app.link('#alone'), 'orders/:no');
+          assertHref(app.link('#bound'), 'orders/8');
+          assert.deepStrictEqual(app.errors, []);
+
+          app.link('#filled').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'order 7');
+          assert.strictEqual(app.link('#filled').classList.contains('active'), true);
+
+          app.root.params = { no: '9' };
+          await app.settled();
+          assertHref(app.link('#bound'), 'orders/9', 'other values');
+
+          app.root.path = 'users/members';
+          await app.settled();
+          assertHref(app.link('#bound'), 'users/members?no=9', 'another path');
+
+          // A value that no address can carry is a mistake of this link, as it is for a route.
+          app.root.path = 'orders/:no';
+          app.root.params = { no: '..' };
+          await app.settled();
+          assertHref(app.link('#bound'), null, 'a value that cannot be written');
+          assertLogged(app.errors, ['AUR3166', 'The value \'..\' for the parameter \'no\' of the path \'orders/:no\' cannot stand in an address']);
+        });
+
+        it('params that is bound counts while it has no value yet: the parameters of the path wait for it', async function () {
+          const app = await open(`
+            <a id="optional" load="path: orders/:no?; params.bind: order"></a>
+            <a id="required" load="path: orders/:no; params.bind: order"></a>
+            <a id="alone" load="path: orders/:no?"></a>
+            <au-viewport></au-viewport>`, { order: void 0 });
+
+          // An optional parameter without a value is left out. A required one has nothing to stand in its place: the
+          // link has no href, and none that leads to the text of the parameter.
+          assertHref(app.link('#optional'), 'orders');
+          assertHref(app.link('#required'), null);
+          // No params is bound here. The path is taken as it is written, and its `?` starts a query, which is empty.
+          assertHref(app.link('#alone'), 'orders/:no');
+
+          app.root.order = { no: '7' };
+          await app.settled();
+          assertHref(app.link('#optional'), 'orders/7');
+          assertHref(app.link('#required'), 'orders/7');
+          assertHref(app.link('#alone'), 'orders/:no');
+        });
+
+        it('route names a route by its id, with params or without, as an object does under route', async function () {
+          const app = await open(`
+            <a id="alone" load="route: about"></a>
+            <a id="object" load.bind="{ route: 'about' }"></a>
+            <a id="with-params" load="route: order; params.bind: { no: 7 }"></a>
+            <a id="without-values" load="route: about; params.bind: nothing"></a>
+            <a id="bound" load="route.bind: id"></a>
+            <au-viewport></au-viewport>`, { id: 'users', nothing: void 0 }, `
+            <a id="own" load="route: managers"></a>
+            <a id="above" load="route: about"></a>`);
+
+          assertHref(app.link('#alone'), 'about-us');
+          assertHref(app.link('#object'), 'about-us');
+          assertHref(app.link('#with-params'), 'orders/7');
+          assertHref(app.link('#without-values'), 'about-us');
+          assertHref(app.link('#bound'), 'users');
+
+          app.link('#alone').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(app.link('#alone').classList.contains('active'), true);
+
+          // In the users page, an id is looked up among the routes of that page first, then among those of the root.
+          app.link('#bound').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'users');
+          assertHref(app.link('#own'), 'users/admins');
+          assertHref(app.link('#above'), 'about-us');
+          assert.strictEqual(app.link('#above').getAttribute('href')!.includes('users'), false, 'the route of the root is not below the users page');
+
+          app.link('#own').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'users admins');
+
+          app.link('#above').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'about');
+          assert.deepStrictEqual(app.errors, []);
+        });
+
+        it('route takes a component in every form that an object takes under route', async function () {
+          // A class, its definition, an instance, a function that returns the class, and a module that is to be imported:
+          // as a function that starts the import, and as its promise.
+          const formsOf = (Type: RouteType): unknown[] => [
+            Type,
+            CustomElement.getDefinition(Type),
+            new Type(),
+            () => Type,
+            () => Promise.resolve({ default: Type }),
+            Promise.resolve({ default: Type }),
+          ];
+          const app = await open(`
+            <a repeat.for="component of abouts" class="about" load="route.bind: component"></a>
+            <a repeat.for="component of orders" class="order" load="route.bind: component; params.bind: { no: 7 }"></a>
+            <au-viewport></au-viewport>`, { abouts: formsOf(About), orders: formsOf(Order) });
+
+          const abouts = Array.from(app.host.querySelectorAll<HTMLAnchorElement>('a.about'));
+          const orders = Array.from(app.host.querySelectorAll<HTMLAnchorElement>('a.order'));
+          assert.strictEqual(abouts.length, 6);
+          assert.strictEqual(orders.length, 6);
+          abouts.forEach((link, i) => assertHref(link, 'about-us', `form ${i}`));
+          orders.forEach((link, i) => assertHref(link, 'orders/7', `form ${i} with params`));
+          assert.deepStrictEqual(app.errors, []);
+
+          orders[5].click();
+          await app.settled();
+          assert.strictEqual(app.page, 'order 7');
+        });
+
+        it('attribute and active work with a path as they do with a route', async function () {
+          const app = await open(`
+            <a id="by-path" load="path: about-us; attribute: data-to; active.bind: pathIsActive"></a>
+            <a id="by-route" load="route: about; attribute: data-to; active.bind: routeIsActive"></a>
+            <au-viewport></au-viewport>`);
+
+          for (const id of ['by-path', 'by-route']) {
+            const link = app.link(`#${id}`);
+            assert.strictEqual(link.getAttribute('data-to')?.endsWith(to('about-us')), true, `${id}: ${link.getAttribute('data-to')}`);
+            assert.strictEqual(link.hasAttribute('href'), false, id);
+            assert.strictEqual(link.classList.contains('active'), false, id);
+          }
+
+          app.link('#by-path').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'about');
+          assert.deepStrictEqual([app.root.pathIsActive, app.root.routeIsActive], [true, true]);
+          for (const id of ['by-path', 'by-route']) assert.strictEqual(app.link(`#${id}`).classList.contains('active'), true, id);
+        });
+
+        it('context is where the path of a link starts, and where the lookup of its route starts', async function () {
+          const app = await open('<a id="users" load="users"></a><au-viewport></au-viewport>', {}, `
+            <a id="path" load="path: admins"></a>
+            <a id="path-from-parent" load="path: about-us; context.bind: parent"></a>
+            <a id="path-from-root" load="path: about-us; context.bind: null"></a>
+            <a id="route" load="route: managers"></a>
+            <a id="route-from-parent" load="route: users; context.bind: parent"></a>
+            <a id="route-from-root" load="route: managers; context.bind: null"></a>`);
+          app.link('#users').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'users');
+
+          assertHref(app.link('#path'), 'users/admins');
+          for (const id of ['path-from-parent', 'path-from-root']) {
+            assertHref(app.link(`#${id}`), 'about-us', id);
+            assert.strictEqual(app.link(`#${id}`).getAttribute('href')!.includes('users'), false, `${id} does not start at the users page`);
+          }
+          assertHref(app.link('#route'), 'users/admins');
+          assertHref(app.link('#route-from-parent'), 'users');
+          // The lookup goes upward only, and the root has no route with this id.
+          assertHref(app.link('#route-from-root'), null);
+          assertLogged(app.errors, ['AUR3405', 'No route has the id \'managers\'. Searched: \'app-root\' (route ids: ']);
+
+          app.link('#path-from-parent').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'about');
+        });
+
+        it('a link without a path and without a route has no href, and nothing to report', async function () {
+          const app = await open(`
+            <a id="attribute" load.bind="nothing"></a>
+            <a id="path" load="path.bind: later; params.bind: { no: 7 }"></a>
+            <a id="route" load="route.bind: nothing; params.bind: { no: 7 }"></a>
+            <au-viewport></au-viewport>`, { nothing: null, later: void 0 });
+
+          for (const id of ['attribute', 'path', 'route']) {
+            assertHref(app.link(`#${id}`), null, id);
+            app.link(`#${id}`).click();
+          }
+          await app.settled();
+          assert.deepStrictEqual(app.navigations, []);
+
+          app.root.later = 'orders/:no';
+          await app.settled();
+          assertHref(app.link('#path'), 'orders/7');
+          assert.deepStrictEqual(app.errors, []);
         });
 
         const mistakes: [what: string, attribute: string, code: string, text: string][] = [
@@ -1862,6 +2123,105 @@ describe('router/resources/load.spec.ts', function () {
             assert.strictEqual(app.errors.length, 1, 'nothing more was logged');
           });
         }
+
+        it('a path under route is the id of no route, and for a link of the root the message names the path from the root', async function () {
+          const app = await open('<a id="mistake" load="route: users/admins"></a><a id="path" load="/users/admins"></a><au-viewport></au-viewport>');
+
+          assertHref(app.link('#mistake'), null);
+          assertLogged(app.errors, ['AUR3405', 'No route has the id \'users/admins\'.']);
+          assertLogged(app.errors, ['AUR3405', '\'users/admins\' looks like a path, and a route id is never read as a path. Write a path as a path: load="/users/admins" in a template (path: /users/admins next to other options), { path: \'/users/admins\' } in code.']);
+
+          app.link('#mistake').click();
+          await app.settled();
+          assert.deepStrictEqual(app.navigations, []);
+          assert.strictEqual(app.page, 'home');
+
+          // Written as the message says, the link is the path that it was meant to be.
+          assertHref(app.link('#path'), 'users/admins');
+          app.link('#path').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'users admins');
+          assert.strictEqual(app.errors.length, 1, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a path under route is the id of no route, and for a link below the root the message names the path as it is written', async function () {
+          const app = await open('<a id="users" load="users"></a><au-viewport></au-viewport>', {}, `
+            <a id="mistake" load="route: members/all"></a>
+            <a id="up" load="route: ../about-us"></a>
+            <a id="from-root" load="route: users/admins; context.bind: null"></a>
+            <a id="path" load="../about-us"></a>`);
+          app.link('#users').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'users');
+
+          for (const id of ['mistake', 'up', 'from-root']) assertHref(app.link(`#${id}`), null, id);
+          assertLogged(
+            app.errors,
+            // The lookup started at the users page, and so does a path of this link.
+            ['AUR3405', '\'members/all\' looks like a path, and a route id is never read as a path. Write a path as a path: load="members/all" in a template (path: members/all next to other options), { path: \'members/all\' } in code.'],
+            ['AUR3405', '\'../about-us\' looks like a path, and a route id is never read as a path. Write a path as a path: load="../about-us" in a template (path: ../about-us next to other options), { path: \'../about-us\' } in code.'],
+            // With the root for its context, the link is one of the root.
+            ['AUR3405', '\'users/admins\' looks like a path, and a route id is never read as a path. Write a path as a path: load="/users/admins" in a template (path: /users/admins next to other options), { path: \'/users/admins\' } in code.'],
+          );
+
+          // Written as the message says, the link is the path that it was meant to be.
+          assertHref(app.link('#path'), 'about-us');
+          app.link('#path').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'about');
+          assert.strictEqual(app.errors.length, 3, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        // What `route` does not take, with what the message says that the link has.
+        const misplaced: [what: string, attribute: string, has: string][] = [
+          ['an instruction object', `load="route.bind: { route: 'about' }"`, 'an instruction object under \'route\': {"route":"about"}'],
+          ['an instruction object next to params', `load="route.bind: { component: 'order' }; params.bind: { no: 7 }"`, 'an instruction object under \'route\': {"component":"order"}'],
+          ['an instruction object that holds a path', `load="route.bind: { path: 'about-us' }"`, 'an instruction object under \'route\': {"path":"about-us"}'],
+          ['an array', `load="route.bind: ['about-us']"`, 'an array under \'route\': ["about-us"]'],
+          ['a path next to it', `load="path: about-us; route: about"`, 'both a path and a route'],
+        ];
+        for (const [what, attribute, has] of misplaced) {
+          it(`route with ${what} is logged once, and the link has no href`, async function () {
+            const app = await open(`<a id="mistake" ${attribute}></a><a id="other" load="about-us"></a><au-viewport></au-viewport>`);
+
+            // Nothing was thrown: the page is there, with its other link.
+            assert.strictEqual(app.page, 'home');
+            assertHref(app.link('#other'), 'about-us');
+            assertHref(app.link('#mistake'), null);
+            assertLogged(app.errors, ['AUR3412', `The load attribute of a link has ${has}.`]);
+            // The message says where such a target belongs.
+            assert.strictEqual(String(app.errors[0]).includes('load.bind="..."'), true, String(app.errors[0]));
+
+            // A click on a link without a target opens nothing.
+            app.link('#mistake').click();
+            await app.settled();
+            assert.deepStrictEqual(app.navigations, []);
+            assert.strictEqual(app.page, 'home');
+            assert.deepStrictEqual(app.unhandled, []);
+            assert.strictEqual(app.errors.length, 1, 'nothing more was logged');
+          });
+        }
+
+        it('a link that a binding gives a path and a route says so, and goes by the one that is left', async function () {
+          const app = await open('<a load="path.bind: path; route.bind: id"></a><au-viewport></au-viewport>', { path: 'users/members', id: null });
+          assertHref(app.link(), 'users/members');
+
+          app.root.id = 'about';
+          await app.settled();
+          assertHref(app.link(), null, 'a path and a route');
+          assertLogged(app.errors, ['AUR3412', 'The load attribute of a link has both a path and a route.']);
+
+          app.root.path = null;
+          await app.settled();
+          assertHref(app.link(), 'about-us', 'the route alone');
+          assert.strictEqual(app.errors.length, 1, 'nothing more was logged');
+
+          app.link().click();
+          await app.settled();
+          assert.strictEqual(app.page, 'about');
+        });
 
         it('every later change of a value is covered: one log entry for each value that names no route', async function () {
           const app = await open(

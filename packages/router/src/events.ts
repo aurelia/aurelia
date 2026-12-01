@@ -109,6 +109,7 @@ export const enum Events {
   rtrTrFailed = 3271,
   rtrNoCtx = 3272,
   rtrReadingAddressPlainly = 3273,
+  rtrIsActiveFailed = 3274,
   // #endregion
   // #region viewport agent
   vpaCreated = 3300,
@@ -303,6 +304,7 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rtrTrFailed]: 'Transition %s failed with error: %s',
   [Events.rtrNoCtx]: 'Root RouteContext is not set. Did you forget to register RouteConfiguration, or try to navigate before calling Aurelia.start()?',
   [Events.rtrReadingAddressPlainly]: 'What the legacy syntax read from the address does not resolve in transition %s (%s); reading the address as a plain path instead',
+  [Events.rtrIsActiveFailed]: 'The instructions %s could not be compared with what is shown, so they are taken as not active: %s',
   // #endregion
 
   // #region viewport agent

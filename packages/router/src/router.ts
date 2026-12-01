@@ -6,7 +6,7 @@ import { IRouterEvents, NavigationStartEvent, NavigationEndEvent, NavigationCanc
 import { ILocationManager } from './location-manager';
 import { RouteConfig, RouteType } from './route';
 import { IRouteViewModel } from './component-agent';
-import { RouteTree, RouteNode, createAndAppendNodes, describeUnwrittenViewports } from './route-tree';
+import { RouteTree, RouteNode, createAndAppendNodes, describeUnwrittenViewports, isShown } from './route-tree';
 import { InstructionKind, IViewportInstruction, NavigationInstruction, RouteContextLike, ViewportInstructionTree, ViewportInstruction } from './instructions';
 import { Batch, mergeDistinct, UnwrapPromise } from './util';
 import { type ViewportAgent } from './viewport-agent';
@@ -544,6 +544,33 @@ export class Router {
     }
   }
 
+  /**
+   * Whether what the instructions lead to is shown now.
+   *
+   * A path is compared with the pages level by level. It starts at the routes of `context`, or where its prefix
+   * says (`../`, `/`), and at each level it names a route of the component that is shown there: the page below has
+   * to be that route, with the same values for its parameters. Whichever path of a route opened its page, it is the
+   * same route. The path is active when a page is shown for all of its text, whatever that page shows in viewports
+   * of its own, and its query and its fragment are not compared. A path that names no route is not active, also
+   * while a `fallback` shows a page for it, and neither is a path that redirects.
+   *
+   * A path without text (`''`, `./`, `/`, `../`) leads to the own route of a routing context. It is active while a
+   * navigation to it would change nothing: that context shows what such a navigation shows there, on every level
+   * below it. That is the route for the empty path, or what the empty path redirects to, or, where there is no
+   * such route, what the viewports show by `default`.
+   *
+   * A path that is only a query (`?page=2`) is active while the page that is shown has that query and no other, in
+   * any order, and one that is only a fragment (`#top`) while the page has that fragment.
+   *
+   * What names a route by its id or by its component is compared by the path that is written for it. Several
+   * instructions are for several viewports, and are compared with the pages of the viewports in their order.
+   *
+   * The answer is there at once: nothing is loaded for it and nothing is waited for, so a route that cannot be told
+   * yet is not active.
+   *
+   * @param instructionOrInstructions - What to ask for, in any form that `load` takes.
+   * @param context - Where the instructions start: a routing context, or what `load` takes as its `context` option.
+   */
   public isActive(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], context: RouteContextLike): boolean {
     const ctx = this._resolveContext(context);
     let instructions: ViewportInstructionTree;
@@ -564,7 +591,16 @@ export class Router {
     }
     if (__DEV__) trace(this._logger, Events.rtrIsActive, instructions, ctx);
 
-    return this.routeTree.contains(instructions, false);
+    try {
+      // While a navigation runs, this is the route tree that the navigation is building.
+      return isShown(this.routeTree, instructions);
+    } catch (err) {
+      // What cannot be read is not shown: a path can have a value that does not decode, for one. A navigation to
+      // the same instructions says what is wrong with them. A development build notes it here as well, for whoever
+      // looks for the reason why a link is never active.
+      if (__DEV__) debug(this._logger, Events.rtrIsActiveFailed, instructions, err);
+      return false;
+    }
   }
 
   private readonly _vpaLookup: ViewportAgentLookup = new Map();

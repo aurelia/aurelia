@@ -60,6 +60,7 @@ export class LinkState {
    */
   private _isLookedUpAgain: boolean = false;
   private _navigationEndListener: IDisposable | null = null;
+  private _navigationCancelListener: IDisposable | null = null;
 
   public constructor(
     private readonly _link: ILink,
@@ -67,14 +68,22 @@ export class LinkState {
     private readonly _events: IRouterEvents,
   ) { }
 
-  /** From now on the link is brought up to date when a navigation has ended. */
+  /**
+   * From now on the link is brought up to date when a navigation has ended. A link that shows whether it is active
+   * is told as well when a navigation was refused.
+   */
   public _bind(): void {
-    this._navigationEndListener = this._events.subscribe('au:router:navigation-end', () => this._refresh());
+    const events = this._events;
+    this._navigationEndListener = events.subscribe('au:router:navigation-end', () => this._refresh());
+    if (this._link._setActive !== void 0) {
+      this._navigationCancelListener = events.subscribe('au:router:navigation-cancel', () => this._refreshActive());
+    }
   }
 
   public _unbind(): void {
     this._pending = void 0;
     this._navigationEndListener!.dispose();
+    this._navigationCancelListener?.dispose();
   }
 
   /**
@@ -210,6 +219,28 @@ export class LinkState {
         // without an href either. It keeps what it has.
         if (isFirst) logger.error(refused);
       }
+    }
+  }
+
+  /**
+   * Tells the link again whether what it leads to is shown, when a navigation was refused.
+   *
+   * Such a navigation changes no page, so most links are what they were before it. But a link is compared with the
+   * route tree as it is at that moment, and while a navigation runs, that is the tree of the pages which the
+   * navigation is bringing. A link that got its value in that time has the answer for pages that never came.
+   *
+   * Nothing else is brought up to date here: the hrefs are those of the page that is shown, as they were.
+   *
+   * As for `_refresh`, the router calls this while it publishes its event, and nothing that goes wrong for a link
+   * may reach the navigation.
+   */
+  private _refreshActive(): void {
+    const link = this._link;
+    try {
+      const instructions = this._instructions;
+      link._setActive!(instructions !== null && link._ctxRouter.isActive(instructions));
+    } catch (err) {
+      link._ctxRouter._logger.error(err);
     }
   }
 

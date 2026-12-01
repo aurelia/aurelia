@@ -665,6 +665,18 @@ export class RouteRecognizer<T> {
     }
   }
 
+  /**
+   * Recognizes `path` from the root, as `recognize` does, and leaves the recognizer as it was: the answer is not
+   * kept, and no answer that was kept is used for it.
+   *
+   * `recognize` keeps every answer until a route is added. That suits the paths that an application navigates to,
+   * which are asked for again. Whoever only wants to know what a path names, for any number of paths that may never
+   * be asked for again, asks here.
+   */
+  public recognizeUncached(path: string): RecognizedRoute<T>[] | null {
+    return this.$recognize(path, this.rootState)?.[0] ?? null;
+  }
+
   private $recognize(path: string, relativeToState: AnyState<T>): [RecognizedRoute<T>[], AnyState<T>] | null {
     if (!path.startsWith('/')) {
       path = `/${path}`;

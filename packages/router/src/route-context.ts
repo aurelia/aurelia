@@ -1216,6 +1216,22 @@ export class RouteConfigContext {
   /** @internal */ private readonly _moduleLoader: IModuleLoader;
   /** @internal */ private readonly _logger: ILogger;
   /** @internal */ public readonly _recognizer: RouteRecognizer<RouteTableEntry>;
+  /**
+   * How many routes this context has added to `_recognizer`. With `useEagerLoading` one recognizer has the routes
+   * of every context, and the root counts for all of them (`_routesAdded`).
+   *
+   * @internal
+   */
+  private _added: number = 0;
+  /**
+   * How many routes `_recognizer` has got so far. Whoever keeps what a path names among the routes of this context
+   * (`_ask`) keeps this number with it: the answer holds for as long as the number does.
+   *
+   * @internal
+   */
+  public get _routesAdded(): number {
+    return (this._options.useEagerLoading ? this.root : this)._added;
+  }
   /** @internal */ public _childRoutesConfigured: boolean = false;
 
   public readonly root: IRouteConfigContext;
@@ -1446,6 +1462,7 @@ export class RouteConfigContext {
     if (__DEV__ && path === '') {
       warn(this._logger, Events.rcUnexpectedEmptyPathForEagerLoading, isPromise(handler) ? 'Promise' : handler);
     }
+    ++(this._options.useEagerLoading ? this.root : this)._added;
     const parentPaths = this.parentPaths;
     const len = parentPaths?.length ?? 0;
     if (parentPaths === null || len === 0) {
@@ -1874,12 +1891,22 @@ export class RouteConfigContext {
       }
     }
 
-    return results!.map(result => new $RecognizedRoute(
-      result,
-      Reflect.has(result.params, RESIDUE)
-        ? (result.params[RESIDUE] ?? null)
-        : null
-    ));
+    return results!.map(toRecognizedRoute);
+  }
+
+  /**
+   * What `path` names among the routes of this context, as `recognize` tells it, for whoever asks without
+   * navigating: whether a link is active, for one.
+   *
+   * The recognizer keeps every answer of `recognize` for as long as its routes stay the same, which suits the paths
+   * that an application navigates to. A question like this comes for every path that an application has a link to,
+   * and a list can have a link in each row. So the recognizer is asked without keeping the answer, and whoever asks
+   * again and again keeps the answer with what it asks for (`_routesAdded`).
+   *
+   * @internal
+   */
+  public _ask(path: string): $RecognizedRoute[] | null {
+    return this._recognizer.recognizeUncached(path)?.map(toRecognizedRoute) ?? null;
   }
 
   private static readonly _lookup: RouteConfigLookup = new WeakMap();
@@ -1922,6 +1949,11 @@ export class RouteConfigContext {
       }
     );
   }
+}
+
+/** A route that the recognizer found for a path, together with what that route leaves of the path. */
+function toRecognizedRoute(route: RecognizedRoute<RouteTableEntry>): $RecognizedRoute {
+  return new $RecognizedRoute(route, Reflect.has(route.params, RESIDUE) ? (route.params[RESIDUE] ?? null) : null);
 }
 
 export class $RecognizedRoute {

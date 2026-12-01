@@ -898,15 +898,282 @@ describe('router/path-strings.spec.ts', function () {
           assert.deepStrictEqual(Array.from(host.querySelectorAll('a'), link => link.classList.contains('active')), [true, false]);
         });
 
-        // OPEN QUESTION: a path that spans two routing contexts is compared with the route tree as one text, so a
-        // link to it is only active after that same link was clicked. Before strings became paths this link was
-        // active. It becomes active again when the active state of a path is computed level by level from the route
-        // tree, which is a later step of this redesign; until then this test documents the gap.
-        // eslint-disable-next-line mocha/no-skipped-tests
-        it.skip('a link to the route of a child component is active when its path is shown', async function () {
+        it('a link to the route of a child component is active when its path is shown', async function () {
           const { host } = await start({ at: 'settings/account', links });
 
           assert.deepStrictEqual(Array.from(host.querySelectorAll('a'), link => link.classList.contains('active')), [false, true]);
+        });
+
+        /** A link for each path, in that order. */
+        const linksTo = (...paths: string[]) => paths.map(path => `<a load="${path}"></a>`).join('');
+        /** For each link below `parent`, in the order of the markup: whether it is marked as active. */
+        const marked = (parent: Element) => Array.from(parent.querySelectorAll('a'), link => link.classList.contains('active'));
+
+        // A path is compared with the pages one level at a time: each component on the way down has routes of its
+        // own, and the path names one of them at each level. That holds however the routes get to the recognizer.
+        for (const [configuration, options] of [
+          ['', {}],
+          [' - with the application deployed in a folder', { base: 'app/' }],
+          [' - with useEagerLoading', { eager: true }],
+          [' - with route components given as factories', { factories: true }],
+        ] as [string, IStartOptions][]) {
+          it(`a path is active while a page is shown for all of its text, level by level${configuration}`, async function () {
+            const paths = ['items/7', 'settings', 'settings/account', 'settings/privacy', 'settings/privacy/tracking', 'settings/entries/7'];
+            const { host, router } = await start({ ...options, at: 'settings/account', links: linksTo(...paths) });
+            const active = () => paths.filter((_, i) => marked(host)[i]);
+
+            // A link to the settings page is active whatever that page shows below it.
+            assert.deepStrictEqual(active(), ['settings', 'settings/account']);
+
+            assert.strictEqual(await router.load('settings/privacy/tracking'), true);
+            assert.deepStrictEqual(active(), ['settings', 'settings/privacy', 'settings/privacy/tracking']);
+
+            // The same component with the same parameter value, below another route.
+            assert.strictEqual(await router.load('settings/entries/7'), true);
+            assert.deepStrictEqual(active(), ['settings', 'settings/entries/7']);
+
+            assert.strictEqual(await router.load('items/7'), true);
+            assert.deepStrictEqual(active(), ['items/7']);
+          });
+        }
+
+        it('a parameter that the path of a link leaves out is a parameter without a value', async function () {
+          const { host, router } = await start({ at: 'pair/a/b', links: linksTo('pair/a', 'pair/a/b', 'pair/b') });
+          assert.html.textContent(host, 'detail [a|b]');
+          assert.deepStrictEqual(marked(host), [false, true, false]);
+
+          assert.strictEqual(await router.load('pair/a'), true);
+          assert.deepStrictEqual(marked(host), [true, false, false]);
+        });
+
+        it('a path starts where a click on its link starts: at the page of the link, at a page above it, or at the root', async function () {
+          const paths = ['account', '../settings/account', '/settings/account', '../settings/privacy', '/settings', '../overview', '/overview'];
+          const { host, router, settingsRouter } = await start({ at: 'settings/account', settingsViewports: `${linksTo(...paths)}<au-viewport></au-viewport>` });
+          const active = () => paths.filter((_, i) => marked(host)[i]);
+
+          assert.deepStrictEqual(active(), ['account', '../settings/account', '/settings/account', '/settings']);
+          assert.strictEqual(settingsRouter().isActive('../settings'), true);
+          assert.strictEqual(settingsRouter().isActive('privacy'), false);
+          assert.strictEqual(router.isActive('account', router.routeTree.root.context), false, 'from the root, account names no route');
+
+          assert.strictEqual(await router.load('settings/privacy'), true);
+          assert.deepStrictEqual(active(), ['../settings/privacy', '/settings']);
+        });
+
+        // Two viewports can show one route. Each of the two pages has links of its own, and a link is compared with
+        // what its own page shows.
+        it('a link in one of two pages of the same route is active for what its own page shows', async function () {
+          const { host, router } = await start({
+            viewports: '<au-viewport name="left"></au-viewport><au-viewport name="right" default.bind="null"></au-viewport>',
+            settingsViewports: '<a load="account"></a><au-viewport></au-viewport>',
+          });
+          assert.strictEqual(await router.load([{ path: 'settings', viewport: 'left' }, { path: 'settings', viewport: 'right' }]), true);
+          const [left, right] = Array.from(
+            host.querySelectorAll('settings-page'),
+            page => CustomElement.for<{ contextRouter: IContextRouter }>(page).viewModel.contextRouter,
+          );
+          assert.deepStrictEqual(marked(host), [false, false]);
+
+          assert.strictEqual(await right.load('account'), true);
+          assert.html.textContent(host, 'settings settings account');
+          assert.deepStrictEqual(marked(host), [false, true]);
+          assert.deepStrictEqual([left.isActive('account'), right.isActive('account')], [false, true]);
+
+          assert.strictEqual(await left.load('privacy'), true);
+          assert.html.textContent(host, 'settings privacy settings account');
+          assert.deepStrictEqual(marked(host), [false, true]);
+          // A route that is named by its id is compared with the page of whoever asks as well.
+          assert.deepStrictEqual([left.isActive({ route: 'profile' }), right.isActive({ route: 'profile' })], [false, true]);
+
+          assert.strictEqual(await left.load('account'), true);
+          assert.strictEqual(await right.load('privacy'), true);
+          assert.deepStrictEqual(marked(host), [true, false]);
+        });
+
+        it('several targets are compared with the pages of several viewports in their order, and a viewport of a target has to be the one', async function () {
+          const { host, router } = await start({ viewports: '<au-viewport name="left"></au-viewport><au-viewport name="right" default.bind="null"></au-viewport>' });
+          const isActive = (target: NavigationInstruction | readonly NavigationInstruction[]) => router.isActive(target, router.routeTree.root.context);
+          // The start page is in the first of the two viewports.
+          assert.html.textContent(host, 'home');
+          assert.deepStrictEqual([isActive({ path: '', viewport: 'left' }), isActive({ path: '', viewport: 'right' })], [true, false]);
+
+          assert.strictEqual(await router.load([{ path: 'overview', viewport: 'left' }, { path: 'settings/account', viewport: 'right' }]), true);
+          assert.html.textContent(host, 'overviewsettings account');
+
+          assert.strictEqual(isActive(['overview', 'settings/account']), true);
+          assert.strictEqual(isActive(['overview', 'settings']), true);
+          assert.strictEqual(isActive(['settings/account', 'overview']), false, 'in the other order');
+          assert.strictEqual(isActive(['overview', 'settings/privacy']), false);
+          assert.strictEqual(isActive('settings/account'), true, 'one of the two');
+          assert.strictEqual(isActive({ path: 'settings/account', viewport: 'right' }), true);
+          assert.strictEqual(isActive({ path: 'settings/account', viewport: 'left' }), false);
+          // A path next to a route that is named by its id.
+          assert.strictEqual(isActive([{ route: 'summary' }, 'settings/account']), true);
+          assert.strictEqual(isActive([{ route: 'summary' }, 'settings/privacy']), false);
+          assert.strictEqual(isActive(['overview', { route: 'settings', children: [{ route: 'profile' }] }]), true);
+        });
+
+        // A path without text behind its prefixes leads to the own route of a routing context: the one of the link,
+        // or the one that the prefixes select. Such a link is active while a click on it would change nothing: that
+        // context shows what the click shows there, down to the last level. That is the route of the empty path, or
+        // the defaults of its viewports where it has no such route.
+        describe('a link to the own route of a routing context', function () {
+          it('is active while the route of the empty path is shown', async function () {
+            const { host, router } = await start({ links: linksTo('/', '.', './', 'overview') });
+            const root = router.routeTree.root.context;
+            assert.html.textContent(host, 'home');
+            assert.deepStrictEqual(marked(host), [true, true, true, false]);
+            assert.strictEqual(router.isActive('', root), true);
+
+            assert.strictEqual(await router.load('overview'), true);
+            assert.deepStrictEqual(marked(host), [false, false, false, true]);
+            assert.strictEqual(router.isActive('', root), false);
+          });
+
+          it('is not active while the route of the empty path shows another page than the one that it opens with', async function () {
+            const { host, router, navigated } = await start({ layout: true, links: linksTo('/', 'inbox') });
+            const layout = router.routeTree.root.children[0].context;
+            const isActive = () => [router.isActive('./', layout), router.isActive('../', layout)];
+            assert.html.textContent(host, 'layout home');
+            assert.deepStrictEqual(marked(host), [true, false]);
+            assert.deepStrictEqual(isActive(), [true, true]);
+
+            // The layout is the route of the empty path of the root, and it is still shown. But a click on the link
+            // to the root shows the start page in it again, and so does a navigation to the own route of the layout.
+            assert.strictEqual(await router.load('inbox'), true);
+            assert.html.textContent(host, 'layout inbox');
+            assert.deepStrictEqual(marked(host), [false, true]);
+            assert.deepStrictEqual(isActive(), [false, false]);
+
+            await navigated(() => host.querySelector('a')!.click());
+            assert.html.textContent(host, 'layout home');
+            assert.deepStrictEqual(marked(host), [true, false]);
+          });
+
+          it('is active while nothing is shown below a page that has no route for the empty path, and a link to that page from above is active with any of its pages', async function () {
+            const { host, router } = await start({
+              at: 'settings',
+              links: linksTo('settings'),
+              settingsViewports: `${linksTo('./', '.', '../settings', 'account')}<au-viewport></au-viewport>`,
+            });
+            assert.html.textContent(host, 'settings');
+            assert.deepStrictEqual(marked(host), [true, true, true, true, false]);
+
+            // The link of the root leads to the settings page, whatever that page shows, and so does the link of
+            // the settings page that names it from above. The other two lead to that page with nothing below it.
+            assert.strictEqual(await router.load('settings/account'), true);
+            assert.deepStrictEqual(marked(host), [true, false, false, true, true]);
+          });
+
+          it('is active while the viewports of its page show their default again, with nothing else below it', async function () {
+            const settingsViewports = `${linksTo('./', 'privacy', 'account')}<au-viewport default="privacy"></au-viewport>`;
+            const { host, tab, router } = await start({ at: 'settings', settingsViewports });
+            assert.html.textContent(host, 'settings privacy');
+            assert.strictEqual(tab.href, address('settings/privacy'));
+            assert.deepStrictEqual(marked(host), [true, true, false]);
+
+            // What was navigated to below the default has to be in the address: a click on the link would take it away.
+            assert.strictEqual(await router.load('settings/privacy/tracking'), true);
+            assert.deepStrictEqual(marked(host), [false, true, false]);
+
+            assert.strictEqual(await router.load('settings/account'), true);
+            assert.deepStrictEqual(marked(host), [false, false, true]);
+
+            // The page that the default names, navigated to by its path.
+            assert.strictEqual(await router.load('settings/privacy'), true);
+            assert.deepStrictEqual(marked(host), [true, true, false]);
+          });
+
+          it('is as active when the page is opened from its address as it was before', async function () {
+            const settingsViewports = `${linksTo('./', 'privacy', 'account')}<au-viewport default="privacy"></au-viewport>`;
+            const { host, tab } = await start({ at: 'settings/privacy', settingsViewports });
+            assert.html.textContent(host, 'settings privacy');
+            assert.strictEqual(tab.href, address('settings/privacy'));
+
+            assert.deepStrictEqual(marked(host), [true, true, false]);
+          });
+        });
+
+        // What the router hands out with a navigation is no path as an application writes one: each of those
+        // instructions has the route that it was resolved to, and the instructions for what is shown below it.
+        for (const eager of [false, true]) {
+          it(`the instructions that a navigation ended with are compared as they are, text by text${eager ? ' - with useEagerLoading' : ''}`, async function () {
+            const { router } = await start({ eager, at: 'settings/account' });
+            const root = router.routeTree.root.context;
+            const shown = router.currentTr.finalInstructions;
+            const isActive = () => [router.isActive(shown, root), router.isActive(shown.children[0], root)];
+            assert.deepStrictEqual(isActive(), [true, true]);
+
+            assert.strictEqual(await router.load('settings/privacy'), true);
+            assert.deepStrictEqual(isActive(), [false, false]);
+          });
+        }
+
+        it('a link to a path that names no route is not active, also while a fallback shows a page for that path', async function () {
+          const { host, router } = await start({ at: 'nowhere', fallback: 'missing', links: linksTo('nowhere', 'not-found') });
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(marked(host), [false, false]);
+
+          assert.strictEqual(await router.load('not-found'), true);
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(marked(host), [false, true]);
+        });
+
+        it('a link to a path that redirects is not active: the route that it leads to has another path', async function () {
+          const { host, tab } = await start({ at: 'old-reports', links: linksTo('old-reports', 'reports') });
+          assert.html.textContent(host, 'reports');
+          assert.strictEqual(tab.href, address('reports'));
+
+          assert.deepStrictEqual(marked(host), [false, true]);
+        });
+
+        it('the query of a path takes no part', async function () {
+          const { host, router } = await start({ at: 'overview?year=2025', links: linksTo('overview?year=2026', 'overview', 'reports?year=2025') });
+          assert.deepStrictEqual(marked(host), [true, true, false]);
+
+          assert.strictEqual(await router.load('reports'), true);
+          assert.deepStrictEqual(marked(host), [false, false, true]);
+        });
+
+        it('a path with a value that cannot be decoded is not active, and nothing is thrown for it', async function () {
+          const { host, router } = await start({ at: 'items/7', links: linksTo('items/%E0%A4%A', 'items/7') });
+          assert.html.textContent(host, 'detail [7]');
+
+          assert.deepStrictEqual(marked(host), [false, true]);
+          assert.strictEqual(router.isActive('items/%E0%A4%A', router.routeTree.root.context), false);
+          // The link is none the worse for it: it has the href that it was written with.
+          assert.strictEqual(host.querySelector('a')!.getAttribute('href'), address('items/%E0%A4%A'));
+        });
+
+        // With useEagerLoading the routes of every component are in one recognizer, which remembers what it was
+        // asked. Asking whether a path is active must not change what a navigation to that path finds afterwards.
+        it('with useEagerLoading, a navigation finds the same routes for a path after the path was asked for', async function () {
+          const { host, tab, router, settingsRouter } = await start({
+            eager: true,
+            at: 'settings',
+            links: linksTo('settings/account', 'settings/privacy/tracking'),
+            settingsViewports: `${linksTo('account', 'privacy/tracking', 'entries/7')}<au-viewport></au-viewport>`,
+          });
+          assert.deepStrictEqual(marked(host), [false, false, false, false, false]);
+
+          // Asked from the settings page, opened from the root.
+          assert.strictEqual(await router.load('settings/account'), true);
+          assert.html.textContent(host, 'settings account');
+          assert.strictEqual(tab.href, address('settings/account'));
+          assert.deepStrictEqual(marked(host), [true, false, true, false, false]);
+
+          assert.strictEqual(await router.load('settings/privacy/tracking'), true);
+          assert.html.textContent(host, 'settings privacy tracking');
+          assert.strictEqual(tab.href, address('settings/privacy/tracking'));
+          assert.deepStrictEqual(marked(host), [false, true, false, true, false]);
+
+          // Asked from the root, opened from the settings page.
+          assert.strictEqual(router.isActive('settings/entries/7', router.routeTree.root.context), false);
+          assert.strictEqual(await settingsRouter().load('entries/7'), true);
+          assert.html.textContent(host, 'settings detail [7]');
+          assert.strictEqual(tab.href, address('settings/entries/7'));
+          assert.strictEqual(router.isActive('settings/entries/7', router.routeTree.root.context), true);
+          assert.deepStrictEqual(marked(host), [false, false, false, false, true]);
         });
       });
     });

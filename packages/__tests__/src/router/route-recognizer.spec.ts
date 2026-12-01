@@ -3223,4 +3223,57 @@ describe('router/route-recognizer.spec.ts', function () {
       assert.equal(results?.[0].path, 'sb1', 'round#3 - path');
     });
   });
+
+  describe('recognizeUncached', function () {
+    it('answers as recognize does for a path that was not asked for before', function () {
+      const routes = ['', 'a', 'b/:1', 'b/:1/*2', 'c/:1?'];
+      for (const path of ['', 'a', '/a/', 'a/1/2', 'b/1', 'b/1/2/3', 'c', 'c/1', 'd', 'b']) {
+        const kept = new RouteRecognizer();
+        const asked = new RouteRecognizer();
+        for (const route of routes) {
+          kept.add({ path: route, handler: null }, true);
+          asked.add({ path: route, handler: null }, true);
+        }
+
+        assert.deepStrictEqual(asked.recognizeUncached(path), kept.recognize(path), `'${path}'`);
+        assert.deepStrictEqual(asked.recognizeUncached(path), asked.recognizeUncached(path), `'${path}', asked twice`);
+      }
+    });
+
+    it('answers null for a path that names no route', function () {
+      const recognizer = new RouteRecognizer();
+      recognizer.add({ path: 'a', handler: null }, false);
+      recognizer.add({ path: 'b/:1', handler: null }, false);
+
+      assert.strictEqual(recognizer.recognizeUncached(''), null);
+      assert.strictEqual(recognizer.recognizeUncached('c'), null);
+      assert.strictEqual(recognizer.recognizeUncached('b'), null);
+      assert.strictEqual(recognizer.recognizeUncached('a/1'), null);
+    });
+
+    // What `recognize` keeps shows in what it answers later. A lookup that is relative to a parent keeps its answer
+    // for the whole path, with the parent as it was passed in: here as it was matched by its empty path.
+    it('neither keeps its answer nor uses one that was kept', function () {
+      const recognizer = new RouteRecognizer();
+      const parent = { path: ['', 'home'] };
+      recognizer.add({ path: '', handler: parent }, true);
+      recognizer.add({ path: 'home', handler: parent }, true);
+      const child = { path: ['notes'] };
+      recognizer.add({ path: 'notes', handler: child }, true, 'home');
+      const paths = (routes: RecognizedRoute<unknown>[] | null) => routes?.map(route => route.path) ?? null;
+
+      const first = recognizer.recognizeUncached('home/notes');
+      assert.deepStrictEqual(paths(first), ['home', 'notes'], 'round#1 - asked before anything is kept');
+      assert.deepStrictEqual(first?.map(route => route.endpoint.route.handler), [parent, child], 'round#1 - handlers');
+
+      // Had the answer of round#1 been kept, this lookup would have found it, and would have kept nothing itself.
+      const byEmptyPath = recognizer.recognize('');
+      assert.deepStrictEqual(paths(recognizer.recognize('notes', byEmptyPath)), ['notes'], 'round#2 - relative to the parent');
+      assert.deepStrictEqual(paths(recognizer.recognize('home/notes')), ['', 'notes'], 'round#3 - what recognize has kept');
+
+      // And what was kept by now is not what an uncached question gets.
+      assert.deepStrictEqual(paths(recognizer.recognizeUncached('home/notes')), ['home', 'notes'], 'round#4 - asked anew');
+      assert.deepStrictEqual(paths(recognizer.recognize('home/notes')), ['', 'notes'], 'round#5 - and left as it was');
+    });
+  });
 });

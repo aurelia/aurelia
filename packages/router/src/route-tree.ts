@@ -32,6 +32,7 @@ import {
   $RecognizedRoute,
   LazyRoute,
   TargetRole,
+  type IRouteConfigContext,
   type IRouteContext,
   type PathGenerationResult,
   type RouteTableEntry,
@@ -752,6 +753,260 @@ export function describeUnwrittenViewports(node: RouteNode): string {
   return lines;
 }
 
+/**
+ * Whether `tree` shows what `instructions` lead to. This is the answer of `Router.isActive`.
+ *
+ * Instructions that keep the page (`ViewportInstructionTree._keepsPage`) lead to the page that is shown, whatever
+ * that page is, so they have no route to compare. They are active while the page has what they give it: their
+ * query and no other, or their fragment. For a query the fragment of the page does not count, and for a fragment
+ * its query does not.
+ *
+ * Any other instructions are compared with the children of one route node: the node of the routing context in
+ * which a navigation to them would happen. That is the context of whoever asks, or the one that the prefix of a
+ * path selected, or the one in which a route was found by its id. The node is looked for by that very context and
+ * not by its route configuration: two viewports that show one route have two contexts with one configuration, and
+ * a link in one of the two pages is active for what its own page shows. A context that the tree does not have
+ * shows nothing.
+ *
+ * Several instructions are for several viewports. As for `RouteNode.contains`, they have to be shown by as many
+ * children of the node that follow each other, in the same order.
+ *
+ * Each instruction is compared in one of two ways (`testFor`). A path is compared with the pages level by level,
+ * through the routes that it names. Anything else is compared as `RouteNode.contains` compares it, text by text:
+ * what names a route by its id or by its component has the path that was written for it.
+ *
+ * Only what is known now is used for the answer: nothing is loaded, and nothing is waited for.
+ *
+ * @internal
+ */
+export function isShown(tree: RouteTree, instructions: ViewportInstructionTree): boolean {
+  const keeps = instructions._keepsPage;
+  if (keeps !== void 0) {
+    return keeps.replacesQuery
+      ? hasSameQuery(instructions.queryParams, tree.queryParams)
+      : (instructions.fragment ?? '') === (tree.fragment ?? '');
+  }
+
+  const node = findNode(tree.root, instructions.options.context as IRouteContext);
+  if (node === null) return false;
+
+  const children = node.children;
+  const targets = instructions.children;
+  const [target] = targets;
+  // A path without text names no route below the node. By itself, and where it names no viewport either, it asks
+  // about the children of the node as a whole.
+  if (targets.length === 1 && isAuthoredPath(target) && target.component.value === '' && target.viewport === null) return showsOwnRoute(node);
+
+  const tests = targets.map(x => testFor(node, x));
+  return tests.length > 0 && children.some((_, i) => tests.every((test, j) => i + j < children.length && test(children[i + j])));
+}
+
+/**
+ * Whether two queries have the same pairs of a key and a value, in any order. A key that stands there several times
+ * counts with each of its values.
+ */
+function hasSameQuery(a: Readonly<URLSearchParams>, b: Readonly<URLSearchParams>): boolean {
+  const pairs = (query: Readonly<URLSearchParams>) => Array.from(query, pair => new URLSearchParams([pair]).toString()).sort().join('&');
+  return pairs(a) === pairs(b);
+}
+
+/**
+ * The route node of `context`, at `node` or below it, or `null` where none of those nodes has that context.
+ */
+function findNode(node: RouteNode, context: IRouteContext): RouteNode | null {
+  if (node.context === context) return node;
+  for (const child of node.children) {
+    const found = findNode(child, context);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/**
+ * Whether `instruction` is a path as an application writes it: a string, or an object that holds one. Such an
+ * instruction has the whole text of its path, and nothing below it. An instruction with what a route left of its
+ * path below it, which the router hands out with the instructions of a navigation, is not one.
+ */
+function isAuthoredPath(instruction: ViewportInstruction): instruction is ViewportInstruction<ITypedNavigationInstruction_string> {
+  return instruction._kind === InstructionKind.path && instruction.children.length === 0;
+}
+
+/**
+ * The test that a child of `node` has to pass for `target`, one of the instructions that `Router.isActive` is asked
+ * for: whether that child shows what `target` leads to.
+ *
+ * A path is recognized here, once, among the routes of `node`. The child has to show the first route that the path
+ * names, and the nodes below the child the rest of the path (`showsRoutes`). Its query and its fragment take no
+ * part. A viewport that the path is given with has to be the viewport of the child, as for any other instruction.
+ */
+function testFor(node: RouteNode, target: ViewportInstruction): (child: RouteNode) => boolean {
+  if (!isAuthoredPath(target)) {
+    return child => (child.isInstructionsFinalized ? child.instruction : child._originalInstruction)?.contains(target) ?? false;
+  }
+  const routes = recognizeIn(node, target.component.value, target);
+  const viewport = target.viewport;
+  return child => routes !== null && (viewport === null || viewport === child.instruction!.viewport) && showsRoutes(child, routes, 0);
+}
+
+/**
+ * What the path of an instruction names among the routes of a routing context, kept for that instruction.
+ *
+ * `Router.isActive` is asked for the same instructions again and again: a link keeps its instructions for as long as
+ * it has its value, and asks after every navigation. The answer of the recognizer is kept here for them, and is gone
+ * when they are. It holds while the question is the same one: for the same text, among the same routes. `routes`
+ * are the routes that were asked, and `added` says how many of them there were (`RouteConfigContext._routesAdded`).
+ */
+const answers = new WeakMap<ViewportInstruction, {
+  readonly routes: IRouteConfigContext;
+  readonly added: number;
+  readonly text: string;
+  readonly all: $RecognizedRoute[] | null;
+}>();
+
+/**
+ * The routes that `path` names among the routes of the context of `node`, or `null` where it names none. That is
+ * one route, together with what it leaves of the path for the routes of its component (`$RecognizedRoute.residue`).
+ *
+ * This is a question, and no navigation. So the recognizer is asked in the way that leaves nothing behind in it
+ * (`RouteConfigContext._ask`): it would keep every path that an application ever has a link to. `asker` is the
+ * instruction that has the path, where there is one that asks again: the answer is kept with it (`answers`).
+ *
+ * With `useEagerLoading` one recognizer has the routes of every component, each under the paths of the routes above
+ * it, and the answer is the whole chain of routes that the path leads through. So the recognizer is asked for the
+ * whole text from the root, as it is for an address. The routes that lead to `node` are the first ones of that
+ * answer, and are left out here.
+ */
+function recognizeIn(node: RouteNode, path: string, asker: ViewportInstruction | null = null): $RecognizedRoute[] | null {
+  const routes = node.context.routeConfigContext;
+  // The text under which the recognizer has the routes of `node`: for each route that leads to `node`, the path
+  // that it was matched with. A route that was matched with the empty path has its routes under another one of its
+  // paths, and where it has no other, under no path of its own.
+  const above: readonly RecognizedRoute<RouteTableEntry>[] = node.pathFromRoot ?? emptyArray;
+  const texts = above
+    .map(x => x.path.length > 0 ? x.path : (x.endpoint.route.handler as RouteConfig).path.find(p => p.length > 0) ?? '')
+    .filter(text => text.length > 0);
+  const text = texts.length > 0 ? `${texts.join('/')}/${path}` : path;
+
+  const added = routes._routesAdded;
+  let answer = asker === null ? void 0 : answers.get(asker);
+  if (answer === void 0 || answer.routes !== routes || answer.added !== added || answer.text !== text) {
+    answer = { routes, added, text, all: routes._ask(text) };
+    if (asker !== null) answers.set(asker, answer);
+  }
+  const all = answer.all;
+  if (all === null || texts.length === 0) return all;
+  return all.length > texts.length ? all.slice(texts.length) : null;
+}
+
+/**
+ * Whether the children of `node` show `path`: one of them shows the first route that the path names among the
+ * routes of `node`, and the nodes below that child show the rest of it (`showsRoutes`).
+ */
+function showsPath(node: RouteNode, path: string): boolean {
+  const routes = recognizeIn(node, path);
+  return routes !== null && node.children.some(child => showsRoutes(child, routes, 0));
+}
+
+/**
+ * Whether `node` shows the route at `index` of `routes`, and the nodes below it the rest of a path: the routes
+ * behind that one, each in a child of the node before, and below the last of them what that route leaves of the
+ * path, which is recognized among its own routes. `routes` are what the path names among the routes of the node
+ * above `node` (`recognizeIn`).
+ *
+ * A path is shown where a page is found like this for all of its text. What the last of those pages shows in its
+ * own viewports is not asked: a link to a page is active with whatever that page has open.
+ */
+function showsRoutes(node: RouteNode, routes: readonly $RecognizedRoute[], index: number): boolean {
+  const { route, residue } = routes[index];
+  if (!showsRoute(node, route)) return false;
+
+  const next = index + 1;
+  if (next < routes.length) return node.children.some(child => showsRoutes(child, routes, next));
+  return residue === null || residue.length === 0 || showsPath(node, residue);
+}
+
+/**
+ * Whether `node` shows `route`, a route that a path names among the routes of the node above `node`: it has that
+ * route, with the same values for its parameters.
+ *
+ * The route is told by its paths, and the paths of one route are one route: a page that was opened by one of them
+ * is the page of a link by another. The configurations cannot be compared for this. The recognizer has the
+ * configuration of a route once for each of its paths, and once more for each path that goes on below the route.
+ * Each of those is replaced by itself when a navigation matches it, and until then it can be the factory or the
+ * promise of a component that is loaded on demand.
+ *
+ * A parameter counts where it has a value on either side. So a parameter that the path leaves out is one without a
+ * value, and only a page that has none for it is the page of that path. What a route leaves of the path comes as a
+ * parameter as well, and is none of the route.
+ */
+function showsRoute(node: RouteNode, route: RecognizedRoute<RouteTableEntry>): boolean {
+  // A node that a fallback fills has no route: what was asked for there named none.
+  if (node.instruction!.recognizedRoute === null) return false;
+
+  const asked = route.params;
+  const shown = node.params;
+  return configOf(node).path.includes(route.endpoint.route.path.replace(`/*${RESIDUE}`, ''))
+    && Object.keys({ ...asked, ...shown }).every(key => key === RESIDUE || asked[key] === shown[key]);
+}
+
+/**
+ * Whether `node` shows its own route: what a path without text leads to in the context of `node`, as `./` does, and
+ * `/` at the root. A link to it is active while a click on it would change nothing. So `node` has to show what a
+ * navigation to that path shows there, on every level below it. Such a navigation shows one of three things.
+ *
+ * Where the context has a route for the empty path, it shows that route, and below it the own route of that route
+ * in turn. So a layout that is the route of the empty path does not make the link active by itself: the layout is
+ * there on each of its pages, and the link leads to the one that the layout opens with.
+ *
+ * Where the empty path redirects, it shows what the redirect leads to, in the same way: the first tab of a page
+ * with tabs, as `{ path: '', redirectTo: 'overview' }` has it. The redirect is followed as a navigation follows it
+ * (`createConfiguredNode`): to the first route that its path names, and on from there where that route redirects
+ * again. Only here does a redirect count. A link to any other path that redirects names another route than the one
+ * that is shown.
+ *
+ * Where the context has no route for the empty path, every viewport is left to its `default`. So every child has to
+ * be what the `default` of its viewport shows again, with everything below it (`isRecreated`). That is the rule by
+ * which the address is written. It asks what is shown and not how it came to be shown, so the answer is the same
+ * when the page is opened again from its address.
+ */
+function showsOwnRoute(node: RouteNode): boolean {
+  let routes = recognizeIn(node, '');
+  if (routes === null) return node.children.every(child => isRecreated(child, false));
+
+  let route = routes[0].route;
+  // The routes that have redirected so far. A redirect that comes back to one of them never arrives.
+  const redirected = new Set<RouteConfig>();
+  for (let config = route.endpoint.route.handler; config instanceof RouteConfig && config.redirectTo !== null; config = route.endpoint.route.handler) {
+    if (redirected.has(config)) return false;
+    redirected.add(config);
+    routes = recognizeIn(node, redirectPathOf(route, config.redirectTo));
+    if (routes === null) return false;
+    route = routes[0].route;
+  }
+
+  const shown = route;
+  return node.children.some(child => showsRoute(child, shown) && showsOwnRoute(child));
+}
+
+/**
+ * The path that a route which redirects leads to, for `matched`, a match of that route: its `redirectTo`, with the
+ * values that the match has for the parameters.
+ *
+ * The matched path and `redirectTo` are both path patterns of one route table: `/` separates the segments, and a
+ * segment that starts with `:` or `*` is a parameter whose name ends, as in the route recognizer, before the
+ * optional marker `?` or a constraint `{{...}}`. The patterns are paired by position: a parameter of the redirect
+ * gets its value only where the matched pattern has a parameter as well, otherwise its text is kept.
+ * The instruction grammar must not be used for this: `+ ( ) @` and others are syntax there, which made every
+ * constraint that contains one of them an error.
+ */
+function redirectPathOf(matched: RecognizedRoute<RouteTableEntry>, redirectTo: string): string {
+  const origSegs = matched.endpoint.route.path.split('/').filter(Boolean);
+  return redirectTo.split('/').filter(Boolean).map((seg, i) => {
+    const name = /^[:*]([^?{]+)/.exec(seg)?.[1];
+    return name !== void 0 && i < origSegs.length && /^[:*]/.test(origSegs[i]) ? matched.params[name] : seg;
+  }).filter(Boolean).join('/');
+}
+
 export function createAndAppendNodes(
   log: ILogger,
   node: RouteNode,
@@ -1258,17 +1513,7 @@ function createConfiguredNode(
     }
 
     // Migrate parameters to the redirect.
-    // The matched path and `redirectTo` are both path patterns of this route table: `/` separates the segments, and
-    // a segment that starts with `:` or `*` is a parameter whose name ends, as in the route recognizer, before the
-    // optional marker `?` or a constraint `{{...}}`. The patterns are paired by position: a parameter of the redirect
-    // gets its value only where the matched pattern has a parameter as well, otherwise its text is kept.
-    // The instruction grammar must not be used for this: `+ ( ) @` and others are syntax there, which made every
-    // constraint that contains one of them an error.
-    const origSegs = route.path.split('/').filter(Boolean);
-    const newPath = $handler.redirectTo.split('/').filter(Boolean).map((seg, i) => {
-      const name = /^[:*]([^?{]+)/.exec(seg)?.[1];
-      return name !== void 0 && i < origSegs.length && /^[:*]/.test(origSegs[i]) ? rr.route.params[name] : seg;
-    }).filter(Boolean).join('/');
+    const newPath = redirectPathOf(rr.route, $handler.redirectTo);
 
     const redirRR = ctx.routeConfigContext.recognize(newPath);
     if (redirRR === null) throw new UnknownRouteError(getMessage(Events.instrUnknownRedirect, newPath, ctx.routeConfigContext._friendlyPath, newPath, ctx.routeConfigContext.component.name));

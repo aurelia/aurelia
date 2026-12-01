@@ -2,9 +2,10 @@ import { IRouteContext, IRouter, IRouterEvents, IRouteViewModel, LegacyUrlSyntax
 import { Aurelia, CustomAttribute, CustomElement, customElement, ILocation, INode, IWindow } from '@aurelia/runtime-html';
 import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
 import { start } from '../_shared/create-fixture.js';
-import { ILogEvent, ISink, LogLevel, Registration, resolve } from '@aurelia/kernel';
+import { Constructable, ILogEvent, ISink, LogLevel, Registration, resolve } from '@aurelia/kernel';
 import { tasksSettled } from '@aurelia/runtime';
 import { TestRouterConfiguration } from '../_shared/configuration.js';
+import { RouteRecognizer } from '@aurelia/route-recognizer';
 
 describe('router/resources/load.spec.ts', function () {
 
@@ -3081,6 +3082,629 @@ describe('router/resources/load.spec.ts', function () {
           assert.strictEqual(await app.router.load('users/members/details'), true);
           assert.strictEqual(link.getAttribute('href'), address('users/members/details'));
           assert.strictEqual(app.root.isActive, true, 'active when its page is shown again');
+        });
+      });
+    }
+  });
+
+  /**
+   * A link is active while what it leads to is shown. A path is compared with the pages level by level: at each level
+   * it names a route of the component that is shown there, and the page below has to be that route, with those
+   * parameter values. The paths of one route are one route. A link to a route by its id is compared as it always was,
+   * by the path that is written for the id. A link to a query or to a fragment alone leads to the page that is shown,
+   * and is active while that page has that query, or that fragment.
+   */
+  describe('the active state of a link', function () {
+    const origin = 'https://example.test';
+
+    /** What the router logs as an error: an error that was raised, or the text of a message. */
+    class ErrorLog implements ISink {
+      public readonly entries: (string | Error)[] = [];
+      public handleEvent(event: ILogEvent): void {
+        if (event.severity >= LogLevel.error) this.entries.push(event.message);
+      }
+    }
+
+    interface IAppOptions {
+      /** Markup of the root component, in front of its viewport. */
+      root?: string;
+      /** Markup of the projects page, in front of the viewport for its tabs. */
+      projects?: string;
+      /** The application path that is open when the test begins. */
+      at?: string;
+    }
+
+    for (const useHash of [false, true]) {
+      describe(useHash ? 'hash mode' : 'history mode', function () {
+        /** The address of an application path, as the router writes it to the history. */
+        const address = (path: string) => `${origin}/${useHash ? '#/' : ''}${path}`;
+
+        const apps: (() => Promise<void>)[] = [];
+        afterEach(async function () {
+          for (const stop of apps.splice(0)) await stop();
+        });
+
+        /** Starts an application with `Root` as its root component, and returns what the tests reach of it. */
+        async function startWith(Root: Constructable, eager: boolean = false) {
+          const ctx = TestContext.create();
+          const { container } = ctx;
+          container.register(
+            // `window`, as far as the router uses it: the addresses of these tests are those of a site at `origin`.
+            Registration.instance(IWindow, {
+              name: '',
+              document: { baseURI: `${origin}/` },
+              addEventListener() { /* noop */ },
+              removeEventListener() { /* noop */ },
+            }),
+            TestRouterConfiguration.for(LogLevel.warn, [ErrorLog]),
+            RouterConfiguration.customize({ useUrlFragmentHash: useHash, useEagerLoading: eager, activeClass: 'active' }),
+          );
+          const router = container.get(IRouter);
+          const au = new Aurelia(container);
+          const host = ctx.createElement('div');
+          let started = false;
+          apps.push(async () => {
+            // An application that did not start has nothing to stop: it would report its failure once more.
+            if (started) await au.stop(true);
+          });
+          await au.app({ component: Root, host }).start();
+          started = true;
+          const location = container.get<MockBrowserHistoryLocation>(ILocation);
+
+          return {
+            router,
+            events: container.get(IRouterEvents),
+            /** The root component, with what its markup is bound to. */
+            root: au.root.controller.viewModel as Record<string, unknown>,
+            /** The routing context of the root component. */
+            context: container.get(IRouteContext),
+            /** What was logged as an error since the application was created. */
+            errors: (container.getAll(ISink).find(sink => sink instanceof ErrorLog) as ErrorLog).entries,
+            /** The rendered page, as the user reads it. */
+            get page(): string { return (host.textContent ?? '').replace(/\s+/g, ' ').trim(); },
+            /** The address that the application last wrote to the history. */
+            get address(): string { return location.path; },
+            link(selector: string): HTMLAnchorElement { return host.querySelector<HTMLAnchorElement>(selector)!; },
+            /** The ids of the links that are marked as active, in the order of the markup. */
+            get active(): string[] { return Array.from(host.querySelectorAll('a.active'), link => link.id); },
+            /** Clicks the link with `id`, and waits until the router has finished the navigation of the click. */
+            async click(id: string): Promise<void> {
+              host.querySelector<HTMLAnchorElement>(`#${id}`)!.click();
+              await tasksSettled();
+              for (let i = 0; i < 5 || router.isNavigating && i < 100; ++i) await new Promise(resolve => setTimeout(resolve));
+              await tasksSettled();
+            },
+          };
+        }
+
+        // An application with a few pages. Route configuration is cached per component class, so every application
+        // gets classes of its own.
+        //
+        //     app-root          start ('' and home) | items (items/:id?) | projects | reports | archive and old | closed
+        //       projects-page   '' (redirects to overview) | overview | activity
+        //       reports-page    summary
+        //       archive-page    :year
+        //
+        // The start page has two paths, and the page of the items takes the item as a parameter that can be left out.
+        // The reports page is loaded on demand, and the archive page comes as a module that is imported at once.
+        // The closed page refuses to be loaded, when the test tells it to.
+        async function open({ root = '', projects = '', at = '' }: IAppOptions = {}) {
+          /** How often the reports page was imported. */
+          const imports = { reports: 0 };
+
+          @customElement({ name: 'home-page', template: 'home' })
+          class Home { }
+
+          @customElement({ name: 'items-page', template: 'items ${id}' })
+          class Items {
+            public id: string = '';
+            public loading(params: Params): void { this.id = params.id ?? ''; }
+          }
+
+          @customElement({ name: 'overview-page', template: 'overview' })
+          class Overview { }
+
+          @customElement({ name: 'activity-page', template: 'activity' })
+          class Activity { }
+
+          @route({
+            routes: [
+              { path: '', redirectTo: 'overview' },
+              { path: 'overview', component: Overview },
+              { path: 'activity', component: Activity },
+            ],
+          })
+          @customElement({ name: 'projects-page', template: `projects ${projects}<au-viewport></au-viewport>` })
+          class Projects { }
+
+          @customElement({ name: 'summary-page', template: 'summary' })
+          class Summary { }
+
+          @route({ routes: [{ path: 'summary', component: Summary }] })
+          @customElement({ name: 'reports-page', template: 'reports <au-viewport></au-viewport>' })
+          class Reports { }
+
+          @customElement({ name: 'year-page', template: 'year ${year}' })
+          class Year {
+            public year: string = '';
+            public loading(params: Params): void { this.year = params.year!; }
+          }
+
+          @route({ routes: [{ path: ':year', component: Year }] })
+          @customElement({ name: 'archive-page', template: 'archive <au-viewport></au-viewport>' })
+          class Archive { }
+
+          /** The closed page: `refuse` is there once the page was asked whether it can be loaded, and gives its answer. */
+          const closed: { refuse: (() => void) | null } = { refuse: null };
+
+          @customElement({ name: 'closed-page', template: 'closed' })
+          class Closed {
+            public canLoad(): Promise<boolean> {
+              return new Promise(resolve => { closed.refuse = () => resolve(false); });
+            }
+          }
+
+          @route({
+            routes: [
+              { id: 'start', path: ['', 'home'], component: Home },
+              { id: 'items', path: 'items/:id?', component: Items },
+              { path: 'projects', component: Projects },
+              { path: 'closed', component: Closed },
+              // stand-in for `component: () => import('./reports-page')`
+              { path: 'reports', component: (() => { ++imports.reports; return Promise.resolve({ default: Reports }); }) as unknown as RouteType },
+              // stand-in for `component: import('./archive-page')`
+              { path: ['archive', 'old'], component: Promise.resolve({ default: Archive }) as unknown as RouteType },
+            ],
+          })
+          @customElement({ name: 'app-root', template: `${root}<au-viewport></au-viewport>` })
+          class Root { }
+
+          const app = await startWith(Root);
+          if (at !== '') assert.strictEqual(await app.router.load(at), true, `opening ${at}`);
+          return Object.assign(app, { imports, closed });
+        }
+
+        it('the paths of one route are one route: a link by one of them is active while the page was opened by another one', async function () {
+          const app = await open({ root: '<a id="start" load="/"></a><a id="home" load="home"></a><a id="items" load="items"></a>' });
+          assert.strictEqual(app.page, 'home');
+          assert.strictEqual(app.address, address(''));
+          assert.deepStrictEqual(app.active, ['start', 'home']);
+
+          assert.strictEqual(await app.router.load('home'), true);
+          assert.strictEqual(app.address, address('home'));
+          assert.deepStrictEqual(app.active, ['start', 'home']);
+
+          assert.strictEqual(await app.router.load('items'), true);
+          assert.deepStrictEqual(app.active, ['items']);
+        });
+
+        it('a link by the path of a route with a parameter that can be left out is active for the value that it has, and without a value while the page has none', async function () {
+          const app = await open({ root: '<a id="none" load="items"></a><a id="seven" load="items/7"></a><a id="filled" load="path: items/:id?; params.bind: { id: 8 }"></a>', at: 'items' });
+          assert.strictEqual(app.page, 'items');
+          assert.deepStrictEqual(app.active, ['none']);
+
+          assert.strictEqual(await app.router.load('items/7'), true);
+          assert.strictEqual(app.page, 'items 7');
+          assert.deepStrictEqual(app.active, ['seven']);
+
+          assert.strictEqual(await app.router.load('items/8'), true);
+          assert.deepStrictEqual(app.active, ['filled']);
+
+          assert.strictEqual(await app.router.load('items/9'), true);
+          assert.deepStrictEqual(app.active, []);
+        });
+
+        // A route is found by each of its paths, and by each path that goes on below it, and the router keeps the
+        // component of the route for each of these by itself: as the module that the route was given, until a
+        // navigation has come that way.
+        it('a link to a route whose component comes as a module is active whichever way the page was opened', async function () {
+          const app = await open({
+            root: '<a id="archive" load="archive"></a><a id="old" load="old"></a><a id="year" load="archive/2020"></a><a id="old-year" load="old/2020"></a><a id="other" load="archive/2021"></a>',
+            at: 'archive/2020',
+          });
+          assert.strictEqual(app.page, 'archive year 2020');
+          assert.deepStrictEqual(app.active, ['archive', 'old', 'year', 'old-year']);
+
+          assert.strictEqual(await app.router.load('old'), true);
+          assert.strictEqual(app.page, 'archive');
+          assert.deepStrictEqual(app.active, ['archive', 'old']);
+        });
+
+        // With useEagerLoading the routes of every component are in one recognizer, which keeps its answers for the
+        // navigations that follow. A link asks it as well, and must leave nothing there that a navigation would not
+        // find by itself. Here the page is opened by the empty one of its two paths, and the recognizer has the
+        // routes of the page under the other one.
+        it('with useEagerLoading, a link in a page that was opened by the empty one of its paths leaves a navigation by the other path as it would have been', async function () {
+          @customElement({ name: 'notes-page', template: 'notes' })
+          class Notes { }
+
+          @route({ routes: [{ path: 'notes', component: Notes }] })
+          @customElement({ name: 'home-page', template: 'home <a id="notes" load="notes"></a><au-viewport></au-viewport>' })
+          class Home { }
+
+          @route({ routes: [{ path: ['', 'home'], component: Home }] })
+          @customElement({ name: 'app-root', template: '<a id="home" load="home"></a><au-viewport></au-viewport>' })
+          class Root { }
+
+          const app = await startWith(Root, true);
+          assert.strictEqual(app.page, 'home');
+          assert.strictEqual(app.address, address(''));
+          assert.deepStrictEqual(app.active, ['home']);
+          // The link has asked by now. It is asked once more, as an application can ask at any time.
+          assert.strictEqual(app.router.isActive('notes', app.link('#notes')), false);
+
+          // A navigation by the other path finds the routes that it names, and writes the address that it names.
+          assert.strictEqual(await app.router.load('home/notes'), true);
+          assert.strictEqual(app.page, 'home notes');
+          assert.strictEqual(app.address, address('home/notes'));
+          assert.deepStrictEqual(app.active, ['home', 'notes']);
+
+          // The same page below the empty path, opened from the page itself: the link is compared with that page.
+          assert.strictEqual(await app.router.load(''), true);
+          assert.strictEqual(app.address, address(''));
+          assert.deepStrictEqual(app.active, ['home']);
+          await app.click('notes');
+          assert.strictEqual(app.page, 'home notes');
+          assert.deepStrictEqual(app.active, ['home', 'notes']);
+        });
+
+        // A link by the id of a route is compared as it was before paths were compared level by level: by the path
+        // that is written for its id and its parameters, as one text. These tests say what that gives.
+        it('a link by the id of a route with two paths is active while the page was opened by the first of them', async function () {
+          const app = await open({ root: '<a id="start" load="route: start"></a>' });
+          assert.strictEqual(app.link('#start').getAttribute('href'), address(''));
+          assert.deepStrictEqual(app.active, ['start'], 'opened by the empty path');
+          assert.strictEqual(app.router.isActive({ route: 'start' }, app.context), true);
+
+          assert.strictEqual(await app.router.load('home'), true);
+          assert.strictEqual(app.page, 'home');
+          assert.strictEqual(app.address, address('home'));
+          assert.deepStrictEqual(app.active, [], 'opened by the path home');
+          assert.strictEqual(app.router.isActive({ route: 'start' }, app.context), false);
+
+          // The id leads to the first path.
+          assert.strictEqual(await app.router.load({ route: 'start' }), true);
+          assert.strictEqual(app.address, address(''));
+          assert.deepStrictEqual(app.active, ['start'], 'opened by the id');
+        });
+
+        it('a link by the id of a route with a parameter that can be left out is active for the value that it has, and without a value only while the page was opened by the id', async function () {
+          const app = await open({ root: '<a id="none" load="route: items"></a><a id="seven" load="route: items; params.bind: { id: 7 }"></a>', at: 'items' });
+          const isActive = () => [app.router.isActive({ route: 'items' }, app.context), app.router.isActive({ route: 'items', params: { id: '7' } }, app.context)];
+          assert.strictEqual(app.link('#none').getAttribute('href'), address('items'));
+
+          // The path that is written for the id without a value is `items/`: it keeps the slash in front of the
+          // parameter, which the path of the page does not have.
+          assert.strictEqual(app.address, address('items'));
+          assert.deepStrictEqual(app.active, [], 'without a value, opened by the path');
+          assert.deepStrictEqual(isActive(), [false, false]);
+
+          assert.strictEqual(await app.router.load('items/7'), true);
+          assert.deepStrictEqual(app.active, ['seven'], 'with a value, opened by the path');
+          assert.deepStrictEqual(isActive(), [false, true]);
+
+          assert.strictEqual(await app.router.load({ route: 'items' }), true);
+          assert.strictEqual(app.address, address('items'));
+          assert.deepStrictEqual(app.active, ['none'], 'without a value, opened by the id');
+          assert.deepStrictEqual(isActive(), [true, false]);
+
+          assert.strictEqual(await app.router.load({ route: 'items', params: { id: '7' } }), true);
+          assert.strictEqual(app.address, address('items/7'));
+          assert.deepStrictEqual(app.active, ['seven'], 'with a value, opened by the id');
+          assert.deepStrictEqual(isActive(), [false, true]);
+
+          assert.strictEqual(await app.router.load('items/8'), true);
+          assert.deepStrictEqual(app.active, []);
+        });
+
+        // The tabs of a page, where the page has no tab of its own for the empty path: that path redirects to the
+        // first tab. A click on the link to the page itself shows that tab, so the link is active while it is shown.
+        it('a link to the own route of a page is active while the page shows what its empty path redirects to', async function () {
+          const app = await open({
+            root: '<a id="menu" load="projects"></a>',
+            projects: '<a id="own" load="./"></a><a id="overview" load="overview"></a><a id="activity" load="activity"></a>',
+            at: 'projects',
+          });
+          assert.strictEqual(app.page, 'projects overview');
+          assert.strictEqual(app.address, address('projects/overview'));
+          assert.deepStrictEqual(app.active, ['menu', 'own', 'overview']);
+
+          await app.click('activity');
+          assert.strictEqual(app.page, 'projects activity');
+          assert.deepStrictEqual(app.active, ['menu', 'activity']);
+
+          // Opened by its path, the tab is the one that the empty path redirects to all the same.
+          assert.strictEqual(await app.router.load('projects/overview'), true);
+          assert.deepStrictEqual(app.active, ['menu', 'own', 'overview']);
+
+          await app.click('own');
+          assert.strictEqual(app.page, 'projects overview');
+          assert.strictEqual(app.address, address('projects/overview'));
+          assert.deepStrictEqual(app.active, ['menu', 'own', 'overview']);
+        });
+
+        // A page shows what a click on the link to it shows where the click would change nothing. So the redirect of
+        // the empty path is followed as a navigation follows it: from a route that redirects again to the next one,
+        // and to the first route that its path names. What that route shows below it by itself is the rest.
+        it('a link to the own route of a page is active while the page shows what a navigation to it shows, also where the empty path redirects twice, or to a path of two levels', async function () {
+          @customElement({ name: 'today-page', template: 'today' })
+          class Today { }
+
+          @route({ routes: [{ path: 'today', component: Today }] })
+          @customElement({ name: 'overview-page', template: 'overview <au-viewport></au-viewport>' })
+          class Overview { }
+
+          @route({
+            routes: [
+              { path: '', redirectTo: 'first' },
+              { path: 'first', redirectTo: 'overview' },
+              { path: 'overview', component: Overview },
+            ],
+          })
+          @customElement({ name: 'chain-page', template: 'chain <a id="chain" load="./"></a><au-viewport></au-viewport>' })
+          class Chain { }
+
+          @route({ routes: [{ path: 'today', component: Today }] })
+          @customElement({ name: 'summary-page', template: 'summary <au-viewport></au-viewport>' })
+          class Summary { }
+
+          @route({ routes: [{ path: '', redirectTo: 'summary/today' }, { path: 'summary', component: Summary }] })
+          @customElement({ name: 'deep-page', template: 'deep <a id="deep" load="./"></a><au-viewport></au-viewport>' })
+          class Deep { }
+
+          @customElement({ name: 'home-page', template: 'home' })
+          class Home { }
+
+          @route({ routes: [{ path: '', component: Home }, { path: 'chain', component: Chain }, { path: 'deep', component: Deep }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          const app = await startWith(Root);
+
+          assert.strictEqual(await app.router.load('chain'), true);
+          assert.strictEqual(app.page, 'chain overview');
+          assert.strictEqual(app.address, address('chain/overview'));
+          assert.deepStrictEqual(app.active, ['chain']);
+
+          // A click on the link shows the overview with nothing below it.
+          assert.strictEqual(await app.router.load('chain/overview/today'), true);
+          assert.deepStrictEqual(app.active, []);
+          await app.click('chain');
+          assert.strictEqual(app.page, 'chain overview');
+          assert.deepStrictEqual(app.active, ['chain']);
+
+          // A redirect to a path of two levels opens the first of them.
+          assert.strictEqual(await app.router.load('deep'), true);
+          assert.strictEqual(app.page, 'deep summary');
+          assert.strictEqual(app.address, address('deep/summary'));
+          assert.deepStrictEqual(app.active, ['deep']);
+
+          assert.strictEqual(await app.router.load('deep/summary/today'), true);
+          assert.strictEqual(app.page, 'deep summary today');
+          assert.deepStrictEqual(app.active, []);
+          await app.click('deep');
+          assert.strictEqual(app.page, 'deep summary');
+          assert.deepStrictEqual(app.active, ['deep']);
+          assert.deepStrictEqual(app.errors, []);
+        });
+
+        it('the query of a link by the id of a route takes no part: what the path of the route does not take of its parameters is not compared', async function () {
+          const app = await open({ root: '<a id="seven" load="route: items; params.bind: { id: 7, tab: \'notes\' }"></a>', at: 'items/7' });
+          assert.strictEqual(app.link('#seven').getAttribute('href'), address('items/7?tab=notes'));
+          assert.deepStrictEqual(app.active, ['seven'], 'on the page without a query');
+
+          assert.strictEqual(await app.router.load('items/7?tab=files'), true);
+          assert.deepStrictEqual(app.active, ['seven'], 'on the page with another query');
+          assert.strictEqual(app.router.isActive({ route: 'items', params: { id: '7', tab: 'notes' } }, app.context), true);
+
+          assert.strictEqual(await app.router.load('items/8?tab=notes'), true);
+          assert.deepStrictEqual(app.active, [], 'on another page with the query of the link');
+        });
+
+        // Links to a query alone are the links of a filter or of a pager. Each of them leads to the page that is shown,
+        // with its own query in the place of the query of the page.
+        it('a link to a query alone is active while the page has that query, and no other', async function () {
+          const app = await open({
+            root: '<a id="all" load="?"></a><a id="open" load="?status=open"></a><a id="closed" load="?status=closed"></a><a id="object" load.bind="{ path: \'?\', params: { status: \'closed\' } }"></a>',
+            at: 'items',
+          });
+          assert.deepStrictEqual(app.active, ['all']);
+
+          await app.click('open');
+          assert.strictEqual(app.address, address('items?status=open'));
+          assert.deepStrictEqual(app.active, ['open']);
+
+          await app.click('closed');
+          assert.strictEqual(app.address, address('items?status=closed'));
+          assert.deepStrictEqual(app.active, ['closed', 'object']);
+
+          // One more parameter makes another query.
+          assert.strictEqual(await app.router.load('?status=closed&sort=date'), true);
+          assert.deepStrictEqual(app.active, []);
+
+          // The fragment of the page does not count.
+          assert.strictEqual(await app.router.load('?status=open', { fragment: 'top' }), true);
+          assert.strictEqual(app.address, address('items?status=open#top'));
+          assert.deepStrictEqual(app.active, ['open']);
+
+          await app.click('all');
+          assert.strictEqual(app.page, 'items');
+          assert.strictEqual(app.address, address('items'));
+          assert.deepStrictEqual(app.active, ['all']);
+
+          // The links stay what they are on the next page.
+          assert.strictEqual(await app.router.load('projects/activity?status=open'), true);
+          assert.deepStrictEqual(app.active, ['open']);
+          assert.deepStrictEqual(app.errors, []);
+        });
+
+        it('a key that a query has twice counts with both of its values, in any order', async function () {
+          const app = await open({
+            root: '<a id="ab" load="?tag=a&amp;tag=b"></a><a id="ba" load="?tag=b&amp;tag=a"></a><a id="a" load="?tag=a"></a><a id="other" load="?tag=a&amp;tab=b"></a>',
+            at: 'items?tag=b&tag=a',
+          });
+          assert.deepStrictEqual(app.active, ['ab', 'ba']);
+
+          assert.strictEqual(await app.router.load('?tag=a'), true);
+          assert.deepStrictEqual(app.active, ['a']);
+
+          assert.strictEqual(await app.router.load('?tag=a&tag=a'), true);
+          assert.deepStrictEqual(app.active, []);
+
+          assert.strictEqual(await app.router.load('?tab=b&tag=a'), true);
+          assert.deepStrictEqual(app.active, ['other']);
+        });
+
+        // In hash mode the text behind a `#` is the route, so a fragment alone is only written like this in history mode.
+        if (!useHash) {
+          it('a link to a fragment alone is active while the page has that fragment, whatever its query is', async function () {
+            const app = await open({ root: '<a id="none" load="#"></a><a id="top" load="#top"></a><a id="notes" load="#notes"></a>', at: 'items?status=open' });
+            assert.deepStrictEqual(app.active, ['none']);
+
+            await app.click('top');
+            assert.strictEqual(app.address, address('items?status=open#top'));
+            assert.deepStrictEqual(app.active, ['top']);
+
+            assert.strictEqual(await app.router.load('items/7#notes'), true);
+            assert.deepStrictEqual(app.active, ['notes']);
+
+            // A query alone takes the fragment of the page away.
+            assert.strictEqual(await app.router.load('?status=closed'), true);
+            assert.strictEqual(app.address, address('items/7?status=closed'));
+            assert.deepStrictEqual(app.active, ['none']);
+          });
+        }
+
+        // While a navigation runs, a link is compared with the pages that the navigation is bringing. A link that
+        // gets its value then has the state of a page that is never shown, where the navigation is refused.
+        it('a link that gets its value while a navigation runs is brought up to date when that navigation is refused', async function () {
+          const app = await open({ root: '<a id="path" load.bind="path"></a><a id="query" load.bind="query"></a>' });
+          assert.deepStrictEqual(app.active, []);
+
+          const refused = app.router.load('closed?page=2');
+          // The page is asked whether it can be loaded, and leaves the navigation waiting for its answer.
+          while (app.closed.refuse === null) await new Promise(resolve => setTimeout(resolve));
+          app.root.path = 'closed';
+          app.root.query = '?page=2';
+          await tasksSettled();
+          assert.strictEqual(app.router.isNavigating, true, 'the navigation runs');
+          assert.deepStrictEqual(app.active, ['path', 'query'], 'while the navigation runs');
+
+          app.closed.refuse();
+          assert.strictEqual(await refused, false);
+          assert.strictEqual(app.page, 'home');
+          assert.strictEqual(app.address, address(''));
+          assert.deepStrictEqual(app.active, [], 'when the navigation was refused');
+          assert.deepStrictEqual(app.errors, []);
+        });
+
+        // The route recognizer of a component keeps every path that a navigation asks it for, for as long as its
+        // routes stay the same. A page can have a link for each row of a list, to paths that are never navigated to.
+        describe('what a path names', function () {
+          /**
+           * Counts how often the route recognizers are asked from now on: in the way that keeps the answer, and in
+           * the way that does not.
+           */
+          function countQuestions(): { kept: number; asked: number; stop(): void } {
+            const { recognize, recognizeUncached } = RouteRecognizer.prototype;
+            const count = {
+              kept: 0,
+              asked: 0,
+              stop(): void { Object.assign(RouteRecognizer.prototype, { recognize, recognizeUncached }); },
+            };
+            RouteRecognizer.prototype.recognize = function (this: RouteRecognizer<unknown>, ...args: Parameters<typeof recognize>) {
+              ++count.kept;
+              return recognize.apply(this, args);
+            };
+            RouteRecognizer.prototype.recognizeUncached = function (this: RouteRecognizer<unknown>, path: string) {
+              ++count.asked;
+              return recognizeUncached.call(this, path);
+            };
+            return count;
+          }
+
+          it('is asked without leaving anything in the route recognizer, and once for a link, whatever is navigated to', async function () {
+            const app = await open({ root: '<a id="seven" load="items/7"></a><a id="none" load="nowhere/at/all"></a><a id="tab" load="projects/activity"></a>' });
+            const count = countQuestions();
+            try {
+              for (let i = 0; i < 100; ++i) assert.strictEqual(app.router.isActive(`items/${i}`, app.context), false);
+              assert.deepStrictEqual([count.kept, count.asked], [0, 100], 'a hundred paths that are asked for once');
+
+              // The links have asked when they were bound. A navigation asks nothing for a link whose path names
+              // another route than the one that is shown.
+              count.asked = 0;
+              for (const path of ['items/8', 'archive/2020', 'items/9']) assert.strictEqual(await app.router.load(path), true, path);
+              assert.strictEqual(count.asked, 0, 'navigations to other pages');
+              assert.deepStrictEqual(app.active, []);
+
+              // The path of a link that leads through the page that is shown goes on among the routes of that page.
+              assert.strictEqual(await app.router.load('projects/overview'), true);
+              assert.strictEqual(count.asked, 1, 'what is left of the path of one link, among the routes of the page');
+              assert.deepStrictEqual(app.active, []);
+              assert.strictEqual(await app.router.load('projects/activity'), true);
+              assert.deepStrictEqual(app.active, ['tab']);
+              assert.strictEqual(await app.router.load('items/7'), true);
+              assert.deepStrictEqual(app.active, ['seven']);
+            } finally {
+              count.stop();
+            }
+          });
+
+          it('is asked again for a link when the component has got more routes since', async function () {
+            // The routes of this page come with a module that takes a while. Until then the page is on its way.
+            let arrive!: (module: { default: Constructable }) => void;
+            @route({ routes: [new Promise<{ default: Constructable }>(resolve => { arrive = resolve; }) as unknown as RouteType] })
+            @customElement({ name: 'waiting-page', template: 'waiting <au-viewport></au-viewport>' })
+            class Waiting { }
+
+            @customElement({ name: 'home-page', template: 'home' })
+            class Home { }
+
+            @route({ routes: [{ path: '', component: Home }, { path: 'waiting', component: Waiting }] })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class Root { }
+
+            const app = await startWith(Root);
+            const opening = app.router.load('waiting');
+            // The navigation waits for the routes of the page. The routing context of the page is there by then,
+            // and has no route for the path yet.
+            while (app.router.routeTree.root.children.length === 0) await new Promise(resolve => setTimeout(resolve));
+            const waiting = app.router.routeTree.root.children[0].context;
+            const instructions = app.router.createViewportInstructions('late', { context: waiting }, null);
+            assert.strictEqual(app.router.isActive(instructions, waiting), false, 'before the route is there');
+
+            @route({ path: 'late' })
+            @customElement({ name: 'late-page', template: 'late' })
+            class Late { }
+            arrive({ default: Late });
+            assert.strictEqual(await opening, true);
+            assert.strictEqual(app.router.isActive(instructions, waiting), false, 'while the page shows nothing below it');
+
+            assert.strictEqual(await app.router.load('waiting/late'), true);
+            assert.strictEqual(app.page, 'waiting late');
+            assert.strictEqual(app.router.isActive(instructions, waiting), true, 'when the route is there and shown');
+          });
+        });
+
+        it('nothing is loaded to tell whether a link is active, and the answer is there at once', async function () {
+          const app = await open({ root: '<a id="page" load="reports"></a><a id="below" load="reports/summary"></a>' });
+          assert.deepStrictEqual(app.active, []);
+          assert.deepStrictEqual([app.router.isActive('reports', app.context), app.router.isActive('reports/summary', app.context)], [false, false]);
+          assert.strictEqual(app.imports.reports, 0);
+
+          // Asked again while the navigation that loads the page is starting: the page is not there yet.
+          const answers: unknown[] = [];
+          const subscription = app.events.subscribe('au:router:navigation-start', () => {
+            subscription.dispose();
+            answers.push(app.router.isActive('reports', app.context), app.router.isActive('reports/summary', app.context), app.imports.reports);
+          });
+          assert.strictEqual(await app.router.load('reports/summary'), true);
+
+          assert.deepStrictEqual(answers, [false, false, 0]);
+          assert.strictEqual(app.page, 'reports summary');
+          assert.strictEqual(app.imports.reports, 1, 'the navigation has loaded the page');
+          assert.deepStrictEqual(app.active, ['page', 'below']);
+          assert.deepStrictEqual(app.errors, []);
         });
       });
     }

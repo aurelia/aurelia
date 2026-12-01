@@ -133,6 +133,11 @@ export class ContextRouter {
     return this._router.createViewportInstructions(instructionOrInstructions, { context: this._context, ...options }, parentRoutePath, traverseChildren as true, resolveLazyRoutes);
   }
 
+  /**
+   * Whether what the instructions lead to is shown now, asked from the component that this router belongs to: a
+   * path starts at the routes of that component, and a route is looked up from there. `IRouter.isActive` says what
+   * is compared.
+   */
   public isActive(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): boolean {
     return this._router.isActive(instructionOrInstructions, this._context);
   }

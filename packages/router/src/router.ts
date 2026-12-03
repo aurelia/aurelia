@@ -569,6 +569,13 @@ export class Router {
         // that has to be loaded before its route is known.
         this.createViewportInstructions(instructionOrInstructions, options ?? null, null, false, true),
         instructions => {
+          // A call that names no context starts at the root, where a parent prefix of its path has no effect: a
+          // development build says so. Instructions that the call was given as such do not count. They were created
+          // elsewhere, with a context of their own.
+          if (__DEV__ && options?.context === void 0 && instructions !== instructionOrInstructions) {
+            warnOfParentPrefix(this, instructions, false);
+          }
+
           // While this call waited, a later request has started its navigation. This one starts none, and ends as a
           // navigation does that a newer one replaced before it started: its promise is left as it is.
           // An earlier request is no reason for that, whenever it started: this call is the later one of the two.
@@ -701,6 +708,17 @@ export class Router {
   }
 
   /**
+   * Development only: the warnings that are written once for as long as the router lives, each as it was written
+   * (`warnOnce`). They are about something that an application can have in many places, or ask for again and again:
+   * the same link in every row of a list, a path that is generated every time that a template is rendered.
+   *
+   * The set is created when the first of them is written, and gets one entry for each line that is written.
+   *
+   * @internal
+   */
+  public _said?: Set<string>;
+
+  /**
    * Generate a path from the provided instructions.
    *
    * A string is a path, as it is for `load`, and so is an object that holds one (`{ path }`). Anything else names a
@@ -716,7 +734,12 @@ export class Router {
     validateEagerInstructions(instructionOrInstructions);
     return onResolve(
       this.createViewportInstructions(instructionOrInstructions, { context: context ?? this._ctx }, null, true),
-      vit => (vit = this._withPage(vit)).toUrl(true, this.options._urlParser, (vit.options.context as IRouteContext).isRoot),
+      vit => {
+        // As for `load`: without a context the path starts at the root, where a parent prefix has no effect. A path
+        // is often generated again and again, so this is said once for a path here, and not once for a call.
+        if (__DEV__ && context === void 0) warnOfParentPrefix(this, vit, true);
+        return (vit = this._withPage(vit)).toUrl(true, this.options._urlParser, (vit.options.context as IRouteContext).isRoot);
+      },
     );
   }
 
@@ -1346,6 +1369,35 @@ export class Router {
       },
     );
   }
+}
+
+/**
+ * Development only (AUR3415): warns that `instructions` were created from a path with parent prefixes
+ * (`ViewportInstructionTree._parentPrefixedPath`), for a caller whose path started at the root because it named no
+ * context. The root has no parent, so the prefixes had no effect: the path leads to a route of the root, or to none,
+ * where its author mostly meant a route next to a component.
+ *
+ * With `once`, the warning is written once for a path, for a caller that is asked for the same path again and again.
+ */
+function warnOfParentPrefix(router: Router, instructions: ViewportInstructionTree, once: boolean): void {
+  const path = instructions._parentPrefixedPath;
+  if (path === void 0) return;
+  const message = getMessage(Events.instrParentPrefixAtRoot, path);
+  if (once) warnOnce(router, router._logger, message);
+  else router._logger.warn(message);
+}
+
+/**
+ * Development only: writes `message` as a warning with `logger`, unless the router has written the same message
+ * before (`Router._said`).
+ *
+ * @internal
+ */
+export function warnOnce(router: IRouter, logger: ILogger, message: string): void {
+  const said = router._said ??= new Set();
+  if (said.has(message)) return;
+  said.add(message);
+  logger.warn(message);
 }
 
 /**

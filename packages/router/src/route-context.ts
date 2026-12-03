@@ -975,6 +975,10 @@ export class RouteContext {
     // root for the shared tree. Independently relative entries would require a
     // separate multi-viewport semantics decision.
     let hasRebasedContext = false;
+    // Development only: the path whose run of parent prefixes is the one that
+    // traverses, as it was written. The run is taken off the path, so the
+    // instructions get a note of it (`ViewportInstructionTree._parentPrefixedPath`).
+    let parentPrefixedPath = null as string | null;
     // The first instruction of an array selects the shared context. Where it
     // names a route or a component, that is the context in which the route is
     // found, which is only known downstream: a path behind it has nothing to
@@ -990,7 +994,7 @@ export class RouteContext {
       : instructionOrInstructions.map(instruction => normalizeInstruction.call(this, instruction));
 
     const routerOptions = this._router.options;
-    return ViewportInstructionTree.create(
+    const instructions = ViewportInstructionTree.create(
       processedInstructions,
       routerOptions,
       NavigationOptions.create(routerOptions, { ...options, context }),
@@ -999,6 +1003,16 @@ export class RouteContext {
       traverseChildren as true,
       resolveLazyRoutes,
     );
+    if (__DEV__ && parentPrefixedPath !== null) {
+      // The instructions can still be on their way: a route that they name may
+      // have to be waited for.
+      const written = parentPrefixedPath;
+      return onResolve(instructions, tree => {
+        tree._parentPrefixedPath = written;
+        return tree;
+      });
+    }
+    return instructions;
 
     // `isSplit` says that a query and a fragment are split off the path
     // downstream: off a scalar string, and off the path of an object.
@@ -1075,6 +1089,7 @@ export class RouteContext {
           rest = rest.slice(rest[2] === '/' ? 3 : 2);
           if (traverse) {
             context = context.parent ?? context;
+            if (__DEV__) parentPrefixedPath = instr;
           }
           hasRebasedContext = true;
         }

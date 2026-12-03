@@ -482,6 +482,18 @@ export class ViewportInstructionTree {
    */
   public _isAddress?: boolean;
 
+  /**
+   * Development only: the path, as it was written, whose parent prefixes (`../`) the router followed to select the
+   * routing context of these instructions (`RouteContext.createViewportInstructions`). The prefixes are taken off
+   * for that, so the instructions themselves do not show that they were there.
+   *
+   * Whoever was given the path can still say what became of them. Where the path started at the root, there was no
+   * parent to select, and they had no effect (`Router.load`).
+   *
+   * @internal
+   */
+  public _parentPrefixedPath?: string;
+
   public constructor(
     public readonly options: NavigationOptions,
     public readonly isAbsolute: boolean,

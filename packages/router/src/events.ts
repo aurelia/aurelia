@@ -79,6 +79,7 @@ export const enum Events {
   rcParamterizedPathHasChildren = 3177,
   rcNoContextStringComponent = 3178,
   rcLazyRouteIdChanged = 3179,
+  rcRouteIdIsRoutePath = 3180,
   // #endregion
   // #region router events
   rePublishingEvent = 3200,
@@ -189,6 +190,8 @@ export const enum Events {
   instrRouteIdAsPath = 3413,
   instrLegacySyntaxInPath = 3414,
   instrParentPrefixAtRoot = 3415,
+  instrRouteOfAncestorForRoutePath = 3416,
+  instrKeysNotRead = 3417,
   // #endregion
   // #region navigation model
   nmNoEndpoint = 3450,
@@ -277,6 +280,8 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rcParamterizedPathHasChildren]: 'The parameterized path %s has child routes while the router is configured without eager loading. This may result in unexpected behavior.',
   [Events.rcNoContextStringComponent]: 'Expected context for string component, got none.',
   [Events.rcLazyRouteIdChanged]: 'The route with the path \'%s\' of \'%s\' was known by the id \'%s\' until its component was loaded, which declares the id \'%s\'. From now on the route answers to both. Write the id on the route, next to its path, and the route has that one id from the start.',
+  // The route id stands in the text three times: as what it is, and in the two forms in which a route id is written.
+  [Events.rcRouteIdIsRoutePath]: '\'%s\' is the route id of the route with the route path \'%s\' in \'%s\', and a route path of another route there. A string is a path, and a path is matched against route paths only, never against route ids: as a string, this text opens the other route. It opens the route with the route id only where a route id goes: route: %s in a template, { route: \'%s\' } in code. If such a string was written for an earlier version of the router, it was written for the route with the route id. Give that route another route id, and each text names one route.',
   // #endregion
 
   // #region router events
@@ -405,6 +410,12 @@ const eventMessageMap: Record<Events, string> = {
   // (route-tree.ts) writes it: that depends on the shapes that the path has, and on whether somebody wrote the path.
   [Events.instrLegacySyntaxInPath]: 'The path \'%s\' matches no route path in \'%s\'. %s',
   [Events.instrParentPrefixAtRoot]: 'The \'..\' at the start of the path \'%s\' has no effect. It leads to the parent of the routing context that the path starts at, and the application root has no parent. The path started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component. Code that has no component writes the path from the root.',
+  // The last %s says which route has the text as its route path where the lookup started, and how each of the two
+  // routes is written as a path. warnOfRouteOfParent (route-context.ts) writes it: both paths depend on the routes.
+  [Events.instrRouteOfAncestorForRoutePath]: 'The route id \'%s\' names a route in \'%s\', and none in \'%s\', where the lookup started. %s',
+  // The second %s lists the keys, and the last %s says where such a thing goes. warnOfKeysNotRead (instructions.ts)
+  // writes it: that depends on the keys, and on the object that has them.
+  [Events.instrKeysNotRead]: 'The instruction object %s has %s, which no instruction object has: nothing is read from there. %s',
   // #endregion
 
   // #region navigation model

@@ -1000,8 +1000,10 @@ function showsOwnRoute(node: RouteNode): boolean {
  * gets its value only where the matched pattern has a parameter as well, otherwise its text is kept.
  * The instruction grammar must not be used for this: `+ ( ) @` and others are syntax there, which made every
  * constraint that contains one of them an error.
+ *
+ * @internal
  */
-function redirectPathOf(matched: RecognizedRoute<RouteTableEntry>, redirectTo: string): string {
+export function redirectPathOf(matched: RecognizedRoute<RouteTableEntry>, redirectTo: string): string {
   const origSegs = matched.endpoint.route.path.split('/').filter(Boolean);
   return redirectTo.split('/').filter(Boolean).map((seg, i) => {
     const name = /^[:*]([^?{]+)/.exec(seg)?.[1];

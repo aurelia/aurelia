@@ -581,7 +581,7 @@ export class Router {
       return onResolve(
         // The call can wait for its instructions: for routes that are still being resolved, and for a component
         // that has to be loaded before its route is known.
-        this.createViewportInstructions(instructionOrInstructions, options ?? null, null, false, true),
+        this.createViewportInstructions(instructionOrInstructions, options ?? null, null, false, true, true),
         instructions => {
           // A call that names no context starts at the root, where a parent prefix of its path has no effect: a
           // development build says so. Instructions that the call was given as such do not count. They were created
@@ -764,7 +764,14 @@ export class Router {
 
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null): ViewportInstructionTree;
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes?: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree>;
-  public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren?: boolean, resolveLazyRoutes?: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree> {
+  /**
+   * With `isCall`, which says that the instructions are created for a call of `load`. A development build tells a
+   * call each time what it tells any other asker once (`warnOfKeysNotRead`).
+   *
+   * @internal
+   */
+  public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren: boolean | undefined, resolveLazyRoutes: boolean | undefined, isCall: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree>;
+  public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren?: boolean, resolveLazyRoutes?: boolean, isCall: boolean = false): ViewportInstructionTree | Promise<ViewportInstructionTree> {
     if (instructionOrInstructions instanceof ViewportInstructionTree) return instructionOrInstructions;
 
     let context: IRouteContext | null = (options?.context ?? null) as IRouteContext | null;
@@ -775,7 +782,7 @@ export class Router {
       // same component again.
       if (context !== given) options = { ...options, context };
     }
-    return (context ?? this._$ctx)!.createViewportInstructions(instructionOrInstructions, options, parentRoutePath, traverseChildren as true, resolveLazyRoutes);
+    return (context ?? this._$ctx)!.createViewportInstructions(instructionOrInstructions, options, parentRoutePath, traverseChildren, resolveLazyRoutes, isCall);
   }
 
   /**

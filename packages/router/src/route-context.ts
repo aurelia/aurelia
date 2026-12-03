@@ -48,6 +48,7 @@ import {
   Params,
   ViewportInstruction,
   ViewportInstructionTree,
+  warnOfKeysNotRead,
 } from './instructions';
 import {
   NavigationOptions,
@@ -59,7 +60,7 @@ import {
 } from './options';
 import { IViewport } from './resources/viewport';
 import { noRoutes, resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig, RouteIdSource, RouteType } from './route';
-import { warnOfRouteIdPaths, type RouteNode } from './route-tree';
+import { redirectPathOf, warnOfRouteIdPaths, type RouteNode } from './route-tree';
 import {
   emptyQuery,
   InstructionError,
@@ -67,6 +68,7 @@ import {
   NoAvailableViewportError,
   RouteTargetError,
   UnknownRouteError,
+  warnOnce,
 } from './router';
 import { IRouterEvents } from './router-events';
 import { ensureArrayOfStrings, ensureString, mergeQueryParams, tryStringify } from './util';
@@ -221,7 +223,7 @@ function describeUnknownTarget(id: string | null, hasParams: boolean, searched: 
   };
   // How a path is written that leads from the start of the search to a route of that level.
   const toPath = (level: number, path: string) => start.isRoot ? `/${path}` : `${'../'.repeat(level)}${path}`;
-  const asPath = (path: string) => `a path as a path: load="${path}" in a template (path: ${path} next to other options), { path: '${path}' } in code.`;
+  const asPath = (path: string) => `a path as a path: ${pathSpellings(path)}`;
 
   const sentences = [`Searched${searched.length > 1 ? ', nearest first' : ''}: ${searched.map(ctx => {
     // Each id once: several routes can have one, as the routes of one component that declares its id do.
@@ -271,6 +273,151 @@ function describeUnknownTarget(id: string | null, hasParams: boolean, searched: 
 function staticStartOf(path: string): string | null {
   const end = path.search(/\/[:*]/);
   return end > 0 ? path.slice(0, end) : null;
+}
+
+/**
+ * Development only: how a message writes a path that is to stand where a route id was written, for a template and
+ * for code.
+ */
+function pathSpellings(path: string): string {
+  return `load="${path}" in a template (path: ${path} next to other options), { path: '${path}' } in code.`;
+}
+
+/**
+ * Development only (AUR3416): warns where the route id of `instruction`, looked up from `context`, names a route of
+ * a parent (`located`) while `context` itself has a route with that text as a route path.
+ *
+ * A route id is never read as a path, and its lookup goes on to the parents by itself. So a text that is a route
+ * path next to the component, and a route id further up, opens the route further up, and nothing fails. Its author
+ * may have meant the route next to the component: an earlier version of the router read such a text as a path
+ * there. Only the routes of `context` are looked at for this, and only a route path without a parameter counts:
+ * with one, the text is no path that could be written for the route.
+ *
+ * The message says how each of the two routes is written as a path, because a path says which of them is meant.
+ * The path of the route of the parent opens that route as the route id does: it starts where the route id was
+ * found, with a `../` for each level up, so the navigation happens there and everything above stays as it is.
+ * Where the route is a route of the root, that is the same navigation as the path from the root, which is shorter.
+ * Further down a path from the root would be another navigation: it replaces everything that the root shows, and
+ * it would have the values in it that the parameters of the routes above have at this moment.
+ *
+ * The same link can stand in every row of a list, and a path can be generated again whenever a template is
+ * rendered, so each message is written once (`warnOnce`).
+ *
+ * @internal
+ */
+export function warnOfRouteOfParent(instruction: ViewportInstruction, context: IRouteContext, located: LocatedRoute): void {
+  const component = instruction.component;
+  // A component has no text that could be a route path.
+  if (component.type !== NavigationInstructionType.string) return;
+
+  const id = component.value;
+  const hasParameter = (path: string): boolean => /(?:^|\/)[:*]/.test(path);
+  const routes = context.routeConfigContext;
+  // A route of `context` that has the text as its route id would have been found there, so this one has another.
+  const own = id.length === 0 || hasParameter(id)
+    ? void 0
+    : routes.childRoutes.find((x): x is RouteConfig | LazyRoute => !(x instanceof Promise) && x.path.includes(id));
+  if (own === void 0) return;
+
+  const above = located.context;
+  // The route path that the lookup wrote: of several, the one that takes the parameters of the instruction.
+  let path = located.result.vi.recognizedRoute!.route.endpoint.route.path;
+  if (above.isRoot) {
+    path = `/${path}`;
+  } else {
+    for (let ctx = context; ctx !== above; ctx = ctx.parent!) path = `../${path}`;
+  }
+  const at = routes._friendlyPath;
+  const aboveAt = above.routeConfigContext._friendlyPath;
+  const message = getMessage(Events.instrRouteOfAncestorForRoutePath, id, aboveAt, at, [
+    // Why the lookup passed that route over: it has another route id. Where nobody wrote one, that is its first
+    // route path, which can be the empty one.
+    own._idSource === RouteIdSource.path
+      ? `'${at}' has a route whose route path is '${id}'. It has no route id of its own, so its route id is its first route path, '${own.id}'.`
+      : `'${at}' has a route whose route path is '${id}' and whose route id is '${own.id}'.`,
+    'A route id is never read as a path, so that route is not opened.',
+    `To open it, write a path as a path: ${pathSpellings(id)}`,
+    `To keep the route in '${aboveAt}' without this warning, write the path of that route${hasParameter(path)
+      ? `, with the values for its parameters in params: path: ${path}; params.bind: { ... } in a template, { path: '${path}', params: { ... } } in code.`
+      : `: ${pathSpellings(path)}`}`,
+  ].join(' '));
+
+  const router = context.container.get(IRouter);
+  warnOnce(router, router._logger, message);
+}
+
+/**
+ * Development only (AUR3180): warns where a route id that is written for a route of `context`, on the route or by
+ * its component, is a route path of another route of that routing context.
+ *
+ * A string is a path, and a path is matched against route paths only. So such a text names two routes: as a string
+ * the route that has it as a route path, and where a route id goes the route that has it as its route id. An
+ * earlier version of the router read a route id in a string first, so a string that was written for it opens
+ * another page now, and nothing fails. Nothing can say that where the string is used, because a path that names a
+ * route is as it should be. So it is said of the routes, once, when all of them are known.
+ *
+ * The routes of one component that share the route id which the component declares are one route with several
+ * route paths. And a redirect from the text that leads to the route with that route id is no other route either:
+ * the string opens that very route. That is how an application keeps a URL alive which an earlier version of the
+ * router opened by a route id (`redirectLeadsTo`).
+ *
+ * A route that is loaded on demand has the route id of its configuration here. Where its component declares
+ * another one, the router says so when the component arrives (AUR3179), and the routes are not compared again.
+ */
+function warnOfRouteIdsAsRoutePaths(context: IRouteConfigContext, logger: ILogger): void {
+  const routes = context.childRoutes.filter((x): x is RouteConfig | LazyRoute => !(x instanceof Promise));
+  const written = routes.filter(x => x._idSource !== RouteIdSource.path);
+  for (const id of new Set(written.map(x => x.id))) {
+    const named = written.filter(x => x.id === id);
+    const isOtherRouteWithPath = (route: RouteConfig | LazyRoute): boolean =>
+      !named.includes(route) && route.path.includes(id) && !redirectLeadsTo(context, routes, route, id, named);
+    if (routes.some(isOtherRouteWithPath)) logger.warn(getMessage(Events.rcRouteIdIsRoutePath, id, named[0].path[0], context._friendlyPath, id, id));
+  }
+}
+
+/**
+ * Development only (AUR3180): whether `route`, which has the route path `path`, redirects a string with that text
+ * to one of the routes `to`. `routes` are the routes of `context`: `route` and `to` are among them.
+ *
+ * A redirect is followed as a navigation follows it (`createConfiguredNode`): to the first route that its path
+ * names, and on from there where that route redirects again. So a redirect to a path that the route takes with a
+ * value for its parameter (`users/me` for `users/:id`) leads to that route, and a redirect to a path that another
+ * route takes first does not.
+ *
+ * What a path names is asked without leaving anything behind in the recognizer (`RouteConfigContext._ask`). A
+ * route is told by its route paths there: the recognizer has the configuration of a route once for each of its
+ * paths, and until a navigation matches one, it can be the factory or the promise of a component.
+ *
+ * With `useEagerLoading`, the routes of a component below the root stand in the one recognizer of the application
+ * behind the paths of the routes above them. They are not asked there: such a redirect only counts where it has
+ * the very text of a route path of one of the routes `to`.
+ */
+function redirectLeadsTo(
+  context: IRouteConfigContext,
+  routes: readonly (RouteConfig | LazyRoute)[],
+  route: RouteConfig | LazyRoute,
+  path: string,
+  to: readonly (RouteConfig | LazyRoute)[],
+): boolean {
+  const redirectTo = route.redirectTo;
+  if (redirectTo === null) return false;
+  if (to.some(x => x.path.includes(redirectTo))) return true;
+  if (context.parent?._recognizer === context._recognizer) return false;
+
+  // The routes that have redirected so far. A redirect that comes back to one of them never arrives.
+  const redirected = new Set<RouteConfig | LazyRoute>();
+  try {
+    for (let match = context._ask(path)?.[0].route; match !== void 0;) {
+      const routePath = match.endpoint.route.path.replace(`/*${RESIDUE}`, '');
+      const matched = routes.find(x => x.path.includes(routePath));
+      if (matched === void 0 || redirected.has(matched)) return false;
+      if (to.includes(matched)) return true;
+      if (matched.redirectTo === null) return false;
+      redirected.add(matched);
+      match = context._ask(redirectPathOf(match, matched.redirectTo))?.[0].route;
+    }
+  } catch { /* A path that a parameter route cannot decode leads nowhere that is known. */ }
+  return false;
 }
 
 /**
@@ -938,7 +1085,13 @@ export class RouteContext {
    */
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null): ViewportInstructionTree;
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes?: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree>;
-  public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren?: boolean, resolveLazyRoutes?: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree> {
+  /**
+   * With `isCall`, which says that the instructions are created for a call of `load` (`warnOfKeysNotRead`).
+   *
+   * @internal
+   */
+  public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren: boolean | undefined, resolveLazyRoutes: boolean | undefined, isCall: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree>;
+  public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren?: boolean, resolveLazyRoutes?: boolean, isCall: boolean = false): ViewportInstructionTree | Promise<ViewportInstructionTree> {
     if (instructionOrInstructions instanceof ViewportInstructionTree) return instructionOrInstructions;
 
     // Whether a string is only a query or only a fragment, and so keeps the
@@ -968,6 +1121,12 @@ export class RouteContext {
       // an object, which go to the query of a path that has no segment for
       // them.
       const { options: $options, queryParams, fragment } = this.createViewportInstructions([object ?? { path }], options, null);
+      // That call creates its instructions at once, as for a caller that
+      // cannot wait, so it says nothing about a key of the object that is not
+      // read (AUR3417). A development build tells a caller that can wait here,
+      // as `ViewportInstructionTree.create` tells it about any other object;
+      // the default for `resolveLazyRoutes` is the one of that function.
+      if (__DEV__ && object !== null && (resolveLazyRoutes ?? traverseChildren === true)) warnOfKeysNotRead(object, this, isCall);
       const instructions = new ViewportInstructionTree($options, true, [], queryParams, fragment);
       instructions._keepsPage = { replacesQuery: isQuery, hasHistoryStrategy: options?.historyStrategy != null };
       return instructions;
@@ -1006,8 +1165,9 @@ export class RouteContext {
       NavigationOptions.create(routerOptions, { ...options, context }),
       this.root,
       parentRoutePath,
-      traverseChildren as true,
+      traverseChildren,
       resolveLazyRoutes,
+      isCall,
     );
     if (__DEV__ && parentPrefixedPath !== null) {
       // The instructions can still be on their way: a route that they name may
@@ -1506,9 +1666,16 @@ export class RouteConfigContext {
     }
     this._childRoutesConfigured = true;
 
+    // A development build compares the route ids with the route paths once all of the routes are known. A route
+    // whose module is still on its way is known when that module is there.
+    if (__DEV__ && allPromises.length === 0) warnOfRouteIdsAsRoutePaths(this, this._logger);
+
     if (allPromises.length > 0) {
       this._allResolved = Promise.all(allPromises)
-        .then(() => this._options.useEagerLoading ? this._eagerLoadChildRouteConfigContext() : void 0)
+        .then(() => {
+          if (__DEV__) warnOfRouteIdsAsRoutePaths(this, this._logger);
+          return this._options.useEagerLoading ? this._eagerLoadChildRouteConfigContext() : void 0;
+        })
         .then(() => {
           this._allResolved = null;
         });

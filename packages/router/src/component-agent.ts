@@ -280,7 +280,10 @@ export class ComponentAgent<T extends IRouteViewModel = IRouteViewModel> {
       const onUnresolved = tr._onUnresolved;
       tr._onUnresolved = null;
       tr._run(() => {
-        return ViewportInstructionTree.create(result, this._routerOptions, null, this._ctx.root, null, false, true);
+        // The last argument says that this is a call: the hook asks for a navigation, as `load` does. So a development
+        // build warns each time that the hook returns an object with a key that is not read, and not once for such an
+        // object (`warnOfKeysNotRead`).
+        return ViewportInstructionTree.create(result, this._routerOptions, null, this._ctx.root, null, false, true, true);
       }, instructions => {
         tr._onUnresolved = onUnresolved;
         // Another hook can have decided while the route was looked up.

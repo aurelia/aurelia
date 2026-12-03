@@ -1,5 +1,6 @@
 import { Class, ILogEvent, ISink, LogLevel, resolve } from '@aurelia/kernel';
-import { IContextRouter, IRouter, Params, route, RouterConfiguration, RouteType } from '@aurelia/router';
+import { RouteRecognizer } from '@aurelia/route-recognizer';
+import { IContextRouter, IRouter, LegacyUrlSyntax, Params, route, RouterConfiguration, RouteType } from '@aurelia/router';
 import { tasksSettled } from '@aurelia/runtime';
 import { Aurelia, CustomElement, customElement, ILocation } from '@aurelia/runtime-html';
 import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
@@ -22,6 +23,12 @@ describe('router/unknown-route-hint.spec.ts', function () {
   const routeOfAncestor = (path: string, ancestor: string, component: string, spelling: string) =>
     `'${path}' matches a route in the routes list of '${ancestor}'; from '${component}' that route is '${spelling}'.`;
   const spellingIn = (message: string) => /that route is '([^']+)'/.exec(message)?.[1];
+  // Where the hint has no spelling with '../' to give, it has the absolute path of the route.
+  const routeOfAncestorAt = (path: string, ancestor: string, absolutePath: string) =>
+    `'${path}' matches a route in the routes list of '${ancestor}'; its absolute path is '${absolutePath}'.`;
+  const absolutePathIn = (message: string) => /its absolute path is '([^']+)'/.exec(message)?.[1];
+  // Added to it where the absolute path cannot take the place of the path that was written.
+  const inACallOfItsOwn = ` Behind a route or a component in the same call, and below one, a path cannot start with '/': navigate to that path in a call of its own.`;
   const firstLine = (message: string) => message.split('\n')[0];
 
   const itemsPath = 'app-root/workspace-layout/items-page';
@@ -84,28 +91,43 @@ describe('router/unknown-route-hint.spec.ts', function () {
     return { App, Items, imports };
   }
 
-  async function start(appRoot: Class<object>, useEagerLoading: boolean = false) {
+  /** Starts an application, at `url` where the browser opens it with one. */
+  async function start(appRoot: Class<object>, useEagerLoading: boolean = false, withLegacyUrlSyntax: boolean = false, useHash: boolean = false, url: string | null = null) {
     const ctx = TestContext.create();
     const { container } = ctx;
     container.register(
       TestRouterConfiguration.for(LogLevel.error, [ErrorLog]),
-      RouterConfiguration.customize({ useEagerLoading }),
+      RouterConfiguration.customize({ useEagerLoading, useUrlFragmentHash: useHash }),
     );
+    if (withLegacyUrlSyntax) container.register(LegacyUrlSyntax);
+    const location = container.get(ILocation) as unknown as MockBrowserHistoryLocation;
+    if (url !== null) location.replaceState({}, '', url);
     const au = new Aurelia(container);
     const host = ctx.createElement('div');
     await au.app({ component: appRoot, host }).start();
+    const router = container.get(IRouter);
     return {
       au,
       host,
-      router: container.get(IRouter),
-      location: container.get(ILocation) as unknown as MockBrowserHistoryLocation,
+      router,
+      location,
       log: container.getAll(ISink).find(x => x instanceof ErrorLog) as ErrorLog,
+      /** Has the browser go to `url`, as it does for Back and Forward: the location changes, and the event follows. */
+      async browseTo(to: string): Promise<void> {
+        location.pushState({}, '', to);
+        ctx.wnd.dispatchEvent(useHash ? new ctx.wnd.HashChangeEvent('hashchange') : new ctx.wnd.PopStateEvent('popstate'));
+        // Nobody has the promise of that navigation, so wait for the router instead.
+        do {
+          await new Promise(res => setTimeout(res));
+          await tasksSettled();
+        } while (router.isNavigating);
+      },
     };
   }
 
-  async function startAtItems() {
+  async function startAtItems(useHash: boolean = false) {
     const { App, Items, imports } = createApp();
-    const app = await start(App);
+    const app = await start(App, false, false, useHash);
     assert.strictEqual(await app.router.load('workspace/items'), true);
     assert.html.textContent(app.host, 'workspace items');
     const items = CustomElement.for<InstanceType<typeof Items>>(app.host.querySelector('items-page')!).viewModel;
@@ -338,6 +360,604 @@ describe('router/unknown-route-hint.spec.ts', function () {
 
   });
 
+  // The hint has no spelling with '../' for what a route leaves of a longer path, for a path below or behind a route
+  // id in the same call, and where the router loads eagerly. There it names the absolute path of the route.
+  describe('a path names a route of an ancestor where the hint has no spelling with ../', function () {
+    for (const useHash of [false, true]) {
+      describe(`useHash: ${useHash}`, function () {
+        // A section that is opened for a project, with two pages.
+        function createProjectApp() {
+          @customElement({ name: 'tasks-page', template: 'tasks' })
+          class Tasks { }
+          @customElement({ name: 'notes-page', template: 'notes' })
+          class Notes { }
+          @route({
+            routes: [
+              { path: 'tasks', component: Tasks },
+              { path: 'notes', component: Notes },
+            ],
+          })
+          @customElement({ name: 'project-layout', template: 'project ${id} <au-viewport></au-viewport>' })
+          class Project {
+            public id: string = '';
+            public loading(params: Params): void { this.id = params.id!; }
+          }
+          @route({ routes: [{ path: 'projects/:id', component: Project }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class App { }
+
+          return App;
+        }
+        const tasksPath = 'app-root/project-layout/tasks-page';
+
+        it('AUR3401 names the absolute path of the route for the rest of a longer path, and that path works', async function () {
+          const { au, host, location, router } = await startAtItems(useHash);
+
+          // written against the root: 'detail/42' is addressed as a child of the items page, and '../' is not the answer
+          const message = await rejection(() => router.load('workspace/items/detail/42'));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('detail/42', itemsPath) + routeOfAncestorAt('detail/42', 'workspace-layout', '/workspace/detail/42'),
+          );
+          assertStillAtItems(host, location);
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'workspace detail 42');
+          assert.match(location.path, /\/workspace\/detail\/42$/);
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 names the absolute path of the nearest ancestor that has the route, and a parameter route in between is not that route', async function () {
+          const { au, host, location, router } = await startAtItems(useHash);
+
+          // ':key' of the workspace matches 'reports' as well, but '/workspace/reports' would open an entry, not the reports
+          const message = await rejection(() => router.load('workspace/items/reports'));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('reports', itemsPath) + routeOfAncestorAt('reports', 'app-root', '/reports'),
+          );
+          assertStillAtItems(host, location);
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'reports');
+          assert.match(location.path, /\/reports$/);
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 names the absolute path of a lazy route of an ancestor without loading it', async function () {
+          const { au, host, location, router, imports } = await startAtItems(useHash);
+
+          const message = await rejection(() => router.load('workspace/items/archive'));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('archive', itemsPath) + routeOfAncestorAt('archive', 'workspace-layout', '/workspace/archive'),
+          );
+          assert.strictEqual(imports.archive, 0, 'an error message must not import a page');
+          assertStillAtItems(host, location);
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'workspace archive');
+          assert.strictEqual(imports.archive, 1);
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 writes the absolute path with the values that the parameters of the routes above have', async function () {
+          const { au, host, location, router } = await start(createProjectApp(), false, false, useHash);
+
+          const message = await rejection(() => router.load('projects/7/tasks/notes'));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('notes', tasksPath) + routeOfAncestorAt('notes', 'project-layout', '/projects/7/notes'),
+          );
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'project 7 notes');
+          assert.match(location.path, /\/projects\/7\/notes$/);
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 writes the absolute path as a string has it, also where LegacyUrlSyntax is registered', async function () {
+          const { au, host, router } = await start(createProjectApp(), false, true, useHash);
+
+          // the legacy URL syntax reads '(' and ')' in a URL, and writes them escaped; a string is never read with it
+          const message = await rejection(() => router.load('projects/a(1)/tasks/notes'));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('notes', tasksPath) + routeOfAncestorAt('notes', 'project-layout', '/projects/a(1)/notes'),
+          );
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'project a(1) notes');
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 writes no segment into the absolute path for a route that is shown by its empty path', async function () {
+          @customElement({ name: 'notes-page', template: 'notes' })
+          class Notes { }
+          @customElement({ name: 'tools-page', template: 'tools' })
+          class Tools { }
+          @route({
+            routes: [
+              { path: 'notes', component: Notes },
+              { path: 'tools', component: Tools },
+            ],
+          })
+          @customElement({ name: 'section-layout', template: 'section <au-viewport></au-viewport>' })
+          class Section { }
+          @route({ routes: [{ path: '', component: Section }] })
+          @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
+          class Workspace { }
+          @route({ routes: [{ path: 'workspace', component: Workspace }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class App { }
+
+          const { au, host, location, router } = await start(App, false, false, useHash);
+
+          const message = await rejection(() => router.load('workspace/notes/tools'));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('tools', 'app-root/workspace-layout/section-layout/notes-page') + routeOfAncestorAt('tools', 'section-layout', '/workspace/tools'),
+          );
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'workspace section tools');
+          assert.match(location.path, /\/workspace\/tools$/);
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 names the absolute path of a route of the layout that the empty URL shows', async function () {
+          @customElement({ name: 'reports-page', template: 'reports' })
+          class Reports { }
+          @customElement({ name: 'settings-page', template: 'settings' })
+          class Settings { }
+          @route({
+            routes: [
+              { path: 'reports', component: Reports },
+              { path: 'settings', component: Settings },
+            ],
+          })
+          @customElement({ name: 'shell-layout', template: 'shell <au-viewport></au-viewport>' })
+          class Shell {
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+          }
+          @route({ routes: [{ path: '', component: Shell }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class App { }
+
+          // The URL has no text for the layout, and opening it shows the layout all the same.
+          const { au, host, location, router } = await start(App, false, false, useHash);
+          assert.html.textContent(host, 'shell');
+          const shell = CustomElement.for<Shell>(host.querySelector('shell-layout')!).viewModel;
+
+          const message = await rejection(() => shell.contextRouter.load('reports/settings'));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('settings', 'app-root/shell-layout/reports-page') + routeOfAncestorAt('settings', 'shell-layout', '/settings'),
+          );
+          assert.html.textContent(host, 'shell');
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'shell settings');
+          assert.match(location.path, /\/settings$/);
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 names the absolute path for a path below a route id, and says that it cannot be written there', async function () {
+          const { au, host, location, router } = await startAtItems(useHash);
+
+          const message = await rejection(() => router.load({ route: 'workspace', children: [{ route: 'items', children: [{ path: 'settings' }] }] }));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('settings', itemsPath) + routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings') + inACallOfItsOwn,
+          );
+          assertStillAtItems(host, location);
+
+          // below a route id a path starts at the routes of that route, so the absolute path is an error there
+          const absolutePath = absolutePathIn(message)!;
+          assert.match(await rejection(() => router.load({ route: 'workspace', children: [{ path: absolutePath }] })), /^AUR3408:/);
+          assert.strictEqual(await router.load(absolutePath), true);
+          assert.html.textContent(host, 'workspace settings');
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 names the absolute path for a path behind a route id in the same call, where a path with ../ is an error', async function () {
+          const { App, Board } = createSideApp();
+          const { au, host, router } = await start(App, false, false, useHash);
+          assert.strictEqual(await router.load('workspace/board'), true);
+          assert.html.textContent(host, 'workspace board');
+          const board = CustomElement.for<InstanceType<typeof Board>>(host.querySelector('board-layout')!).viewModel;
+
+          // the route id selects the board for both targets, and 'settings' is a route of the workspace
+          const message = await rejection(() => board.contextRouter.load([{ route: 'list' }, 'settings']));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('settings', 'app-root/workspace-layout/board-layout') + routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings') + inACallOfItsOwn,
+          );
+          assert.html.textContent(host, 'workspace board');
+
+          const absolutePath = absolutePathIn(message)!;
+          for (const path of ['../settings', absolutePath]) {
+            assert.match(await rejection(() => board.contextRouter.load([{ route: 'list' }, path])), /^AUR3408:/, path);
+          }
+          assert.strictEqual(await board.contextRouter.load(absolutePath), true);
+          assert.html.textContent(host, 'workspace settings');
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 names the spelling with ../ for a path behind another path in the same call', async function () {
+          const { App, Board } = createSideApp();
+          const { au, host, router } = await start(App, false, false, useHash);
+          assert.strictEqual(await router.load('workspace/board'), true);
+          const board = CustomElement.for<InstanceType<typeof Board>>(host.querySelector('board-layout')!).viewModel;
+
+          // no route id fixes the routing context of this call, so the hint is the one for a path of the navigation itself
+          const message = await rejection(() => board.contextRouter.load(['list', 'settings']));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('settings', 'app-root/workspace-layout/board-layout') + routeOfAncestor('settings', 'workspace-layout', 'board-layout', '../settings'),
+          );
+          assert.html.textContent(host, 'workspace board');
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 names the absolute path of a route of an ancestor in a second viewport when its route path leads there', async function () {
+          const { App } = createSideApp('side');
+          const { au, host, location, router } = await start(App, false, false, useHash);
+
+          const message = await rejection(() => router.load('workspace/items/settings'));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('settings', itemsPath) + routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings'),
+          );
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'workspace settings');
+          assert.match(location.path, /\/workspace\/settings$/);
+
+          await au.stop(true);
+        });
+
+        it('AUR3401 names the absolute path of a route of an ancestor that is shown anew, whatever the URL had of it before', async function () {
+          const { App } = createSideApp('side');
+          const { au, host, router } = await start(App, false, false, useHash);
+          // next to the reports the URL had no room for the workspace; then the workspace was closed
+          assert.strictEqual(await router.load(['reports', 'workspace/items']), true);
+          assert.strictEqual(await router.load('reports'), true);
+          assert.html.textContent(host, 'reports');
+
+          const message = await rejection(() => router.load('workspace/items/settings'));
+
+          assert.strictEqual(
+            firstLine(message),
+            notFound('settings', itemsPath) + routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings'),
+          );
+          assert.html.textContent(host, 'reports');
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'workspace settings');
+
+          await au.stop(true);
+        });
+
+        describe('with useEagerLoading', function () {
+          // With eager loading all components share one route table, so a name is looked up in it for a message in the
+          // way that leaves nothing behind for later navigations.
+          function createEagerApp(withStartPage: boolean) {
+            @customElement({ name: 'items-page', template: 'items' })
+            class Items {
+              public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            }
+            @customElement({ name: 'settings-page', template: 'settings' })
+            class Settings { }
+            @customElement({ name: 'detail-page', template: 'detail ${id}' })
+            class Detail {
+              public id: string = '';
+              public loading(params: Params): void { this.id = params.id!; }
+            }
+            @customElement({ name: 'tools-page', template: 'tools' })
+            class Tools { }
+            @route({
+              routes: [
+                { path: 'items', component: Items },
+                { path: 'settings', component: Settings },
+                { path: 'detail/:id', component: Detail },
+              ],
+            })
+            @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
+            class Workspace { }
+            // The routes of a component that has the empty path alone have no path in front of them in the shared route
+            // table, like the routes of the root. The component renders no viewport: only its routes matter here.
+            @route({ routes: [{ path: 'tools', component: Tools }] })
+            @customElement({ name: 'start-page', template: 'start' })
+            class Start { }
+            @route({
+              routes: [
+                ...(withStartPage ? [{ path: '', component: Start }] : []),
+                { path: 'workspace', component: Workspace },
+              ],
+            })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class App { }
+
+            return { App, Items };
+          }
+
+          async function startAtItemsEagerly(withStartPage: boolean = false) {
+            const { App, Items } = createEagerApp(withStartPage);
+            const app = await start(App, true, false, useHash);
+            assert.strictEqual(await app.router.load('workspace/items'), true);
+            assert.html.textContent(app.host, 'workspace items');
+            const items = CustomElement.for<InstanceType<typeof Items>>(app.host.querySelector('items-page')!).viewModel;
+            return { ...app, items };
+          }
+
+          for (const [path, absolutePath, page] of [
+            ['settings', '/workspace/settings', 'workspace settings'],
+            ['detail/42', '/workspace/detail/42', 'workspace detail 42'],
+          ]) {
+            it(`AUR3401 names the absolute path where it names a spelling with ../ otherwise, and that path works - ${path}`, async function () {
+              const { au, host, location, items } = await startAtItemsEagerly();
+
+              const message = await rejection(() => items.contextRouter.load(path));
+
+              assert.strictEqual(
+                firstLine(message),
+                notFound(path, itemsPath) + routeOfAncestorAt(path, 'workspace-layout', absolutePath),
+              );
+              assertStillAtItems(host, location);
+
+              assert.strictEqual(await items.contextRouter.load(absolutePathIn(message)!), true);
+              assert.html.textContent(host, page);
+
+              await au.stop(true);
+            });
+          }
+
+          it('AUR3401 asks about the routes list of the page for a route of a component that is no ancestor of the page', async function () {
+            const { au, host, location, items } = await startAtItemsEagerly(true);
+
+            // the shared route table has 'tools' where it has the routes of the root, but it is no route of the root
+            const message = await rejection(() => items.contextRouter.load('tools'));
+
+            assert.strictEqual(firstLine(message), notFound('tools', itemsPath) + addToRoutesList('tools', 'items-page'));
+            assertStillAtItems(host, location);
+
+            await au.stop(true);
+          });
+
+          it('AUR3401 leaves no answer in the shared route table that a later navigation would read: such a navigation leads where it leads without the error', async function () {
+            @customElement({ name: 'notes-page', template: 'notes' })
+            class Notes { }
+            @customElement({ name: 'list-page', template: 'list' })
+            class List {
+              public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            }
+            @route({
+              routes: [
+                { path: 'notes', component: Notes },
+                { path: 'list', component: List },
+              ],
+            })
+            @customElement({ name: 'home-page', template: 'home <au-viewport></au-viewport>' })
+            class Home { }
+            @route({ routes: [{ path: ['', 'home'], component: Home }] })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class App { }
+
+            // The home page is opened by the empty one of its two paths. The shared route table has its routes under the
+            // other one, and an answer that it kept for 'home/notes' from here would be the answer for a later navigation.
+            async function openNotes(failFirst: boolean) {
+              const { au, host, location, router } = await start(App, true, false, useHash);
+              assert.strictEqual(await router.load('list'), true);
+              assert.html.textContent(host, 'home list');
+              const list = CustomElement.for<List>(host.querySelector('list-page')!).viewModel;
+
+              let absolutePath: string | undefined;
+              if (failFirst) {
+                const message = await rejection(() => list.contextRouter.load('notes'));
+                assert.strictEqual(
+                  firstLine(message),
+                  notFound('notes', 'app-root/home-page/list-page') + routeOfAncestorAt('notes', 'home-page', '/notes'),
+                );
+                absolutePath = absolutePathIn(message);
+              }
+
+              assert.strictEqual(await router.load('home/notes'), true);
+              const opened = [host.textContent, location.path];
+
+              if (absolutePath !== void 0) {
+                assert.strictEqual(await router.load('list'), true);
+                assert.strictEqual(await router.load(absolutePath), true);
+                assert.html.textContent(host, 'home notes');
+              }
+              await au.stop(true);
+              return opened;
+            }
+
+            const afterTheError = await openNotes(true);
+            assert.deepStrictEqual(afterTheError, await openNotes(false));
+            assert.match(afterTheError[1]!, /\/home\/notes$/);
+          });
+
+          it('AUR3401 asks the shared route table without keeping an answer in it: the table keeps what the navigation itself looks up, and nothing more', async function () {
+            const { au, host, location, items } = await startAtItemsEagerly();
+
+            // What the route table is asked while the two navigations fail. `kept` has the questions whose answer the
+            // table keeps, as a navigation asks, each with the number of routes that its text is looked up below.
+            // `asked` has the questions that leave the table as it was.
+            const kept: [text: string, below: number][] = [];
+            const asked: string[] = [];
+            const { recognize, recognizeUncached } = RouteRecognizer.prototype;
+            RouteRecognizer.prototype.recognize = function (this: RouteRecognizer<unknown>, ...args: Parameters<typeof recognize>) {
+              kept.push([args[0], args[1]?.length ?? 0]);
+              return recognize.apply(this, args);
+            };
+            RouteRecognizer.prototype.recognizeUncached = function (this: RouteRecognizer<unknown>, text: string) {
+              asked.push(text);
+              return recognizeUncached.call(this, text);
+            };
+            let inTheWorkspace: string;
+            let nowhere: string;
+            try {
+              inTheWorkspace = await rejection(() => items.contextRouter.load('settings'));
+              nowhere = await rejection(() => items.contextRouter.load('nowhere'));
+            } finally {
+              Object.assign(RouteRecognizer.prototype, { recognize, recognizeUncached });
+            }
+
+            assert.strictEqual(firstLine(inTheWorkspace), notFound('settings', itemsPath) + routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings'));
+            assert.strictEqual(firstLine(nowhere), notFound('nowhere', itemsPath) + addToRoutesList('nowhere', 'items-page'));
+            assertStillAtItems(host, location);
+
+            // Each navigation has looked its path up among the routes of the page, below the two routes that lead to
+            // the page, and the table keeps that answer as it does for any navigation. The message has asked for a
+            // route of the workspace, which the table has under the path of the workspace, and for the second path
+            // for a route of the root as well. None of those answers is kept.
+            const aboutThePaths = (text: string) => /settings|nowhere/.test(text);
+            assert.deepStrictEqual(kept.filter(([text]) => aboutThePaths(text)), [['settings', 2], ['nowhere', 2]]);
+            assert.deepStrictEqual(asked.filter(aboutThePaths), ['workspace/settings', 'workspace/nowhere', 'nowhere']);
+
+            await au.stop(true);
+          });
+        });
+
+        // A URL starts at the root, so what a route leaves of it is never written in the component where it names
+        // no route: a URL gets the absolute path, and no path with '../'.
+        describe('a URL that the browser brings', function () {
+          /** The URL that a browser has for a path of the application. */
+          const browserUrl = (path: string) => useHash ? `#/${path}` : `/${path}`;
+
+          it('AUR3401 names the absolute path for the rest of the URL that the browser opens the application with, and that path opens as a URL', async function () {
+            const { App } = createApp();
+
+            const message = await rejection(() => start(App, false, false, useHash, browserUrl('workspace/items/settings')));
+
+            assert.strictEqual(
+              firstLine(message),
+              notFound('settings', itemsPath) + routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings'),
+            );
+
+            const { au, host } = await start(App, false, false, useHash, browserUrl(absolutePathIn(message)!.slice(1)));
+            assert.html.textContent(host, 'workspace settings');
+
+            await au.stop(true);
+          });
+
+          it('AUR3401 names the absolute path for the rest of a URL that the browser goes to, and that path opens as a URL', async function () {
+            const { au, host, location, log, browseTo } = await startAtItems(useHash);
+
+            await browseTo(browserUrl('workspace/items/detail/42'));
+
+            assert.strictEqual(log.lines.length, 1, 'the router logs the failed navigation');
+            assert.includes(
+              log.lines[0],
+              notFound('detail/42', itemsPath) + routeOfAncestorAt('detail/42', 'workspace-layout', '/workspace/detail/42'),
+            );
+            assert.html.textContent(host, 'workspace items', 'the failed navigation leaves the page as it was');
+
+            await browseTo(browserUrl(absolutePathIn(log.lines[0])!.slice(1)));
+            assert.html.textContent(host, 'workspace detail 42');
+            assert.match(location.path, /\/workspace\/detail\/42$/);
+            assert.strictEqual(log.lines.length, 1);
+
+            await au.stop(true);
+          });
+
+          it('AUR3401 names the absolute path for the rest of a URL also where LegacyUrlSyntax reads the URL first', async function () {
+            const { App } = createApp();
+
+            // The syntax finds no route for such a URL either. The URL is then read as a plain path, and the error is
+            // the one of that reading.
+            const message = await rejection(() => start(App, false, true, useHash, browserUrl('workspace/items/settings')));
+
+            assert.strictEqual(
+              firstLine(message),
+              notFound('settings', itemsPath) + routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings'),
+            );
+
+            const { au, host, log, browseTo } = await start(App, false, true, useHash, browserUrl('workspace/items'));
+            assert.html.textContent(host, 'workspace items');
+
+            await browseTo(browserUrl('workspace/items/reports'));
+
+            assert.strictEqual(log.lines.length, 1, 'the router logs the failed navigation');
+            assert.includes(log.lines[0], notFound('reports', itemsPath) + routeOfAncestorAt('reports', 'app-root', '/reports'));
+            assert.html.textContent(host, 'workspace items', 'the failed navigation leaves the page as it was');
+
+            await au.stop(true);
+          });
+        });
+      });
+    }
+  });
+
+  // A root with two viewports. The workspace has pages of its own, one of them a board with two viewports again.
+  // `workspaceViewport` is the viewport that the route of the workspace configures.
+  function createSideApp(workspaceViewport?: string) {
+    @customElement({ name: 'reports-page', template: 'reports' })
+    class Reports { }
+    @customElement({ name: 'items-page', template: 'items' })
+    class Items { }
+    @customElement({ name: 'settings-page', template: 'settings' })
+    class Settings { }
+    @customElement({ name: 'list-page', template: 'list' })
+    class List { }
+    @customElement({ name: 'chart-page', template: 'chart' })
+    class Chart { }
+    @route({
+      routes: [
+        { path: 'list', component: List },
+        { path: 'chart', component: Chart },
+      ],
+    })
+    @customElement({ name: 'board-layout', template: 'board <au-viewport name="left"></au-viewport><au-viewport name="right"></au-viewport>' })
+    class Board {
+      public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+    }
+    @route({
+      routes: [
+        { path: 'items', component: Items },
+        { path: 'settings', component: Settings },
+        { path: 'board', component: Board },
+      ],
+    })
+    @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
+    class Workspace {
+      public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+    }
+    @route({
+      routes: [
+        { path: 'reports', component: Reports },
+        { path: 'workspace', component: Workspace, ...(workspaceViewport === void 0 ? {} : { viewport: workspaceViewport }) },
+      ],
+    })
+    @customElement({ name: 'app-root', template: '<au-viewport name="main"></au-viewport><au-viewport name="side"></au-viewport>' })
+    class App { }
+
+    return { App, Workspace, Board };
+  }
+
   describe('the question about the routes list stays', function () {
     it('AUR3401 does not guess when the application-level IRouter is called from inside a page', async function () {
       const { au, host, location, items } = await startAtItems();
@@ -506,6 +1126,110 @@ describe('router/unknown-route-hint.spec.ts', function () {
       ({ au, host, router } = await start(createRedirectApp(true)));
       assert.strictEqual(await router.load('workspace/preferences'), true);
       assert.html.textContent(host, 'workspace options');
+      await au.stop(true);
+    });
+
+    // An absolute path is the path of each route on the way, which names no viewport. It only leads to the route
+    // where each of those routes is in the viewport that its route path leads to.
+    it('AUR3401 asks about the routes list of the page when the URL does not carry the ancestor that has the route', async function () {
+      // the route path of the workspace leads to the second viewport, where the workspace is shown
+      const { App, Workspace } = createSideApp('side');
+      const { au, host, location, router } = await start(App);
+      // the URL has room for one route of the root, and that is the one in the first viewport
+      assert.strictEqual(await router.load(['reports', 'workspace/items']), true);
+      assert.html.textContent(host, 'reportsworkspace items');
+      assert.match(location.path, /\/reports$/);
+      const workspace = CustomElement.for<InstanceType<typeof Workspace>>(host.querySelector('workspace-layout')!).viewModel;
+
+      // '/workspace/settings' would open the workspace without the reports next to it
+      const message = await rejection(() => workspace.contextRouter.load('items/settings'));
+
+      assert.strictEqual(firstLine(message), notFound('settings', itemsPath) + addToRoutesList('settings', 'items-page'));
+      assert.html.textContent(host, 'reportsworkspace items');
+
+      await au.stop(true);
+    });
+
+    it('AUR3401 asks about the routes list of the page when the same call has filled the viewport that the route path of the ancestor leads to', async function () {
+      const { App } = createSideApp();
+      const { au, host, router } = await start(App);
+
+      // the reports take the first viewport, so the workspace is shown in the second one; its route path alone leads to the first
+      const message = await rejection(() => router.load(['reports', 'workspace/items/settings']));
+
+      assert.strictEqual(firstLine(message), notFound('settings', itemsPath) + addToRoutesList('settings', 'items-page'));
+      assert.html.textContent(host, '');
+
+      await au.stop(true);
+    });
+
+    it('AUR3401 asks about the routes list of the page when only the legacy URL syntax has the ancestor in the URL', async function () {
+      const { App, Workspace } = createSideApp();
+      const { au, host, location, router } = await start(App, false, true);
+      assert.strictEqual(await router.load(['reports', 'workspace/items']), true);
+      assert.html.textContent(host, 'reportsworkspace items');
+      // LegacyUrlSyntax writes the workspace as the second of two siblings, which a path cannot say
+      assert.match(location.path, /\/reports\+workspace\/items$/);
+      const workspace = CustomElement.for<InstanceType<typeof Workspace>>(host.querySelector('workspace-layout')!).viewModel;
+
+      const message = await rejection(() => workspace.contextRouter.load('items/settings'));
+
+      assert.strictEqual(firstLine(message), notFound('settings', itemsPath) + addToRoutesList('settings', 'items-page'));
+      assert.html.textContent(host, 'reportsworkspace items');
+
+      await au.stop(true);
+    });
+
+    it('AUR3401 asks about the routes list for a path behind a route id in the same call when the URL does not carry the ancestor that has the route', async function () {
+      const { App, Board } = createSideApp();
+      const { au, host, router } = await start(App);
+      assert.strictEqual(await router.load([{ path: 'reports', viewport: 'main' }, { path: 'workspace/board', viewport: 'side' }]), true);
+      assert.html.textContent(host, 'reportsworkspace board');
+      const board = CustomElement.for<InstanceType<typeof Board>>(host.querySelector('board-layout')!).viewModel;
+
+      // 'settings' is a route of the workspace, but behind a route id a path cannot start with '../' either
+      const message = await rejection(() => board.contextRouter.load([{ route: 'list' }, 'settings']));
+
+      assert.strictEqual(
+        firstLine(message),
+        notFound('settings', 'app-root/workspace-layout/board-layout') + addToRoutesList('settings', 'board-layout'),
+      );
+      assert.html.textContent(host, 'reportsworkspace board');
+
+      await au.stop(true);
+    });
+
+    it('AUR3401 asks about the routes list of the page below a page that a fallback shows', async function () {
+      @customElement({ name: 'help-page', template: 'help' })
+      class Help { }
+      @customElement({ name: 'contact-page', template: 'contact' })
+      class Contact { }
+      @route({
+        routes: [
+          { path: 'help', component: Help },
+          { path: 'contact', component: Contact },
+        ],
+      })
+      @customElement({ name: 'missing-page', template: 'missing <au-viewport></au-viewport>' })
+      class Missing {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+      @route({ routes: [{ path: 'missing', component: Missing }] })
+      @customElement({ name: 'app-root', template: '<au-viewport fallback="missing"></au-viewport>' })
+      class App { }
+
+      const { au, host, location, router } = await start(App);
+      assert.strictEqual(await router.load('nowhere'), true);
+      assert.html.textContent(host, 'missing');
+      assert.match(location.path, /\/nowhere$/);
+      const missing = CustomElement.for<Missing>(host.querySelector('missing-page')!).viewModel;
+
+      // the URL has the path that named no route in the place of the page, and that path leads to no route of the page
+      const message = await rejection(() => missing.contextRouter.load('help/contact'));
+
+      assert.strictEqual(firstLine(message), notFound('contact', 'app-root/missing-page/help-page') + addToRoutesList('contact', 'help-page'));
+      assert.html.textContent(host, 'missing');
+
       await au.stop(true);
     });
   });

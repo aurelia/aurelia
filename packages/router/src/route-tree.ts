@@ -48,6 +48,7 @@ import {
 } from './options';
 import { mergeURLSearchParams } from './util';
 import {
+  State,
   type ViewportAgent,
   ViewportRequest,
 } from './viewport-agent';
@@ -1367,21 +1368,7 @@ function createFallbackNode(
     : vpa !== null
       ? vpa.viewport._getFallback(vi, node, ctx)
       : ctx.routeConfigContext.config._getFallback(vi, node, ctx);
-  if (__DEV__) {
-    const component = ctx.routeConfigContext.component.name;
-    const found = findRouteOfAncestor(ctx, path, authoredVi);
-    if (fallback === null) {
-      throw new UnknownRouteError(getMessage(Events.instrNoFallback, name, ctx.routeConfigContext._friendlyPath, vp, found === null
-        ? `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`
-        : `'${found[1]}' matches a route in the routes list of '${found[0]}'; from '${component}' that route is '${found[2]}'.`));
-    }
-    // The fallback answers, so nothing fails, and a link to a page of the parent shows the not-found page instead
-    // of an error. Say so before the fallback takes over.
-    // Not in a page without child routes: it has no viewport to show a fallback in, so the fallback that its route
-    // configuration has, mostly inherited from the root, fails there on the missing viewport (AUR3174) or as an
-    // unknown element (AUR3552), and "the fallback is shown" would be untrue.
-    if (found !== null && !ctx._isLeaf) log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, ctx.routeConfigContext._friendlyPath, found[0], component, found[2]));
-  }
+  if (__DEV__) explainUnknownRoute(log, node, authoredVi, path, vp, fallback !== null);
   // A production build prints the code and the parameters only. It has no hint, and keeps the parameters it always had.
   if (fallback === null) throw new UnknownRouteError(getMessage(Events.instrNoFallback, name, ctx.routeConfigContext._friendlyPath, vp, name, ctx.routeConfigContext.component.name));
 
@@ -1434,6 +1421,145 @@ function createFallbackNode(
     vi.children.length = 0;
     return createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>, rr, null);
   }
+}
+
+/**
+ * Development only (AUR3401, AUR3410): says what is known about `path`, which names no route in the context of
+ * `node`. `authoredVi` is the instruction that has the path, as it was passed in, and `viewport` the viewport that
+ * it asks for.
+ *
+ * Without a fallback that is the error of the unknown route, which is thrown here with a hint. The usual mistake is
+ * a path that names a route of an ancestor, so the hint says how that route is reached: by a path that starts with
+ * '../' (`findRouteOfAncestor`), or else by its absolute path (`findAbsolutePathOfRoute`). Where no ancestor has
+ * such a route, the hint asks about the routes list of the component itself.
+ *
+ * With a fallback nothing fails, and a warning names the route of the ancestor.
+ */
+function explainUnknownRoute(
+  log: ILogger,
+  node: RouteNode,
+  authoredVi: ViewportInstruction,
+  path: string,
+  viewport: string,
+  hasFallback: boolean,
+): void {
+  const ctx = node.context;
+  const name = authoredVi.component.value;
+  const at = ctx.routeConfigContext._friendlyPath;
+  const component = ctx.routeConfigContext.component.name;
+  const found = findRouteOfAncestor(ctx, path, authoredVi);
+  if (!hasFallback) {
+    // The absolute path is for what is read as a path. The `default` of a viewport is not: a '/' in front of it
+    // selects nothing.
+    const isPath = authoredVi._kind === InstructionKind.path;
+    // Behind or below a route of the same call a path takes no prefix, neither '../' nor '/' (AUR3408). So the
+    // spelling with '../' is no answer there, and the absolute path is one only in a call of its own.
+    const takesNoPrefix = isPath && isBehindOrBelowRoute(authoredVi, node);
+    const relative = takesNoPrefix ? null : found;
+    const absolute = isPath && relative === null ? findAbsolutePathOfRoute(ctx, path) : null;
+    let hint = `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`;
+    if (relative !== null) {
+      hint = `'${relative[1]}' matches a route in the routes list of '${relative[0]}'; from '${component}' that route is '${relative[2]}'.`;
+    } else if (absolute !== null) {
+      hint = `'${absolute[1]}' matches a route in the routes list of '${absolute[0]}'; its absolute path is '${absolute[2]}'.`;
+      if (takesNoPrefix) hint += ` Behind a route or a component in the same call, and below one, a path cannot start with '/': navigate to that path in a call of its own.`;
+    }
+    throw new UnknownRouteError(getMessage(Events.instrNoFallback, name, at, viewport, hint));
+  }
+  // The fallback answers, so nothing fails, and a link to a page of the parent shows the not-found page instead
+  // of an error. Say so before the fallback takes over.
+  // Not in a page without child routes: it has no viewport to show a fallback in, so the fallback that its route
+  // configuration has, mostly inherited from the root, fails there on the missing viewport (AUR3174) or as an
+  // unknown element (AUR3552), and "the fallback is shown" would be untrue.
+  if (found !== null && !ctx._isLeaf) log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, at, found[0], component, found[2]));
+}
+
+/**
+ * Whether `vi`, an instruction for a child of `node`, stands behind or below a route in the call of the navigation
+ * that is running: it belongs to a target behind the first one, where the first names a route by its id or by its
+ * component, or to what stands below a target that names a route.
+ */
+function isBehindOrBelowRoute(vi: ViewportInstruction, node: RouteNode): boolean {
+  const targets = node.context.container.get(IRouter).currentTr.instructions.children;
+  // The place, among the targets of the call, of the target that `vi` belongs to. Where `vi` is no target itself,
+  // the nodes from `node` upward are those that the navigation has created for that target so far.
+  let index = targets.indexOf(vi);
+  let isBelow = false;
+  for (let above = node; index < 0 && above.instruction !== null; above = above.context.parent!.node) {
+    isBelow ||= above.instruction._kind === InstructionKind.route;
+    index = targets.indexOf(above._originalInstruction!);
+  }
+  return isBelow || (index > 0 && targets[0]._kind === InstructionKind.route);
+}
+
+/**
+ * For the hint of AUR3401 in a development build: the nearest ancestor of `ctx` in which `path` names a route, as
+ * [name of the component of that ancestor, the path that its route matched, the absolute path of that route].
+ *
+ * `findRouteOfAncestor` answers with a path that starts with '../', which is a spelling only for an instruction of
+ * the navigation itself, and it does not answer with `useEagerLoading`. This search answers where that one has
+ * nothing to give: for what a route leaves of a longer path, for a path behind or below a route of the same call,
+ * and with `useEagerLoading`.
+ */
+function findAbsolutePathOfRoute(ctx: IRouteContext, path: string): [ancestor: string, path: string, absolutePath: string] | null {
+  // The search must not replace what it explains: an exception gives no answer, as in `findRouteOfAncestor`.
+  try {
+    for (let ancestor = ctx.parent; ancestor !== null; ancestor = ancestor.parent) {
+      // Asked as `isShown` asks, which leaves nothing behind in a recognizer, also not in the one that all contexts
+      // share with `useEagerLoading`.
+      const route = recognizeIn(ancestor.node, path)?.[0].route;
+      if (route === void 0) continue;
+      // Only a route that begins with a fixed segment is a route that the path names (`findRouteOfAncestor`), and
+      // only a route of this ancestor is an answer. The shared recognizer can give another one: the routes of a
+      // component that has the empty path alone stand in it without a path in front of them, like the routes of the
+      // level above.
+      const routePath = route.endpoint.route.path.replace(`/*${RESIDUE}`, '');
+      if (/^[^:*/]/.test(routePath) && ancestor.routeConfigContext.childRoutes.some(x => !isPromise(x) && x.path.includes(routePath))) {
+        // The absolute path has the path of each route from the root down to the ancestor, with the values that
+        // its parameters have now, and behind them the path that the route matched. It is written as a string has
+        // it and as an href is written (`ViewportInstructionTree._toPath`): the legacy URL syntax takes no part in
+        // it, and a route that is shown by its empty path has no segment in it.
+        // Such a path names no viewport. So it leads to the route only where each route on the way is in the
+        // viewport that its path leads to. Otherwise it would open the route in another place, and there is no
+        // answer.
+        const parts = [route.path];
+        for (let above = ancestor; !above.isRoot; above = above.parent!) {
+          if (!pathLeadsBackTo(above.node)) return null;
+          parts.unshift(above.node.instruction!.toUrlComponent(false));
+        }
+        return [ancestor.routeConfigContext.component.name, route.path, `/${parts.filter(part => part.length > 0).join('/')}`];
+      }
+    }
+  } catch { /* no answer */ }
+  return null;
+}
+
+/**
+ * Whether the path of the route of `node`, which names no viewport, leads back to `node`: whether opening a URL
+ * that has that path shows the route in the viewport that it is in. `node` is a node of the route tree that a
+ * navigation is building.
+ *
+ * This is what `finalizeChildren` asks of a child when a navigation has ended. A URL is opened with all viewports
+ * free, so the route goes to the first viewport, in the order in which they registered, that takes the viewport of
+ * its route configuration and its component. A navigation that is under way has filled some of the viewports, so
+ * each is asked whether the request is one for it (`ViewportAgent._accepts`), and not whether it is free for it now.
+ *
+ * `finalizeChildren` goes on to decide which of the children of one node the URL has, and that is not known for a
+ * tree that is being built. It is known for the page that is shown. Where the viewport shows a route of the routing
+ * context of `node` already, and the URL of that page does not bring the route back (`Written.lost`), a path to the
+ * route does not lead to the page as it is.
+ *
+ * A node that a fallback fills has the path that named no route, and none that leads back to it.
+ */
+function pathLeadsBackTo(node: RouteNode): boolean {
+  const ctx = node.context;
+  const agent = ctx.vpa;
+  // A viewport that shows nothing keeps the node that it showed last.
+  const shown = agent._currState === State.currIsEmpty ? null : agent._currNode;
+  if (node.instruction!.recognizedRoute === null || (shown?.context === ctx && shown._written === Written.lost)) return false;
+
+  const req = new ViewportRequest(configOf(node).viewport, node.component.name);
+  return ctx.parent!._childViewportAgents.find(x => x._accepts(req)) === agent;
 }
 
 function createConfiguredNode(

@@ -366,7 +366,12 @@ export function fillPath(path: string, params: Params, readAsAddress: (path: str
  * - Different components (with different `RenderContext`s) reference the same component via a child route config
  */
 export class RouteContext {
-  /** @internal */ private readonly _childViewportAgents: ViewportAgent[] = [];
+  /**
+   * The viewports of the component of this context, in the order in which they registered.
+   *
+   * @internal
+   */
+  public readonly _childViewportAgents: ViewportAgent[] = [];
   public readonly root: IRouteContext;
   public get isRoot(): boolean {
     return this.parent === null;

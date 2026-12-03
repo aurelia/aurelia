@@ -140,10 +140,16 @@ export class ViewportAgent {
 
   /** @internal */
   public _handles(req: ViewportRequest): boolean {
-    if (!this._isAvailable()) {
-      return false;
-    }
+    return this._isAvailable() && this._accepts(req);
+  }
 
+  /**
+   * Whether `req` is a request that this viewport takes: one for its name, or for no viewport in particular, and for
+   * a component that it is used by. That says nothing about whether the viewport is free to take it now (`_handles`).
+   *
+   * @internal
+   */
+  public _accepts(req: ViewportRequest): boolean {
     const $vp = this.viewport;
     const reqVp = req.viewportName;
     const vp = $vp.name;

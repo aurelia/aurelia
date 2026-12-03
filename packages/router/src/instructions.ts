@@ -28,6 +28,7 @@ import { Events, getMessage } from './events';
 import { State } from './viewport-agent';
 import { IUrlParser } from './url-parser';
 import { RouteNode } from './route-tree';
+import { InstructionError } from './router';
 import type { ManagedState } from './router-events';
 import { RecognizedRoute } from '@aurelia/route-recognizer';
 
@@ -541,7 +542,7 @@ export class ViewportInstructionTree {
       let path = url.path;
       const isAbsolute = path.startsWith('/');
       // Below a route, a path starts at the routes of that route. Nothing in it selects another context.
-      if (isAbsolute && below) throw new Error(getMessage(Events.instrParentSegmentBeyondPath, text));
+      if (isAbsolute && below) throw new InstructionError(getMessage(Events.instrParentSegmentBeyondPath, text));
       if (isAbsolute) path = path.slice(1);
       if (path.includes('.')) {
         // Remove `.` and `..` segments here, by text, as a browser does for the path of an address (but not for a
@@ -554,7 +555,7 @@ export class ViewportInstructionTree {
         const segments: string[] = [];
         for (const segment of path.split('/')) {
           if (segment === '..') {
-            if (segments.length === 0 && !atRoot) throw new Error(getMessage(Events.instrParentSegmentBeyondPath, text));
+            if (segments.length === 0 && !atRoot) throw new InstructionError(getMessage(Events.instrParentSegmentBeyondPath, text));
             segments.pop();
           } else if (segment !== '.') {
             segments.push(segment);
@@ -861,7 +862,7 @@ export class TypedNavigationInstruction<TInstruction extends NavigationInstructi
       return new TypedNavigationInstruction(NavigationInstructionType.CustomElementDefinition, definition);
     }
 
-    throw new Error(getMessage(Events.instrInvalid, tryStringify(instruction)));
+    throw new InstructionError(getMessage(Events.instrInvalid, tryStringify(instruction)));
   }
 
   public equals(this: ITypedNavigationInstruction_T, other: ITypedNavigationInstruction_T): boolean {

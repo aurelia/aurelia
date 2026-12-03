@@ -1,4 +1,4 @@
-import { IRouteContext, IRouter, IRouterEvents, IRouteViewModel, LegacyUrlSyntax, LoadCustomAttribute, NavigationInstruction, Params, route, RouteNode, RouterConfiguration, RouteType } from '@aurelia/router';
+import { IRouteContext, IRouter, IRouterEvents, IRouteViewModel, LegacyUrlSyntax, LoadCustomAttribute, NavigationInstruction, NavigationStrategy, Params, route, RouteNode, RouterConfiguration, RouteType } from '@aurelia/router';
 import { Aurelia, CustomAttribute, CustomElement, customElement, ILocation, INode, IWindow } from '@aurelia/runtime-html';
 import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
 import { start } from '../_shared/create-fixture.js';
@@ -2361,6 +2361,677 @@ describe('router/resources/load.spec.ts', function () {
   });
 
   /**
+   * A link whose target cannot be shown has no href, is not active, and opens nothing on a click. What keeps the
+   * target from being shown is a mistake of the page, which is logged once, as the error that it is. It is never
+   * thrown: neither while the link is bound, nor when one of its values changes. Only what a link cannot take for a
+   * mistake of its page, such as a component that fails to load, fails the page that binds the link.
+   *
+   * A parameter without a value is no mistake while the link has a `params` that can still bring the value: the data
+   * of a page is often not there yet when its links are bound. Such a link says nothing. A development build warns
+   * where the value seems to be there under another key, and a link that has no `params` at all is an error.
+   */
+  describe('a link whose target cannot be shown', function () {
+    /** What the router logs: an error as it was raised, or the text of its message, and the text of a warning. */
+    class RouterLog implements ISink {
+      public readonly errors: (string | Error)[] = [];
+      public readonly warnings: string[] = [];
+      public handleEvent(event: ILogEvent): void {
+        if (event.severity >= LogLevel.error) this.errors.push(event.message);
+        else if (event.severity === LogLevel.warn) this.warnings.push(String(event.message));
+      }
+    }
+
+    @customElement({ name: 'home-page', template: 'home' })
+    class Home { }
+
+    @customElement({ name: 'user-page', template: 'user ${id}' })
+    class User {
+      public id: string = '';
+      public loading(params: Params): void { this.id = params.id!; }
+    }
+
+    @customElement({ name: 'product-page', template: 'product' })
+    class Product { }
+
+    @customElement({ name: 'search-page', template: 'search' })
+    class Search { }
+
+    @customElement({ name: 'reports-page', template: 'reports' })
+    class Reports { }
+
+    @customElement({ name: 'account-page', template: 'account' })
+    class Account { }
+
+    @customElement({ name: 'member-page', template: 'member' })
+    class Member { }
+
+    /** A component that is a link: it takes a text for its href and nothing else. */
+    @customElement({ name: 'strict-item', template: '<au-slot></au-slot>' })
+    class StrictItem {
+      private value: string = '';
+      public get href(): string { return this.value; }
+      public set href(value: string) { this.value = value.trim(); }
+    }
+
+    /** What the tests reach of the workspace page: its routing context, and what its markup is bound to. */
+    interface IWorkspace extends Record<string, unknown> {
+      readonly context: IRouteContext;
+    }
+
+    interface IAppOptions {
+      /** Markup of the root component, in front of its viewport: the links of a test. */
+      root?: string;
+      /** What the markup of the root component is bound to. */
+      state?: Record<string, unknown>;
+      /** Markup of the workspace page, in front of its viewport: the links of a test that belong to a page below the root. */
+      workspace?: string;
+      /** What the markup of the workspace page is bound to. */
+      workspaceState?: Record<string, unknown>;
+      /** The application path that is open when the test begins. */
+      at?: string;
+    }
+
+    /** What AUR3166 says of a required parameter that has no value. A link adds a sentence behind it. */
+    const noValue = (target: string, parameter: string, path: string) => `AUR3166: Unable to eagerly generate path for ${target}; reasons: No value for the required parameter '${parameter}' is provided for the path: '${path}'.`;
+    /** What a link adds where it has no params at all. */
+    const noParams = 'The link has no \'params\', and so no value for any parameter. Write the values next to the route: load="route: ...; params.bind: { ... }" in a template, { route: ..., params: { ... } } in an object that is bound to load or to href.';
+    /** What a link adds, in a development build, where its params have `keys` and no key for the parameter. */
+    const otherKeys = (keys: string) => `The link has no href until such a value is there. Its 'params' has no key for a parameter without a value, and has ${keys}, which no parameter takes: is a key misspelled?`;
+    /** The warnings about a parameter without a value (AUR3166), each without the link to its page at its end. */
+    const warned = (log: RouterLog) => log.warnings.filter(text => text.startsWith('AUR3166:')).map(text => text.split('\n\nFor more information')[0]);
+
+    for (const useHash of [false, true]) {
+      describe(useHash ? 'hash mode' : 'history mode', function () {
+        /** How an href ends that leads to an application path. */
+        const to = (path: string) => `${useHash ? '/#/' : '/'}${path}`;
+
+        const apps: (() => Promise<void>)[] = [];
+        afterEach(async function () {
+          for (const stop of apps.splice(0)) await stop();
+        });
+
+        // An application with a few pages. A route with an `id` is named by it.
+        //
+        //     app-root          '' (home) | user (path users/:id) | product (paths products/:id and skus/:sku) | search | workspace | reports
+        //       workspace-page  account | member (path members/:id)
+        //
+        // The first path of the product takes digits only. The workspace page is a page below the root: it has the
+        // links of a test whose paths start there. A link can be on the component `strict-item`.
+        async function open({ root = '', state = {}, workspace = '', workspaceState = {}, at = '' }: IAppOptions = {}) {
+          @route({ routes: [{ path: 'account', component: Account }, { id: 'member', path: 'members/:id', component: Member }] })
+          @customElement({ name: 'workspace-page', template: `workspace ${workspace}<au-viewport></au-viewport>` })
+          class Workspace {
+            public readonly context: IRouteContext = resolve(IRouteContext);
+            public constructor() { Object.assign(this, workspaceState); }
+          }
+
+          @route({
+            routes: [
+              { path: '', component: Home },
+              { id: 'user', path: 'users/:id', component: User },
+              { id: 'product', path: ['products/:id{{^\\d+$}}', 'skus/:sku'], component: Product },
+              { id: 'search', path: 'search', component: Search },
+              { path: 'workspace', component: Workspace },
+              { path: 'reports', component: Reports },
+            ],
+          })
+          @customElement({ name: 'app-root', template: `${root}<au-viewport></au-viewport>` })
+          class Root {
+            public constructor() { Object.assign(this, state); }
+          }
+
+          const ctx = TestContext.create();
+          const { container } = ctx;
+          container.register(
+            TestRouterConfiguration.for(LogLevel.warn, [RouterLog]),
+            RouterConfiguration.customize({ useUrlFragmentHash: useHash, activeClass: 'active' }),
+            StrictItem,
+          );
+          const router = container.get(IRouter);
+          const navigations: string[] = [];
+          const events = container.get(IRouterEvents);
+          for (const type of ['start', 'end', 'cancel', 'error'] as const) {
+            events.subscribe(`au:router:navigation-${type}`, () => { navigations.push(type); });
+          }
+          // A navigation that fails is for whoever started it to handle. What nobody handles ends up here.
+          const unhandled: unknown[] = [];
+          const onNode = (reason: unknown): void => { unhandled.push(reason); };
+          const onBrowser = (event: PromiseRejectionEvent): void => { unhandled.push(event.reason); event.preventDefault(); };
+          const inNode = typeof process !== 'undefined' && typeof process.on === 'function';
+          if (inNode) process.on('unhandledRejection', onNode);
+          else addEventListener('unhandledrejection', onBrowser);
+
+          const au = new Aurelia(container);
+          const host = ctx.createElement('div');
+          let started = false;
+          apps.push(async () => {
+            if (inNode) process.off('unhandledRejection', onNode);
+            else removeEventListener('unhandledrejection', onBrowser);
+            // An application that did not start has nothing to stop: it would report its failure once more.
+            if (!started) return;
+            // A test that fails can leave a navigation under way. It is let finish, or the stop fails as well.
+            for (let i = 0; router.isNavigating && i < 100; ++i) await new Promise(resolve => setTimeout(resolve));
+            await au.stop(true);
+          });
+          await au.app({ component: Root, host }).start();
+          started = true;
+          if (at !== '') assert.strictEqual(await router.load(at), true, `opening ${at}`);
+          navigations.length = 0;
+
+          return {
+            host,
+            router,
+            root: au.root.controller.viewModel as Record<string, unknown>,
+            /** The events of every navigation since the test began. */
+            navigations,
+            log: container.getAll(ISink).find(sink => sink instanceof RouterLog) as RouterLog,
+            unhandled,
+            /** The rendered page, as the user reads it. */
+            get page(): string { return (host.textContent ?? '').replace(/\s+/g, ' ').trim(); },
+            /** The workspace page, while it is shown. */
+            get workspace(): IWorkspace { return CustomElement.for<IWorkspace>(host.querySelector('workspace-page')!).viewModel; },
+            link(selector: string = 'a'): HTMLAnchorElement { return host.querySelector<HTMLAnchorElement>(selector)!; },
+            /** The link of a test that is on a component. */
+            get item(): StrictItem { return CustomElement.for<StrictItem>(host.querySelector('strict-item')!).viewModel; },
+            /** Waits until the router has finished what it is doing, and until an unhandled rejection would have been reported. */
+            async settled(): Promise<void> {
+              await tasksSettled();
+              for (let i = 0; i < 5 || router.isNavigating && i < 100; ++i) await new Promise(resolve => setTimeout(resolve));
+              await tasksSettled();
+            },
+          };
+        }
+
+        /** Asserts that the log has exactly these errors, each logged as the error that was raised. */
+        function assertLogged(errors: readonly (string | Error)[], ...expected: [code: string, text: string][]): void {
+          assert.strictEqual(errors.length, expected.length, `the number of errors in the log: ${errors.map(String).join(' | ')}`);
+          expected.forEach(([code, text], i) => {
+            const error = errors[i];
+            assert.instanceOf(error, Error, `log entry ${i} is the error that was raised`);
+            assert.strictEqual((error as Error).message.startsWith(`${code}:`), true, `expected ${code}, got: ${(error as Error).message}`);
+            assert.strictEqual((error as Error).message.includes(text), true, `expected '${text}' in: ${(error as Error).message}`);
+          });
+        }
+
+        function assertHref(link: HTMLAnchorElement, path: string | null, message?: string): void {
+          const href = link.getAttribute('href');
+          if (path === null) assert.strictEqual(href, null, message);
+          else assert.strictEqual(href?.endsWith(to(path)), true, `${message ?? 'href'}: expected ${to(path)}, got ${href}`);
+        }
+
+        // The ways in which a link has the values for the parameters of its target next to that target. `attribute`
+        // writes the link for the property that its params are bound to, and `target` is how AUR3166 names the target.
+        const forms: [what: string, attribute: (values: string) => string, target: string][] = [
+          ['a link by its route', values => `load="route: user; params.bind: ${values}"`, 'the route \'user\''],
+          ['a link by a path with params', values => `load="path: users/:id; params.bind: ${values}"`, 'the path \'users/:id\''],
+          ['a link by an object that names a route', values => `load.bind="{ route: 'user', params: ${values} }"`, 'the route \'user\''],
+          ['a link by an object that holds a path', values => `load.bind="{ path: 'users/:id', params: ${values} }"`, 'the path \'users/:id\''],
+        ];
+
+        // What a page has for the parameter of a link while its data is not there yet.
+        const notReady: Record<string, unknown> = {
+          undefinedValue: { id: void 0 },
+          nullValue: { id: null },
+          emptyText: { id: '' },
+          noObject: void 0,
+          noKeys: {},
+          // A value under a key that no parameter takes says nothing while the key of the parameter is there.
+          anotherKey: { id: void 0, tab: 'notes' },
+          // Neither does a key that no parameter takes while it has no value itself.
+          anotherKeyWithoutValue: { userId: void 0 },
+        };
+
+        for (const [what, attribute] of forms) {
+          it(`${what} has no href and says nothing while a required parameter has no value`, async function () {
+            const names = Object.keys(notReady);
+            const app = await open({ root: names.map(name => `<a id="${name}" ${attribute(name)}></a>`).join(''), state: { ...notReady } });
+
+            for (const name of names) {
+              assertHref(app.link(`#${name}`), null, name);
+              app.link(`#${name}`).click();
+            }
+            await app.settled();
+            assert.deepStrictEqual(app.navigations, [], 'a click on such a link opens nothing');
+            assert.deepStrictEqual(app.log.errors, []);
+            assert.deepStrictEqual(warned(app.log), []);
+
+            // The values arrive, each through its binding.
+            for (const name of names) app.root[name] = { id: '7' };
+            await app.settled();
+            for (const name of names) assertHref(app.link(`#${name}`), 'users/7', name);
+
+            app.link().click();
+            await app.settled();
+            assert.strictEqual(app.page, 'user 7');
+            assert.deepStrictEqual(app.log.errors, []);
+            assert.deepStrictEqual(app.unhandled, []);
+          });
+        }
+
+        for (const [what, attribute, target] of forms) {
+          it(`${what} warns once where its params have a value under a key that no parameter takes, and no key for the parameter`, async function () {
+            const app = await open({ root: `<a ${attribute('values')}></a>`, state: { values: { userId: 42 } } });
+            const link = app.link();
+
+            assertHref(link, null);
+            assert.deepStrictEqual(warned(app.log), [`${noValue(target, 'id', 'users/:id')} ${otherKeys('\'userId\'')}`]);
+            assert.deepStrictEqual(app.log.errors, [], 'a warning, and no error');
+
+            link.click();
+            await app.settled();
+            assert.deepStrictEqual(app.navigations, [], 'a click on the link opens nothing');
+
+            // The link says it once for the value that it has, whatever is navigated to.
+            for (const path of ['reports', 'workspace/account']) assert.strictEqual(await app.router.load(path), true, path);
+            assert.strictEqual(warned(app.log).length, 1, 'the warnings after two navigations');
+
+            // Another value with such keys is another thing to say.
+            app.root.values = { userId: 42, tab: 'notes' };
+            await app.settled();
+            assert.deepStrictEqual(warned(app.log).slice(1), [`${noValue(target, 'id', 'users/:id')} ${otherKeys('\'userId\', \'tab\'')}`]);
+
+            app.root.values = { id: 42 };
+            await app.settled();
+            assertHref(link, 'users/42');
+            assert.strictEqual(warned(app.log).length, 2, 'nothing more was said');
+            assert.deepStrictEqual(app.log.errors, []);
+          });
+        }
+
+        // A link that names a route, and has nothing at all to take the values for the parameters of that route from.
+        const withoutParams: [what: string, attribute: string, target: string][] = [
+          ['a link by its route', 'load="route: user"', 'the route \'user\''],
+          ['a link by an object that names a route', 'load.bind="{ route: \'user\' }"', 'the route \'user\''],
+          ['a link by a component', 'load.bind="User"', 'the route of \'user-page\''],
+        ];
+        for (const [what, attribute, target] of withoutParams) {
+          it(`${what} that has no params for a required parameter is logged once, with how a link gets its values, and has no href`, async function () {
+            const app = await open({ root: `<a id="mistake" ${attribute}></a><a id="other" load="reports"></a>`, state: { User } });
+
+            // Nothing was thrown: the page is there, with its other link.
+            assert.strictEqual(app.page, 'home');
+            assertHref(app.link('#other'), 'reports');
+            assertHref(app.link('#mistake'), null);
+            assertLogged(app.log.errors, ['AUR3166', `${noValue(target, 'id', 'users/:id')} ${noParams}`]);
+            assert.deepStrictEqual(warned(app.log), []);
+
+            app.link('#mistake').click();
+            await app.settled();
+            assert.deepStrictEqual(app.navigations, [], 'a click on the link opens nothing');
+
+            for (const path of ['reports', 'workspace/account']) assert.strictEqual(await app.router.load(path), true, path);
+            assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+            assert.deepStrictEqual(app.unhandled, []);
+          });
+        }
+
+        it('an object that holds a path and has no params is the path as it is written, and nothing is missing', async function () {
+          const app = await open({ root: '<a load.bind="{ path: \'users/:id\' }"></a>' });
+
+          assertHref(app.link(), 'users/:id');
+          assert.deepStrictEqual(app.log.errors, []);
+          assert.deepStrictEqual(warned(app.log), []);
+        });
+
+        it('a value that a parameter takes is no key to wonder about while another parameter has no value', async function () {
+          const app = await open({ root: '<a load="path: users/:id/posts/:post; params.bind: values"></a>', state: { values: { id: '7' } } });
+          const link = app.link();
+
+          assertHref(link, null);
+          assert.deepStrictEqual(app.log.errors, []);
+          assert.deepStrictEqual(warned(app.log), []);
+
+          app.root.values = { id: '7', post: '3' };
+          await app.settled();
+          assertHref(link, 'users/7/posts/3');
+        });
+
+        it('the object whose route lacks the value is the one that counts: its params, and not the params of an object above it', async function () {
+          const app = await open({
+            root: `
+              <a id="child" load.bind="{ route: 'workspace', children: [{ route: 'member', params: values }] }"></a>
+              <a id="element" load.bind="[{ route: 'user', params: values }]"></a>
+              <a id="mistake" load.bind="{ route: 'workspace', params: { tab: 'notes' }, children: [{ route: 'member' }] }"></a>`,
+            state: { values: void 0 },
+          });
+
+          // A child, and an element of an array, whose params has no value yet is waited for like any link.
+          for (const id of ['child', 'element', 'mistake']) assertHref(app.link(`#${id}`), null, id);
+          // The child of the third link has no params at all, whatever the object above it has.
+          assertLogged(app.log.errors, ['AUR3166', `${noValue('the route \'member\'', 'id', 'members/:id')} ${noParams}`]);
+          assert.deepStrictEqual(warned(app.log), []);
+
+          app.root.values = { id: '7' };
+          await app.settled();
+          assertHref(app.link('#child'), 'workspace/members/7');
+          assertHref(app.link('#element'), 'users/7');
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+        });
+
+        it('a link to a route with two paths says nothing only where each of the paths lacks a value', async function () {
+          const app = await open({ root: '<a load="route: product; params.bind: values"></a>', state: { values: {} } });
+          const link = app.link();
+          assertHref(link, null);
+          assert.deepStrictEqual(app.log.errors, []);
+
+          // The first path has a value that it does not take. That is a mistake, whatever the second path lacks.
+          app.root.values = { id: 'seven' };
+          await app.settled();
+          assertHref(link, null);
+          assertLogged(app.log.errors, ['AUR3166', 'The value \'seven\' for the parameter \'id\' of the path \'products/:id{{^\\d+$}}\' does not satisfy the pattern \'/^\\d+$/\'.,No value for the required parameter \'sku\' is provided for the path: \'skus/:sku\'.']);
+          assert.strictEqual(String(app.log.errors[0]).includes('The link has'), false, 'nothing of what a link adds where only a value is missing');
+
+          app.root.values = { sku: 'x1' };
+          await app.settled();
+          assertHref(link, 'skus/x1');
+
+          app.root.values = { id: '7' };
+          await app.settled();
+          assertHref(link, 'products/7');
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+          assert.deepStrictEqual(warned(app.log), []);
+
+          // A key that no parameter of either path takes, where neither path has a key for its parameter.
+          app.root.values = { skuu: 'x1' };
+          await app.settled();
+          assertHref(link, null);
+          assert.deepStrictEqual(warned(app.log), [
+            'AUR3166: Unable to eagerly generate path for the route \'product\'; reasons: '
+            + 'No value for the required parameter \'id\' is provided for the path: \'products/:id{{^\\d+$}}\'.,'
+            + `No value for the required parameter 'sku' is provided for the path: 'skus/:sku'. ${otherKeys('\'skuu\'')}`,
+          ]);
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+        });
+
+        it('a key that no parameter takes and that has no value is left out, and is nothing to report', async function () {
+          const app = await open({
+            root: '<a id="null" load="route: search; params.bind: { q: nothing }"></a><a id="undefined" load="route: search; params.bind: { q: later }"></a>',
+            state: { nothing: null, later: void 0 },
+          });
+
+          for (const id of ['null', 'undefined']) assertHref(app.link(`#${id}`), 'search', id);
+          assert.deepStrictEqual(app.log.errors, []);
+          assert.deepStrictEqual(warned(app.log), []);
+        });
+
+        it('a link whose value goes is left without its href, its active state and its target', async function () {
+          const app = await open({ root: '<a load="route: user; params.bind: values; active.bind: isActive"></a>', state: { values: { id: '7' } } });
+          const link = app.link();
+          assertHref(link, 'users/7');
+
+          link.click();
+          await app.settled();
+          assert.strictEqual(app.page, 'user 7');
+          assert.deepStrictEqual([app.root.isActive, link.classList.contains('active')], [true, true], 'active while its page is shown');
+
+          // The value goes, as it does while a page loads other data.
+          app.root.values = { id: void 0 };
+          await app.settled();
+          assertHref(link, null);
+          assert.deepStrictEqual([app.root.isActive, link.classList.contains('active')], [false, false], 'active without a value');
+
+          // A click opens nothing: also not the page of the value before.
+          assert.strictEqual(await app.router.load('reports'), true);
+          app.navigations.length = 0;
+          link.click();
+          await app.settled();
+          assert.deepStrictEqual(app.navigations, []);
+          assert.strictEqual(app.page, 'reports');
+
+          // A value arrives again, and the link is what it is with that value.
+          app.root.values = { id: '8' };
+          await app.settled();
+          assertHref(link, 'users/8');
+          link.click();
+          await app.settled();
+          assert.strictEqual(app.page, 'user 8');
+          assert.strictEqual(app.root.isActive, true, 'active with the page of the new value');
+          assert.deepStrictEqual(app.log.errors, []);
+          assert.deepStrictEqual(warned(app.log), []);
+        });
+
+        it('a value that is written into the object of params does not reach the link until a binding changes', async function () {
+          const values: Params = {};
+          const app = await open({ root: '<a load="route: user; params.bind: values"></a>', state: { values } });
+          const link = app.link();
+          assertHref(link, null);
+
+          // The object is the one that it was, so no binding of the link changes. A navigation does not look the link up
+          // again either: a link is brought up to date from its instructions, and this one has none.
+          values.id = '7';
+          await app.settled();
+          assert.strictEqual(await app.router.load('reports'), true);
+          assertHref(link, null, 'after a value in place, and a navigation');
+
+          app.root.values = { ...values };
+          await app.settled();
+          assertHref(link, 'users/7', 'after a change of the binding');
+          assert.deepStrictEqual(app.log.errors, []);
+        });
+
+        it('a path that leaves its start above is logged once while the link is bound, and the link has no href', async function () {
+          const app = await open({
+            workspace: '<a id="text" load="account/../../reports"></a><a id="bound" load.bind="target"></a><a id="other" load="account"></a>',
+            workspaceState: { target: 'account/../../reports' },
+            at: 'workspace',
+          });
+
+          // Nothing was thrown: the page is there, with its other link.
+          assert.strictEqual(app.page, 'workspace');
+          assertHref(app.link('#other'), 'workspace/account');
+          for (const id of ['text', 'bound']) assertHref(app.link(`#${id}`), null, id);
+          const cannotBeResolved: [code: string, text: string] = ['AUR3408', 'The path \'account/../../reports\' cannot be resolved where it stands.'];
+          assertLogged(app.log.errors, cannotBeResolved, cannotBeResolved);
+
+          for (const id of ['text', 'bound']) app.link(`#${id}`).click();
+          await app.settled();
+          assert.deepStrictEqual(app.navigations, [], 'a click on such a link opens nothing');
+
+          // Each link has said it once, whatever is navigated to while the page stays.
+          for (const path of ['workspace/account', 'workspace']) assert.strictEqual(await app.router.load(path), true, path);
+          assert.strictEqual(app.log.errors.length, 2, 'nothing more was logged');
+
+          // A path that can be resolved gives the link its href.
+          app.workspace.target = '../reports';
+          await app.settled();
+          assertHref(app.link('#bound'), 'reports');
+          app.link('#bound').click();
+          await app.settled();
+          assert.strictEqual(app.page, 'reports');
+          assert.strictEqual(app.log.errors.length, 2, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('load() rejects for a path that leaves its start above', async function () {
+          const app = await open({ at: 'workspace' });
+
+          await assert.rejects(
+            async () => app.router.load('account/../../reports', { context: app.workspace.context }),
+            /AUR3408: The path 'account\/\.\.\/\.\.\/reports' cannot be resolved where it stands\./,
+          );
+          assert.strictEqual(app.page, 'workspace');
+          assert.deepStrictEqual(app.navigations, []);
+        });
+
+        it('an object that is no instruction is logged once while the link is bound, and the link has no href', async function () {
+          const app = await open({
+            root: `
+              <a id="both" load.bind="{ route: 'user', path: 'users/7' }"></a>
+              <a id="neither" load.bind="{ params: { id: '7' } }"></a>
+              <a id="other" load="reports"></a>`,
+          });
+
+          // Nothing was thrown: the page is there, with its other link.
+          assert.strictEqual(app.page, 'home');
+          assertHref(app.link('#other'), 'reports');
+          for (const id of ['both', 'neither']) assertHref(app.link(`#${id}`), null, id);
+          assertLogged(
+            app.log.errors,
+            ['AUR3400', 'Invalid instruction {"route":"user","path":"users/7"}'],
+            ['AUR3400', 'Invalid instruction {"params":{"id":"7"}}'],
+          );
+
+          for (const id of ['both', 'neither']) app.link(`#${id}`).click();
+          await app.settled();
+          assert.deepStrictEqual(app.navigations, [], 'a click on such a link opens nothing');
+
+          for (const path of ['reports', 'workspace']) assert.strictEqual(await app.router.load(path), true, path);
+          assert.strictEqual(app.log.errors.length, 2, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        // The other ways in which a path cannot be resolved where it stands, and the other things that are no instruction.
+        const untakable: [what: string, attribute: string, code: string, text: string][] = [
+          ['a path below a route that starts at the root', 'load.bind="{ route: \'workspace\', children: [{ path: \'/reports\' }] }"', 'AUR3408', 'The path \'/reports\' cannot be resolved where it stands.'],
+          ['a path behind a route that starts at the parent', 'load.bind="[{ route: \'user\', params: { id: \'7\' } }, \'../reports\']"', 'AUR3408', 'The path \'../reports\' cannot be resolved where it stands.'],
+          ['an object that has no name of an instruction', 'load.bind="{ page: \'reports\' }"', 'AUR3400', 'Invalid instruction {"page":"reports"}'],
+          ['a path that is only a query next to a viewport', 'load.bind="{ path: \'?page=2\', viewport: \'side\' }"', 'AUR3400', 'Invalid instruction {"path":"?page=2","viewport":"side"}'],
+          ['a navigation strategy', 'load.bind="strategy"', 'AUR3400', 'Invalid instruction VPI(c:NS)'],
+        ];
+        for (const [what, attribute, code, text] of untakable) {
+          it(`${what} is logged once while the link is bound, and the link has no href`, async function () {
+            const app = await open({
+              root: `<a id="mistake" ${attribute}></a><a id="other" load="reports"></a>`,
+              state: { strategy: new NavigationStrategy(() => User) },
+            });
+
+            // Nothing was thrown: the page is there, with its other link.
+            assert.strictEqual(app.page, 'home');
+            assertHref(app.link('#other'), 'reports');
+            assertHref(app.link('#mistake'), null);
+            assertLogged(app.log.errors, [code, text]);
+
+            app.link('#mistake').click();
+            await app.settled();
+            assert.deepStrictEqual(app.navigations, [], 'a click on the link opens nothing');
+            assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+            assert.deepStrictEqual(app.unhandled, []);
+          });
+        }
+
+        it('isActive throws for a path that leaves its start above, and for an object that is no instruction', async function () {
+          const app = await open({ at: 'workspace' });
+          const { context } = app.workspace;
+
+          assert.throws(() => app.router.isActive('account/../../reports', context), /AUR3408:/);
+          assert.throws(() => app.router.isActive({ route: 'user', path: 'users/7' }, context), /AUR3400:/);
+          // What names a route that cannot be shown is not active, and is nothing to throw for: here the route lacks a value.
+          assert.strictEqual(app.router.isActive({ route: 'user' }, context), false);
+          assert.deepStrictEqual(app.log.errors, []);
+        });
+
+        it('what the lookup of a new value throws at once is logged as the error that it is, and the link has neither the href nor the target of its value before', async function () {
+          const failure = new Error('the page is not there');
+          const app = await open({ root: '<a load.bind="target"></a>', state: { target: 'reports' } });
+          const link = app.link();
+          assertHref(link, 'reports');
+
+          // stand-in for a function that is to give the component of a page, and fails
+          app.root.target = () => { throw failure; };
+          await app.settled();
+          assertHref(link, null);
+          assert.strictEqual(app.log.errors.length, 1, `the number of errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+          assert.strictEqual(app.log.errors[0] === failure, true, 'logged as the error that it is');
+
+          // A click opens nothing: also not the page of the value before.
+          link.click();
+          await app.settled();
+          assert.deepStrictEqual(app.navigations, []);
+          assert.strictEqual(app.page, 'home');
+          assert.deepStrictEqual(app.unhandled, []);
+
+          // The link is none the worse for it.
+          app.root.target = 'reports';
+          await app.settled();
+          assertHref(link, 'reports');
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+        });
+
+        it('a module that does not load for a new value is logged as the error that it is, with nothing around it', async function () {
+          const failure = new Error('the module did not load');
+          const app = await open({
+            root: '<a id="path" load.bind="target"></a><a id="route" load="route.bind: target"></a>',
+            state: { target: 'reports' },
+          });
+          for (const id of ['path', 'route']) assertHref(app.link(`#${id}`), 'reports', id);
+
+          // stand-in for `() => import('./some-page')`, where the module does not arrive
+          app.root.target = () => Promise.reject(failure);
+          await app.settled();
+
+          for (const id of ['path', 'route']) assertHref(app.link(`#${id}`), null, id);
+          assert.strictEqual(app.log.errors.length, 2, `the number of errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+          assert.strictEqual(app.log.errors.every(error => error === failure), true, 'each logged as the error that it is');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a new value that a link cannot take is logged once, and the link has neither the href nor the target of its value before', async function () {
+          const app = await open({ workspace: '<a load.bind="target"></a>', workspaceState: { target: 'account' }, at: 'workspace' });
+          const link = app.link();
+          assertHref(link, 'workspace/account');
+
+          app.workspace.target = 'account/../../reports';
+          await app.settled();
+          assertHref(link, null, 'a path that leaves its start above');
+          assertLogged(app.log.errors, ['AUR3408', 'The path \'account/../../reports\' cannot be resolved where it stands.']);
+
+          // A click opens nothing: also not the page of the value before.
+          link.click();
+          await app.settled();
+          assert.deepStrictEqual(app.navigations, []);
+          assert.strictEqual(app.page, 'workspace');
+
+          app.workspace.target = { route: 'user', path: 'users/7' };
+          await app.settled();
+          assertHref(link, null, 'an object that is no instruction');
+          assertLogged(app.log.errors, ['AUR3408', '\'account/../../reports\''], ['AUR3400', 'Invalid instruction {"route":"user","path":"users/7"}']);
+
+          app.workspace.target = 'account';
+          await app.settled();
+          assertHref(link, 'workspace/account', 'a path again');
+          link.click();
+          await app.settled();
+          assert.strictEqual(app.page, 'workspace account');
+          assert.strictEqual(app.log.errors.length, 2, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a link on a component that refuses to be left without an href says so once when its value goes', async function () {
+          const app = await open({ root: '<strict-item load.bind="target"></strict-item>', state: { target: 'reports' } });
+          const { item } = app;
+          assert.strictEqual(item.href.endsWith(to('reports')), true, item.href);
+
+          // The value goes, and the component throws for having no href.
+          app.root.target = null;
+          await app.settled();
+          assert.strictEqual(app.log.errors.length, 1, `the number of errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+          assert.instanceOf(app.log.errors[0], TypeError, 'what the component threw, logged as the error that was raised');
+          assert.strictEqual(item.href.endsWith(to('reports')), true, 'the component keeps the href that it has');
+
+          // The link leads nowhere all the same: a click opens nothing.
+          app.host.querySelector<HTMLElement>('strict-item')!.click();
+          await app.settled();
+          assert.deepStrictEqual(app.navigations, []);
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('what a link cannot take for a mistake of its page fails the page that binds the link', async function () {
+          const failure = new Error('the page is not there');
+          // stand-in for a function that is to give the component of a page, and fails
+          const target = () => { throw failure; };
+
+          await assert.rejects(() => open({ root: '<a load.bind="target"></a>', state: { target } }), (err: unknown) => err === failure);
+          // stand-in for `() => import('./some-page')`, where the module does not arrive
+          await assert.rejects(() => open({ root: '<a load.bind="target"></a>', state: { target: () => Promise.reject(failure) } }), (err: unknown) => err === failure);
+          // The page fails with that error also where the link is on a component that refuses to be left without an
+          // href: a link that has nothing yet is not asked to give anything up.
+          await assert.rejects(() => open({ root: '<strict-item load.bind="target"></strict-item>', state: { target } }), (err: unknown) => err === failure);
+        });
+      });
+    }
+  });
+
+  /**
    * A link is brought up to date when a navigation has ended. Its href is written again from the instructions that the
    * link has, so that it follows the pages above the link, and a link to a query or to a fragment alone gets the
    * address of the page that is shown by then. Nothing is looked up for that, nothing is loaded, and nothing is
@@ -2915,6 +3586,47 @@ describe('router/resources/load.spec.ts', function () {
           assert.deepStrictEqual(app.unhandled, []);
         });
 
+        // A parameter without a value is nothing to say while the params of the link can still bring the value, and
+        // that holds as well where the route itself came late.
+        it('a link whose id a navigation has brought says nothing where its route only lacks a value that its params can bring', async function () {
+          const app = await open({ root: '<a load="route: archive-year; params.bind: values"></a>', state: { values: {} } });
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'archive-year\'.']);
+
+          // The module of the route declares the id. Its path has a parameter, and the params of the link have no value
+          // for it yet.
+          assert.strictEqual(await app.router.load('archive/2020'), true);
+          assert.strictEqual(app.link().getAttribute('href'), null);
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+
+          for (const path of ['about', 'archive/2021', 'users/members']) assert.strictEqual(await app.router.load(path), true, path);
+          assert.strictEqual(app.link().getAttribute('href'), null);
+          assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged after three navigations');
+          assert.deepStrictEqual(app.log.warnings.filter(text => text.startsWith('AUR3166:')), []);
+
+          app.root.values = { year: '2022' };
+          await app.settled();
+          assert.strictEqual(app.link().getAttribute('href'), address('archive/2022'));
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a link whose id a navigation has brought warns once where its params have the value under a key that no parameter takes', async function () {
+          const app = await open({ root: '<a load="route: archive-year; params.bind: { yaer: 2020 }"></a>' });
+          const warned = () => app.log.warnings.filter(text => text.startsWith('AUR3166:'));
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'archive-year\'.']);
+          assert.deepStrictEqual(warned(), [], 'while no route has the id');
+
+          assert.strictEqual(await app.router.load('archive/2020'), true);
+          assert.strictEqual(app.link().getAttribute('href'), null);
+          assert.strictEqual(warned().length, 1, `the warnings when the route is there: ${warned().join(' | ')}`);
+          assert.strictEqual(warned()[0].includes('No value for the required parameter \'year\''), true, warned()[0]);
+          assert.strictEqual(warned()[0].includes('Its \'params\' has no key for a parameter without a value, and has \'yaer\', which no parameter takes: is a key misspelled?'), true, warned()[0]);
+
+          for (const path of ['about', 'archive/2021', 'users/members']) assert.strictEqual(await app.router.load(path), true, path);
+          assert.strictEqual(warned().length, 1, 'the warnings after three navigations');
+          assert.strictEqual(app.log.errors.length, 1, 'no error for a value that is missing');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
         it('nothing is brought up to date after a navigation that a page refused', async function () {
           const app = await open({ root: '<a load="route: reports-home"></a>' });
           assert.strictEqual(app.link().getAttribute('href'), null);
@@ -3052,6 +3764,9 @@ describe('router/resources/load.spec.ts', function () {
           assert.strictEqual(app.root.isActive, false, 'active without the page that it starts at');
           assert.strictEqual(app.log.errors.length, 2, `the errors in the log: ${app.log.errors.map(String).join(' | ')}`);
           assert.instanceOf(app.log.errors[0], Error, 'why the link has no href, logged as the error that was raised');
+          // That error has no code and no class of its own: it is told by its text, and by being no error of the component.
+          assert.strictEqual((app.log.errors[0] as Error).message, 'Invalid operation; nodes of the viewport agent are not set.', 'why the link has no href: its page is not shown');
+          assert.strictEqual(app.log.errors[0] instanceof TypeError, false, 'why the link has no href is not what the component threw');
           assert.instanceOf(app.log.errors[1], TypeError, 'what the component threw, logged as the error that was raised');
 
           // The page is back in its viewport, and the link is what it was.
@@ -3062,8 +3777,116 @@ describe('router/resources/load.spec.ts', function () {
           // The page goes once more, with the same two things going wrong. Neither is said a second time.
           assert.strictEqual(await outcomeOf(app.router.load('users')), true, 'the navigation that the page goes with, once more');
           assert.strictEqual(app.page, 'users');
+          assert.strictEqual(item.href, address('users/members/details'), 'the component still has the href that it had');
           assert.strictEqual(app.root.isActive, false, 'active without the page, once more');
           assert.strictEqual(app.log.errors.length, 2, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        // A link gives its href only where it is another one than the one that it gave last. What it gave last is what
+        // the component has taken: a component that refused to be left without its href still has that href.
+        it('a link on a component that kept its href is not given the same href again when its page comes back', async function () {
+          /** A component that is a link: it takes a text for its href and nothing else, and counts how often it is given one. */
+          @customElement({ name: 'strict-item', template: '<au-slot></au-slot>' })
+          class StrictItem {
+            public writes: number = 0;
+            private value: string = '';
+            public get href(): string { return this.value; }
+            public set href(value: string) {
+              ++this.writes;
+              this.value = value.trim();
+            }
+          }
+
+          // The link is one of the root component, and starts at the members page.
+          const app = await open({
+            root: '<strict-item load="path: details; context.bind: membersContext"></strict-item>',
+            at: 'users/members/details',
+            registrations: [StrictItem],
+          });
+          const item = app.component<StrictItem>('strict-item');
+          app.root.membersContext = app.component<IMembers>('members-page').context;
+          await app.settled();
+          assert.strictEqual(item.href, address('users/members/details'));
+          const writes = item.writes;
+
+          // The members page goes, and the component throws for having no href.
+          assert.strictEqual(await outcomeOf(app.router.load('users')), true, 'the navigation that the page goes with');
+          assert.strictEqual(item.href, address('users/members/details'), 'the component keeps the href that it has');
+          assert.strictEqual(item.writes, writes + 1, 'the component was asked to give its href up');
+
+          // The page is back in its viewport. The component has the href of the link already.
+          assert.strictEqual(await outcomeOf(app.router.load('users/members/details')), true, 'the navigation that the page comes back with');
+          assert.strictEqual(item.href, address('users/members/details'), 'the href with the page');
+          assert.strictEqual(item.writes, writes + 1, 'the same href is not given a second time');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        it('a link on a component that took neither its new href nor the loss of its href is given the new href after the next navigation', async function () {
+          /** A component that is a link, and that takes no value for its href while it is told not to. */
+          @customElement({ name: 'busy-item', template: '<au-slot></au-slot>' })
+          class BusyItem {
+            public refuses: boolean = false;
+            private value: string | null = null;
+            public get href(): string | null { return this.value; }
+            public set href(value: string | null) {
+              if (this.refuses) throw new Error('not now');
+              this.value = value;
+            }
+          }
+
+          const app = await open({ project: '<busy-item load="tasks"></busy-item>', at: 'projects/1/overview', registrations: [BusyItem] });
+          const item = app.component<BusyItem>('busy-item');
+          assert.strictEqual(item.href, address('projects/1/tasks'));
+
+          // Another project: the link has another href. The component throws for it, and for having none as well.
+          item.refuses = true;
+          assert.strictEqual(await outcomeOf(app.router.load('projects/2/overview')), true, 'the navigation to the other project');
+          assert.strictEqual(item.href, address('projects/1/tasks'), 'the component keeps the href that it has');
+          assert.deepStrictEqual(app.log.errors.map(error => (error as Error).message), ['not now', 'not now'], 'both refusals, each as the error that was raised');
+
+          // The link knows that the component did not take the new href, and gives it again.
+          item.refuses = false;
+          assert.strictEqual(await outcomeOf(app.router.load('projects/2/tasks')), true, 'the next navigation');
+          assert.strictEqual(item.href, address('projects/2/tasks'), 'the href of the link');
+          assert.strictEqual(app.log.errors.length, 2, 'nothing more was logged');
+          assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        // Whether a link is active goes to whatever `active` is bound to, which is code of the application as its href
+        // on a component is. Where that throws, the link is left without its href all the same.
+        it('a link whose active binding refuses to be told that it is not active is left without its href all the same', async function () {
+          /** What `active` is bound to. It throws for `false` once it is told to. */
+          const marker = {
+            refuses: false,
+            value: false,
+            get active(): boolean { return this.value; },
+            set active(value: boolean) {
+              if (this.refuses && !value) throw new Error('the marker stays on');
+              this.value = value;
+            },
+          };
+
+          // The link is one of the root component, and starts at the members page.
+          const app = await open({
+            root: '<a load="path: details; context.bind: membersContext; active.bind: marker.active"></a>',
+            state: { marker },
+            at: 'users/members/details',
+          });
+          const link = app.link();
+          app.root.membersContext = app.component<IMembers>('members-page').context;
+          await app.settled();
+          assert.strictEqual(link.getAttribute('href'), address('users/members/details'));
+          assert.strictEqual(marker.value, true, 'active while its page is shown');
+
+          // The members page goes. The link cannot be brought up to date, and what active is bound to throws.
+          marker.refuses = true;
+          assert.strictEqual(await outcomeOf(app.router.load('users')), true, 'the navigation that the page goes with');
+          assert.strictEqual(app.page, 'users');
+          assert.strictEqual(link.getAttribute('href'), null, 'the href without the page');
+          assert.strictEqual(app.log.errors.length, 2, `the errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+          assert.strictEqual((app.log.errors[0] as Error).message, 'Invalid operation; nodes of the viewport agent are not set.', 'why the link has no href');
+          assert.strictEqual((app.log.errors[1] as Error).message, 'the marker stays on', 'what the binding threw, logged as the error that was raised');
           assert.deepStrictEqual(app.unhandled, []);
         });
 

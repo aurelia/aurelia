@@ -62,6 +62,7 @@ import { noRoutes, resolveCustomElementDefinition, resolveRouteConfiguration, Ro
 import type { RouteNode } from './route-tree';
 import {
   emptyQuery,
+  InstructionError,
   IRouter,
   NoAvailableViewportError,
   RouteTargetError,
@@ -273,6 +274,17 @@ function staticStartOf(path: string): string | null {
 }
 
 /**
+ * Why paths cannot be written with the values that they were given, for the error that says so (AUR3166). A route
+ * can have several paths, and each that was tried and cannot be written adds its reason.
+ */
+type PathErrors = {
+  /** The reasons, as the message of the error lists them. */
+  readonly reasons: string[];
+  /** The parameters whose reason is that their path requires them and that they have no value. */
+  readonly missing: string[];
+};
+
+/**
  * The value of the parameter `param` as it stands in a path: escaped, so that none of its characters is read as a
  * part of the path. `path` is the path that has the parameter, for the reasons.
  *
@@ -280,20 +292,23 @@ function staticStartOf(path: string): string | null {
  * `errors`, where the path cannot be written: a required parameter has no value, a value does not fit the constraint
  * of its parameter, or no address can carry it. An empty string is no value.
  */
-function writeParameter(param: Parameter, value: string | undefined, path: string, errors: string[]): string | null {
+function writeParameter(param: Parameter, value: string | undefined, path: string, errors: PathErrors): string | null {
   const key = param.name;
   if (value == null || String(value).length === 0) {
     if (param.isOptional) return '';
-    errors.push(`No value for the required parameter '${key}' is provided for the path: '${path}'.`);
+    errors.reasons.push(`No value for the required parameter '${key}' is provided for the path: '${path}'.`);
+    // A value that is not there can still come, unlike a value that is wrong: whoever reports the error has to
+    // know which of the two it is, and is told so apart from the text.
+    errors.missing.push(key);
     return null;
   }
   if (!param.satisfiesPattern(value)) {
-    errors.push(`The value '${value}' for the parameter '${key}' of the path '${path}' does not satisfy the pattern '${param.pattern}'.`);
+    errors.reasons.push(`The value '${value}' for the parameter '${key}' of the path '${path}' does not satisfy the pattern '${param.pattern}'.`);
     return null;
   }
   if (value === '.' || value === '..') {
     // No escape keeps such a value in an address: a browser resolves the segment before it sends the address.
-    errors.push(`The value '${value}' for the parameter '${key}' of the path '${path}' cannot stand in an address: a browser takes a segment that is '.' or '..' for a step in the path, also when it is escaped.`);
+    errors.reasons.push(`The value '${value}' for the parameter '${key}' of the path '${path}' cannot stand in an address: a browser takes a segment that is '.' or '..' for a step in the path, also when it is escaped.`);
     return null;
   }
   return encodeURIComponent(value);
@@ -305,6 +320,41 @@ function writeParameter(param: Parameter, value: string | undefined, path: strin
 // a `/`, a `?` or a `#`, and a `?` is the mark of the parameter only where the segment ends behind it: any other `?`
 // starts the query.
 const pathParameter = /(^|\/)(?::([^/?#\s{}]+)(?:\{\{([^/]+?)\}\})?(\?)?|\*([^/?#\s{}]+))(?=[/?#]|$)/g;
+
+/**
+ * The error for paths that cannot be written with the values that they were given (AUR3166). `target` says what the
+ * `paths` are of, as the message names it: a route, or an instruction object that holds the one path. `errors` has
+ * the reason of each path, and `params` the values that the instruction gave, or `null` where it gave none.
+ *
+ * Where each of the paths only lacks a value, the error says so apart from its text
+ * (`RouteTargetError._missingValues`).
+ */
+function createUnwritablePathError(target: string, { reasons, missing }: PathErrors, paths: readonly string[], params: Params | null): RouteTargetError {
+  const error = new RouteTargetError(getMessage(Events.rcEagerPathGenerationFailed, target, reasons));
+  if (missing.length === reasons.length) {
+    error._missingValues = {
+      target,
+      reasons,
+      hasParams: params !== null,
+      unused: __DEV__ && params !== null ? findUnusedKeys(params, missing, paths) : emptyArray,
+    };
+  }
+  return error;
+}
+
+/**
+ * Development only: the keys of `params` that have a value which no parameter of the `paths` takes, where `params`
+ * has no key at all for a parameter that is `missing`. One of them is likely to be that key, misspelled.
+ *
+ * Where `params` has the key of a missing parameter, its value is only not there yet, and no key is suspect.
+ */
+function findUnusedKeys(params: Params, missing: readonly string[], paths: readonly string[]): readonly string[] {
+  const keys = Object.keys(params);
+  if (missing.some(name => keys.includes(name))) return emptyArray;
+  // The name of a parameter is the second group of the pattern (`:name`), or its fifth (`*name`).
+  const taken = paths.flatMap(path => Array.from(path.matchAll(pathParameter), match => match[2] ?? match[5]));
+  return keys.filter(key => !taken.includes(key) && String(params[key] ?? '').length > 0);
+}
 
 /**
  * Writes the path of an instruction object that has values for its parameters (`{ path, params }`): each segment of
@@ -335,7 +385,7 @@ export function fillPath(path: string, params: Params, readAsAddress: (path: str
     return `${start}${segment}`;
   });
 
-  const errors: string[] = [];
+  const errors: PathErrors = { reasons: [], missing: [] };
   const taken = new Set<string>();
   const segments: string[] = [];
   const pattern = readAsAddress(reduced);
@@ -346,7 +396,7 @@ export function fillPath(path: string, params: Params, readAsAddress: (path: str
       continue;
     }
     const value = writeParameter(param, params[param.name], path, errors);
-    if (value === null) throw new RouteTargetError(getMessage(Events.rcEagerPathGenerationFailed, `the path '${path}'`, errors));
+    if (value === null) throw createUnwritablePathError(`the path '${path}'`, errors, [path], params);
     // An optional parameter without a value leaves no segment behind.
     if (value.length === 0) continue;
     taken.add(param.name);
@@ -904,7 +954,7 @@ export class RouteContext {
       // object, in front of what an instruction is in general.
       if ((object?.viewport?.length ?? 0) > 0) {
         const reason = __DEV__ ? ' (a path that is only a query or only a fragment keeps the page that is shown as a whole, so its object names no viewport)' : '';
-        throw new Error(getMessage(Events.instrInvalid, `${tryStringify(object)}${reason}`));
+        throw new InstructionError(getMessage(Events.instrInvalid, `${tryStringify(object)}${reason}`));
       }
       // In an array the path is read as any path is. That gives what it says
       // about the query and the fragment, together with what the caller adds
@@ -976,7 +1026,7 @@ export class RouteContext {
         // silently.
         if ($instruction.startsWith('./')) $instruction = $instruction.slice(2);
         if (hadRootPrefixBeforeBaseRemoval || /^(?:\/|\.\.(?:\/|$))/.test($instruction)) {
-          throw new Error(getMessage(Events.instrParentSegmentBeyondPath, instr));
+          throw new InstructionError(getMessage(Events.instrParentSegmentBeyondPath, instr));
         }
         return $instruction;
       }
@@ -1561,7 +1611,7 @@ export class RouteConfigContext {
     // A path is generated from the routes that are configured, for a component that is at hand: not for a module
     // that is still to be imported.
     if (generating && (isStrategy || type === NavigationInstructionType.Promise)) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, instruction, emptyArray));
-    if (isStrategy) throw new Error(getMessage(Events.instrInvalid, instruction));
+    if (isStrategy) throw new InstructionError(getMessage(Events.instrInvalid, instruction));
     return (resolveCustomElementDefinition(component.value as Routeable, this) as [ITypedNavigationInstruction_Component, CustomElementDefinition | Promise<CustomElementDefinition>])[1];
   }
 
@@ -1610,9 +1660,9 @@ export class RouteConfigContext {
       if (paths === null) return null;
 
       parentRoutePath = this._getParentRoutePath(parentRoutePath);
-      const errors: string[] = [];
+      const errors: PathErrors = { reasons: [], missing: [] };
       const result = this._generatePathOf(paths, parentRoutePath, instruction.params ?? emptyObject, errors);
-      if (result === null) throw new RouteTargetError(getMessage(Events.rcEagerPathGenerationFailed, typeof target === 'string' ? `the route '${target}'` : `the route of '${target.name}'`, errors));
+      if (result === null) throw createUnwritablePathError(typeof target === 'string' ? `the route '${target}'` : `the route of '${target.name}'`, errors, paths, instruction.params);
       return this._createPathGenerationResult(instruction, result, this._generateChildrenInstructions(instruction, result.endpoint, parentRoutePath, traverseChildren, resolveLazyRoutes));
     });
   }
@@ -1705,11 +1755,11 @@ export class RouteConfigContext {
     parentRoutePath = this._getParentRoutePath(parentRoutePath);
 
     const generate = (paths: string[], throwError: boolean): MaybePromise<PathGenerationResult | null> => {
-      const errors: string[] = [];
+      const errors: PathErrors = { reasons: [], missing: [] };
       const result = this._generatePathOf(paths, parentRoutePath, instruction.params, errors);
       if (result === null) {
-        if (throwError) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, instruction, errors));
-        if (__DEV__) debug(this._logger, Events.rcEagerPathGenerationFailed, instruction, errors);
+        if (throwError) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, instruction, errors.reasons));
+        if (__DEV__) debug(this._logger, Events.rcEagerPathGenerationFailed, instruction, errors.reasons);
         return null;
       }
       // What is below the instruction is resolved where its route node is created.
@@ -1746,7 +1796,7 @@ export class RouteConfigContext {
    *
    * @internal
    */
-  private _generatePathOf(paths: string[], parentRoutePath: string | null, params: Params, errors: string[]): EagerResolutionResult | null {
+  private _generatePathOf(paths: string[], parentRoutePath: string | null, params: Params, errors: PathErrors): EagerResolutionResult | null {
     let result: EagerResolutionResult | null = null;
     let maxScore = 0;
     for (const path of paths) {
@@ -1771,10 +1821,10 @@ export class RouteConfigContext {
    *
    * @internal
    */
-  private _generatePath(path: string, parentRoutePath: string | null, params: Params, errors: string[]): EagerResolutionResult | null {
+  private _generatePath(path: string, parentRoutePath: string | null, params: Params, errors: PathErrors): EagerResolutionResult | null {
     const endpoint = this._recognizer.getEndpoint((parentRoutePath?.length ?? 0) > 0 ? `${parentRoutePath}/${path}` : path);
     if (endpoint === null) {
-      errors.push(`No endpoint found for the path: '${path}'.`);
+      errors.reasons.push(`No endpoint found for the path: '${path}'.`);
       return null;
     }
     // The path as it is configured, for the reasons: below, the values take the place of its parameters.

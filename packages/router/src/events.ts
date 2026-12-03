@@ -258,6 +258,8 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rcUnregisterVpSkip]: 'Skipping unregistering viewport: %s; it is not registered',
   [Events.rcRecognizePath]: 'Recognizing path: %s',
   [Events.rcAddRoute]: 'Adding route: %s',
+  // The last %s has a reason for each path that was tried. A link adds a sentence to the reasons where nothing but
+  // values is missing: LinkState (resources/link-state.ts) writes it, because what there is to say depends on the link.
   [Events.rcEagerPathGenerationFailed]: 'Unable to eagerly generate path for %s; reasons: %s',
   [Events.rcNoAppRoot]: 'The provided container has no registered IAppRoot. RouteContext.setRoot can only be used after Aurelia.app was called, on a container that is within that app\'s component tree.',
   [Events.rcHasRootContext]: 'A root RouteContext is already registered. A possible cause is the RouterConfiguration being registered more than once in the same container tree. If you have a multi-rooted app, make sure you register RouterConfiguration only in the "forked" containers and not in the common root.',

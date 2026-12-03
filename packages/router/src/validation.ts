@@ -6,6 +6,7 @@ import type { IExtendedViewportInstruction, IViewportInstruction, NavigationInst
 import { NavigationStrategy } from './instructions';
 import { tryStringify } from './util';
 import { Events, getMessage } from './events';
+import { InstructionError } from './router';
 
 /**
  * @returns `true` if the given `value` is an non-null, non-undefined, and non-CustomElement object.
@@ -89,7 +90,7 @@ export function isPathInstruction(value: NavigationInstruction | IViewportInstru
 export function getInstructionTarget(instruction: IViewportInstruction): string | RouteableComponent {
   const { route, component, path } = instruction;
   if ((route == null) === (component == null) || path != null) {
-    throw new Error(getMessage(Events.instrInvalid, tryStringify(instruction)));
+    throw new InstructionError(getMessage(Events.instrInvalid, tryStringify(instruction)));
   }
   return (route ?? component)!;
 }

@@ -1,10 +1,12 @@
 import { type IDisposable, isArray, isPromise } from '@aurelia/kernel';
 
 import { type IContextRouter } from '../context-router';
+import { Events, getMessage } from '../events';
 import { type IViewportInstruction, type NavigationInstruction, type ViewportInstructionTree } from '../instructions';
 import { type ILocationManager } from '../location-manager';
 import { type IRouterEvents } from '../router-events';
-import { RouteTargetError, UnknownRouteError, isUnresolved } from '../router';
+import { InstructionError, RouteTargetError, UnknownRouteError, isUnresolved } from '../router';
+import { isPartialViewportInstruction } from '../validation';
 
 /**
  * The attribute that makes an element a link, as far as its `LinkState` works with it.
@@ -38,15 +40,19 @@ export interface ILink {
 export class LinkState {
   /**
    * The instructions for where the link leads, or `null` while it leads nowhere that the router knows of: it has no
-   * value, its target names no route that can be shown, or its route is still being looked up.
+   * value, its target cannot be shown as it is written, a parameter of its route has no value yet, or its route is
+   * still being looked up.
    */
   public _instructions: ViewportInstructionTree | null = null;
   /** The lookup of a route that has to be waited for. A link that changes or is unbound in the meantime drops it. */
   public _pending: Promise<void> | undefined = void 0;
-  /** The href that was written last for the link, or `null` where its href was taken away. */
+  /**
+   * The href that the link has: the one that it was given last, or `null` where its href was taken away. An href
+   * that the link refused, by throwing for it, is not one that it has.
+   */
   private _href: string | null = null;
   /**
-   * Whether the link has said what is wrong with it as it is now: that its target names no route which can be shown,
+   * Whether the link has said what is wrong with it as it is now: that its target cannot be shown as it is written,
    * or that its href could not be written. A link says such a thing once. It is brought up to date after every
    * navigation, which finds the same fault again, and stays quiet about it there until its value changes. That holds
    * also where its href could be written in between: the page that a link starts at can go and come back any number
@@ -91,13 +97,21 @@ export class LinkState {
    * there is something to look up. Where the route has to be waited for, the href is written when the route is
    * known, and the promise for that is returned.
    *
-   * A target that names no route which can be shown is said once, and leaves the link without an href: that is a
-   * mistake of the page, and no reason to fail the page. Whatever else fails while the route is looked up, such as
-   * a module that does not load, is thrown on: to the lifecycle that binds the link, or to whoever changed its value.
+   * What is wrong with the target as it was written is said once, and leaves the link without an href: that is a
+   * mistake of the page, and no reason to fail the page (`_report`). Whatever else fails while the route is looked
+   * up, such as a module that does not load, is thrown on: to the lifecycle that binds the link, or to `_change`.
    */
   public _update(hasTarget: boolean): void | Promise<void> {
     this._forget();
-    const instructions = hasTarget ? this._lookUp(true) : null;
+    let instructions: ViewportInstructionTree | Promise<ViewportInstructionTree> | null = null;
+    try {
+      if (hasTarget) instructions = this._lookUp(true);
+    } catch (err) {
+      // With a value that cannot be looked up the link leads nowhere, whoever is told why: it gives up the target
+      // and the href of its value before. A link without instructions has neither.
+      if (this._instructions !== null) this._take(null, false);
+      throw err;
+    }
     if (!isPromise(instructions)) {
       this._take(instructions, false);
       return;
@@ -123,6 +137,22 @@ export class LinkState {
   }
 
   /**
+   * Runs `update`, which gives the link another value after it was bound (`_update`).
+   *
+   * While a link is bound, a lifecycle waits for its route, and takes whatever the lookup fails with. A value that
+   * changes later has neither: an error that left here would end up in the binding that brought the value, and a
+   * rejection would be handled by nobody. So nothing leaves here. What the link does not report itself is logged as
+   * the error that it is, whether it was thrown at once or came of a route that had to be waited for (`_fail`).
+   */
+  public _change(update: () => void | Promise<void>): void {
+    try {
+      update()?.catch((err: unknown) => { this._fail(err); });
+    } catch (err) {
+      this._fail(err);
+    }
+  }
+
+  /**
    * The link got a value of its own to write as its href, which the router has nothing to do with: it has no
    * instructions, and nothing to bring up to date.
    */
@@ -141,8 +171,8 @@ export class LinkState {
   }
 
   /**
-   * Creates the instructions for the target of the link, or returns `null` where the target names no route that can
-   * be shown, which the link then says (`_report`).
+   * Creates the instructions for the target of the link, or returns `null` where the target cannot be taken as it
+   * was written, which the link then says, unless only a value is missing (`_report`).
    *
    * With `canWait`, routes that are still being resolved are waited for, and a route can be loaded to find a
    * component. Without it, the answer is what is known now: nothing is waited for, and nothing is loaded.
@@ -157,16 +187,43 @@ export class LinkState {
   }
 
   /**
-   * Logs what is wrong with the target of the link, as the error that it is. Any other error is thrown on.
+   * Logs what is wrong with the target of the link as it was written, as the error that it is. Any other error is
+   * thrown on.
    *
    * Where the target named a route by an id that no route has, the link will look again. That takes a target which
    * is text all the way down (`isText`): looking it up again must call nothing and load nothing.
+   *
+   * A path that only lacks values is another matter (`RouteTargetError._missingValues`). The data of a page is often
+   * not there yet when its links are bound, and comes with a later value of `params`. So a link that has a `params`
+   * says nothing about a value that is missing: it has no href until the value is there. A development build warns
+   * where the value seems to be there already, under a key that no parameter takes. Only a link that has no `params`
+   * at all is a mistake of its page, because nothing will bring its values.
    */
   private _report(err: unknown): void {
-    if (!(err instanceof RouteTargetError)) throw err;
+    if (!(err instanceof InstructionError)) throw err;
+    const link = this._link;
+    const logger = link._ctxRouter._logger;
+    this._isLookedUpAgain = err instanceof UnknownRouteError && isText(link._getTarget());
+
+    const missing = err instanceof RouteTargetError ? err._missingValues : null;
+    if (missing !== null) {
+      const { target, reasons, unused } = missing;
+      // An instruction that holds no values cannot tell a `params` that has no value yet from one that is not
+      // there. What the link is bound to can.
+      if (missing.hasParams || awaitsParams(link._getTarget())) {
+        if (__DEV__ && unused.length > 0) {
+          logger.warn(getMessage(Events.rcEagerPathGenerationFailed, target, `${reasons} The link has no href until such a value is there. Its 'params' has no key for a parameter without a value, and has ${unused.map(key => `'${key}'`).join(', ')}, which no parameter takes: is a key misspelled?`));
+        }
+        return;
+      }
+      // A production build prints the code and the parameters only: there the error is logged as it was raised.
+      if (__DEV__) {
+        err = new RouteTargetError(getMessage(Events.rcEagerPathGenerationFailed, target, `${reasons} The link has no 'params', and so no value for any parameter. Write the values next to the route: load="route: ...; params.bind: { ... }" in a template, { route: ..., params: { ... } } in an object that is bound to load or to href.`));
+      }
+    }
+
     this._hasReported = true;
-    this._isLookedUpAgain = err instanceof UnknownRouteError && isText(this._link._getTarget());
-    this._link._ctxRouter._logger.error(err);
+    logger.error(err);
   }
 
   /**
@@ -180,12 +237,12 @@ export class LinkState {
    * A link that has none, because it named a route by an id that no route had, looks that id up again among the
    * routes that are known now (`_isLookedUpAgain`). That lookup raises nothing while the id still has no route, so
    * the link does not say that again. Where the route is there by now and cannot be shown with what the link has,
-   * that is another thing to say: the link says it, and stops looking (`_report`).
+   * that is another thing to say: the link says it, unless only a value is missing, and stops looking (`_report`).
    *
    * The router calls this while it publishes the end of the navigation, for every link that is there. An error that
    * leaves here is taken for an error of that navigation, although it has ended: its promise rejects, and the router
    * restores the page before it, which ends with this call again. So none does, whatever it is: the link is left
-   * without an href, and says why, once.
+   * without an href, and says why, once (`_fail`).
    *
    * That holds as well for what is thrown where the link is given its values. A link that is a component gets its
    * href as a property of that component, and whether it is active goes to whatever `active` is bound to: both are
@@ -204,21 +261,40 @@ export class LinkState {
         this._take(instructions, false);
       }
     } catch (err) {
-      // The link keeps its instructions: after the next navigation they may be written without an error.
-      const link = this._link;
-      const logger = link._ctxRouter._logger;
-      // What goes wrong here is said the first time, and not again while the link has the value that it has.
-      const isFirst = !this._hasReported;
-      this._hasReported = true;
-      if (isFirst) logger.error(err);
-      try {
-        link._setActive?.(false);
-        link._setHref(this._href = null);
-      } catch (refused) {
-        // The code that the link gives its values to has thrown for these as well, so the link cannot be left
-        // without an href either. It keeps what it has.
-        if (isFirst) logger.error(refused);
-      }
+      this._fail(err);
+    }
+  }
+
+  /**
+   * Logs `err`, which kept the link from being given its href, and leaves the link without an href and not active.
+   * This is where an error ends that must not leave the link: after a navigation (`_refresh`), and after a change of
+   * its value (`_change`).
+   *
+   * The link keeps the instructions that it has: after the next navigation they may be written without an error.
+   */
+  private _fail(err: unknown): void {
+    const link = this._link;
+    const logger = link._ctxRouter._logger;
+    // What goes wrong here is said the first time, and not again while the link has the value that it has.
+    const isFirst = !this._hasReported;
+    this._hasReported = true;
+    if (isFirst) logger.error(err);
+    // Only a link that has instructions is left with an href to take away. One without them lost its href when its
+    // target was looked up, or it threw for that, and then that is the error which was just logged.
+    if (this._instructions === null) return;
+    // The code that the link gives its values to can throw for these two as well. Each is given by itself, so that
+    // a link which refuses the one is still given the other.
+    try {
+      link._setActive?.(false);
+    } catch (refused) {
+      if (isFirst) logger.error(refused);
+    }
+    try {
+      link._setHref(null);
+      this._href = null;
+    } catch (refused) {
+      // The link cannot be left without an href either. It keeps the one that it has.
+      if (isFirst) logger.error(refused);
     }
   }
 
@@ -261,8 +337,12 @@ export class LinkState {
       ? null
       : this._locationMgr.addBaseHref(router._withPage(instructions)._toUrl(false, router._options._urlParser, true, isRefresh));
     // Most navigations change nothing for most links: after one, the href is only written where it is another one
-    // than the link wrote last.
-    if (!isRefresh || url !== this._href) link._setHref(this._href = url);
+    // than the link has.
+    if (!isRefresh || url !== this._href) {
+      link._setHref(url);
+      // Kept when the link has taken it: where the link throws for an href, it has the href that it had.
+      this._href = url;
+    }
     // The route of a link can become known after a navigation has ended, and can be one that is shown already.
     link._setActive?.(instructions !== null && router.isActive(instructions));
   }
@@ -279,4 +359,18 @@ function isText(target: unknown): boolean {
   if (typeof target !== 'object' || target === null) return false;
   const { route, component, path, children } = target as IViewportInstruction;
   return isText(route ?? component ?? path) && (children == null || children.every(isText));
+}
+
+/**
+ * Whether `target` has an instruction object whose `params` is written and has no value: the key is there, as it is
+ * for a variable that was not set yet, or for a `params` of a link whose binding has no value yet. Such a `params`
+ * can still bring the values that a route is missing. An instruction object without the key never will.
+ *
+ * The objects of a target are the target itself, the elements of an array, and what stands below each of them.
+ */
+function awaitsParams(target: unknown): boolean {
+  if (isArray(target)) return target.some(awaitsParams);
+  if (!isPartialViewportInstruction(target as IViewportInstruction)) return false;
+  const { params, children } = target as IViewportInstruction;
+  return params == null && Object.prototype.hasOwnProperty.call(target, 'params') || children?.some(awaitsParams) === true;
 }

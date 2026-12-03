@@ -26,16 +26,57 @@ export function toManagedState(state: {} | null, navId: number): ManagedState {
 }
 
 /**
- * The error of an instruction that names no route which can be shown: no route is there for it, more than one route
- * has its id, or the path of its route does not take its parameters. A link raises it as well for what its `route`
- * property cannot take (`LoadCustomAttribute._getTarget`). The mistake is in what was written, which sets such an
- * error apart from what goes wrong on the way to a route, such as a module that does not load. A link tells the two
- * apart: an error of this class is logged and leaves the link without an href, and never fails the page that has
- * the link.
+ * The error of an instruction that cannot be taken as it was written: an object that is no instruction (AUR3400), a
+ * path that cannot be resolved where it stands (AUR3408), and an instruction that names no route which can be shown
+ * (`RouteTargetError`). The mistake is in what was written, which sets such an error apart from what goes wrong on
+ * the way to a route, such as a module that does not load. A link tells the two apart: an error of this class is
+ * logged and leaves the link without an href, and never fails the page that has the link (`LinkState._report`).
  *
  * @internal
  */
-export class RouteTargetError extends Error { }
+export class InstructionError extends Error { }
+
+/**
+ * The error of an instruction that names no route which can be shown: no route is there for it, more than one route
+ * has its id, or the path of its route does not take its parameters. A link raises it as well for what its `route`
+ * property cannot take (`LoadCustomAttribute._getTarget`).
+ *
+ * Such an instruction is well formed and leads nowhere, so it is not active either: `Router.isActive` answers
+ * `false` for an error of this class, and throws any other error of an instruction.
+ *
+ * @internal
+ */
+export class RouteTargetError extends InstructionError {
+  /**
+   * Set where a path cannot be written (AUR3166) and nothing keeps it from being written but parameters without a
+   * value. That is what the page of a link looks like while its data is on its way, so a link does not take it
+   * for a mistake by itself (`LinkState._report`).
+   */
+  public _missingValues: IMissingValues | null = null;
+}
+
+/**
+ * What the error for a path that only lacks values (AUR3166) tells whoever reports it.
+ *
+ * @internal
+ */
+export interface IMissingValues {
+  /** What the path is of, as the message of the error names it: a route, or the path of an instruction object. */
+  readonly target: string;
+  /** The reasons, as the message of the error lists them: for each path that was tried, a parameter without a value. */
+  readonly reasons: readonly string[];
+  /**
+   * Whether the instruction is known to have a `params`: an object, or for a path the key alone. Where it is not, the
+   * instruction names a route and holds no values. Either it has no `params`, or its `params` has no value yet, and
+   * only whoever has what the instruction was created from can tell the two apart.
+   */
+  readonly hasParams: boolean;
+  /**
+   * Development only: the keys of the `params` that have a value which no parameter takes, where the `params` has
+   * no key at all for a parameter without a value. One of them is likely to be that key, misspelled.
+   */
+  readonly unused: readonly string[];
+}
 
 /** @internal */
 export class UnknownRouteError extends RouteTargetError { }

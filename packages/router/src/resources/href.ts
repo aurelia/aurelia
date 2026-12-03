@@ -106,9 +106,9 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
   }
 
   public valueChanged(newValue: unknown): void {
-    // Unlike the binding of the link, a value that changes later has nothing that waits for its route. Whatever the
-    // lookup fails with is logged here, as the error that it is, so that no rejection is left unhandled.
-    this._update(newValue)?.catch((err: unknown) => this._ctxRouter._logger.error(err));
+    // Unlike the binding of the link, a value that changes later has nothing that waits for its route, or that takes
+    // what its lookup fails with: the link logs that, and lets nothing out.
+    this._state._change(() => this._update(newValue));
   }
 
   /**

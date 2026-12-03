@@ -8,12 +8,12 @@ import {
 } from '@aurelia/runtime-html';
 
 import { IRouteContext } from '../route-context';
-import { IViewportInstruction, NavigationInstruction, Params, RouteableComponent } from '../instructions';
+import { IViewportInstruction, NavigationInstruction, Params } from '../instructions';
 import { IRouterEvents } from '../router-events';
 import { ILocationManager } from '../location-manager';
 import { bmFromView, bmToView, tryStringify } from '../util';
 import { IContextRouter } from '../context-router';
-import { Events, error, getMessage } from '../events';
+import { Events, getMessage } from '../events';
 import { RouteTargetError } from '../router';
 import { isPartialViewportInstruction, isPathInstruction } from '../validation';
 import { LinkState } from './link-state';
@@ -58,6 +58,9 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
   /**
    * The values for the parameters of the path of the `route`, or for the parameters that the `path` names. What that
    * path does not take goes to the query.
+   *
+   * While a parameter that the path requires has no value, the link has no href, and a click on it opens nothing. The
+   * value can come later, with another value of `params`, so the link says nothing about it in the meantime.
    */
   public params?: Params = unbound;
   public attribute: string = 'href';
@@ -123,9 +126,9 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
   }
 
   public valueChanged(): void {
-    // Unlike binding and attaching, a bindable change has no lifecycle owner to receive
-    // a failed lazy mapping, so report it here instead of leaving the rejection unhandled.
-    this._update()?.catch(err => error(this._ctxRouter._logger, Events.rcEagerPathGenerationFailed, this.route ?? this.path, err));
+    // Unlike binding and attaching, a bindable change has no lifecycle owner to receive what the lookup of the new
+    // value fails with: the link logs it, and lets nothing out.
+    this._state._change(() => this._update());
   }
 
   /** @internal */
@@ -173,7 +176,9 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
           : null;
     if (mistake !== null) throw new RouteTargetError(getMessage(Events.instrInvalidLinkRoute, mistake));
 
-    return { route: route as string | RouteableComponent, params };
+    // The object names its `params` only where the link has one. That is what tells a link whose values can still
+    // come, with a later value of `params`, from a link that will never have any (`LinkState._report`).
+    return (params === void 0 ? { route } : { route, params }) as IViewportInstruction;
   }
 
   /**

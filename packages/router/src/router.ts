@@ -6,7 +6,7 @@ import { IRouterEvents, NavigationStartEvent, NavigationEndEvent, NavigationCanc
 import { ILocationManager } from './location-manager';
 import { RouteConfig, RouteType } from './route';
 import { IRouteViewModel } from './component-agent';
-import { RouteTree, RouteNode, createAndAppendNodes, describeUnwrittenViewports, isShown } from './route-tree';
+import { RouteTree, RouteNode, createAndAppendNodes, describeUnwrittenViewports, isShown, warnOfRouteIdPaths } from './route-tree';
 import { InstructionKind, IViewportInstruction, NavigationInstruction, RouteContextLike, ViewportInstructionTree, ViewportInstruction } from './instructions';
 import { Batch, mergeDistinct, UnwrapPromise } from './util';
 import { type ViewportAgent } from './viewport-agent';
@@ -117,6 +117,20 @@ export class Transition {
    */
   public _keepsPage: boolean = false;
 
+  /**
+   * Whether this navigation shows the page again that was shown before a navigation that failed
+   * (`Router._cancelNavigation`). It runs with the instructions of that page: nobody wrote a path for it.
+   *
+   * As for `_keepsPage`, this is said of the navigation, and not of its instructions: those can be loaded again
+   * from another page as well.
+   *
+   * Development only: it is set and read for the warnings about a path that names no route, which are not written
+   * for such a navigation.
+   *
+   * @internal
+   */
+  public _restoresPage?: boolean;
+
   private constructor(
     public readonly id: number,
     public readonly prevInstructions: ViewportInstructionTree,
@@ -136,7 +150,7 @@ export class Transition {
   ) { }
 
   /** @internal */
-  public static _create(input: Omit<Transition, '_run' | '_handleError' | '_onUnresolved' | '_keepsPage' | 'erredWithUnknownRoute'>): Transition {
+  public static _create(input: Omit<Transition, '_run' | '_handleError' | '_onUnresolved' | '_keepsPage' | '_restoresPage' | 'erredWithUnknownRoute'>): Transition {
     return new Transition(
       input.id,
       input.prevInstructions,
@@ -738,6 +752,8 @@ export class Router {
         // As for `load`: without a context the path starts at the root, where a parent prefix has no effect. A path
         // is often generated again and again, so this is said once for a path here, and not once for a call.
         if (__DEV__ && context === void 0) warnOfParentPrefix(this, vit, true);
+        // A path is written as it is given, whether it names a route or not.
+        if (__DEV__) warnOfRouteIdPaths(vit);
         return (vit = this._withPage(vit)).toUrl(true, this.options._urlParser, (vit.options.context as IRouteContext).isRoot);
       },
     );
@@ -823,6 +839,7 @@ export class Router {
    * @param state - The state to restore, if any.
    * @param failedTr - If this is a redirect / fallback from a failed transition, the previous transition is passed forward to ensure the original promise resolves with the latest result.
    * @param request - The number of the request, where it was made before this moment (`load`). A request without one is made now.
+   * @param restoresPage - Whether the instructions are those of the page before `failedTr`, which is shown again (`Transition._restoresPage`).
    *
    * @internal
    */
@@ -832,6 +849,7 @@ export class Router {
     state: ManagedState | null,
     failedTr: Transition | null,
     request?: number,
+    restoresPage: boolean = false,
   ): boolean | Promise<boolean> {
     const lastTr = this.currentTr;
     const logger = this._logger;
@@ -882,6 +900,7 @@ export class Router {
       guardsResult: true,
       error: void 0,
     });
+    if (__DEV__) nextTr._restoresPage = restoresPage;
 
     // What the legacy syntax read from an address is an attempt, with the plain reading of the address behind it.
     const plain = instructions._plain;
@@ -1189,10 +1208,11 @@ export class Router {
         this._isNavigating = false;
 
         const historyStrategy = tr.options._getHistoryStrategy(tr.finalInstructions);
-        if (__DEV__ && historyStrategy !== 'none') {
+        if (__DEV__ && historyStrategy !== 'none' && !tr._keepsPage) {
           // What is on screen and not in the address is gone when the address is opened again. That is easy to
           // overlook while the application runs, so it is said once for every navigation that writes such an address.
-          // A navigation with the history strategy 'none' writes no address, so there is none to report on.
+          // A navigation with the history strategy 'none' writes no address, so there is none to report on. And one
+          // that keeps the page gives it another query or fragment: what is missing was said when the page was opened.
           const unwritten = describeUnwrittenViewports(tr.routeTree.root);
           if (unwritten.length > 0) {
             this._logger.warn(getMessage(
@@ -1322,7 +1342,8 @@ export class Router {
 
         let instructions: ViewportInstructionTree;
         let state = tr.managedState;
-        if (this._navigated && (tr.erredWithUnknownRoute || (tr.error != null && this.options.restorePreviousRouteTreeOnError))) {
+        const restoresPage = this._navigated && (tr.erredWithUnknownRoute || (tr.error != null && this.options.restorePreviousRouteTreeOnError));
+        if (restoresPage) {
           instructions = tr.prevInstructions;
           // The request failed and the previous page is restored. The entry that the restore writes gets the state that
           // was written for that page, and nothing of the failed request, such as the data of an entry that could not
@@ -1337,7 +1358,7 @@ export class Router {
         } else if (guardsResult === true) return;
         else instructions = guardsResult;
 
-        void onResolve(this._enqueue(instructions, 'api', state, tr), () => {
+        void onResolve(this._enqueue(instructions, 'api', state, tr, void 0, restoresPage), () => {
           if (__DEV__) trace(this._logger, Events.rtrCancelNavigationCompleted, tr);
         });
       }

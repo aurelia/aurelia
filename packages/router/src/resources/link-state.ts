@@ -4,6 +4,7 @@ import { type IContextRouter } from '../context-router';
 import { Events, getMessage } from '../events';
 import { type IViewportInstruction, type NavigationInstruction, type ViewportInstructionTree } from '../instructions';
 import { type ILocationManager } from '../location-manager';
+import { warnOfRouteIdPaths } from '../route-tree';
 import { type IRouterEvents } from '../router-events';
 import { InstructionError, RouteTargetError, UnknownRouteError, isUnresolved } from '../router';
 import { isPartialViewportInstruction } from '../validation';
@@ -100,6 +101,10 @@ export class LinkState {
    * What is wrong with the target as it was written is said once, and leaves the link without an href: that is a
    * mistake of the page, and no reason to fail the page (`_report`). Whatever else fails while the route is looked
    * up, such as a module that does not load, is thrown on: to the lifecycle that binds the link, or to `_change`.
+   *
+   * A path cannot be wrong in that way: the link has its href whether the path names a route or not. A development
+   * build warns here where the path is the id of a route and no path (`warnOfRouteIdPaths`). That is said for the
+   * value that the link got, and not again when the link is brought up to date after a navigation.
    */
   public _update(hasTarget: boolean): void | Promise<void> {
     this._forget();
@@ -113,6 +118,7 @@ export class LinkState {
       throw err;
     }
     if (!isPromise(instructions)) {
+      if (__DEV__ && instructions !== null) warnOfRouteIdPaths(instructions);
       this._take(instructions, false);
       return;
     }
@@ -123,6 +129,7 @@ export class LinkState {
       resolved => {
         if (this._pending === pending) {
           this._pending = void 0;
+          if (__DEV__) warnOfRouteIdPaths(resolved);
           this._take(resolved, false);
         }
       },

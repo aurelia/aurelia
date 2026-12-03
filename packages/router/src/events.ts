@@ -186,6 +186,7 @@ export const enum Events {
   instrFallbackForRouteOfAncestor = 3410,
   instrInstructionsNotInPath = 3411,
   instrInvalidLinkRoute = 3412,
+  instrRouteIdAsPath = 3413,
   instrParentPrefixAtRoot = 3415,
   // #endregion
   // #region navigation model
@@ -374,7 +375,8 @@ const eventMessageMap: Record<Events, string> = {
 
   // #region instruction
   [Events.instrInvalid]: 'Invalid instruction %s: an instruction is a path (a string), a component (a class, a custom element ViewModel or a (partial) custom element definition), or an object that names a route or a component: { route, params?, viewport?, children? }. The id of the route, or the component, goes under \'route\'; \'component\' is another name for \'route\'. Such an object has one of the two names, and no \'path\'. A path that goes to a viewport, or that takes the values for the parameters that it names, is an object of its own: { path, params?, viewport? }, which has neither of the two names and nothing below it.',
-  // The last %s is the hint. createFallbackNode (route-tree.ts) writes it: which hint is true depends on the routes of the ancestors.
+  // The last %s is the hint. explainUnknownRoute (route-tree.ts) writes it: which hint is true depends on the routes of
+  // the ancestors, and on whether a warning has said before what the path is.
   [Events.instrNoFallback]: 'Neither the route \'%s\' matched any configured route at \'%s\' nor a fallback is configured for the viewport \'%s\' - %s',
   [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route or registered component name at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
@@ -393,6 +395,9 @@ const eventMessageMap: Record<Events, string> = {
   [Events.instrInstructionsNotInPath]: 'The path \'%s\' leaves out %s',
   // The %s says what the link has. LoadCustomAttribute (resources/load.ts) writes it.
   [Events.instrInvalidLinkRoute]: 'The load attribute of a link has %s. A link goes by its path or by its route, not by both. Its \'route\' names one route, by the id of that route or by its component, with \'params\' for the parameters of the route, and takes nothing else. An instruction object ({ route, params?, viewport?, children? } or { path, params?, viewport? }) and an array of targets are bound to the attribute itself: load.bind="..." (path.bind: ... next to other options). A path is the value of the attribute: load="some/path" (path: some/path next to other options).',
+  // The last %s says which route has the id, and what to write instead. describeRouteWithId (route-tree.ts) writes it:
+  // both spellings depend on the route, and on where the path was written.
+  [Events.instrRouteIdAsPath]: 'The path \'%s\' matches no route path in \'%s\'. %s',
   [Events.instrParentPrefixAtRoot]: 'The \'..\' at the start of the path \'%s\' has no effect. It leads to the parent of the routing context that the path starts at, and the application root has no parent. The path started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component. Code that has no component writes the path from the root.',
   // #endregion
 

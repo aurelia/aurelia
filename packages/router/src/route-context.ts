@@ -59,7 +59,7 @@ import {
 } from './options';
 import { IViewport } from './resources/viewport';
 import { noRoutes, resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig, RouteIdSource, RouteType } from './route';
-import type { RouteNode } from './route-tree';
+import { warnOfRouteIdPaths, type RouteNode } from './route-tree';
 import {
   emptyQuery,
   InstructionError,
@@ -849,6 +849,8 @@ export class RouteContext {
     return onResolve(
       this.createViewportInstructions(instructionOrInstructions, null, null, true),
       vit => {
+        // A path is written as it is given, whether it names a route or not.
+        if (__DEV__) warnOfRouteIdPaths(vit);
         // A string that is only a query or only a fragment is the page that is shown, which starts at the root.
         vit = this._router._withPage(vit);
         const options = this._router.options;
@@ -886,7 +888,11 @@ export class RouteContext {
       // is created with the root context or not. Thus, instead of simply using `false`, the `isRoot` property of the vit context is
       // used while generating the URL.
       // The page that a string which is only a query or only a fragment stands for starts at the root as well.
-      vit => (vit = this._router._withPage(vit)).toUrl(true, this._router.options._urlParser, (vit.options.context as IRouteContext).isRoot)
+      vit => {
+        // A path is written as it is given, whether it names a route or not.
+        if (__DEV__) warnOfRouteIdPaths(vit);
+        return (vit = this._router._withPage(vit)).toUrl(true, this._router.options._urlParser, (vit.options.context as IRouteContext).isRoot);
+      }
     );
   }
 

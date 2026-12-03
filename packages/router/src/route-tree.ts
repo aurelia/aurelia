@@ -41,6 +41,7 @@ import {
   emptyQuery,
   IRouter,
   UnknownRouteError,
+  warnOnce,
 } from './router';
 import {
   type ILegacyUrlSyntax,
@@ -52,7 +53,7 @@ import {
   type ViewportAgent,
   ViewportRequest,
 } from './viewport-agent';
-import { resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig } from './route';
+import { resolveCustomElementDefinition, resolveRouteConfiguration, RouteConfig, RouteIdSource } from './route';
 import { Events, getMessage } from './events';
 
 export interface IRouteNodeInitializationOptions {
@@ -1134,10 +1135,7 @@ function createNodeFromStringInstruction(
     // If no route was recognized at all, or the matched empty-path component has no child routes
     // configured: use the fallback. Otherwise (matched component has child routes), fall through
     // to the normal path so the child context can handle the residue.
-    // a still-unresolved lazy route might still have child routes once loaded, so it is treated like a pending promise
-    const handler = rr?.route.endpoint.route.handler;
-    const routes = handler instanceof LazyRoute ? handler._config?.routes : isPromise(handler) ? null : handler?.routes;
-    if (rr === null || routes?.length === 0) {
+    if (rr === null || hasNoRoutes(rr)) {
       return createFallbackNode(vi, node, log, path, originalInstruction);
     }
     // rr is not null and the component has child routes: fall through to the normal path.
@@ -1203,6 +1201,18 @@ function createNodeFromStringInstruction(
   (vi as Writable<ViewportInstruction>).recognizedRoute = rr;
   log.trace('createNode after adjustment vi:%s', vi);
   return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
+}
+
+/**
+ * Whether the component of the route of `rr` has no routes of its own. This is asked of the route with the empty
+ * path where it matched with all of a path left over: it took nothing of that path, and names a route for it only
+ * where its component has routes to go on with.
+ */
+function hasNoRoutes(rr: $RecognizedRoute): boolean {
+  const handler = rr.route.endpoint.route.handler;
+  // a still-unresolved lazy route might still have child routes once loaded, so it is treated like a pending promise
+  const routes = handler instanceof LazyRoute ? handler._config?.routes : isPromise(handler) ? null : handler.routes;
+  return routes?.length === 0;
 }
 
 /**
@@ -1424,14 +1434,18 @@ function createFallbackNode(
 }
 
 /**
- * Development only (AUR3401, AUR3410): says what is known about `path`, which names no route in the context of
- * `node`. `authoredVi` is the instruction that has the path, as it was passed in, and `viewport` the viewport that
- * it asks for.
+ * Development only (AUR3401, AUR3410, AUR3413): says what is known about `path`, which names no route in the context
+ * of `node`. `authoredVi` is the instruction that has the path, as it was passed in, and `viewport` the viewport
+ * that it asks for.
+ *
+ * A path that is the id of a route gets a warning that says so, with or without a fallback (`describePathAsRouteId`):
+ * the navigation ends as it does for any path that names no route, and only the warning tells what the path is.
  *
  * Without a fallback that is the error of the unknown route, which is thrown here with a hint. The usual mistake is
  * a path that names a route of an ancestor, so the hint says how that route is reached: by a path that starts with
  * '../' (`findRouteOfAncestor`), or else by its absolute path (`findAbsolutePathOfRoute`). Where no ancestor has
- * such a route, the hint asks about the routes list of the component itself.
+ * such a route, the hint asks about the routes list of the component itself, unless the warning has said what the
+ * path is: then it names the warning.
  *
  * With a fallback nothing fails, and a warning names the route of the ancestor.
  */
@@ -1447,6 +1461,9 @@ function explainUnknownRoute(
   const name = authoredVi.component.value;
   const at = ctx.routeConfigContext._friendlyPath;
   const component = ctx.routeConfigContext.component.name;
+  // Said first: where it applies, it is mostly all that is wrong with the path.
+  const routeIdWarning = describePathAsRouteId(node, authoredVi, path);
+  if (routeIdWarning !== null) log.warn(getMessage(Events.instrRouteIdAsPath, path, at, routeIdWarning));
   const found = findRouteOfAncestor(ctx, path, authoredVi);
   if (!hasFallback) {
     // The absolute path is for what is read as a path. The `default` of a viewport is not: a '/' in front of it
@@ -1457,7 +1474,10 @@ function explainUnknownRoute(
     const takesNoPrefix = isPath && isBehindOrBelowRoute(authoredVi, node);
     const relative = takesNoPrefix ? null : found;
     const absolute = isPath && relative === null ? findAbsolutePathOfRoute(ctx, path) : null;
-    let hint = `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`;
+    // A route that is there under its id was not forgotten, so the question is not asked of a path that is such an id.
+    let hint = routeIdWarning === null
+      ? `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`
+      : `'${name}' is no path there: the warning AUR3413 in front of this error says what it is, and what to write.`;
     if (relative !== null) {
       hint = `'${relative[1]}' matches a route in the routes list of '${relative[0]}'; from '${component}' that route is '${relative[2]}'.`;
     } else if (absolute !== null) {
@@ -1472,6 +1492,212 @@ function explainUnknownRoute(
   // configuration has, mostly inherited from the root, fails there on the missing viewport (AUR3174) or as an
   // unknown element (AUR3552), and "the fallback is shown" would be untrue.
   if (found !== null && !ctx._isLeaf) log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, at, found[0], component, found[2]));
+}
+
+/**
+ * Development only (AUR3413): what `path` is where it names no route in the context of `node` and is the id of a
+ * route, or starts with one, and what to write in its place (`describeRouteWithId`). `null` where it is no such id.
+ * `authoredVi` is the instruction that has the path, as it was passed in.
+ *
+ * A path is matched against route paths only, and an id in its place is a mistake that is easy to make: the legacy
+ * URL syntax reads an id wherever a path can stand, and a name from Aurelia 1, written as a string in a page, is
+ * mostly the id of a route of a parent. So the ids are those of the routes of three kinds of routing contexts,
+ * nearest first: the context of `node`; each context above it that handed the path on to it unread, through a
+ * route with the empty path; and, where that leads to the context that the path was written for, every parent of
+ * that context. What a route that has text left of a longer path was meant for the routes of that route, and no
+ * further up.
+ *
+ * Only an id that is written counts, on the route or by its component. An id that nobody wrote is the first path
+ * of its route, and a path that names a route of a parent like that has a hint of its own (`findRouteOfAncestor`).
+ *
+ * This is about a path that somebody wrote for the navigation, and that is read as a path and as nothing else: the
+ * `default` of a viewport can be the id of a route as it is. A navigation that keeps the page, and one that shows
+ * the page before again, runs with the instructions of a page that was opened earlier, when all of this was said.
+ * And nobody wrote a URL that the browser supplied.
+ */
+function describePathAsRouteId(node: RouteNode, authoredVi: ViewportInstruction, path: string): string | null {
+  const tr = node.context.container.get(IRouter).currentTr;
+  if (authoredVi._kind !== InstructionKind.path || tr._keepsPage || tr._restoresPage || tr.instructions._isAddress === true) return null;
+
+  const targets = tr.instructions.children;
+  const contexts = [node.context];
+  // What the routes took of the path as it was written, before the rest of it got here.
+  const taken: string[] = [];
+  let isUnread = true;
+  // The instruction that brought the path to the context of `start`. While it is no target of the call, it is what
+  // the route of `start` left of a path, and the search goes on with that route, one level up. It ends at the
+  // context that the path was written for: as a target of the call, or below a route of the call.
+  let vi = authoredVi;
+  let start = node;
+  while (!targets.includes(vi) && start.instruction?._kind === InstructionKind.path) {
+    const text = start.instruction.toUrlComponent(false);
+    vi = start._originalInstruction!;
+    start = start.context.parent!.node;
+    if (text.length > 0) {
+      isUnread = false;
+      taken.unshift(text);
+    } else if (isUnread) {
+      contexts.push(start.context);
+    }
+  }
+  // The targets of one call share one routing context, and what stands below a route is looked up among the routes
+  // of that route. So only in the place of the first target does a path lead to a route of a parent, with '../',
+  // or an id, which is looked up in the parents as well.
+  const isFirst = targets[0] === vi;
+  const below = contexts.length - 1;
+  if (isUnread && isFirst) {
+    for (let parent = start.context.parent; parent !== null; parent = parent.parent) contexts.push(parent);
+  }
+
+  // The whole path can be an id, and so can the first segment of a longer one: the legacy URL syntax reads an id
+  // in each segment.
+  const candidates: [id: string, rest: string | null][] = [[path, null]];
+  const slash = path.indexOf('/');
+  if (slash > 0) candidates.push([path.slice(0, slash), path.slice(slash + 1)]);
+  for (const [id, rest] of candidates) {
+    for (let i = 0; i < contexts.length; ++i) {
+      const routes = contexts[i].routeConfigContext;
+      const route = findRouteWithId(routes, id);
+      // A longer path that starts like a route path of that very route was written as a path of the route. It names
+      // no route for another reason, such as a value that a parameter of the route does not take.
+      if (route === void 0 || rest !== null && route.path.some(x => x.split('/')[0] === id)) continue;
+
+      // A path to the route, from where the path was written: absolute where that is the root, as the message for
+      // an id that names no route writes a path (`describeUnknownTarget`), and else with '../' for each level up.
+      // Such a path is a navigation of the same routing context as the path that it takes the place of, so
+      // everything above that context stays as it is. A path from the root would replace all that the root shows.
+      const up = '../'.repeat(Math.max(i - below, 0));
+      const isAbsolute = isFirst && start.context.isRoot;
+      const toPath = (routePath: string): string => {
+        const whole = [...taken, routePath].filter(part => part.length > 0).join('/');
+        // A path without text is the own route of a context. Written as './', it is not taken for a missing value.
+        return isAbsolute ? `/${whole}` : `${up}${whole}` || './';
+      };
+      // An id in the place of the path is looked up in the context that the path was written for and, as the first
+      // target of a call, in the parents of that context. The first context that has a route for it answers, also
+      // by an id that nobody wrote. So the id finds this route only where the route is not below that context, and
+      // where no context on the way answers first.
+      const isFoundById = isUnread && i >= below && !contexts.slice(below, i).some(x =>
+        x.routeConfigContext.childRoutes.some(y => !isPromise(y) && (y.id === id || y instanceof RouteConfig && y._idBeforeLoad === id)));
+      return describeRouteWithId(route, routes._friendlyPath, rest, toPath, isFoundById, authoredVi._hasParams === true);
+    }
+  }
+  return null;
+}
+
+/**
+ * Development only (AUR3413): warns where a link has a path, or a path is generated for one, that is the id of a
+ * route of the routing context that it starts at, and no path there. `instructions` are what was created for the
+ * link or for the generator.
+ *
+ * An href and a generated path are written from a path as it is given, whether it names a route or not. So nothing
+ * else says what such a path is before a navigation with it fails, or ends at a fallback (`describePathAsRouteId`).
+ * Nothing is said while the routes of the context are still being resolved: one of those can have the path.
+ *
+ * A template can have such a link in every row of a list, and can generate such a path every time it is rendered.
+ * So each message is written once (`warnOnce`).
+ *
+ * @internal
+ */
+export function warnOfRouteIdPaths(instructions: ViewportInstructionTree): void {
+  const ctx = instructions.options.context as IRouteContext;
+  const routes = ctx.routeConfigContext;
+  if (routes.allResolved !== null) return;
+
+  const at = routes._friendlyPath;
+  const [first] = instructions.children;
+  for (const instruction of instructions.children) {
+    if (instruction._kind !== InstructionKind.path) continue;
+    const path = instruction.component.value as string;
+    const route = findRouteWithId(routes, path);
+    // A route id that is a route path of its own route as well is no mistake, and a common thing to write
+    // ({ id: 'home', path: 'home' }). Such a path is a path of that route, so the recognizer is not asked about it
+    // for every link that has it.
+    if (route === void 0 || route.path.includes(path) || !namesNoRoute(ctx, path)) continue;
+
+    // The path starts at the context, and so does a path that is written in its place. As at a miss, it is absolute
+    // at the root, in the place of the first target of a call: behind a route, a path cannot start with '/'.
+    const toPath = (routePath: string): string => instruction === first && ctx.isRoot ? `/${routePath}` : routePath || './';
+    const text = describeRouteWithId(route, at, null, toPath, true, instruction._hasParams === true);
+    const router = ctx.container.get(IRouter);
+    warnOnce(router, router._logger, getMessage(Events.instrRouteIdAsPath, path, at, text));
+  }
+}
+
+/**
+ * Whether `path` names no route among the routes of `ctx`, as a navigation tells it
+ * (`createNodeFromStringInstruction`): the routes have nothing for the path, or only the route with the empty path,
+ * which takes nothing of it and has no routes that could. A path that a route takes names that route, also where it
+ * is a parameter route.
+ *
+ * This is a question, so the recognizer is asked in the way that leaves nothing behind in it (`recognizeIn`).
+ */
+function namesNoRoute(ctx: IRouteContext, path: string): boolean {
+  try {
+    const [answer] = recognizeIn(ctx.node, path) ?? [];
+    return answer === void 0 || answer.residue === path && hasNoRoutes(answer);
+  } catch {
+    // A parameter route decodes what it matches, and throws for a path that does not decode. Nothing is known
+    // about such a path, and the question must not fail whoever asked it.
+    return false;
+  }
+}
+
+/**
+ * The route of `routes` that has `id` as an id which is written: on the route, or by its component. A route whose
+ * id is its first path, because nobody wrote one, is known by that path and not by an id.
+ */
+function findRouteWithId(routes: IRouteConfigContext, id: string): RouteConfig | LazyRoute | undefined {
+  return routes.childRoutes.find((x): x is RouteConfig | LazyRoute => !isPromise(x) && x._idSource !== RouteIdSource.path && x.id === id);
+}
+
+/**
+ * Development only (AUR3413): the text for a path that names no route and is the id of `route`: what the path is,
+ * and what to write in its place. `where` names the routing context that has the route. `rest` is `null` where the
+ * whole path is the id. Where only its first segment is, `rest` is what follows that segment.
+ *
+ * `toPath` writes a path among the routes of that context as it has to stand in the place of the path. `isFoundById`
+ * says whether the id, written in that place where an id goes, is looked up among those routes, and `hasParams`
+ * whether the path came with values (`ViewportInstruction._hasParams`).
+ *
+ * The route is named by its first path. A path that is written without values has that path without its optional
+ * parameters. Where a parameter needs a value, both spellings take the values, and the id comes first: a path with
+ * values is the less common thing to write.
+ */
+function describeRouteWithId(
+  route: RouteConfig | LazyRoute,
+  where: string,
+  rest: string | null,
+  toPath: (path: string) => string,
+  isFoundById: boolean,
+  hasParams: boolean,
+): string {
+  const id = route.id;
+  const [routePath] = route.path;
+  const segments = routePath.split('/');
+  // The recognizer matches a path only with a value for the rest of a path (`*name`), as for a required parameter.
+  const takesValues = segments.some(x => x.startsWith('*') || x.startsWith(':') && !x.endsWith('?'));
+  const ownPath = takesValues ? routePath : segments.filter(x => !x.startsWith(':')).join('/');
+  const path = toPath(rest === null ? ownPath : ownPath.length > 0 ? `${ownPath}/${rest}` : rest);
+
+  const sentences = [
+    rest === null
+      ? `It is the route id of a route in '${where}', whose route path is '${routePath}'.`
+      : `Its first segment, '${id}', is the route id of a route in '${where}', whose route path is '${routePath}'.`,
+    'A string is a path, and a path is matched against route paths only, never against route ids.',
+  ];
+  if (hasParams) sentences.push('A path names its parameters as segments, such as :id, and takes their values from params; what it has no segment for goes to the query.');
+
+  // The path stands in the place of a string, so it is given as one, where it takes no values.
+  const asPath = takesValues
+    ? `the path of that route in its place, with the values for its parameters in params: path: ${path}; params.bind: { ... } in a template, { path: '${path}', params: { ... } } in code.`
+    : `the path of that route in its place: load="${path}" in a template, '${path}' in code.`;
+  const asId = rest === null
+    ? `the route id where a route id goes: route: ${id}${takesValues ? '; params.bind: { ... }' : ''} in a template, { route: '${id}'${takesValues ? ', params: { ... }' : ''} } in code.`
+    : `the route id where a route id goes, with the rest of the path below it: { route: '${id}'${takesValues ? ', params: { ... }' : ''}, children: [{ path: '${rest}' }] }, which a template binds to load.`;
+  const spellings = !isFoundById ? [asPath] : takesValues ? [asId, asPath] : [asPath, asId];
+  sentences.push(`Write ${spellings.join(' Or write ')}`);
+  return sentences.join(' ');
 }
 
 /**

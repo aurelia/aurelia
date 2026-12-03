@@ -175,6 +175,17 @@ _END_CONST_ENUM();
 type PathReader = (instruction: IViewportInstruction & { readonly path: string }, below: boolean) => string;
 
 export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_T = ITypedNavigationInstruction_Component> implements IExtendedViewportInstruction {
+  /**
+   * Development only: set on a path that came with values, as the path of an object that has `params`. The values
+   * are in the path and in the query by then, so the instruction itself does not show that there were any.
+   *
+   * Whoever says what is wrong with the path can still say what became of them (AUR3413): where the path has no
+   * parameter for them, they went to the query.
+   *
+   * @internal
+   */
+  public _hasParams?: boolean;
+
   private constructor(
     public readonly open: number,
     public readonly close: number,
@@ -200,7 +211,9 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
     // route. Only whoever creates the instructions of a call can read it (`readPath`): a part of what its path says,
     // such as a query, is said about the navigation as a whole. Anywhere else such an object is no instruction.
     if (readPath !== void 0 && isPathInstruction(instruction)) {
-      return new ViewportInstruction(0, 0, null, TypedNavigationInstruction.create(readPath(instruction, below)), instruction.viewport ?? null, null, [], InstructionKind.path);
+      const path = new ViewportInstruction(0, 0, null, TypedNavigationInstruction.create(readPath(instruction, below)), instruction.viewport ?? null, null, [], InstructionKind.path);
+      if (__DEV__ && Object.keys(instruction.params ?? emptyObject).length > 0) path._hasParams = true;
+      return path;
     }
 
     if (isPartialViewportInstruction(instruction)) {

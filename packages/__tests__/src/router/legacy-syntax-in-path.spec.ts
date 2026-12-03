@@ -1,0 +1,886 @@
+import { Class, ILogEvent, IRegistry, ISink, LogLevel, resolve } from '@aurelia/kernel';
+import {
+  IContextRouter,
+  ICurrentRoute,
+  IRouteContext,
+  IRouter,
+  LegacyUrlSyntax,
+  NavigationInstruction,
+  Params,
+  route,
+  Routeable,
+  RouterConfiguration,
+} from '@aurelia/router';
+import { tasksSettled } from '@aurelia/runtime';
+import { Aurelia, CustomElement, customElement, IHistory } from '@aurelia/runtime-html';
+import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
+import { TestRouterConfiguration } from './_shared/configuration.js';
+
+/**
+ * A string is a path, and a path is not read with the legacy URL syntax: 'reports@side', 'reports+settings' and
+ * 'reports(year=2026)' are ordinary text, which names no route. A fallback answers for it, or the navigation fails.
+ * A development build says what such a path looks like, and what to write (AUR3414).
+ *
+ * A URL that the browser opens is a path as well, unless LegacyUrlSyntax is registered. Nobody wrote that URL, so
+ * the warning names LegacyUrlSyntax in the place of what to write, and where the navigation fails, the error does
+ * (AUR3401), in a production build as well.
+ */
+describe('router/legacy-syntax-in-path.spec.ts', function () {
+  // What a developer reads in the console: the first line of each warning, and of the error of each navigation that
+  // failed. One warning is left out, which every application with a start page gets for its empty route path.
+  class Console implements ISink {
+    public readonly warnings: string[] = [];
+    public readonly errors: string[] = [];
+    public handleEvent(event: ILogEvent): void {
+      const message = String(event.message);
+      if (event.severity === LogLevel.warn && !message.startsWith('AUR3176:')) this.warnings.push(message.split('\n')[0]);
+      if (event.severity === LogLevel.error) {
+        const error = event.optionalParams?.find(param => param instanceof Error) as Error | undefined;
+        this.errors.push((error?.message ?? message).split('\n')[0]);
+      }
+    }
+  }
+
+  // The warning, sentence by sentence.
+  const warning = (path: string, at: string, ...sentences: string[]) =>
+    `AUR3414: The path '${path}' matches no route path in '${at}'. ${sentences.join(' ')}`;
+  // What each of the three shapes means in the legacy URL syntax.
+  const siblings = `In the legacy URL syntax, '+' stands between the routes of sibling viewports; in a path it is ordinary text.`;
+  const viewport = (name: string) =>
+    `In the legacy URL syntax, '@${name}' names the viewport for the route in front of it; in a path it is ordinary text.`;
+  const parameters = (list: string) =>
+    `In the legacy URL syntax, '(${list})' holds the values for the parameters of the route in front of it; in a path it is ordinary text.`;
+  // What to write for each of them.
+  const anArray = (...routes: string[]) => {
+    const list = routes.map(x => `'${x}'`).join(', ');
+    return `Write those routes as the elements of an array: load.bind="[${list}]" in a template, [${list}] in code.`;
+  };
+  const theViewport = (path: string, name: string) =>
+    `Write the path without it, and viewport: '${name}' in the configuration of that route. Or name the viewport next to the path, in an object: load.bind="{ path: '${path}', viewport: '${name}' }" in a template, { path: '${path}', viewport: '${name}' } in code.`;
+  const theParams = (id: string, params: string) =>
+    `Where '${id}' is a route id, write it where a route id goes, with the values in params: route: ${id}; params.bind: { ${params} } in a template, { route: '${id}', params: { ${params} } } in code. Or write the path of that route, with each value in the place of its parameter.`;
+  // What is said of a URL that the browser opened, which nobody wrote: where it comes from, and what reads it.
+  const fromTheUrl = 'The path comes from the URL that the browser opened.';
+  const registerLegacyUrlSyntax = 'If this URL was written by an earlier version of the router, register LegacyUrlSyntax.';
+
+  // The error of an unknown route. Its hint does not ask about the routes list where a warning was written.
+  const notFound = (name: string, at: string, viewportName: string = 'default') =>
+    `AUR3401: Neither the route '${name}' matched any configured route at '${at}' nor a fallback is configured for the viewport '${viewportName}' - `;
+  const isNoPath = (name: string, warnings: string = 'the warning AUR3414 in front of this error says') =>
+    `'${name}' is no path there: ${warnings} what it is, and what to write.`;
+  const addToRoutesList = (name: string, component: string) =>
+    `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`;
+  const routeOfAncestor = (path: string, ancestor: string, component: string, spelling: string) =>
+    `'${path}' matches a route in the routes list of '${ancestor}'; from '${component}' that route is '${spelling}'.`;
+  const firstLine = (message: string) => message.split('\n')[0];
+
+  async function rejection(navigate: () => unknown): Promise<string> {
+    let error: unknown = null;
+    try {
+      await navigate();
+    } catch (err) {
+      error = err;
+    }
+    assert.instanceOf(error, Error, 'the navigation fails');
+    return (error as Error).message;
+  }
+
+  const workspacePath = 'app-root/workspace-layout';
+
+  for (const useHash of [false, true]) {
+    describe(`useHash: ${useHash}`, function () {
+      /** The URL of a path of the application, as the router writes it. */
+      const urlOf = (path: string) => `${useHash ? '/#/' : ''}${path}`;
+      /** The URL that a browser has for a path of the application. */
+      const browserUrl = (path: string) => useHash ? `#/${path}` : `/${path}`;
+
+      /** Starts an application, at `url` where the browser opens it with one. */
+      async function start(App: Class<object>, { url, useEagerLoading = false, registrations = [] }: { url?: string; useEagerLoading?: boolean; registrations?: IRegistry[] } = {}) {
+        const ctx = TestContext.create();
+        const { container } = ctx;
+        container.register(
+          TestRouterConfiguration.for(LogLevel.warn, [Console]),
+          RouterConfiguration.customize({ useUrlFragmentHash: useHash, useEagerLoading }),
+          ...registrations,
+        );
+        const location = container.get<MockBrowserHistoryLocation>(IHistory);
+        if (url !== void 0) location.replaceState({}, '', url);
+
+        const au = new Aurelia(container);
+        const host = ctx.createElement('div');
+        // The page that is shown is read from here, from the first navigation on.
+        const current = container.get(ICurrentRoute);
+        const started = au.app({ component: App, host }).start();
+        const router = container.get(IRouter);
+        const log = container.getAll(ISink).find(sink => sink instanceof Console) as Console;
+        /** Waits until the router has finished what it is doing. Nobody has the promise of the navigation of a click. */
+        const settled = async (): Promise<void> => {
+          for (let quiet = 0, i = 0; quiet < 2 && i < 100; ++i) {
+            await new Promise(res => setTimeout(res));
+            await tasksSettled();
+            quiet = router.isNavigating ? 0 : quiet + 1;
+          }
+        };
+        return {
+          au,
+          host,
+          router,
+          current,
+          started,
+          settled,
+          /** The routing context of the root. */
+          root: container.get(IRouteContext),
+          log: log.warnings,
+          errors: log.errors,
+          vm: <T>(name: string) => CustomElement.for<T>(host.querySelector(name)!).viewModel,
+          /** Clicks the link, and waits for what comes of it. */
+          async click(selector: string): Promise<void> {
+            host.querySelector<HTMLElement>(selector)!.click();
+            await settled();
+          },
+          /** Has the browser go to `url`, as it does for Back and Forward: the location changes, and the event follows. */
+          async browseTo(url: string): Promise<void> {
+            location.pushState({}, '', url);
+            ctx.wnd.dispatchEvent(useHash ? new ctx.wnd.HashChangeEvent('hashchange') : new ctx.wnd.PopStateEvent('popstate'));
+            await settled();
+          },
+        };
+      }
+
+      /** Starts an application and waits until it shows its start page. */
+      async function open(App: Class<object>, options?: Parameters<typeof start>[1]) {
+        const app = await start(App, options);
+        await app.started;
+        return app;
+      }
+
+      type Component = { readonly contextRouter: IContextRouter };
+
+      const twoViewports = '<au-viewport name="main"></au-viewport> <au-viewport name="side" default.bind="null"></au-viewport>';
+
+      /**
+       * A site with a few pages and two viewports, 'main' and 'side', of which the second shows nothing by itself.
+       * The reports have a route id and take a year, the items and the search take a value, and the search and the
+       * workspace have pages of their own.
+       *
+       * `fallback` gives the root a fallback, which the routes below it inherit. `links` are added to the template
+       * of the root, and `viewports` is the markup of its viewports.
+       */
+      function createSite({ fallback = false, links = '', viewports = twoViewports, routes = [] }: {
+        fallback?: boolean;
+        links?: string;
+        viewports?: string;
+        routes?: Routeable[];
+      } = {}) {
+        @customElement({ name: 'start-page', template: 'start' })
+        class Start { }
+        @customElement({ name: 'about-page', template: 'about' })
+        class About { }
+        @customElement({ name: 'reports-page', template: 'reports ${year}' })
+        class Reports {
+          public year: string = '';
+          public loading(params: Params): void { this.year = params.year ?? ''; }
+        }
+        @customElement({ name: 'settings-page', template: 'settings' })
+        class Settings { }
+        @customElement({ name: 'item-page', template: 'item ${id}' })
+        class Item {
+          public id: string = '';
+          public loading(params: Params): void { this.id = params.id!; }
+        }
+        @customElement({ name: 'results-page', template: 'results' })
+        class Results { }
+        @route({ routes: [{ path: 'results', component: Results }] })
+        @customElement({ name: 'search-page', template: 'search ${term} <au-viewport></au-viewport>' })
+        class Search {
+          public term: string = '';
+          public loading(params: Params): void { this.term = params.term!; }
+        }
+        @customElement({ name: 'details-page', template: 'details' })
+        class Details { }
+        @route({ routes: [{ path: 'details', component: Details }] })
+        @customElement({ name: 'welcome-page', template: 'welcome <au-viewport></au-viewport>' })
+        class Welcome { }
+        @customElement({ name: 'notes-page', template: 'notes' })
+        class Notes { }
+        @route({ routes: [{ path: 'notes', component: Notes }] })
+        @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
+        class Workspace {
+          public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+        }
+        @customElement({ name: 'not-found', template: 'not found' })
+        class NotFound { }
+
+        @route({
+          routes: [
+            { path: ['', 'start'], component: Start },
+            { path: 'about', component: About },
+            { id: 'reports', path: 'reports/:year?', component: Reports },
+            { path: 'settings', component: Settings },
+            { path: 'items/:id', component: Item },
+            { path: 'search/:term', component: Search },
+            { id: 'home', path: 'welcome', component: Welcome },
+            { path: 'workspace', component: Workspace },
+            { path: 'not-found', component: NotFound },
+            ...routes,
+          ],
+          ...(fallback ? { fallback: 'not-found' } : {}),
+        })
+        @customElement({ name: 'app-root', template: `${links}${viewports}` })
+        class App { }
+
+        return App;
+      }
+
+      const reportsAtSide = warning('reports@side', 'app-root', viewport('side'), theViewport('reports', 'side'));
+      const reportsAndSettings = warning('reports+settings', 'app-root', siblings, anArray('reports', 'settings'));
+      const reportsOfAYear = warning('reports(year=2026)', 'app-root', parameters('year=2026'), theParams('reports', `year: '2026'`));
+
+      for (const fallback of [false, true]) {
+        describe(fallback ? 'where a fallback answers for the path' : 'where the navigation fails for the path', function () {
+          /**
+           * Navigates with a path that names no route in `at`. With a fallback that shows `shows`, and without one the
+           * navigation fails with AUR3401, whose hint names the warning, and the page stays as it is (`stays`).
+           */
+          async function miss(host: HTMLElement, navigate: () => unknown, name: string, at: string, shows: string, stays: string): Promise<void> {
+            if (fallback) {
+              assert.strictEqual(await navigate(), true);
+              assert.html.textContent(host, shows);
+            } else {
+              assert.strictEqual(firstLine(await rejection(navigate)), notFound(name, at) + isNoPath(name));
+              assert.html.textContent(host, stays);
+            }
+          }
+
+          for (const [shape, path, expected] of [
+            ['the name of a viewport behind an @', 'reports@side', reportsAtSide],
+            ['two routes with a + between them', 'reports+settings', reportsAndSettings],
+            ['a list of parameters in parentheses', 'reports(year=2026)', reportsOfAYear],
+          ]) {
+            for (const [form, instruction] of [
+              ['a string', path],
+              ['an object that holds the path', { path }],
+              ['an array of one path', [path]],
+            ] as [form: string, instruction: NavigationInstruction | NavigationInstruction[]][]) {
+              it(`AUR3414: a path that has ${shape}, which is ordinary text and names no route - ${form}`, async function () {
+                const { au, host, router, log } = await open(createSite({ fallback }));
+                assert.html.textContent(host, 'start');
+
+                await miss(host, () => router.load(instruction), path, 'app-root', 'not found', 'start');
+                assert.deepStrictEqual(log, [expected]);
+
+                await au.stop(true);
+              });
+            }
+          }
+
+          it('AUR3414 names spellings that open the routes: the viewport next to the path, the routes in an array, the parameters next to the route id', async function () {
+            const { au, host, router, log } = await open(createSite({ fallback }));
+
+            for (const path of ['reports@side', 'reports+settings', 'reports(year=2026)']) {
+              await miss(host, () => router.load(path), path, 'app-root', 'not found', 'start');
+              if (fallback) assert.strictEqual(await router.load('start'), true);
+            }
+            assert.deepStrictEqual(log, [reportsAtSide, reportsAndSettings, reportsOfAYear]);
+
+            // The URL has room for one route of the root, which the router says of a navigation that writes one.
+            assert.strictEqual(await router.load({ path: 'reports', viewport: 'side' }, { historyStrategy: 'none' }), true);
+            assert.html.textContent(host, 'start reports');
+            assert.strictEqual(await router.load(['reports', 'settings'], { historyStrategy: 'none' }), true);
+            assert.html.textContent(host, 'reports settings');
+            assert.strictEqual(await router.load({ route: 'reports', params: { year: '2026' } }), true);
+            assert.html.textContent(host, 'reports 2026');
+            assert.strictEqual(await router.load('reports/2026'), true);
+            assert.html.textContent(host, 'reports 2026');
+            assert.deepStrictEqual(log, [reportsAtSide, reportsAndSettings, reportsOfAYear], 'nothing is said about what names a route');
+
+            await au.stop(true);
+          });
+
+          for (const [link, path, expected] of [
+            ['<a load="reports@side"></a>', 'reports@side', reportsAtSide],
+            ['<a href="reports+settings"></a>', 'reports+settings', reportsAndSettings],
+            ['<a load="reports(year=2026)"></a>', 'reports(year=2026)', reportsOfAYear],
+          ]) {
+            it(`AUR3414 is written for the navigation of a click, and not when the link is bound - ${link}`, async function () {
+              const { au, host, click, log, errors } = await open(createSite({ fallback, links: link }));
+
+              assert.strictEqual(host.querySelector('a')!.getAttribute('href')!.endsWith(useHash ? `/#/${path}` : `/${path}`), true, 'the href has the path as it was written');
+              assert.deepStrictEqual(log, [], 'when the link is bound');
+
+              await click('a');
+              assert.html.textContent(host, fallback ? 'not found' : 'start');
+              assert.deepStrictEqual(log, [expected], 'after the click');
+              assert.deepStrictEqual(errors, fallback ? [] : [notFound(path, 'app-root') + isNoPath(path)]);
+
+              await au.stop(true);
+            });
+          }
+
+          it('AUR3414 is written for the part of a longer path that names no route, in the routing context where it names none', async function () {
+            const { au, host, router, log } = await open(createSite({ fallback }));
+
+            await miss(host, () => router.load('workspace/notes@side'), 'notes@side', workspacePath, 'workspace not found', 'start');
+            assert.deepStrictEqual(log, [warning('notes@side', workspacePath, viewport('side'), theViewport('notes', 'side'))]);
+
+            await au.stop(true);
+          });
+
+          it('AUR3414 has a sentence for each shape that the path has: the routes first, then the viewport and the parameters of a route', async function () {
+            const { au, host, router, log } = await open(createSite({ fallback }));
+            const path = 'reports(year=2026)@side+settings';
+
+            await miss(host, () => router.load(path), path, 'app-root', 'not found', 'start');
+            assert.deepStrictEqual(log, [
+              warning(
+                path,
+                'app-root',
+                siblings,
+                anArray('reports(year=2026)@side', 'settings'),
+                viewport('side'),
+                theViewport('reports(year=2026)', 'side'),
+                parameters('year=2026'),
+                theParams('reports', `year: '2026'`),
+              ),
+            ]);
+
+            // What the three sentences say, taken together.
+            assert.strictEqual(await router.load([{ route: 'reports', params: { year: '2026' }, viewport: 'side' }, 'settings'], { historyStrategy: 'none' }), true);
+            assert.html.textContent(host, 'settings reports 2026');
+
+            await au.stop(true);
+          });
+
+          it('AUR3414 is written behind AUR3413 where the path starts with a route id as well, and AUR3401 names both', async function () {
+            const { au, host, router, log } = await open(createSite({ fallback }));
+            const path = 'home/details@side';
+
+            if (fallback) {
+              assert.strictEqual(await router.load(path), true);
+              assert.html.textContent(host, 'not found');
+            } else {
+              assert.strictEqual(
+                firstLine(await rejection(() => router.load(path))),
+                notFound(path, 'app-root') + isNoPath(path, 'the warnings AUR3413 and AUR3414 in front of this error say'),
+              );
+              assert.html.textContent(host, 'start');
+            }
+            assert.strictEqual(log.length, 2, log.join(' | '));
+            assert.strictEqual(log[0].startsWith(`AUR3413: The path '${path}' matches no route path in 'app-root'. Its first segment, 'home', is the route id of a route in 'app-root', whose route path is 'welcome'.`), true, log[0]);
+            assert.strictEqual(log[1], warning(path, 'app-root', viewport('side'), theViewport('home/details', 'side')));
+
+            await au.stop(true);
+          });
+
+          it('AUR3414 is written in front of what the router says about a route of the parent that the path names as well', async function () {
+            const { au, host, router, vm, log } = await open(createSite({ fallback }));
+            assert.strictEqual(await router.load('workspace'), true);
+            const workspace = vm<Component>('workspace-layout');
+            // The root has a route for 'items/7@side': its parameter takes every text.
+            const expected = warning('items/7@side', workspacePath, viewport('side'), theViewport('items/7', 'side'));
+
+            if (fallback) {
+              assert.strictEqual(await workspace.contextRouter.load('items/7@side'), true);
+              assert.html.textContent(host, 'workspace not found');
+              assert.deepStrictEqual(log, [
+                expected,
+                `AUR3410: 'items/7@side' matched no configured route at '${workspacePath}', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'workspace-layout' that route is '../items/7@side'.`,
+              ]);
+            } else {
+              // The hint of the error names the route of the parent, as it does without the warning.
+              assert.strictEqual(
+                firstLine(await rejection(() => workspace.contextRouter.load('items/7@side'))),
+                notFound('items/7@side', workspacePath) + routeOfAncestor('items/7@side', 'app-root', 'workspace-layout', '../items/7@side'),
+              );
+              assert.html.textContent(host, 'workspace');
+              assert.deepStrictEqual(log, [expected]);
+            }
+
+            await au.stop(true);
+          });
+
+          it('AUR3414 is not written for a path whose @, + and parentheses have none of the three shapes', async function () {
+            const { au, host, router, log } = await open(createSite({ fallback }));
+
+            for (const path of ['wiki/Foo_(bar)', 'c++-guide', 'u/jane@acme.com']) {
+              if (fallback) {
+                assert.strictEqual(await router.load(path), true, path);
+                assert.html.textContent(host, 'not found');
+              } else {
+                assert.strictEqual(firstLine(await rejection(() => router.load(path))), notFound(path, 'app-root') + addToRoutesList(path, 'app-root'));
+                assert.html.textContent(host, 'start');
+              }
+            }
+            assert.deepStrictEqual(log, []);
+
+            await au.stop(true);
+          });
+
+          it('AUR3414 is not written for a string in an array whose query has a +: the path in front of the query is looked at', async function () {
+            const { au, host, router, log } = await open(createSite({ fallback }));
+
+            // A string in an array is not split into a path and a query, so all of it is the path that names no route.
+            const path = 'reports?sort=a+b';
+            if (fallback) {
+              assert.strictEqual(await router.load([path]), true);
+              assert.html.textContent(host, 'not found');
+            } else {
+              assert.strictEqual(firstLine(await rejection(() => router.load([path]))), notFound(path, 'app-root') + addToRoutesList(path, 'app-root'));
+            }
+            assert.deepStrictEqual(log, []);
+
+            // In front of the query it is looked at like any other path.
+            const withViewport = 'reports@side?sort=a+b';
+            await miss(host, () => router.load([withViewport]), withViewport, 'app-root', 'not found', 'start');
+            assert.deepStrictEqual(log, [warning(withViewport, 'app-root', viewport('side'), theViewport('reports', 'side'))]);
+
+            await au.stop(true);
+          });
+        });
+      }
+
+      describe('the three shapes', function () {
+        for (const [path, ...sentences] of [
+          // The name of a viewport ends its segment, and what follows that segment stays in the path.
+          ['reports@side/2026', viewport('side'), theViewport('reports/2026', 'side')],
+          ['workspace-2/notes@side-2', viewport('side-2'), theViewport('workspace-2/notes', 'side-2')],
+          // Each part between two + signs is a route, and each route can name a viewport: the first one is named.
+          ['about+reports+settings', siblings, anArray('about', 'reports', 'settings')],
+          ['about@main+reports@side', siblings, anArray('about@main', 'reports@side'), viewport('main'), theViewport('about', 'main')],
+          ['about+reports@side', siblings, anArray('about', 'reports@side'), viewport('side'), theViewport('reports', 'side')],
+          // A value without a name gets its place in the list for a name.
+          ['reports(year=2026,month=5)', parameters('year=2026,month=5'), theParams('reports', `year: '2026', month: '5'`)],
+          ['reports(2026,sort=name)', parameters('2026,sort=name'), theParams('reports', `0: '2026', sort: 'name'`)],
+          ['workspace/notes(page=2)/more', parameters('page=2'), theParams('notes', `page: '2'`)],
+        ]) {
+          it(`AUR3414 says of '${path}' what it has of the legacy URL syntax`, async function () {
+            const { au, host, router, log } = await open(createSite({ fallback: true }));
+
+            assert.strictEqual(await router.load(path), true);
+            assert.strictEqual(host.textContent!.includes('not found'), true, host.textContent!);
+            assert.strictEqual(log.length, 1, log.join(' | '));
+            assert.strictEqual(log[0].startsWith(`AUR3414: The path '`), true, log[0]);
+            assert.strictEqual(log[0].slice(log[0].indexOf(`'. `) + 3), sentences.join(' '));
+
+            await au.stop(true);
+          });
+        }
+
+        for (const path of [
+          // No text in front of the @, a name that has a dot, and a name that does not end its segment.
+          '@side', 'docs/@side', 'jane@acme.com', 'reports@side.html', 'reports@side:2',
+          // A part that starts with a digit or with nothing, and a + in parentheses.
+          '1+1', 'c++', '+reports', 'reports+', 'reports+2026', 'wiki/Sum_(a+b)',
+          // Parentheses without a name and a value, a list that is not closed, and one with no text in front of it.
+          'reports()', 'reports(2026)', 'reports(year)', 'reports(year=2026', 'f(x)=y', 'docs/(year=2026)',
+        ]) {
+          it(`AUR3414 is not written for '${path}', which has none of the three shapes`, async function () {
+            const { au, host, router, log } = await open(createSite({ fallback: true }));
+
+            assert.strictEqual(await router.load(path), true);
+            assert.html.textContent(host, 'not found');
+            assert.deepStrictEqual(log, []);
+
+            await au.stop(true);
+          });
+        }
+      });
+
+      describe('what the warning is not written for', function () {
+        it('a path that names a route, and one that a parameter route takes with its @', async function () {
+          const { au, host, router, log, current } = await open(createSite());
+
+          assert.strictEqual(await router.load('reports'), true);
+          assert.html.textContent(host, 'reports');
+          assert.strictEqual(await router.load('items/7@side'), true);
+          assert.html.textContent(host, 'item 7@side');
+          assert.strictEqual(current.url, urlOf('items/7@side'));
+          assert.deepStrictEqual(log, []);
+
+          await au.stop(true);
+        });
+
+        it('what a route leaves of a path, where a parameter of that route took the +', async function () {
+          const { au, host, router, log } = await open(createSite());
+
+          assert.strictEqual(
+            firstLine(await rejection(() => router.load('search/c++/unknown'))),
+            notFound('unknown', 'app-root/search-page') + addToRoutesList('unknown', 'search-page'),
+          );
+          assert.html.textContent(host, 'start');
+          assert.strictEqual(await router.load('search/tea+notes/results'), true);
+          assert.html.textContent(host, 'search tea+notes results');
+          assert.deepStrictEqual(log, []);
+
+          await au.stop(true);
+        });
+
+        it('the default of a viewport, which is no path that somebody navigated with', async function () {
+          const { au, host, router, log } = await open(createSite({
+            viewports: '<au-viewport name="main"></au-viewport> <au-viewport name="side" default="reports@side" fallback="not-found"></au-viewport>',
+          }));
+          assert.html.textContent(host, 'start not found');
+
+          // The second viewport is filled from its default again by every navigation that leaves it free.
+          assert.strictEqual(await router.load('about'), true);
+          assert.html.textContent(host, 'about not found');
+          assert.deepStrictEqual(log, []);
+
+          await au.stop(true);
+        });
+
+        it('a link that gets such a path, a path that is generated for it, and the question whether it is shown: only a navigation finds that it names no route', async function () {
+          const { au, host, router, root, log } = await open(createSite({ links: '<a load="reports@side"></a><a href="reports+settings"></a>' }));
+
+          assert.strictEqual(host.querySelectorAll('a[href]').length, 2);
+          assert.strictEqual(await router.generatePath('reports+settings'), urlOf('reports+settings'));
+          assert.strictEqual(await root.generateRootedPath('reports(year=2026)'), urlOf('reports(year=2026)'));
+          router.createViewportInstructions('reports@side', null, null);
+          assert.strictEqual(router.isActive('reports@side', root), false);
+          assert.deepStrictEqual(log, []);
+
+          await au.stop(true);
+        });
+
+        it('a redirect to such a text: AUR3402 says that the redirect names no route', async function () {
+          @customElement({ name: 'reports-page', template: 'reports' })
+          class Reports { }
+          @customElement({ name: 'settings-page', template: 'settings' })
+          class Settings { }
+          @route({
+            routes: [
+              { path: 'reports', component: Reports },
+              { path: 'settings', component: Settings },
+              { path: 'old', redirectTo: 'reports+settings' },
+            ],
+          })
+          @customElement({ name: 'app-root', template: twoViewports })
+          class App { }
+
+          const { au, router, log } = await open(App);
+
+          assert.match(await rejection(() => router.load('old')), /^AUR3402:/);
+          assert.deepStrictEqual(log, []);
+
+          await au.stop(true);
+        });
+
+        it('a navigation that keeps the page: a pager on the page that the fallback shows for the path', async function () {
+          const { au, host, router, click, log, current } = await open(createSite({ fallback: true, links: '<a id="p1" load="?page=1"></a><a id="p2" load="?page=2"></a><a id="p3" href="?page=3"></a>' }));
+
+          assert.strictEqual(await router.load('reports@side'), true);
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [reportsAtSide], 'when the page is opened');
+
+          for (const page of [1, 2, 3]) {
+            await click(`#p${page}`);
+            assert.strictEqual(current.url, urlOf(`reports@side?page=${page}`));
+          }
+          assert.strictEqual(await router.load('?page=4'), true);
+          assert.strictEqual(current.url, urlOf('reports@side?page=4'));
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [reportsAtSide], 'nothing is said about the page again');
+
+          await au.stop(true);
+        });
+
+        it('the page before, which the router shows again after a navigation that failed', async function () {
+          // The first viewport of the root has the fallback, and nothing below the root has one.
+          const { au, host, router, settled, log } = await open(createSite({
+            viewports: '<au-viewport fallback="not-found"></au-viewport> <au-viewport name="side" default.bind="null"></au-viewport>',
+          }));
+
+          assert.strictEqual(await router.load('reports@side'), true);
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [reportsAtSide], 'when the page is opened');
+
+          assert.match(await rejection(() => router.load('workspace/nowhere')), /^AUR3401:/);
+          await settled();
+          assert.html.textContent(host, 'not found', 'the page before is shown again');
+          assert.deepStrictEqual(log, [reportsAtSide], 'nobody wrote a path for that');
+
+          await au.stop(true);
+        });
+      });
+
+      describe('a navigation of its own gets the warning', function () {
+        it('a path that a canLoad hook returns', async function () {
+          @customElement({ name: 'members-page', template: 'members' })
+          class Members {
+            public canLoad(): string { return 'reports@side'; }
+          }
+
+          const { au, host, router, settled, log } = await open(createSite({ fallback: true, routes: [{ path: 'members', component: Members }] }));
+
+          await router.load('members');
+          await settled();
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [reportsAtSide]);
+
+          await au.stop(true);
+        });
+
+        it('each navigation with such a path, however often', async function () {
+          const { au, router, log } = await open(createSite({ fallback: true }));
+
+          assert.strictEqual(await router.load('reports@side'), true);
+          assert.strictEqual(await router.load('about'), true);
+          assert.strictEqual(await router.load('reports@side'), true);
+          assert.deepStrictEqual(log, [reportsAtSide, reportsAtSide]);
+
+          await au.stop(true);
+        });
+
+        it('a string where LegacyUrlSyntax is registered: that reads URLs, and a string is a path with or without it', async function () {
+          const { au, host, router, log } = await open(createSite({ fallback: true }), { registrations: [LegacyUrlSyntax] });
+
+          assert.strictEqual(await router.load('reports@side'), true);
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [reportsAtSide]);
+
+          await au.stop(true);
+        });
+      });
+
+      describe('a URL from the browser', function () {
+        /**
+         * What came of a URL: the application, the first line of the error where the navigation to the URL failed,
+         * and a way to stop the application.
+         */
+        type Arrival = Awaited<ReturnType<typeof start>> & { readonly failure: string | null; readonly stop: () => Promise<void> };
+        /** The two ways in which the browser brings a URL: it opens the application with it, or goes to it later. */
+        const arrivals: [how: string, arrive: (App: Class<object>, path: string, registrations?: IRegistry[]) => Promise<Arrival>][] = [
+          ['the URL that the browser opens the application with', async (App, path, registrations) => {
+            const app = await start(App, { url: browserUrl(path), registrations });
+            let failure: string | null = null;
+            try {
+              await app.started;
+            } catch (err) {
+              failure = firstLine((err as Error).message);
+            }
+            // An application that failed to start has nothing to stop.
+            return { ...app, failure, stop: async () => { if (failure === null) await app.au.stop(true); } };
+          }],
+          ['a URL that the browser goes to', async (App, path, registrations) => {
+            const app = await open(App, { registrations });
+            assert.strictEqual(await app.router.load('settings'), true);
+            await app.browseTo(browserUrl(path));
+            // Nobody has the promise of that navigation: where it failed, the router has logged its error.
+            return { ...app, failure: app.errors[0] ?? null, stop: async () => { await app.au.stop(true); } };
+          }],
+        ];
+        const aboutAtMain = warning('about@main', 'app-root', fromTheUrl, viewport('main'), registerLegacyUrlSyntax);
+
+        for (const [how, arrive] of arrivals) {
+          it(`AUR3414 says of a URL that nobody wrote it, and names LegacyUrlSyntax in the place of what to write - ${how}`, async function () {
+            const { host, log, errors, current, stop } = await arrive(createSite({ fallback: true }), 'about@main');
+
+            assert.html.textContent(host, 'not found');
+            assert.strictEqual(current.url, urlOf('about@main'));
+            assert.deepStrictEqual(log, [aboutAtMain]);
+            assert.deepStrictEqual(errors, []);
+
+            await stop();
+          });
+
+          it(`AUR3401 has the sentence about LegacyUrlSyntax behind its hint where no fallback answers for such a URL, and no warning is written - ${how}`, async function () {
+            const { host, log, failure, stop } = await arrive(createSite(), 'about@main');
+
+            assert.strictEqual(failure, `${notFound('about@main', 'app-root')}${addToRoutesList('about@main', 'app-root')} ${registerLegacyUrlSyntax}`);
+            assert.deepStrictEqual(log, [], 'the error says it');
+            assert.strictEqual(host.textContent!.includes('about'), false, 'the page of the route is not shown');
+
+            await stop();
+          });
+
+          it(`LegacyUrlSyntax reads such a URL, and nothing is said - ${how}`, async function () {
+            for (const fallback of [false, true]) {
+              const { host, log, errors, current, stop } = await arrive(createSite({ fallback }), 'about@main', [LegacyUrlSyntax]);
+
+              assert.html.textContent(host, 'about');
+              assert.strictEqual(current.url, urlOf('about'), 'the URL is written again as a path');
+              assert.deepStrictEqual(log, []);
+              assert.deepStrictEqual(errors, []);
+
+              await stop();
+            }
+          });
+
+          it(`nothing names LegacyUrlSyntax where it is registered and the URL names no route either way - ${how}`, async function () {
+            // No route has the path 'nowhere', read with the legacy URL syntax or as a path.
+            const withFallback = await arrive(createSite({ fallback: true }), 'nowhere@main', [LegacyUrlSyntax]);
+            assert.html.textContent(withFallback.host, 'not found');
+            assert.deepStrictEqual(withFallback.log, []);
+            await withFallback.stop();
+
+            const { log, failure, stop } = await arrive(createSite(), 'nowhere@main', [LegacyUrlSyntax]);
+            assert.strictEqual(failure, notFound('nowhere@main', 'app-root') + addToRoutesList('nowhere@main', 'app-root'));
+            assert.deepStrictEqual(log, []);
+            await stop();
+          });
+
+          it(`AUR3414 and the sentence of AUR3401 are about the part of the URL that names no route - ${how}`, async function () {
+            const withFallback = await arrive(createSite({ fallback: true }), 'workspace/notes@side');
+            assert.html.textContent(withFallback.host, 'workspace not found');
+            assert.deepStrictEqual(withFallback.log, [warning('notes@side', workspacePath, fromTheUrl, viewport('side'), registerLegacyUrlSyntax)]);
+            await withFallback.stop();
+
+            const { log, failure, stop } = await arrive(createSite(), 'workspace/notes@side');
+            assert.strictEqual(failure, `${notFound('notes@side', workspacePath)}${addToRoutesList('notes@side', 'workspace-layout')} ${registerLegacyUrlSyntax}`);
+            assert.deepStrictEqual(log, []);
+            await stop();
+          });
+
+          it(`a URL that has one of the characters and none of the shapes gets no warning, and the sentence in AUR3401, which is worded as a condition - ${how}`, async function () {
+            // A fallback that shows a page for every path, such as a page of a wiki, is not warned about its URLs.
+            const withFallback = await arrive(createSite({ fallback: true }), 'wiki/Foo_(bar)');
+            assert.html.textContent(withFallback.host, 'not found');
+            assert.deepStrictEqual(withFallback.log, []);
+            await withFallback.stop();
+
+            const { log, failure, stop } = await arrive(createSite(), 'wiki/Foo_(bar)');
+            assert.strictEqual(failure, `${notFound('wiki/Foo_(bar)', 'app-root')}${addToRoutesList('wiki/Foo_(bar)', 'app-root')} ${registerLegacyUrlSyntax}`);
+            assert.deepStrictEqual(log, []);
+            await stop();
+          });
+
+          it(`AUR3401 does not name LegacyUrlSyntax for a URL without those characters, nor for one that has them in its query alone - ${how}`, async function () {
+            for (const [url, path] of [['nowhere', 'nowhere'], ['serch?q=a+b', 'serch']]) {
+              const { log, failure, stop } = await arrive(createSite(), url);
+
+              assert.strictEqual(failure, notFound(path, 'app-root') + addToRoutesList(path, 'app-root'));
+              assert.deepStrictEqual(log, []);
+              await stop();
+            }
+          });
+
+          it(`nothing is said where a parameter route takes the text of such a URL - ${how}`, async function () {
+            const { host, log, errors, stop } = await arrive(createSite({ fallback: true }), 'items/7@main');
+
+            assert.html.textContent(host, 'item 7@main');
+            assert.deepStrictEqual(log, []);
+            assert.deepStrictEqual(errors, []);
+
+            await stop();
+          });
+        }
+
+        it('AUR3414 says of a URL what each shape means that it has, and names LegacyUrlSyntax once', async function () {
+          const [, opened] = arrivals[0];
+          const { host, log, stop } = await opened(createSite({ fallback: true }), 'about@main+reports(year=2026)');
+
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [
+            warning('about@main+reports(year=2026)', 'app-root', fromTheUrl, siblings, viewport('main'), parameters('year=2026'), registerLegacyUrlSyntax),
+          ]);
+
+          await stop();
+        });
+
+        // A production build prints the code of an error and its parameters, and no text. So these two tests tell
+        // the build by the error, and hold in both: the tests around them are about what a development build writes.
+        const inEitherBuild = (failure: string | null, development: string, production: string) =>
+          assert.strictEqual(failure, failure?.startsWith('AUR3401: ') === true ? development : production);
+
+        it('AUR3401 names LegacyUrlSyntax for such a URL in a production build as well: as one more parameter behind the five that it has', async function () {
+          const [, opened] = arrivals[0];
+          const { failure } = await opened(createSite(), 'about@main');
+          inEitherBuild(
+            failure,
+            `${notFound('about@main', 'app-root')}${addToRoutesList('about@main', 'app-root')} ${registerLegacyUrlSyntax}`,
+            'AUR3401:about@main:app-root:default:about@main:app-root:LegacyUrlSyntax',
+          );
+
+          // Without the characters, and with LegacyUrlSyntax registered, the error is as it always was.
+          for (const [path, registrations] of [['nowhere', []], ['nowhere@main', [LegacyUrlSyntax]]] as [string, IRegistry[]][]) {
+            const { failure: plain } = await opened(createSite(), path, registrations);
+            inEitherBuild(plain, notFound(path, 'app-root') + addToRoutesList(path, 'app-root'), `AUR3401:${path}:app-root:default:${path}:app-root`);
+          }
+
+          // A string that the application wrote is no URL of the browser, whatever characters it has.
+          const { au, router } = await open(createSite());
+          inEitherBuild(
+            firstLine(await rejection(() => router.load('about@main'))),
+            notFound('about@main', 'app-root') + isNoPath('about@main'),
+            'AUR3401:about@main:app-root:default:about@main:app-root',
+          );
+          await au.stop(true);
+        });
+
+        it('AUR3401 does not name LegacyUrlSyntax for the default of a viewport, which is resolved with the URL and is no part of it', async function () {
+          const { started, log } = await start(createSite({
+            viewports: '<au-viewport name="main"></au-viewport> <au-viewport name="side" default="reports@side"></au-viewport>',
+          }));
+
+          inEitherBuild(
+            firstLine(await rejection(() => started)),
+            notFound('reports@side', 'app-root', 'side') + addToRoutesList('reports@side', 'app-root'),
+            'AUR3401:reports@side:app-root:side:reports@side:app-root',
+          );
+          assert.deepStrictEqual(log, []);
+        });
+
+        it('AUR3414 is not written again by a navigation that keeps the page which a fallback shows for the URL', async function () {
+          const [, opened] = arrivals[0];
+          const { host, router, log, current, stop } = await opened(createSite({ fallback: true }), 'about@main');
+          assert.deepStrictEqual(log, [aboutAtMain], 'when the page is opened');
+
+          assert.strictEqual(await router.load('?page=2'), true);
+          assert.strictEqual(current.url, urlOf('about@main?page=2'));
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [aboutAtMain]);
+
+          await stop();
+        });
+
+        it('AUR3414 is written for a URL and for a string in the same way with useEagerLoading', async function () {
+          const { au, host, router, log } = await open(createSite({ fallback: true }), { url: browserUrl('about@main'), useEagerLoading: true });
+          assert.html.textContent(host, 'not found');
+
+          assert.strictEqual(await router.load('workspace/notes@side'), true);
+          assert.html.textContent(host, 'workspace not found');
+          assert.deepStrictEqual(log, [aboutAtMain, warning('notes@side', workspacePath, viewport('side'), theViewport('notes', 'side'))]);
+
+          await au.stop(true);
+        });
+
+        it('AUR3414 is not written for a URL that the browser goes back to where the application wrote its path, and was told what to write', async function () {
+          const { au, host, router, browseTo, log, errors, current } = await open(createSite({ fallback: true }));
+
+          // The router writes the path of a navigation into the URL, also where a fallback answered for it.
+          assert.strictEqual(await router.load('reports@side'), true);
+          assert.html.textContent(host, 'not found');
+          assert.strictEqual(current.url, urlOf('reports@side'));
+          assert.strictEqual(await router.load('settings'), true);
+          assert.deepStrictEqual(log, [reportsAtSide]);
+
+          // The browser goes to that URL again, as it does on Back.
+          await browseTo(browserUrl('reports@side'));
+          assert.html.textContent(host, 'not found');
+          assert.strictEqual(current.url, urlOf('reports@side'));
+          assert.deepStrictEqual(log, [reportsAtSide], 'no earlier version of the router wrote that URL');
+
+          // A URL whose path nobody was told about is told in the words for a URL.
+          await browseTo(browserUrl('about@main'));
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [reportsAtSide, aboutAtMain]);
+          assert.deepStrictEqual(errors, []);
+
+          await au.stop(true);
+        });
+
+        it('AUR3414 says what to write of a string that has the text of such a URL: somebody wrote that', async function () {
+          const [, opened] = arrivals[0];
+          const { host, router, log, stop } = await opened(createSite({ fallback: true }), 'about@main');
+          assert.strictEqual(await router.load('start'), true);
+
+          assert.strictEqual(await router.load('about@main'), true);
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [aboutAtMain, warning('about@main', 'app-root', viewport('main'), theViewport('about', 'main'))]);
+
+          await stop();
+        });
+      });
+    });
+  }
+});

@@ -726,7 +726,10 @@ export class Router {
    * (`warnOnce`). They are about something that an application can have in many places, or ask for again and again:
    * the same link in every row of a list, a path that is generated every time that a template is rendered.
    *
-   * The set is created when the first of them is written, and gets one entry for each line that is written.
+   * It also has each path that somebody was told names no route, with its routing context: a URL that the router
+   * wrote from such a path is not explained a second time, in the words for a URL (`warnOfOtherReadings`).
+   *
+   * The set is created when the first entry is written, and gets at most one entry for each line that is written.
    *
    * @internal
    */

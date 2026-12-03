@@ -187,6 +187,7 @@ export const enum Events {
   instrInstructionsNotInPath = 3411,
   instrInvalidLinkRoute = 3412,
   instrRouteIdAsPath = 3413,
+  instrLegacySyntaxInPath = 3414,
   instrParentPrefixAtRoot = 3415,
   // #endregion
   // #region navigation model
@@ -376,7 +377,9 @@ const eventMessageMap: Record<Events, string> = {
   // #region instruction
   [Events.instrInvalid]: 'Invalid instruction %s: an instruction is a path (a string), a component (a class, a custom element ViewModel or a (partial) custom element definition), or an object that names a route or a component: { route, params?, viewport?, children? }. The id of the route, or the component, goes under \'route\'; \'component\' is another name for \'route\'. Such an object has one of the two names, and no \'path\'. A path that goes to a viewport, or that takes the values for the parameters that it names, is an object of its own: { path, params?, viewport? }, which has neither of the two names and nothing below it.',
   // The last %s is the hint. explainUnknownRoute (route-tree.ts) writes it: which hint is true depends on the routes of
-  // the ancestors, and on whether a warning has said before what the path is.
+  // the ancestors, and on whether a warning has said before what the path is. For a URL that may be written in the
+  // legacy URL syntax, the hint ends with a sentence that names LegacyUrlSyntax. A production build, which has no
+  // hint, has that name as one more parameter behind its five (createFallbackNode).
   [Events.instrNoFallback]: 'Neither the route \'%s\' matched any configured route at \'%s\' nor a fallback is configured for the viewport \'%s\' - %s',
   [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route or registered component name at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
@@ -398,6 +401,9 @@ const eventMessageMap: Record<Events, string> = {
   // The last %s says which route has the id, and what to write instead. describeRouteWithId (route-tree.ts) writes it:
   // both spellings depend on the route, and on where the path was written.
   [Events.instrRouteIdAsPath]: 'The path \'%s\' matches no route path in \'%s\'. %s',
+  // The last %s says what the path has of the legacy URL syntax, and what to write instead. describeLegacySyntax
+  // (route-tree.ts) writes it: that depends on the shapes that the path has, and on whether somebody wrote the path.
+  [Events.instrLegacySyntaxInPath]: 'The path \'%s\' matches no route path in \'%s\'. %s',
   [Events.instrParentPrefixAtRoot]: 'The \'..\' at the start of the path \'%s\' has no effect. It leads to the parent of the routing context that the path starts at, and the application root has no parent. The path started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component. Code that has no component writes the path from the root.',
   // #endregion
 

@@ -1669,6 +1669,158 @@ describe('router/route-id-as-path.spec.ts', function () {
           await assertWarnedOnce(App, ({ router }) => router.load([{ path: 'reports', viewport: 'main' }, { path: 'notes', viewport: 'side' }]) as Promise<boolean>, 'AUR3407', 'reports notes', 'reports');
         });
       });
+
+      // Nobody wrote a URL that the browser opens. Where LegacyUrlSyntax is not registered, such a URL is a path like
+      // a string, and a route id in it names no route. The warning says so, and names what reads a route id in a URL
+      // in the place of what to write.
+      describe('a URL from the browser that is a route id', function () {
+        const fromTheUrl = 'The path comes from the URL that the browser opened.';
+        const aRouteIdInAUrl = 'In the legacy URL syntax, a route id can stand in the place of a path; a path is matched against route paths only.';
+        const registerLegacyUrlSyntax = 'If this URL was written by an earlier version of the router, register LegacyUrlSyntax.';
+        const homeFromTheUrl = warning('home', 'app-root', isIdOf('app-root', 'welcome'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax);
+
+        it('AUR3413 says of the URL that the browser opens the application with that nobody wrote it, and names LegacyUrlSyntax in the place of what to write', async function () {
+          const { au, host, router, log } = await open(createSite({ fallback: true }), { url: browserUrl('home') });
+
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [homeFromTheUrl]);
+
+          // The same text in a string was written by somebody, who is told what to write.
+          assert.strictEqual(await router.load('about'), true);
+          assert.strictEqual(await router.load('home'), true);
+          assert.deepStrictEqual(log, [homeFromTheUrl, homeAtRoot]);
+
+          await au.stop(true);
+        });
+
+        it('AUR3413 says the same of a URL that the browser goes to, also where the first segment of the URL is the route id', async function () {
+          const { au, host, browseTo, log } = await open(createSite({ fallback: true }));
+
+          await browseTo(browserUrl('home/details'));
+          assert.html.textContent(host, 'not found');
+          await browseTo(browserUrl('about'));
+          assert.html.textContent(host, 'about');
+          assert.deepStrictEqual(log, [
+            warning('home/details', 'app-root', startsWithIdOf('home', 'app-root', 'welcome'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax),
+          ]);
+
+          await au.stop(true);
+        });
+
+        it('AUR3413 is written in front of AUR3401 where no fallback answers for such a URL, and the error names the warning', async function () {
+          const { started, log } = await start(createSite(), { url: browserUrl('home') });
+
+          // The warning for a URL has nothing to write, so the error does not say that it has.
+          assert.strictEqual(
+            firstLine(await rejection(() => started)),
+            `${notFound('home', 'app-root')}'home' is no path there: the warning AUR3413 in front of this error says what it is.`,
+          );
+          assert.deepStrictEqual(log, [homeFromTheUrl]);
+        });
+
+        it('AUR3413 is left out where no fallback answers and the URL has an @ as well: AUR3401 names LegacyUrlSyntax itself there', async function () {
+          const path = 'home/details@side';
+          const { started, log } = await start(createSite(), { url: browserUrl(path) });
+
+          assert.strictEqual(firstLine(await rejection(() => started)), `${notFound(path, 'app-root')}${addToRoutesList(path, 'app-root')} ${registerLegacyUrlSyntax}`);
+          assert.deepStrictEqual(log, []);
+
+          // Where a fallback answers, nothing else says what the URL is.
+          const withFallback = await open(createSite({ fallback: true }), { url: browserUrl(path) });
+          assert.html.textContent(withFallback.host, 'not found');
+          assert.deepStrictEqual(withFallback.log, [
+            warning(path, 'app-root', startsWithIdOf('home', 'app-root', 'welcome'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax),
+            `AUR3414: The path '${path}' matches no route path in 'app-root'. ${fromTheUrl} In the legacy URL syntax, '@side' names the viewport for the route in front of it; in a path it is ordinary text. ${registerLegacyUrlSyntax}`,
+          ]);
+          await withFallback.au.stop(true);
+        });
+
+        it('AUR3413 is not written for a URL that the browser goes back to where the application wrote its path, and was told what to write', async function () {
+          const { au, host, router, browseTo, log, current } = await open(createSite({ fallback: true }));
+
+          // The router writes the path of a navigation into the URL, also where a fallback answered for it.
+          assert.strictEqual(await router.load('home'), true);
+          assert.html.textContent(host, 'not found');
+          assert.strictEqual(current.url, urlOf('home'));
+          assert.strictEqual(await router.load('about'), true);
+          assert.deepStrictEqual(log, [homeAtRoot]);
+
+          // The browser goes to that URL again, as it does on Back.
+          await browseTo(browserUrl('home'));
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [homeAtRoot], 'no earlier version of the router wrote that URL');
+
+          // A URL whose path nobody was told about is told in the words for a URL.
+          await browseTo(browserUrl('user'));
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [
+            homeAtRoot,
+            warning('user', 'app-root', isIdOf('app-root', 'users/:id'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax),
+          ]);
+
+          await au.stop(true);
+        });
+
+        it('AUR3413 is written for such a URL all the same where no fallback answers for it by then: the error of that navigation names the warning', async function () {
+          @customElement({ name: 'start-page', template: 'start' })
+          class Start { }
+          @customElement({ name: 'welcome-page', template: 'welcome' })
+          class Welcome { }
+          @customElement({ name: 'about-page', template: 'about' })
+          class About { }
+          @customElement({ name: 'not-found', template: 'not found' })
+          class NotFound { }
+          // A fallback that answers until it is switched off.
+          const fallback = { answers: true };
+          @route({
+            routes: [
+              { path: ['', 'start'], component: Start },
+              { id: 'home', path: 'welcome', component: Welcome },
+              { path: 'about', component: About },
+              { path: 'not-found', component: NotFound },
+            ],
+            fallback: () => fallback.answers ? 'not-found' : null,
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class App { }
+
+          const { au, host, router, browseTo, log } = await open(App);
+          assert.strictEqual(await router.load('home'), true);
+          assert.html.textContent(host, 'not found');
+          assert.strictEqual(await router.load('about'), true);
+          assert.deepStrictEqual(log, [homeAtRoot]);
+
+          // The navigation to the URL fails now, and the page stays.
+          fallback.answers = false;
+          await browseTo(browserUrl('home'));
+          assert.html.textContent(host, 'about');
+          assert.deepStrictEqual(log, [homeAtRoot, homeFromTheUrl]);
+
+          await au.stop(true);
+        });
+
+        it('LegacyUrlSyntax reads a route id in a URL, and nothing is said', async function () {
+          const { au, host, log, current } = await open(createSite({ fallback: true }), { url: browserUrl('home'), registrations: [LegacyUrlSyntax] });
+
+          assert.html.textContent(host, 'welcome');
+          assert.strictEqual(current.url, urlOf('welcome'), 'the URL is written again with the path of the route');
+          assert.deepStrictEqual(log, []);
+
+          await au.stop(true);
+        });
+
+        it('AUR3413 is not written again by a navigation that keeps the page which a fallback shows for the URL', async function () {
+          const { au, host, router, log, current } = await open(createSite({ fallback: true }), { url: browserUrl('home') });
+          assert.deepStrictEqual(log, [homeFromTheUrl], 'when the page is opened');
+
+          assert.strictEqual(await router.load('?page=2'), true);
+          assert.strictEqual(current.url, urlOf('home?page=2'));
+          assert.html.textContent(host, 'not found');
+          assert.deepStrictEqual(log, [homeFromTheUrl]);
+
+          await au.stop(true);
+        });
+      });
     });
   }
 });

@@ -1699,7 +1699,7 @@ type WrittenPath = {
   readonly isOfCall: boolean;
   /** Whether it is the first instruction of the call. */
   readonly isFirst: boolean;
-  /** What the author of the path wrote in front of it: `/`, a run of `../`, or nothing. */
+  /** What the author of the path wrote before it: `/`, a run of `../`, or nothing. */
   readonly prefix: string;
   /** The routing context that the call was given for: the lookup of a route id in its first instruction starts there. */
   readonly given: IRouteContext;
@@ -2409,7 +2409,7 @@ function codeOfLegacyPart(part: LegacyPart, withUnknownRouteId: boolean = false)
  * of the route of that segment, and a list in parentheses as the values for that route. An instruction can say that
  * for the first segment only: an object has one 'viewport' and one 'params', which are those of its first route.
  *
- * The first part has what the author of the string wrote in front of it (`WrittenPath.prefix`), where its
+ * The first part has what the author of the string wrote before it (`WrittenPath.prefix`), where its
  * instruction is a path. A route id needs none: it is looked up from the routing context of the call upward.
  *
  * A part that is empty has no instruction, and neither has one whose first segment is empty, `.` or `..`. An empty

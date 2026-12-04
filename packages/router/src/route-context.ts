@@ -1294,7 +1294,7 @@ export class RouteContext {
 
     let context: IRouteContext | null = (options?.context ?? this) as IRouteContext | null;
     // Development only: the context that the instructions are given for, and
-    // what stands in front of the path of each of them. Both are gone from the
+    // what stands before the path of each of them. Both are gone from the
     // instructions once a prefix has selected a context, so the instructions
     // get a note of them (`ViewportInstructionTree._prefixes`).
     const givenContext = context;
@@ -1336,13 +1336,22 @@ export class RouteContext {
       isCall,
     );
     if (__DEV__) {
-      // The instructions can still be on their way: a route that they name may
-      // have to be waited for.
       const written = { context: givenContext!, prefixes, followedPath: parentPrefixedPath, followedRest: parentPrefixedRest };
-      return onResolve(instructions, tree => {
-        tree._prefixes = written;
-        return tree;
-      });
+      if (isPromise(instructions)) {
+        // The instructions are still on their way: a route that they name has
+        // to be waited for. They get the note by a reaction of its own on
+        // their promise. It is registered before the caller has the promise,
+        // so it runs before any reaction of the caller. The promise itself is
+        // returned: a promise that waits for the note would take one turn of
+        // the microtask queue more than a production build takes, and another
+        // navigation can start in that turn.
+        // A rejection is the caller's, by the promise that it holds. The
+        // second callback keeps it from being reported once more, as
+        // unhandled, for the promise that `then` returns here.
+        void instructions.then(tree => { tree._prefixes = written; }, noop);
+      } else {
+        instructions._prefixes = written;
+      }
     }
     return instructions;
 

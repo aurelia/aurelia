@@ -387,7 +387,7 @@ const eventMessageMap: Record<Events, string> = {
 
   // #region instruction
   // The first %s quotes the value as it was written (describeValue, util.ts). The second %s says what is wrong with
-  // this value: createInvalidInstructionError (validation.ts) has a reason for each case. A production build prints
+  // this value: describeInvalidInstruction (validation.ts) has a reason for each case. A production build prints
   // a token for the reason and then the value.
   [Events.instrInvalid]: 'Invalid instruction %s: %s. An instruction is a path (a string), a component (a class, a custom element view model, or a custom element definition, whole or partial), or an instruction object: { route, params?, viewport?, children? } or { path, params?, viewport? }. In the first object, \'route\' takes a route id (a string) or a component, and \'component\' is another key for \'route\'.',
   // The path, the routing context in which it matches no route path, the viewport, and the hint. describeUnknownRoute
@@ -412,7 +412,7 @@ const eventMessageMap: Record<Events, string> = {
   // URL depends on its route, on its viewport and on its siblings. warnOfUnwrittenViewports (router.ts) writes the
   // warning once for a set of lines.
   [Events.instrViewportsNotInAddress]: 'The URL \'%s\' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:%s',
-  // The second %s is the rest of the sentence, and what to do. createPathPlaceError (validation.ts) writes it: that
+  // The second %s is the rest of the sentence, and what to do. describePathPlace (validation.ts) writes it: that
   // depends on where the path is in its call. A production build prints a token for that place and then the path.
   [Events.instrParentSegmentBeyondPath]: 'The path \'%s\'%s',
   // The path; the route path of the route that took it, and the routing context of that route; 'value of its

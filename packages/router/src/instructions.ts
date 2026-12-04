@@ -497,15 +497,18 @@ export function warnOfKeysNotRead(instruction: NavigationInstruction | readonly 
 }
 
 /**
- * Development only: what a caller wrote in front of the paths of its instructions to select a routing context
+ * Development only: what a caller wrote before the paths of its instructions to select a routing context
  * (`ViewportInstructionTree._prefixes`).
  *
  * @internal
  */
 export interface IWrittenPrefixes {
-  /** The routing context that the instructions were given for, before a prefix selected another one. */
+  /**
+   * The routing context that the instructions were given for, before a prefix, or a first instruction that names a
+   * route of a parent, selected another one.
+   */
   readonly context: IRouteContext;
-  /** For each instruction, what stood in front of its path: `/`, a run of `../`, or nothing. */
+  /** For each instruction, what stood before its path: `/`, a run of `../`, or nothing. */
   readonly prefixes: readonly string[];
   /**
    * The path whose run of `../` the router followed to select the routing context, as it was written, or `null`
@@ -584,13 +587,14 @@ export class ViewportInstructionTree {
   public _isAddress?: boolean;
 
   /**
-   * Development only: what the caller wrote in front of the paths of these instructions to select a routing context
+   * Development only: what the caller wrote before the paths of these instructions to select a routing context
    * (`RouteContext.createViewportInstructions`). That is taken off before a path is read, so the instructions
    * themselves do not show that it was there.
    *
    * A message can still say what became of it. Where a path with parent prefixes (`../`) started at the root, there
    * was no parent to select, and the prefixes had no effect (`Router.load`). And a message that gives a path to
-   * write in the place of one of these paths spells it from where its author wrote it: with the prefix again.
+   * write in the place of one of these paths spells it from where its author wrote it: with the prefix again, and
+   * counted from the routing context that the instructions were given for.
    *
    * @internal
    */

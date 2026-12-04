@@ -3,6 +3,7 @@ import { IChildRouteConfig, IContextRouter, IRouteConfig, IRouteContext, IRouter
 import { tasksSettled } from '@aurelia/runtime';
 import { Aurelia, CustomElement, customElement, IHistory, ILocation, IWindow, lifecycleHooks } from '@aurelia/runtime-html';
 import { assert, TestContext } from '@aurelia/testing';
+import { isNode } from '../util.js';
 
 /**
  * An object that an application hands to the router names a route: by the id of the route, or by its component.
@@ -1006,6 +1007,38 @@ describe('router/route-identity.spec.ts', function () {
             const err = await rejection(() => app.members.contextRouter.load({ route: Contact }));
 
             assertText(err, `${noRouteWithComponent('contact-page')} ${searched(atMembers, atUsers, atRoot)}`);
+            assertNothingHappened(app, 'users members', 'users/members');
+          });
+
+          it('a component that no route has once the routes that are loaded on demand are loaded as well: the error reaches the caller of load, and nobody else', async function () {
+            const { Root, imports } = createProfileApp(false);
+            const app = await open(Root, { at: 'users/members' });
+            const members = app.component<Members>('members-page');
+            app.navigations.length = 0;
+
+            // The call waits for its instructions, and its error comes when the routes are loaded. Whatever else
+            // rejects with that error, with nobody to handle it, ends up here. Only this error is collected, so
+            // that a rejection which another test left behind is not.
+            const unhandled: unknown[] = [];
+            const collect = (reason: unknown): void => {
+              if (String(reason).includes('contact-page')) unhandled.push(reason);
+            };
+            const onBrowserRejection = (event: PromiseRejectionEvent): void => { collect(event.reason); event.preventDefault(); };
+            const inNode = isNode();
+            if (inNode) process.on('unhandledRejection', collect);
+            else window.addEventListener('unhandledrejection', onBrowserRejection);
+            try {
+              const err = await rejection(() => members.contextRouter.load(Contact));
+
+              assertError(err, 'AUR3405', noRouteWithComponent('contact-page'));
+              assert.deepStrictEqual(imports, { users: 1, root: 1 }, 'the routes of both were loaded for it');
+              // A rejection that nobody handles is reported in a later turn of the event loop.
+              await new Promise(resolve => setTimeout(resolve, 50));
+              assert.deepStrictEqual(unhandled, [], 'only the caller of load receives the error');
+            } finally {
+              if (inNode) process.removeListener('unhandledRejection', collect);
+              else window.removeEventListener('unhandledrejection', onBrowserRejection);
+            }
             assertNothingHappened(app, 'users members', 'users/members');
           });
 

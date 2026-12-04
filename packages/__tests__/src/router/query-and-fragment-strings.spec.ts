@@ -1170,7 +1170,7 @@ describe('router/query-and-fragment-strings.spec.ts', function () {
           const err = await rejection(() => app.router.load({ path: '?page=2', viewport: 'side' }));
 
           // What is wrong with this object stands right behind it, in front of what an instruction is in general.
-          assertError(err, 'AUR3400', 'Invalid instruction {"path":"?page=2","viewport":"side"} (a path that is only a query or only a fragment keeps the page that is shown as a whole, so its object names no viewport): an instruction is a path');
+          assertError(err, 'AUR3400', 'Invalid instruction { path: \'?page=2\', viewport: \'side\' }: a query-only or fragment-only path keeps the page that is shown, so an object with one cannot name a viewport. An instruction is a path');
           assert.deepStrictEqual(app.started, [], 'no navigation started');
           assertKept(app, '');
         });

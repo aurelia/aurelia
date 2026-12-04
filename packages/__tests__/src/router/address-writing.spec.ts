@@ -114,20 +114,27 @@ describe('router/address-writing.spec.ts', function () {
     }
   }
 
-  // AUR3407: what is on screen and not in the address, one line for each viewport.
-  const notCarried = (address: string, ...viewports: string[]) =>
-    `AUR3407: The URL '${address}' does not carry everything that is on screen. A URL is a plain path: it has one route for each level of nested viewports and no viewport names. What it leaves out is not there after a reload, in a bookmark or on Back:${viewports.map(viewport => `\n- ${viewport}`).join('')}`;
+  // AUR3407: what is on screen and not in the URL, one line for each viewport. The URL is named as the router wrote
+  // it, without the deployment base: in hash mode it starts with '/#/'.
+  const notCarried = (useHash: boolean, path: string, ...viewports: string[]) =>
+    `AUR3407: The URL '${useHash ? '/#' : ''}${path}' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:${viewports.map(viewport => `\n- ${viewport}`).join('')}`;
   const keptByRouteConfiguration = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': configure viewport: '${viewport}' on the route of that component. Its path then leads into this viewport, so the URL can carry it.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': configure the viewport on the route of that component (viewport: '${viewport}'). A path to that route then leads into this viewport, so the URL can carry the component.`;
   const keptByLegacySyntaxOnly = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': a plain path cannot carry it. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into the URL.`;
-  const keptByAPathWithText = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': its route is shown by an empty path, so no URL can name it, and opening the URL fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': a plain path cannot carry the component. Register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to write the routes of sibling viewports into the URL.`;
+  /**
+   * A route with the empty route path. `how` follows the advice where the route was named by a path, and `once` is
+   * what the viewport still needs once its route has text, where it needs anything.
+   */
+  const shownByTheEmptyRoutePath = (viewport: string, at: string, component: string, how: string = '', once: string = '') =>
+    `viewport '${viewport}' of '${at}', showing '${component}': its route has the empty route path, so no URL can name it, and opening the URL fills the viewport with the viewport's default instead. Give the route a route path that has text, as its first route path${how}.${once === '' ? '' : ` Once it has one: ${once}`}`;
+  const byAPathThatMatchesIt = ', and navigate to the route by a path that matches it';
+  const aPlainPathCannotCarryIt = 'a plain path cannot carry the component. Register LegacyUrlSyntax (an export of \'@aurelia/router\') along with RouterConfiguration to write the routes of sibling viewports into the URL.';
 
-  // AUR3411: what a link or a generated path was asked for and cannot say.
-  const leavesOut = (path: string, what: string) => `AUR3411: The path '${path}' leaves out ${what}`;
-  const furtherTargets = (...targets: string[]) =>
-    `${targets.map(target => `'${target}'`).join(', ')}: a path has one route for each level of nested viewports, so of several instructions for one level it takes the first that has text. A link still loads all of them on a click; its href, like a path from generatePath, opens the first only. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into URLs.`;
+  // AUR3411: what a link or a generated path was asked for and cannot say: the routes that the path leaves out, and
+  // the one that it opens.
+  const leavesOut = (path: string, ...others: string[]) =>
+    `AUR3411: The path '${path}' leaves out ${others.map(other => `'${other}'`).join(' and ')}: a path has room for one route at each level of nested viewports. A click on a link still loads every one of these routes; the href of that link, like a path from generatePath, opens only '${path}'. Register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to write the routes of sibling viewports into the URL.`;
 
   @customElement({ name: 'home-page', template: 'home' })
   class Home { }
@@ -331,7 +338,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.current.url, rooted('reports'), 'current route url');
           // Configuring `viewport` on the notes route would not help: the address has room for one route, and the
           // reports route in the first viewport is the one it leads back to.
-          assert.deepStrictEqual(app.warnings, [notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
           // A route node tells the path of its own route. For the notes that is the path which opens them alone, and
           // no part of the address.
           const [reports, notes] = ['reports-page', 'notes-panel'].map(name => app.router.routeTree.root.children.find(node => node.component.name === name)!);
@@ -354,7 +361,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.page, 'left[reports] right[notes]');
           assert.strictEqual(app.tab.href, address('reports'), 'address');
           assert.strictEqual(app.current.path, 'reports', 'current route path');
-          assert.deepStrictEqual(app.warnings, [notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[reports] right[]', 'reopened page');
@@ -372,7 +379,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.current.path, 'reports', 'current route path');
           // The current route still describes both components, each with its viewport, in the order of the instructions.
           assert.deepStrictEqual(app.current.parameterInformation.map(information => information.viewport), ['right', 'left']);
-          assert.deepStrictEqual(app.warnings, [notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
         });
 
         it('write the route in the first viewport also when the path of each route leads back to its viewport', async function () {
@@ -386,7 +393,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.page, 'left[reports] right[notes]');
           assert.strictEqual(app.tab.href, address('reports'), 'address');
           assert.strictEqual(app.current.path, 'reports', 'current route path');
-          assert.deepStrictEqual(app.warnings, [notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[reports] right[]', 'reopened page');
@@ -398,7 +405,7 @@ describe('router/address-writing.spec.ts', function () {
           class Root { }
 
           const app = await open(Root, { useHash });
-          const warning = notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'));
+          const warning = notCarried(useHash, '/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'));
           assert.strictEqual(await app.router.load([{ component: 'notes', viewport: 'right' }, { component: 'reports', viewport: 'left' }]), true);
           assert.deepStrictEqual(app.warnings, [warning]);
 
@@ -414,8 +421,9 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.tab.href, address('reports'), 'address');
           assert.strictEqual(app.current.path, 'reports', 'current route path');
           assert.deepStrictEqual(app.current.parameterInformation.map(information => information.viewport), ['right', 'left']);
-          // Going back is a navigation of its own. It writes the address once more, and says once more what that leaves out.
-          assert.deepStrictEqual(app.warnings, [warning, warning]);
+          // Going back is a navigation of its own, and it writes the address once more. What that leaves out has been
+          // said already, so it is not said again.
+          assert.deepStrictEqual(app.warnings, [warning]);
         });
 
         it('keep the query of the navigation whole, also the part that came from the parameters of the route that is left out', async function () {
@@ -439,12 +447,12 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.current.path, 'summary', 'current route path');
           assert.strictEqual(app.current.url, rooted('summary?tab=notes'), 'current route url');
           assert.strictEqual(app.current.query.toString(), 'tab=notes', 'current route query');
-          const shown = notCarried('/summary', keptByLegacySyntaxOnly('right', 'app-root', 'item-page'));
+          const shown = notCarried(useHash, '/summary?tab=notes', keptByLegacySyntaxOnly('right', 'app-root', 'item-page'));
           assert.deepStrictEqual(app.warnings, [shown]);
 
           // A generated path has the same text as the address of the navigation.
           assert.strictEqual(await app.router.generatePath(targets), rooted('summary?tab=notes'), 'generated path');
-          assert.deepStrictEqual(app.warnings, [shown, leavesOut('summary', furtherTargets('items/7'))]);
+          assert.deepStrictEqual(app.warnings, [shown, leavesOut('summary', 'items/7')]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[summary tab=notes] right[]', 'reopened page');
@@ -463,7 +471,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(await app.router.load(['about', { component: Home, viewport: 'right' }]), true);
           assert.strictEqual(app.page, 'left[about] right[home]');
           assert.strictEqual(app.tab.href, address('about'), 'address');
-          assert.deepStrictEqual(app.warnings, [notCarried('/about', keptByAPathWithText('right', 'app-root', 'home-page'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/about', shownByTheEmptyRoutePath('right', 'app-root', 'home-page', '', aPlainPathCannotCarryIt))]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[about] right[notes]', 'reopened page');
@@ -489,7 +497,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(await app.router.load(['', 'notes']), true);
           assert.strictEqual(app.page, 'left[home] right[notes]');
           assert.strictEqual(app.tab.href, address('notes'), 'address with the notes');
-          assert.deepStrictEqual(app.warnings, [notCarried('/notes', keptByAPathWithText('left', 'app-root', 'home-page'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/notes', shownByTheEmptyRoutePath('left', 'app-root', 'home-page', byAPathThatMatchesIt))]);
 
           const withNotes = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(withNotes.page, 'left[reports] right[notes]', 'reopened page with the notes');
@@ -505,32 +513,33 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.page, 'left[notes] right[notes]');
           assert.strictEqual(app.tab.href, address('notes'), 'address');
           assert.strictEqual(app.current.path, 'notes', 'current route path');
-          assert.deepStrictEqual(app.warnings, [notCarried('/notes', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/notes', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[notes] right[]', 'reopened page');
         });
 
-        it('write the warning once for each navigation that leaves something out', async function () {
+        it('write the warning once for what a navigation leaves out, and not again where another navigation leaves out the same', async function () {
           @route({ routes: [{ path: 'reports', component: Reports }, { path: 'notes', component: Notes }, { path: 'about', component: About }] })
           @customElement({ name: 'app-root', template: twoViewports })
           class Root { }
 
           const app = await open(Root, { useHash });
-          const warning = (path: string) => notCarried(path, keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'));
+          const warning = (path: string) => notCarried(useHash, path, keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'));
 
           assert.strictEqual(await app.router.load(['reports', 'notes']), true);
           assert.deepStrictEqual(app.warnings, [warning('/reports')]);
 
+          // The notes are left out again, in the same viewport: the warning has said that already.
           assert.strictEqual(await app.router.load(['about', 'notes']), true);
           assert.strictEqual(app.page, 'left[about] right[notes]');
-          assert.deepStrictEqual(app.warnings, [warning('/reports'), warning('/about')]);
+          assert.deepStrictEqual(app.warnings, [warning('/reports')]);
 
           // A single route replaces both. Nothing is left out any more.
           assert.strictEqual(await app.router.load('about'), true);
           assert.strictEqual(app.page, 'left[about] right[]');
           assert.strictEqual(app.tab.href, address('about'), 'address');
-          assert.strictEqual(app.warnings.length, 2);
+          assert.strictEqual(app.warnings.length, 1);
         });
 
         it('write no warning for a navigation that does not write the address', async function () {
@@ -580,7 +589,7 @@ describe('router/address-writing.spec.ts', function () {
           // The path 'notes' leads into the left viewport.
           assert.strictEqual(app.tab.href, address(''), 'address');
           assert.strictEqual(app.current.path, '', 'current route path');
-          assert.deepStrictEqual(app.warnings, [notCarried('/', keptByRouteConfiguration('right', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/', keptByRouteConfiguration('right', 'app-root', 'notes-panel'))]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[] right[]', 'reopened page');
@@ -592,7 +601,7 @@ describe('router/address-writing.spec.ts', function () {
           class Root { }
 
           const app = await open(Root, { useHash });
-          const warning = notCarried('/home', keptByRouteConfiguration('right', 'app-root', 'notes-panel'));
+          const warning = notCarried(useHash, '/home', keptByRouteConfiguration('right', 'app-root', 'notes-panel'));
 
           assert.strictEqual(await app.router.load({ component: 'notes', viewport: 'right' }), true);
           assert.strictEqual(app.page, 'left[home] right[notes]');
@@ -602,10 +611,11 @@ describe('router/address-writing.spec.ts', function () {
           assert.deepStrictEqual(app.warnings, [warning]);
 
           // A navigation that names home as well changes nothing: home is still what the default of its viewport shows.
+          // What the address leaves out is the same, and has been said.
           assert.strictEqual(await app.router.load(['home', { component: 'notes', viewport: 'right' }]), true);
           assert.strictEqual(app.page, 'left[home] right[notes]');
           assert.strictEqual(app.tab.href, address('home'), 'address after a navigation that names home');
-          assert.deepStrictEqual(app.warnings, [warning, warning]);
+          assert.deepStrictEqual(app.warnings, [warning]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[home] right[]', 'reopened page');
@@ -690,7 +700,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(await app.router.load(['items/8', 'notes']), true);
           assert.strictEqual(app.page, 'left[item 8] right[notes]');
           assert.strictEqual(app.tab.href, address('items/8'), 'address of another item');
-          assert.deepStrictEqual(app.warnings, [notCarried('/items/8', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/items/8', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
         });
 
         // An id and a class name a route, and none of its parameter values.
@@ -725,7 +735,7 @@ describe('router/address-writing.spec.ts', function () {
             assert.strictEqual(await app.router.load(['task-list/open', 'notes']), true);
             assert.strictEqual(app.page, 'left[tasks open] right[notes]');
             assert.strictEqual(app.tab.href, address('task-list/open'), 'address of the list with a filter');
-            assert.deepStrictEqual(app.warnings, [notCarried('/task-list/open', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/task-list/open', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
           });
         }
 
@@ -796,7 +806,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(await sideBar.contextRouter.load('tools'), true);
           assert.strictEqual(app.page, 'left[reports] right[side[tools]]');
           assert.strictEqual(app.tab.href, address('reports'), 'address with the tools open');
-          assert.deepStrictEqual(app.warnings, [notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'side-bar'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/reports', keptByLegacySyntaxOnly('right', 'app-root', 'side-bar'))]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[reports] right[side[]]', 'reopened page');
@@ -820,7 +830,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.page, 'left[side[tools]] right[notes]');
           assert.strictEqual(app.tab.href, address('side/tools'), 'address with the tools open');
           assert.strictEqual(app.current.path, 'side/tools', 'current route path');
-          assert.deepStrictEqual(app.warnings, [notCarried('/side/tools', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/side/tools', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[side[tools]] right[]', 'reopened page');
@@ -912,7 +922,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.page, 'workspace list[list] detail[notes]');
           assert.strictEqual(app.tab.href, address('workspace'), 'address');
           assert.strictEqual(app.current.path, 'workspace', 'current route path');
-          assert.deepStrictEqual(app.warnings, [notCarried('/workspace', keptByRouteConfiguration('detail', 'app-root/work-space', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/workspace', keptByRouteConfiguration('detail', 'app-root/work-space', 'notes-panel'))]);
         });
 
         it('report a route that is left out once, and not what it shows in viewports of its own', async function () {
@@ -928,7 +938,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.page, 'left[reports] right[workspace list[list] detail[notes]]');
           assert.strictEqual(app.tab.href, address('reports'), 'address');
           // The notes are gone with the workspace. Nothing that is said about their viewport alone would keep them.
-          assert.deepStrictEqual(app.warnings, [notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'work-space'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/reports', keptByLegacySyntaxOnly('right', 'app-root', 'work-space'))]);
         });
 
         it('report a route with the empty path below a route, where the default of the viewport shows another route', async function () {
@@ -949,18 +959,18 @@ describe('router/address-writing.spec.ts', function () {
 
           // The address of the box says nothing about what is in the box, so opening it shows the tools again.
           const emptyBox: NavigationInstruction = { component: 'box', children: [{ component: Blank }] };
-          const blank = keptByAPathWithText('default', 'app-root/tool-box', 'blank-panel');
+          const blank = shownByTheEmptyRoutePath('default', 'app-root/tool-box', 'blank-panel');
           assert.strictEqual(await app.router.load(emptyBox), true);
           assert.strictEqual(app.page, 'left[box[blank]] right[]');
           assert.strictEqual(app.tab.href, address('box'), 'address');
-          assert.deepStrictEqual(app.warnings, [notCarried('/box', blank)]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/box', blank)]);
 
           // The path of the box could not keep the blank panel either. So the box is still what the default of its
-          // viewport shows, and leaves the address to the notes.
+          // viewport shows, and leaves the address to the notes. What is left out is the same, and has been said.
           assert.strictEqual(await app.router.load([emptyBox, 'notes']), true);
           assert.strictEqual(app.page, 'left[box[blank]] right[notes]');
           assert.strictEqual(app.tab.href, address('notes'), 'address with the notes');
-          assert.deepStrictEqual(app.warnings, [notCarried('/box', blank), notCarried('/notes', blank)]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/box', blank)]);
 
           const reopened = await open(BoxRoot, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[box[tools]] right[notes]', 'reopened page');
@@ -994,7 +1004,7 @@ describe('router/address-writing.spec.ts', function () {
           const app = await open(Root, { useHash });
           const link = app.host.querySelector('a')!;
           assert.strictEqual(link.href, address('reports'), 'href');
-          const asked = leavesOut('reports', furtherTargets('notes'));
+          const asked = leavesOut('reports', 'notes');
           assert.deepStrictEqual(app.warnings, [asked]);
 
           // The click still loads both.
@@ -1002,7 +1012,7 @@ describe('router/address-writing.spec.ts', function () {
           await app.settled();
           assert.strictEqual(app.page, 'left[reports] right[notes]');
           assert.strictEqual(app.tab.href, address('reports'), 'address');
-          assert.deepStrictEqual(app.warnings, [asked, notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [asked, notCarried(useHash, '/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
         });
 
         it('the warning for a path that leaves routes out names them and the one route that the path opens, once for a text', async function () {
@@ -1049,7 +1059,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(await app.router.load([{ component: 'reports', viewport: 'left' }, { component: 'item', params: { id: '7' }, viewport: 'right' }]), true);
           assert.strictEqual(app.page, 'left[reports] right[item 7]');
           assert.strictEqual(app.tab.href, address('reports'), 'address');
-          const shown = notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'item-page'));
+          const shown = notCarried(useHash, '/reports', keptByLegacySyntaxOnly('right', 'app-root', 'item-page'));
           assert.deepStrictEqual(app.warnings, [shown]);
 
           // The application keeps the instruction of the item, for a link that returns to it.
@@ -1079,7 +1089,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.page, 'panes one[notes] two[tools]');
           // The address has the notes: they are in the first viewport.
           assert.strictEqual(app.tab.href, address('panes/notes'), 'address');
-          const shown = notCarried('/panes/notes', keptByLegacySyntaxOnly('two', 'app-root/two-panes', 'tools-panel'));
+          const shown = notCarried(useHash, '/panes/notes', keptByLegacySyntaxOnly('two', 'app-root/two-panes', 'tools-panel'));
           assert.deepStrictEqual(app.warnings, [shown]);
 
           // Asked as a whole, the instructions of the navigation write its address. One of them, asked by itself, has
@@ -1092,19 +1102,20 @@ describe('router/address-writing.spec.ts', function () {
           await tasksSettled();
 
           // A link and a generated path get the instruction and nothing else. So both take the first route as well, as
-          // for instructions that an application wrote itself, and say what they leave out.
+          // for instructions that an application wrote itself, and say what they leave out, once for the text.
           const link = app.host.querySelector('a')!;
-          const asked = leavesOut('panes/tools', furtherTargets('notes'));
+          const asked = leavesOut('panes/tools', 'notes');
           assert.strictEqual(link.href, address('panes/tools'), 'href');
           assert.deepStrictEqual(app.warnings, [shown, asked]);
           assert.strictEqual(await app.router.generatePath(panes), rooted('panes/tools'), 'generated path');
-          assert.deepStrictEqual(app.warnings, [shown, asked, asked]);
+          assert.deepStrictEqual(app.warnings, [shown, asked]);
 
+          // The click shows the page of the navigation again, and its URL leaves out what has been said.
           link.click();
           await app.settled();
           assert.strictEqual(app.page, 'panes one[notes] two[tools]', 'page after the click');
           assert.strictEqual(app.tab.href, address('panes/notes'), 'address after the click');
-          assert.deepStrictEqual(app.warnings, [shown, asked, asked, shown]);
+          assert.deepStrictEqual(app.warnings, [shown, asked]);
         });
 
         it('a generated path for a route and the route with the empty path leaves nothing out', async function () {
@@ -1127,7 +1138,7 @@ describe('router/address-writing.spec.ts', function () {
           const path = await app.router.generatePath([{ component: 'reports', viewport: 'left' }, { component: 'notes', viewport: 'right' }]);
 
           assert.strictEqual(path, rooted('reports'));
-          assert.deepStrictEqual(app.warnings, [leavesOut('reports', furtherTargets('notes'))]);
+          assert.deepStrictEqual(app.warnings, [leavesOut('reports', 'notes')]);
         });
 
         it('a generated path has the parameters that its route does not take in the query, and none is generated for an object that names no route or lacks a value', async function () {
@@ -1142,12 +1153,12 @@ describe('router/address-writing.spec.ts', function () {
 
           // 'items/7' is the id of no route, so there is no route to give the parameter to. An object names a route, and
           // its text is never read as a path in the place of an id: no path is generated, and the error says how the
-          // text is written as a path.
+          // text is written as a path with its params.
           await assert.rejects(
             async () => app.router.generatePath({ component: 'items/7', params: { tab: 'notes' } }),
-            (err: Error) => err.message.startsWith('AUR3405: No route has the id \'items/7\'.')
-              && err.message.includes('{ path: \'/items/7\' }')
-              && err.message.includes('A path names its parameters as segments'),
+            (err: Error) => err.message.startsWith('AUR3405: No route has the route id \'items/7\'.')
+              && err.message.includes('\'items/7\' looks like a path, and \'route\' takes a route id or a component. Use a path with its \'params\' (load="path: /items/7; params.bind: { tab: \'notes\' }" in a template, { path: \'/items/7\', params: { tab: \'notes\' } } in code).')
+              && !err.message.includes('A path names its parameters as segments'),
           );
           assert.deepStrictEqual(app.warnings, []);
 

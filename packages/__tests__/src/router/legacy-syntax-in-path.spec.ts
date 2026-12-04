@@ -41,33 +41,44 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
     }
   }
 
-  // The warning, sentence by sentence.
+  // The warning: what the legacy URL syntax reads in the path, one spelling for the whole string, and what a URL does
+  // with that spelling.
   const warning = (path: string, at: string, ...sentences: string[]) =>
-    `AUR3414: The path '${path}' matches no route path in '${at}'. ${sentences.join(' ')}`;
-  // What each of the three shapes means in the legacy URL syntax.
-  const siblings = `In the legacy URL syntax, '+' stands between the routes of sibling viewports; in a path it is ordinary text.`;
-  const viewport = (name: string) =>
-    `In the legacy URL syntax, '@${name}' names the viewport for the route in front of it; in a path it is ordinary text.`;
-  const parameters = (list: string) =>
-    `In the legacy URL syntax, '(${list})' holds the values for the parameters of the route in front of it; in a path it is ordinary text.`;
-  // What to write for each of them.
-  const anArray = (...routes: string[]) => {
-    const list = routes.map(x => `'${x}'`).join(', ');
-    return `Write those routes as the elements of an array: load.bind="[${list}]" in a template, [${list}] in code.`;
+    `AUR3414: The path '${path}' matches no route path in '${at}': ${sentences.join(' ')}`;
+  // What each of the three shapes means in the legacy URL syntax, in one sentence for all the shapes of a path.
+  const shapes = (...clauses: string[]) => {
+    const joined = clauses.length < 3 ? clauses.join(' and ') : `${clauses.slice(0, -1).join(', ')}, and ${clauses[clauses.length - 1]}`;
+    return `in the legacy URL syntax, ${joined}; in a path ${clauses.length === 1 ? 'it is' : 'they are'} ordinary text.`;
   };
-  const theViewport = (path: string, name: string) =>
-    `Write the path without it, and viewport: '${name}' in the configuration of that route. Or name the viewport next to the path, in an object: load.bind="{ path: '${path}', viewport: '${name}' }" in a template, { path: '${path}', viewport: '${name}' } in code.`;
-  const theParams = (id: string, params: string) =>
-    `Where '${id}' is a route id, write it where a route id goes, with the values in params: route: ${id}; params.bind: { ${params} } in a template, { route: '${id}', params: { ${params} } } in code. Or write the path of that route, with each value in the place of its parameter.`;
-  // What is said of a URL that the browser opened, which nobody wrote: where it comes from, and what reads it.
+  const siblings = (parts: string) => `'+' separates the routes of sibling viewports (here ${parts})`;
+  const viewport = (name: string) => `'@${name}' names the viewport of the route before it`;
+  const parameters = (list: string) => `'(${list})' holds the values for the parameters of the route before it`;
+  // What to write for the whole string.
+  const anArray = (array: string) => `Write the routes as an array (load.bind="${array}" in a template, ${array} in code).`;
+  const routeInViewport = (id: string, name: string) =>
+    `Configure the viewport on the route with the route id '${id}' (viewport: '${name}'), and use the route id in 'route' (load="route: ${id}" in a template, { route: '${id}' } in code); a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (load.bind="{ route: '${id}', viewport: '${name}' }" in a template, { route: '${id}', viewport: '${name}' } in code).`;
+  const pathInViewport = (segment: string, name: string, path: string) =>
+    `Configure the viewport on the route that '${segment}' opens (viewport: '${name}'), and write the path without '@${name}'; a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (load.bind="{ path: '${path}', viewport: '${name}' }" in a template, { path: '${path}', viewport: '${name}' } in code).`;
+  /** A viewport behind a later segment: only the configuration of the route of that segment can say it. */
+  const configureTheViewport = (segment: string, name: string) =>
+    `Configure the viewport on the route that '${segment}' opens (viewport: '${name}'), and write the path without '@${name}'.`;
+  const routeWithValues = (id: string, values: string) =>
+    `Use the route id in 'route', with the values in 'params' (load="route: ${id}; params.bind: ${values}" in a template, { route: '${id}', params: ${values} } in code).`;
+  // What a URL does with such a spelling.
+  const urlOfSiblings = 'A URL carries the routes of sibling viewports only when LegacyUrlSyntax (an export of \'@aurelia/router\') is registered along with RouterConfiguration.';
+  const urlOfViewport = 'A URL carries a viewport that is chosen for one navigation only when LegacyUrlSyntax (an export of \'@aurelia/router\') is registered along with RouterConfiguration.';
+  // What is said of a URL that the browser opened, which nobody wrote: where it comes from, and what reads it where
+  // the URL starts with a route.
   const fromTheUrl = 'The path comes from the URL that the browser opened.';
-  const registerLegacyUrlSyntax = 'If this URL was written by an earlier version of the router, register LegacyUrlSyntax.';
+  const registerLegacyUrlSyntax = 'If an earlier version of the router wrote this URL, register LegacyUrlSyntax (an export of \'@aurelia/router\') along with RouterConfiguration to have URLs read in the legacy URL syntax.';
 
-  // The error of an unknown route. Its hint does not ask about the routes list where a warning was written.
+  // The error of an unknown route. Where a warning was written, its hint has what the warning says of the path, with
+  // what to write in code where the warning has a spelling, and names the warning.
   const notFound = (name: string, at: string, viewportName: string = 'default') =>
     `AUR3401: Neither the route '${name}' matched any configured route at '${at}' nor a fallback is configured for the viewport '${viewportName}' - `;
-  const isNoPath = (name: string, warnings: string = 'the warning AUR3414 in front of this error says') =>
-    `'${name}' is no path there: ${warnings} what it is, and what to write.`;
+  const isNoPath = (gist: string) => `${gist} The warning AUR3414, logged before this error, has the details.`;
+  const legacyGist = (path: string, has: string, form?: string) =>
+    `'${path}' is written in the legacy URL syntax (it has ${has}).${form === void 0 ? '' : ` In its place, write ${form}.`}`;
   const addToRoutesList = (name: string, component: string) =>
     `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`;
   const routeOfAncestor = (path: string, ancestor: string, component: string, spelling: string) =>
@@ -232,9 +243,15 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
         return App;
       }
 
-      const reportsAtSide = warning('reports@side', 'app-root', viewport('side'), theViewport('reports', 'side'));
-      const reportsAndSettings = warning('reports+settings', 'app-root', siblings, anArray('reports', 'settings'));
-      const reportsOfAYear = warning('reports(year=2026)', 'app-root', parameters('year=2026'), theParams('reports', `year: '2026'`));
+      // 'reports' is a route id of the root.
+      const reportsAtSide = warning('reports@side', 'app-root', shapes(viewport('side')), routeInViewport('reports', 'side'), urlOfViewport);
+      const reportsAtSideGist = legacyGist('reports@side', '\'@side\'', '{ route: \'reports\', viewport: \'side\' }');
+      const reportsAndSettings = warning('reports+settings', 'app-root', shapes(siblings('\'reports\' and \'settings\'')), anArray('[{ route: \'reports\' }, \'settings\']'), urlOfSiblings);
+      const reportsAndSettingsGist = legacyGist('reports+settings', '\'+\'', '[{ route: \'reports\' }, \'settings\']');
+      const reportsOfAYear = warning('reports(year=2026)', 'app-root', shapes(parameters('year=2026')), routeWithValues('reports', '{ year: \'2026\' }'));
+      const reportsOfAYearGist = legacyGist('reports(year=2026)', '\'(year=2026)\'', '{ route: \'reports\', params: { year: \'2026\' } }');
+      // In the workspace, behind a later segment.
+      const notesAtSide = warning('notes@side', workspacePath, shapes(viewport('side')), configureTheViewport('notes', 'side'));
 
       for (const fallback of [false, true]) {
         describe(fallback ? 'where a fallback answers for the path' : 'where the navigation fails for the path', function () {
@@ -242,20 +259,20 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
            * Navigates with a path that names no route in `at`. With a fallback that shows `shows`, and without one the
            * navigation fails with AUR3401, whose hint names the warning, and the page stays as it is (`stays`).
            */
-          async function miss(host: HTMLElement, navigate: () => unknown, name: string, at: string, shows: string, stays: string): Promise<void> {
+          async function miss(host: HTMLElement, navigate: () => unknown, name: string, at: string, shows: string, stays: string, gist: string): Promise<void> {
             if (fallback) {
               assert.strictEqual(await navigate(), true);
               assert.html.textContent(host, shows);
             } else {
-              assert.strictEqual(firstLine(await rejection(navigate)), notFound(name, at) + isNoPath(name));
+              assert.strictEqual(firstLine(await rejection(navigate)), notFound(name, at) + isNoPath(gist));
               assert.html.textContent(host, stays);
             }
           }
 
-          for (const [shape, path, expected] of [
-            ['the name of a viewport behind an @', 'reports@side', reportsAtSide],
-            ['two routes with a + between them', 'reports+settings', reportsAndSettings],
-            ['a list of parameters in parentheses', 'reports(year=2026)', reportsOfAYear],
+          for (const [shape, path, expected, gist] of [
+            ['the name of a viewport behind an @', 'reports@side', reportsAtSide, reportsAtSideGist],
+            ['two routes with a + between them', 'reports+settings', reportsAndSettings, reportsAndSettingsGist],
+            ['a list of parameters in parentheses', 'reports(year=2026)', reportsOfAYear, reportsOfAYearGist],
           ]) {
             for (const [form, instruction] of [
               ['a string', path],
@@ -266,7 +283,7 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
                 const { au, host, router, log } = await open(createSite({ fallback }));
                 assert.html.textContent(host, 'start');
 
-                await miss(host, () => router.load(instruction), path, 'app-root', 'not found', 'start');
+                await miss(host, () => router.load(instruction), path, 'app-root', 'not found', 'start', gist);
                 assert.deepStrictEqual(log, [expected]);
 
                 await au.stop(true);
@@ -277,8 +294,8 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
           it('AUR3414 names spellings that open the routes: the viewport next to the path, the routes in an array, the parameters next to the route id', async function () {
             const { au, host, router, log } = await open(createSite({ fallback }));
 
-            for (const path of ['reports@side', 'reports+settings', 'reports(year=2026)']) {
-              await miss(host, () => router.load(path), path, 'app-root', 'not found', 'start');
+            for (const [path, gist] of [['reports@side', reportsAtSideGist], ['reports+settings', reportsAndSettingsGist], ['reports(year=2026)', reportsOfAYearGist]]) {
+              await miss(host, () => router.load(path), path, 'app-root', 'not found', 'start', gist);
               if (fallback) assert.strictEqual(await router.load('start'), true);
             }
             assert.deepStrictEqual(log, [reportsAtSide, reportsAndSettings, reportsOfAYear]);
@@ -297,10 +314,10 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             await au.stop(true);
           });
 
-          for (const [link, path, expected] of [
-            ['<a load="reports@side"></a>', 'reports@side', reportsAtSide],
-            ['<a href="reports+settings"></a>', 'reports+settings', reportsAndSettings],
-            ['<a load="reports(year=2026)"></a>', 'reports(year=2026)', reportsOfAYear],
+          for (const [link, path, expected, gist] of [
+            ['<a load="reports@side"></a>', 'reports@side', reportsAtSide, reportsAtSideGist],
+            ['<a href="reports+settings"></a>', 'reports+settings', reportsAndSettings, reportsAndSettingsGist],
+            ['<a load="reports(year=2026)"></a>', 'reports(year=2026)', reportsOfAYear, reportsOfAYearGist],
           ]) {
             it(`AUR3414 is written for the navigation of a click, and not when the link is bound - ${link}`, async function () {
               const { au, host, click, log, errors } = await open(createSite({ fallback, links: link }));
@@ -311,7 +328,7 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
               await click('a');
               assert.html.textContent(host, fallback ? 'not found' : 'start');
               assert.deepStrictEqual(log, [expected], 'after the click');
-              assert.deepStrictEqual(errors, fallback ? [] : [notFound(path, 'app-root') + isNoPath(path)]);
+              assert.deepStrictEqual(errors, fallback ? [] : [notFound(path, 'app-root') + isNoPath(gist)]);
 
               await au.stop(true);
             });
@@ -320,8 +337,8 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
           it('AUR3414 is written for the part of a longer path that names no route, in the routing context where it names none', async function () {
             const { au, host, router, log } = await open(createSite({ fallback }));
 
-            await miss(host, () => router.load('workspace/notes@side'), 'notes@side', workspacePath, 'workspace not found', 'start');
-            assert.deepStrictEqual(log, [warning('notes@side', workspacePath, viewport('side'), theViewport('notes', 'side'))]);
+            await miss(host, () => router.load('workspace/notes@side'), 'notes@side', workspacePath, 'workspace not found', 'start', legacyGist('notes@side', '\'@side\''));
+            assert.deepStrictEqual(log, [notesAtSide]);
 
             await au.stop(true);
           });
@@ -330,17 +347,15 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             const { au, host, router, log } = await open(createSite({ fallback }));
             const path = 'reports(year=2026)@side+settings';
 
-            await miss(host, () => router.load(path), path, 'app-root', 'not found', 'start');
+            const array = '[{ route: \'reports\', params: { year: \'2026\' }, viewport: \'side\' }, \'settings\']';
+            await miss(host, () => router.load(path), path, 'app-root', 'not found', 'start', legacyGist(path, '\'+\', \'@side\', and \'(year=2026)\'', array));
             assert.deepStrictEqual(log, [
               warning(
                 path,
                 'app-root',
-                siblings,
-                anArray('reports(year=2026)@side', 'settings'),
-                viewport('side'),
-                theViewport('reports(year=2026)', 'side'),
-                parameters('year=2026'),
-                theParams('reports', `year: '2026'`),
+                shapes(siblings('\'reports(year=2026)@side\' and \'settings\''), viewport('side'), parameters('year=2026')),
+                anArray(array),
+                urlOfSiblings,
               ),
             ]);
 
@@ -361,13 +376,13 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             } else {
               assert.strictEqual(
                 firstLine(await rejection(() => router.load(path))),
-                notFound(path, 'app-root') + isNoPath(path, 'the warnings AUR3413 and AUR3414 in front of this error say'),
+                `${notFound(path, 'app-root')}The first segment of '${path}', 'home', is the route id of a route in 'app-root'. ${legacyGist(path, '\'@side\'')} The warnings AUR3413 and AUR3414, logged before this error, have the details.`,
               );
               assert.html.textContent(host, 'start');
             }
             assert.strictEqual(log.length, 2, log.join(' | '));
-            assert.strictEqual(log[0].startsWith(`AUR3413: The path '${path}' matches no route path in 'app-root'. Its first segment, 'home', is the route id of a route in 'app-root', whose route path is 'welcome'.`), true, log[0]);
-            assert.strictEqual(log[1], warning(path, 'app-root', viewport('side'), theViewport('home/details', 'side')));
+            assert.strictEqual(log[0].startsWith(`AUR3413: The path '${path}' matches no route path in 'app-root': its first segment, 'home', is the route id of a route in 'app-root', and that route has the route path 'welcome'.`), true, log[0]);
+            assert.strictEqual(log[1], warning(path, 'app-root', shapes(viewport('side')), configureTheViewport('details', 'side')));
 
             await au.stop(true);
           });
@@ -377,14 +392,14 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             assert.strictEqual(await router.load('workspace'), true);
             const workspace = vm<Component>('workspace-layout');
             // The root has a route for 'items/7@side': its parameter takes every text.
-            const expected = warning('items/7@side', workspacePath, viewport('side'), theViewport('items/7', 'side'));
+            const expected = warning('items/7@side', workspacePath, shapes(viewport('side')), configureTheViewport('7', 'side'));
 
             if (fallback) {
               assert.strictEqual(await workspace.contextRouter.load('items/7@side'), true);
               assert.html.textContent(host, 'workspace not found');
               assert.deepStrictEqual(log, [
                 expected,
-                `AUR3410: 'items/7@side' matched no configured route at '${workspacePath}', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'workspace-layout' that route is '../items/7@side'.`,
+                `AUR3410: 'items/7@side' matches no route path in '${workspacePath}', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'workspace-layout' that route is '../items/7@side'.`,
               ]);
             } else {
               // The hint of the error names the route of the parent, as it does without the warning.
@@ -431,8 +446,8 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
 
             // In front of the query it is looked at like any other path.
             const withViewport = 'reports@side?sort=a+b';
-            await miss(host, () => router.load([withViewport]), withViewport, 'app-root', 'not found', 'start');
-            assert.deepStrictEqual(log, [warning(withViewport, 'app-root', viewport('side'), theViewport('reports', 'side'))]);
+            await miss(host, () => router.load([withViewport]), withViewport, 'app-root', 'not found', 'start', legacyGist(withViewport, '\'@side\'', '{ route: \'reports\', viewport: \'side\' }'));
+            assert.deepStrictEqual(log, [warning(withViewport, 'app-root', shapes(viewport('side')), routeInViewport('reports', 'side'), urlOfViewport)]);
 
             await au.stop(true);
           });
@@ -442,16 +457,27 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
       describe('the three shapes', function () {
         for (const [path, ...sentences] of [
           // The name of a viewport ends its segment, and what follows that segment stays in the path.
-          ['reports@side/2026', viewport('side'), theViewport('reports/2026', 'side')],
-          ['workspace-2/notes@side-2', viewport('side-2'), theViewport('workspace-2/notes', 'side-2')],
+          [
+            'reports@side/2026',
+            shapes(viewport('side')),
+            'Configure the viewport on the route with the route id \'reports\' (viewport: \'side\'), and write the path to that route (load="/reports/2026" in a template, \'/reports/2026\' in code); a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (load.bind="{ path: \'/reports/2026\', viewport: \'side\' }" in a template, { path: \'/reports/2026\', viewport: \'side\' } in code).',
+            urlOfViewport,
+          ],
+          ['workspace-2/notes@side-2', shapes(viewport('side-2')), configureTheViewport('notes', 'side-2')],
           // Each part between two + signs is a route, and each route can name a viewport: the first one is named.
-          ['about+reports+settings', siblings, anArray('about', 'reports', 'settings')],
-          ['about@main+reports@side', siblings, anArray('about@main', 'reports@side'), viewport('main'), theViewport('about', 'main')],
-          ['about+reports@side', siblings, anArray('about', 'reports@side'), viewport('side'), theViewport('reports', 'side')],
-          // A value without a name gets its place in the list for a name.
-          ['reports(year=2026,month=5)', parameters('year=2026,month=5'), theParams('reports', `year: '2026', month: '5'`)],
-          ['reports(2026,sort=name)', parameters('2026,sort=name'), theParams('reports', `0: '2026', sort: 'name'`)],
-          ['workspace/notes(page=2)/more', parameters('page=2'), theParams('notes', `page: '2'`)],
+          ['about+reports+settings', shapes(siblings('\'about\', \'reports\', and \'settings\'')), anArray('[\'about\', { route: \'reports\' }, \'settings\']'), urlOfSiblings],
+          [
+            'about@main+reports@side',
+            shapes(siblings('\'about@main\' and \'reports@side\''), viewport('main')),
+            anArray('[{ path: \'about\', viewport: \'main\' }, { route: \'reports\', viewport: \'side\' }]'),
+            urlOfSiblings,
+          ],
+          ['about+reports@side', shapes(siblings('\'about\' and \'reports@side\''), viewport('side')), anArray('[\'about\', { route: \'reports\', viewport: \'side\' }]'), urlOfSiblings],
+          ['reports(year=2026,month=5)', shapes(parameters('year=2026,month=5')), routeWithValues('reports', '{ year: \'2026\', month: \'5\' }')],
+          // A value without a name is left out of the params, and the text says where it goes.
+          ['reports(2026,sort=name)', shapes(parameters('2026,sort=name')), routeWithValues('reports', '{ sort: \'name\', ... }'), 'A value without a name goes in \'params\' under the name of its parameter.'],
+          // Values in the middle of a longer path: no instruction has them there.
+          ['workspace/notes(page=2)/more', shapes(parameters('page=2'))],
         ]) {
           it(`AUR3414 says of '${path}' what it has of the legacy URL syntax`, async function () {
             const { au, host, router, log } = await open(createSite({ fallback: true }));
@@ -460,7 +486,7 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             assert.strictEqual(host.textContent!.includes('not found'), true, host.textContent!);
             assert.strictEqual(log.length, 1, log.join(' | '));
             assert.strictEqual(log[0].startsWith(`AUR3414: The path '`), true, log[0]);
-            assert.strictEqual(log[0].slice(log[0].indexOf(`'. `) + 3), sentences.join(' '));
+            assert.strictEqual(log[0].slice(log[0].indexOf(`': `) + 3), sentences.join(' '));
 
             await au.stop(true);
           });
@@ -636,7 +662,8 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
 
           assert.strictEqual(await router.load('reports@side'), true);
           assert.html.textContent(host, 'not found');
-          assert.deepStrictEqual(log, [reportsAtSide]);
+          // A string is a path with LegacyUrlSyntax as well, which the text says in the place of what a URL carries.
+          assert.deepStrictEqual(log, [warning('reports@side', 'app-root', shapes(viewport('side')), routeInViewport('reports', 'side'), 'LegacyUrlSyntax reads URLs; a string that is given to load or to a link is always a path.')]);
 
           await au.stop(true);
         });
@@ -669,7 +696,8 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             return { ...app, failure: app.errors[0] ?? null, stop: async () => { await app.au.stop(true); } };
           }],
         ];
-        const aboutAtMain = warning('about@main', 'app-root', fromTheUrl, viewport('main'), registerLegacyUrlSyntax);
+        // 'about' is a route of the root, so the URL starts with a route, and registering LegacyUrlSyntax opens it.
+        const aboutAtMain = warning('about@main', 'app-root', shapes(viewport('main')), fromTheUrl, registerLegacyUrlSyntax);
 
         for (const [how, arrive] of arrivals) {
           it(`AUR3414 says of a URL that nobody wrote it, and names LegacyUrlSyntax in the place of what to write - ${how}`, async function () {
@@ -722,7 +750,7 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
           it(`AUR3414 and the sentence of AUR3401 are about the part of the URL that names no route - ${how}`, async function () {
             const withFallback = await arrive(createSite({ fallback: true }), 'workspace/notes@side');
             assert.html.textContent(withFallback.host, 'workspace not found');
-            assert.deepStrictEqual(withFallback.log, [warning('notes@side', workspacePath, fromTheUrl, viewport('side'), registerLegacyUrlSyntax)]);
+            assert.deepStrictEqual(withFallback.log, [warning('notes@side', workspacePath, shapes(viewport('side')), fromTheUrl, registerLegacyUrlSyntax)]);
             await withFallback.stop();
 
             const { log, failure, stop } = await arrive(createSite(), 'workspace/notes@side');
@@ -738,8 +766,9 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             assert.deepStrictEqual(withFallback.log, []);
             await withFallback.stop();
 
+            // The URL, read in the legacy URL syntax, starts with no route: registering would not open it.
             const { log, failure, stop } = await arrive(createSite(), 'wiki/Foo_(bar)');
-            assert.strictEqual(failure, `${notFound('wiki/Foo_(bar)', 'app-root')}${addToRoutesList('wiki/Foo_(bar)', 'app-root')} ${registerLegacyUrlSyntax}`);
+            assert.strictEqual(failure, `${notFound('wiki/Foo_(bar)', 'app-root')}${addToRoutesList('wiki/Foo_(bar)', 'app-root')}`);
             assert.deepStrictEqual(log, []);
             await stop();
           });
@@ -771,7 +800,7 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
 
           assert.html.textContent(host, 'not found');
           assert.deepStrictEqual(log, [
-            warning('about@main+reports(year=2026)', 'app-root', fromTheUrl, siblings, viewport('main'), parameters('year=2026'), registerLegacyUrlSyntax),
+            warning('about@main+reports(year=2026)', 'app-root', shapes(siblings('\'about@main\' and \'reports(year=2026)\''), viewport('main'), parameters('year=2026')), fromTheUrl, registerLegacyUrlSyntax),
           ]);
 
           await stop();
@@ -801,7 +830,7 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
           const { au, router } = await open(createSite());
           inEitherBuild(
             firstLine(await rejection(() => router.load('about@main'))),
-            notFound('about@main', 'app-root') + isNoPath('about@main'),
+            notFound('about@main', 'app-root') + isNoPath(legacyGist('about@main', '\'@main\'', '{ path: \'about\', viewport: \'main\' }')),
             'AUR3401:about@main:app-root:default:about@main:app-root',
           );
           await au.stop(true);
@@ -839,7 +868,7 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
 
           assert.strictEqual(await router.load('workspace/notes@side'), true);
           assert.html.textContent(host, 'workspace not found');
-          assert.deepStrictEqual(log, [aboutAtMain, warning('notes@side', workspacePath, viewport('side'), theViewport('notes', 'side'))]);
+          assert.deepStrictEqual(log, [aboutAtMain, notesAtSide]);
 
           await au.stop(true);
         });
@@ -876,7 +905,7 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
 
           assert.strictEqual(await router.load('about@main'), true);
           assert.html.textContent(host, 'not found');
-          assert.deepStrictEqual(log, [aboutAtMain, warning('about@main', 'app-root', viewport('main'), theViewport('about', 'main'))]);
+          assert.deepStrictEqual(log, [aboutAtMain, warning('about@main', 'app-root', shapes(viewport('main')), pathInViewport('about', 'main', 'about'), urlOfViewport)]);
 
           await stop();
         });

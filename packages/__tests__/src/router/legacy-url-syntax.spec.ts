@@ -152,20 +152,22 @@ describe('router/legacy-url-syntax.spec.ts', function () {
     }
   }
 
-  // AUR3407, as it reads where the syntax is registered: what is on screen and not in the address, one line for each
-  // viewport.
-  const notCarried = (address: string, ...viewports: string[]) =>
-    `AUR3407: The URL '${address}' does not carry everything that is on screen. LegacyUrlSyntax writes the routes of sibling viewports into the URL, but only where opening the URL leads back to them. What it leaves out is not there after a reload, in a bookmark or on Back:${viewports.map(viewport => `\n- ${viewport}`).join('')}`;
-  const shownByAnEmptyPath = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': its route is shown by an empty path, so no URL can name it, and opening the URL fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.`;
-  const belowAnEmptyPath = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': it is below a route with the empty path, where a URL has room for one route, also with LegacyUrlSyntax. Give that route a path that has text.`;
-  const withoutANameOfItsOwn = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': the URL cannot name its viewport: the viewport has no name, or an earlier viewport has the same one. Give the viewport a name of its own.`;
+  // AUR3407, as it reads where the syntax is registered: what is on screen and not in the URL, one line for each
+  // viewport. The URL is named as the router wrote it, without the deployment base: in hash mode it starts with '/#/'.
+  const notCarried = (useHash: boolean, path: string, ...viewports: string[]) =>
+    `AUR3407: The URL '${useHash ? '/#' : ''}${path}' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:${viewports.map(viewport => `\n- ${viewport}`).join('')}`;
+  const shownByTheEmptyRoutePath = (viewport: string, at: string, component: string) =>
+    `viewport '${viewport}' of '${at}', showing '${component}': its route has the empty route path, so no URL can name it, and opening the URL fills the viewport with the viewport's default instead. Give the route a route path that has text, as its first route path.`;
+  const belowTheEmptyRoutePath = (viewport: string, at: string, component: string) =>
+    `viewport '${viewport}' of '${at}', showing '${component}': it is below a route with the empty route path, where a URL has room for only one route, even with LegacyUrlSyntax. Give that route a route path that has text, as its first route path; the empty one can stay after it.`;
+  const withoutAName = (viewport: string, at: string, component: string) =>
+    `viewport '${viewport}' of '${at}', showing '${component}': the URL cannot name this viewport, which has no name of its own. Give the viewport a name (<au-viewport name="...">).`;
+  const withTheNameOfAnEarlierViewport = (viewport: string, at: string, component: string) =>
+    `viewport '${viewport}' of '${at}', showing '${component}': the URL cannot name this viewport: an earlier viewport has the same name, '${viewport}'. Give the viewport a name of its own.`;
   const keptByRouteConfiguration = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': configure viewport: '${viewport}' on the route of that component. Its path then leads into this viewport, so the URL can carry it.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': configure the viewport on the route of that component (viewport: '${viewport}'). A path to that route then leads into this viewport, so the URL can carry the component.`;
   const onAPageWithAFallback = (viewport: string, at: string, component: string, unknown: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': a fallback is shown for '${unknown}', which names no route. A URL with such a part is read as a plain path, also with LegacyUrlSyntax, so it has room for one route for each level of nested viewports. Give '${unknown}' a route to keep this viewport in the URL.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': '${unknown}' matches no route path, so a fallback is shown for it. A URL with a part that no route path matches cannot carry the routes of sibling viewports, even with LegacyUrlSyntax. Add a route with the route path '${unknown}' to keep this viewport in the URL.`;
 
   @customElement({ name: 'home-page', template: 'home' })
   class Home { }
@@ -935,7 +937,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           assert.strictEqual(await app.router.load(['about', { component: Home, viewport: 'right' }]), true);
           assert.strictEqual(app.page, 'left[about] right[home]');
           assert.strictEqual(app.tab.href, address('about'), 'address');
-          assert.deepStrictEqual(app.warnings, [notCarried('/about', shownByAnEmptyPath('right', 'app-root', 'home-page'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/about', shownByTheEmptyRoutePath('right', 'app-root', 'home-page'))]);
 
           const reopened = await open(Root, { useHash, address: app.tab.href });
           assert.strictEqual(reopened.page, 'left[about] right[notes]', 'reopened page');
@@ -962,7 +964,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             assert.strictEqual(await app.router.load({ component: Layout, children: [{ component: 'notes', viewport: 'one' }, { component: 'tools', viewport: 'two' }] }), true);
             assert.strictEqual(app.page, 'layout[one[notes] two[tools]]');
             assert.strictEqual(app.tab.href, address('notes'), 'address');
-            assert.deepStrictEqual(app.warnings, [notCarried('/notes', belowAnEmptyPath('two', 'app-root/lay-out', 'tools-panel'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/notes', belowTheEmptyRoutePath('two', 'app-root/lay-out', 'tools-panel'))]);
 
             const reopened = await open(Root, { useHash, address: app.tab.href });
             assert.strictEqual(reopened.page, 'layout[one[notes] two[]]', 'reopened page');
@@ -989,12 +991,16 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             assert.strictEqual(await app.router.load({ component: Layout, viewport: 'right', children: ['notes'] }), true);
             assert.strictEqual(app.page, 'left[layout[one[] two[]]] right[layout[one[notes] two[]]]');
             assert.strictEqual(app.tab.href, address(''), 'address without the reports');
-            assert.deepStrictEqual(app.warnings, [notCarried('/', shownByAnEmptyPath('right', 'app-root', 'lay-out'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/', shownByTheEmptyRoutePath('right', 'app-root', 'lay-out'))]);
           });
         });
 
-        // Two viewports that no name tells apart: both have none, or both have the same.
-        for (const [what, name, attribute] of [['no name', 'default', ''], ['the name of the viewport before it', 'pane', ' name="pane"']] as const) {
+        // Two viewports that no name tells apart: both have none, or both have the same. The warning tells the two
+        // cases apart.
+        for (const [what, name, attribute, unnamed] of [
+          ['no name', 'default', '', withoutAName],
+          ['the name of the viewport before it', 'pane', ' name="pane"', withTheNameOfAnEarlierViewport],
+        ] as const) {
           it(`leaves out a route in a viewport that has ${what}, where its place does not lead back to it, and says so`, async function () {
             @route({ routes: [{ path: 'home', component: Home }, { path: 'notes', component: Notes }] })
             @customElement({ name: 'app-root', template: `one[<au-viewport${attribute} default="home"></au-viewport>] two[<au-viewport${attribute}></au-viewport>]` })
@@ -1006,7 +1012,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             // Home comes back without any text, so the notes would be the first route of the address, and go to the
             // first viewport. Nothing that the address could say about their own viewport leads past the first one.
             assert.strictEqual(app.tab.href, address('home'), 'address');
-            assert.deepStrictEqual(app.warnings, [notCarried('/home', withoutANameOfItsOwn(name, 'app-root', 'notes-panel'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/home', unnamed(name, 'app-root', 'notes-panel'))]);
 
             const reopened = await open(Root, { useHash, address: app.tab.href });
             assert.strictEqual(reopened.page, 'one[home] two[]', 'reopened page');
@@ -1025,7 +1031,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           assert.strictEqual(await app.router.load({ component: 'notes', viewport: 'default' }), true);
           assert.strictEqual(app.page, 'main[notes] side[]');
           assert.strictEqual(app.tab.href, address(''), 'address');
-          assert.deepStrictEqual(app.warnings, [notCarried('/', keptByRouteConfiguration('default', 'app-root', 'notes-panel'))]);
+          assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/', keptByRouteConfiguration('default', 'app-root', 'notes-panel'))]);
         });
 
         it('percent-encodes in a parameter value every character that the syntax reads', async function () {
@@ -1304,7 +1310,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             // Opened from an address, the notes would take the first viewport before the reports. Nothing that the
             // address could say about their own viewport leads past the first one.
             assert.strictEqual(app.tab.href, address('reports'), 'address');
-            assert.deepStrictEqual(app.warnings, [notCarried('/reports', withoutANameOfItsOwn('default', 'app-root', 'notes-panel'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/reports', withoutAName('default', 'app-root', 'notes-panel'))]);
 
             const reopened = await open(root(), { useHash, address: app.tab.href });
             assert.strictEqual(reopened.page, 'one[reports] two[]', 'reopened page');
@@ -1359,7 +1365,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             assert.strictEqual(app.page, 'left[not found] right[notes]');
             assert.strictEqual(app.tab.href, address('nowhere'), 'address');
             assert.strictEqual(app.current.path, 'nowhere', 'current route path');
-            assert.deepStrictEqual(app.warnings, [notCarried('/nowhere', onAPageWithAFallback('right', 'app-root', 'notes-panel', 'nowhere'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/nowhere', onAPageWithAFallback('right', 'app-root', 'notes-panel', 'nowhere'))]);
 
             // The address leads back to the page that it has.
             const reopened = await open(PanesWithFallback, { useHash, address: app.tab.href });
@@ -1376,7 +1382,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             assert.strictEqual(await app.router.load([{ component: 'reports', viewport: 'left' }, { path: 'nowhere', viewport: 'right' }]), true);
             assert.strictEqual(app.page, 'left[reports] right[not found]');
             assert.strictEqual(app.tab.href, address('reports'), 'address');
-            assert.deepStrictEqual(app.warnings, [notCarried('/reports', onAPageWithAFallback('right', 'app-root', 'not-found', 'nowhere'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/reports', onAPageWithAFallback('right', 'app-root', 'not-found', 'nowhere'))]);
 
             const reopened = await open(PanesWithFallback, { useHash, address: app.tab.href });
             assert.strictEqual(reopened.page, 'left[reports] right[]', 'reopened page');
@@ -1424,7 +1430,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             // The reports are no neighbours of the part that names no route. They are left out all the same: the
             // address is read as one plain path from its first character on.
             assert.strictEqual(app.tab.href, address('workspace/nowhere'), 'address');
-            assert.deepStrictEqual(app.warnings, [notCarried('/workspace/nowhere', onAPageWithAFallback('right', 'app-root', 'reports-page', 'nowhere'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/workspace/nowhere', onAPageWithAFallback('right', 'app-root', 'reports-page', 'nowhere'))]);
 
             const reopened = await open(Root, { useHash, address: app.tab.href });
             assert.strictEqual(reopened.page, 'left[workspace[not found]] right[]', 'reopened page');
@@ -1441,7 +1447,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             assert.strictEqual(await app.router.load(['nowhere', { component: 'notes', viewport: 'side' }]), true);
             assert.strictEqual(app.page, 'main[not found] side[notes]');
             assert.strictEqual(app.tab.href, address('nowhere'), 'address');
-            assert.deepStrictEqual(app.warnings, [notCarried('/nowhere', onAPageWithAFallback('side', 'app-root', 'notes-panel', 'nowhere'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/nowhere', onAPageWithAFallback('side', 'app-root', 'notes-panel', 'nowhere'))]);
 
             const reopened = await open(Root, { useHash, address: app.tab.href });
             assert.strictEqual(reopened.page, 'main[not found] side[]', 'reopened page');
@@ -1463,7 +1469,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             const app = await open(Root, { useHash, address: address('workspace@left+notes@right') });
             assert.strictEqual(app.page, 'left[workspace[not found]] right[notes]');
             assert.strictEqual(app.tab.href, address('workspace/welcome'), 'address');
-            assert.deepStrictEqual(app.warnings, [notCarried('/workspace/welcome', onAPageWithAFallback('right', 'app-root', 'notes-panel', 'welcome'))]);
+            assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/workspace/welcome', onAPageWithAFallback('right', 'app-root', 'notes-panel', 'welcome'))]);
 
             const reopened = await open(Root, { useHash, address: app.tab.href });
             assert.strictEqual(reopened.page, 'left[workspace[not found]] right[]', 'reopened page');
@@ -1640,12 +1646,12 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           const app = await open(Panes, { useHash });
           // An object names a route by its id, and 'items/7' is the id of no route. So no path is generated: there is
           // no route to give the tab to, and the text is never read as a path in the place of an id. The error says how
-          // the text is written as a path, which takes its parameters as segments.
+          // the text is written as a path with its params, and no longer explains how a path takes its parameters.
           await assert.rejects(
             async () => app.router.generatePath([{ component: 'items/7', params: { tab: 'notes' } }, 'notes']),
-            (err: Error) => err.message.startsWith('AUR3405: No route has the id \'items/7\'.')
-              && err.message.includes('{ path: \'/items/7\' }')
-              && err.message.includes('A path names its parameters as segments'),
+            (err: Error) => err.message.startsWith('AUR3405: No route has the route id \'items/7\'.')
+              && err.message.includes('\'items/7\' looks like a path, and \'route\' takes a route id or a component. Use a path with its \'params\' (load="path: /items/7; params.bind: { tab: \'notes\' }" in a template, { path: \'/items/7\', params: { tab: \'notes\' } } in code).')
+              && !err.message.includes('A path names its parameters as segments'),
           );
           assert.deepStrictEqual(app.warnings, []);
         });
@@ -1890,7 +1896,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           assert.strictEqual(app.page, 'left[item sam@example.org] right[]');
           assert.deepStrictEqual(
             log.lines.filter(line => line.startsWith('AUR3273:')),
-            ['AUR3273: What the legacy URL syntax read from the URL does not resolve in transition %s (%s); reading the URL as a plain path instead'],
+            ['AUR3273: The URL, as the legacy URL syntax reads it, does not resolve in transition %s (%s); reading the URL as a plain path instead'],
           );
         });
 

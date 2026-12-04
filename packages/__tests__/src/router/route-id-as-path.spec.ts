@@ -35,35 +35,30 @@ describe('router/route-id-as-path.spec.ts', function () {
     }
   }
 
-  // The warning, sentence by sentence.
+  // The warning: what the path is, and then what to write.
   const warning = (path: string, at: string, ...sentences: string[]) =>
-    `AUR3413: The path '${path}' matches no route path in '${at}'. ${sentences.join(' ')}`;
+    `AUR3413: The path '${path}' matches no route path in '${at}': ${sentences.join(' ')}`;
   const isIdOf = (where: string, routePath: string) =>
-    `It is the route id of a route in '${where}', whose route path is '${routePath}'.`;
+    `it is the route id of a route in '${where}', and that route has the route path '${routePath}'.`;
   const startsWithIdOf = (segment: string, where: string, routePath: string) =>
-    `Its first segment, '${segment}', is the route id of a route in '${where}', whose route path is '${routePath}'.`;
-  const aStringIsAPath = 'A string is a path, and a path is matched against route paths only, never against route ids.';
-  const aPathNamesItsParameters = 'A path names its parameters as segments, such as :id, and takes their values from params; what it has no segment for goes to the query.';
-  // What to write: one spelling, or two.
-  const write = (first: string, second?: string) => `Write ${first}${second === void 0 ? '' : ` Or write ${second}`}`;
-  const thePath = (path: string) =>
-    `the path of that route in its place: load="${path}" in a template, '${path}' in code.`;
-  const theId = (id: string) =>
-    `the route id where a route id goes: route: ${id} in a template, { route: '${id}' } in code.`;
-  // A route whose route path has a required parameter is named by its id first, and both spellings take the values.
-  const theIdWithValues = (id: string) =>
-    `the route id where a route id goes: route: ${id}; params.bind: { ... } in a template, { route: '${id}', params: { ... } } in code.`;
-  const thePathWithValues = (path: string) =>
-    `the path of that route in its place, with the values for its parameters in params: path: ${path}; params.bind: { ... } in a template, { path: '${path}', params: { ... } } in code.`;
-  // Where the id is the first segment of a longer path.
-  const theIdAboveTheRest = (id: string, rest: string) =>
-    `the route id where a route id goes, with the rest of the path below it: { route: '${id}', children: [{ path: '${rest}' }] }, which a template binds to load.`;
+    `its first segment, '${segment}', is the route id of a route in '${where}', and that route has the route path '${routePath}'.`;
+  /** The path to the route, and the route id in 'route' where a lookup from the place of the path finds it. */
+  const pathOrId = (path: string, id?: string) =>
+    `Write the path to that route (load="${path}" in a template, '${path}' in code).${id === void 0 ? '' : ` Or use the route id in 'route' (load="route: ${id}" in a template, { route: '${id}' } in code).`}`;
+  // A route whose route path needs values is named by its route id first, and both spellings take the values.
+  const idOrPathWithValues = (id: string, path: string, values: string) =>
+    `Use the route id in 'route', with the values in 'params' (load="route: ${id}; params.bind: ${values}" in a template, { route: '${id}', params: ${values} } in code). Or write the path to that route, with the values in 'params' (load="path: ${path}; params.bind: ${values}" in a template, { path: '${path}', params: ${values} } in code).`;
+  // Where the route id is the first segment of a longer path, and its route takes no value.
+  const pathInPlaceOf = (id: string, path: string) =>
+    `Write the path to that route in place of '${id}' (load="${path}" in a template, '${path}' in code).`;
 
-  // The error of an unknown route. Its hint does not ask about the routes list where the warning was written.
+  // The error of an unknown route. Where the warning was written, its hint has what the warning says the path is,
+  // with what to write in code, and names the warning.
   const notFound = (name: string, at: string) =>
     `AUR3401: Neither the route '${name}' matched any configured route at '${at}' nor a fallback is configured for the viewport 'default' - `;
-  const isNoPath = (name: string) =>
-    `'${name}' is no path there: the warning AUR3413 in front of this error says what it is, and what to write.`;
+  const isNoPath = (gist: string) => `${gist} The warning AUR3413, logged before this error, has the details.`;
+  const gistOf = (path: string, where: string, ...forms: string[]) =>
+    `'${path}' is the route id of a route in '${where}'.${forms.length === 0 ? '' : ` In its place, write ${forms.join(' or ')}.`}`;
   const addToRoutesList = (name: string, component: string) =>
     `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`;
   const routeOfAncestor = (path: string, ancestor: string, component: string, spelling: string) =>
@@ -242,11 +237,14 @@ describe('router/route-id-as-path.spec.ts', function () {
         return App;
       }
 
-      const homeAtRoot = warning('home', 'app-root', isIdOf('app-root', 'welcome'), aStringIsAPath, write(thePath('/welcome'), theId('home')));
-      const settingsAtWorkspace = warning('settings-id', workspacePath, isIdOf(workspacePath, 'settings'), aStringIsAPath, write(thePath('settings'), theId('settings-id')));
-      const settingsFromItems = warning('settings-id', itemsPath, isIdOf(workspacePath, 'settings'), aStringIsAPath, write(thePath('../settings'), theId('settings-id')));
-      const userAtRoot = warning('user', 'app-root', isIdOf('app-root', 'users/:id'), aStringIsAPath, write(theIdWithValues('user'), thePathWithValues('/users/:id')));
-      const userWithParamsAtRoot = warning('user', 'app-root', isIdOf('app-root', 'users/:id'), aStringIsAPath, aPathNamesItsParameters, write(theIdWithValues('user'), thePathWithValues('/users/:id')));
+      const homeAtRoot = warning('home', 'app-root', isIdOf('app-root', 'welcome'), pathOrId('/welcome', 'home'));
+      const homeGist = gistOf('home', 'app-root', '\'/welcome\'', '{ route: \'home\' }');
+      const settingsAtWorkspace = warning('settings-id', workspacePath, isIdOf(workspacePath, 'settings'), pathOrId('settings', 'settings-id'));
+      const settingsGist = gistOf('settings-id', workspacePath, '\'settings\'', '{ route: \'settings-id\' }');
+      const settingsFromItems = warning('settings-id', itemsPath, isIdOf(workspacePath, 'settings'), pathOrId('../settings', 'settings-id'));
+      // A path that comes with params is told what the path alone is told.
+      const userAtRoot = warning('user', 'app-root', isIdOf('app-root', 'users/:id'), idOrPathWithValues('user', '/users/:id', '{ id: ... }'));
+      const userGist = gistOf('user', 'app-root', '{ route: \'user\', params: { id: ... } }', '{ path: \'/users/:id\', params: { id: ... } }');
 
       /** Opens the site, and the workspace in it. */
       async function openWorkspace(options?: Parameters<typeof createSite>[0], at: string = 'workspace') {
@@ -268,12 +266,12 @@ describe('router/route-id-as-path.spec.ts', function () {
            * Navigates with a path that names no route in `at`. With a fallback that shows `shows`, and without one the
            * navigation fails with AUR3401, whose hint names the warning, and the page stays as it is (`stays`).
            */
-          async function miss(host: HTMLElement, navigate: () => unknown, name: string, at: string, shows: string, stays: string): Promise<void> {
+          async function miss(host: HTMLElement, navigate: () => unknown, name: string, at: string, shows: string, stays: string, gist: string): Promise<void> {
             if (fallback) {
               assert.strictEqual(await navigate(), true);
               assert.html.textContent(host, shows);
             } else {
-              assert.strictEqual(firstLine(await rejection(navigate)), notFound(name, at) + isNoPath(name));
+              assert.strictEqual(firstLine(await rejection(navigate)), notFound(name, at) + isNoPath(gist));
               assert.html.textContent(host, stays);
             }
           }
@@ -289,7 +287,7 @@ describe('router/route-id-as-path.spec.ts', function () {
               const { au, host, router, log } = await open(createSite({ fallback }));
               assert.html.textContent(host, 'start');
 
-              await miss(host, () => router.load(instruction), 'home', 'app-root', 'not found', 'start');
+              await miss(host, () => router.load(instruction), 'home', 'app-root', 'not found', 'start', homeGist);
               assert.deepStrictEqual(log, [homeAtRoot]);
 
               await au.stop(true);
@@ -299,7 +297,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           it('AUR3413 names two spellings that open the route: its path from the root, and its id', async function () {
             const { au, host, router, log, current } = await open(createSite({ fallback }));
 
-            await miss(host, () => router.load('home'), 'home', 'app-root', 'not found', 'start');
+            await miss(host, () => router.load('home'), 'home', 'app-root', 'not found', 'start', homeGist);
             assert.deepStrictEqual(log, [homeAtRoot]);
 
             assert.strictEqual(await router.load('/welcome'), true);
@@ -316,7 +314,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           it('AUR3413: a path that is the route id of a route of the component that it starts at, below the root', async function () {
             const { au, host, workspace, log } = await openWorkspace({ fallback });
 
-            await miss(host, () => workspace.contextRouter.load('settings-id'), 'settings-id', workspacePath, 'workspace not found', 'workspace');
+            await miss(host, () => workspace.contextRouter.load('settings-id'), 'settings-id', workspacePath, 'workspace not found', 'workspace', settingsGist);
             assert.deepStrictEqual(log, [settingsAtWorkspace]);
 
             // Below the root the path of the route is written as the component writes a path: without a prefix.
@@ -342,7 +340,7 @@ describe('router/route-id-as-path.spec.ts', function () {
                 // The page has no viewport to show a fallback in, so the fallback that it inherits fails there.
                 assert.match(await rejection(() => load(items, 'settings-id')), /^AUR3174:/);
               } else {
-                assert.strictEqual(firstLine(await rejection(() => load(items, 'settings-id'))), notFound('settings-id', itemsPath) + isNoPath('settings-id'));
+                assert.strictEqual(firstLine(await rejection(() => load(items, 'settings-id'))), notFound('settings-id', itemsPath) + isNoPath(gistOf('settings-id', workspacePath, '\'../settings\'', '{ route: \'settings-id\' }')));
               }
               assert.html.textContent(host, 'workspace items', 'the page stays');
               assert.deepStrictEqual(log, [settingsFromItems]);
@@ -360,7 +358,7 @@ describe('router/route-id-as-path.spec.ts', function () {
 
             await assert.rejects(() => items.contextRouter.load('home') as Promise<boolean>, fallback ? /^Error: AUR3174:/ : /AUR3401: Neither the route 'home' matched any configured route at 'app-root\/workspace-layout\/items-page'/);
             assert.deepStrictEqual(log, [
-              warning('home', itemsPath, isIdOf('app-root', 'welcome'), aStringIsAPath, write(thePath('../../welcome'), theId('home'))),
+              warning('home', itemsPath, isIdOf('app-root', 'welcome'), pathOrId('../../welcome', 'home')),
             ]);
 
             assert.strictEqual(await items.contextRouter.load('../../welcome'), true);
@@ -381,9 +379,10 @@ describe('router/route-id-as-path.spec.ts', function () {
 
           it('AUR3413: the first segment of a longer path is the route id of a route', async function () {
             const { au, host, router, log } = await open(createSite({ fallback }));
-            const expected = warning('home/details', 'app-root', startsWithIdOf('home', 'app-root', 'welcome'), aStringIsAPath, write(thePath('/welcome/details'), theIdAboveTheRest('home', 'details')));
+            const expected = warning('home/details', 'app-root', startsWithIdOf('home', 'app-root', 'welcome'), pathInPlaceOf('home', '/welcome/details'));
+            const gist = 'The first segment of \'home/details\', \'home\', is the route id of a route in \'app-root\'. In its place, write \'/welcome/details\'.';
 
-            await miss(host, () => router.load('home/details'), 'home/details', 'app-root', 'not found', 'start');
+            await miss(host, () => router.load('home/details'), 'home/details', 'app-root', 'not found', 'start', gist);
             assert.deepStrictEqual(log, [expected]);
 
             // The path has the path of the route in the place of the id, and the object has the rest of the path below the id.
@@ -400,7 +399,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           it('AUR3413: the route of the id has a required parameter, so its id comes first, and both spellings take the values', async function () {
             const { au, host, router, log } = await open(createSite({ fallback }));
 
-            await miss(host, () => router.load('user'), 'user', 'app-root', 'not found', 'start');
+            await miss(host, () => router.load('user'), 'user', 'app-root', 'not found', 'start', userGist);
             assert.deepStrictEqual(log, [userAtRoot]);
 
             assert.strictEqual(await router.load({ route: 'user', params: { id: '7' } }), true);
@@ -415,10 +414,10 @@ describe('router/route-id-as-path.spec.ts', function () {
           it('AUR3413: a path that comes with params and has no segment for them, and is the route id of a route that has one', async function () {
             const { au, host, router, log, current } = await open(createSite({ fallback }));
 
-            await miss(host, () => router.load({ path: 'user', params: { id: '7' } }), 'user', 'app-root', 'not found', 'start');
+            await miss(host, () => router.load({ path: 'user', params: { id: '7' } }), 'user', 'app-root', 'not found', 'start', userGist);
             // The values went to the query, as they do for every path that has no segment for them.
             if (fallback) assert.strictEqual(current.url, urlOf('user?id=7'));
-            assert.deepStrictEqual(log, [userWithParamsAtRoot]);
+            assert.deepStrictEqual(log, [userAtRoot]);
 
             await au.stop(true);
           });
@@ -426,14 +425,14 @@ describe('router/route-id-as-path.spec.ts', function () {
           it('AUR3413 is written in front of what the router says about a route of the parent that the path names as well', async function () {
             const { au, host, workspace, log } = await openWorkspace({ fallback });
             // 'summary' is the route id of a page of the workspace, and the route path of a page of the root.
-            const expected = warning('summary', workspacePath, isIdOf(workspacePath, 'overview'), aStringIsAPath, write(thePath('overview'), theId('summary')));
+            const expected = warning('summary', workspacePath, isIdOf(workspacePath, 'overview'), pathOrId('overview', 'summary'));
 
             if (fallback) {
               assert.strictEqual(await workspace.contextRouter.load('summary'), true);
               assert.html.textContent(host, 'workspace not found');
               assert.deepStrictEqual(log, [
                 expected,
-                `AUR3410: 'summary' matched no configured route at '${workspacePath}', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'workspace-layout' that route is '../summary'.`,
+                `AUR3410: 'summary' matches no route path in '${workspacePath}', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'workspace-layout' that route is '../summary'.`,
               ]);
             } else {
               // The hint of the error names the route of the parent, as it does without the warning.
@@ -561,7 +560,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           // By itself the same text is the route id, and no path.
           assert.strictEqual(await router.load('product'), true);
           assert.deepStrictEqual(log, [
-            warning('product', 'app-root', isIdOf('app-root', 'product/:id{{^\\d+$}}'), aStringIsAPath, write(theIdWithValues('product'), thePathWithValues('/product/:id{{^\\d+$}}'))),
+            warning('product', 'app-root', isIdOf('app-root', 'product/:id{{^\\d+$}}'), idOrPathWithValues('product', '/product/:id{{^\\d+$}}', '{ id: ... }')),
           ]);
 
           await au.stop(true);
@@ -785,7 +784,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           assert.strictEqual(await router.load('../home'), true);
           assert.html.textContent(host, 'not found');
           assert.strictEqual(log.length, 2, log.join(' | '));
-          assert.strictEqual(log[0].startsWith(`AUR3415: The '..' at the start of the path '../home' has no effect.`), true, log[0]);
+          assert.strictEqual(log[0].startsWith(`AUR3415: The '..' at the start of the path '../home' has no effect, and the path is read as 'home':`), true, log[0]);
           assert.strictEqual(log[1], homeAtRoot);
 
           await au.stop(true);
@@ -807,9 +806,12 @@ describe('router/route-id-as-path.spec.ts', function () {
         it('AUR3413 gives the whole path where the route id is behind a route that took a part of the path, and no route id for such a part', async function () {
           const { au, host, router, log } = await open(createSite());
 
-          assert.strictEqual(firstLine(await rejection(() => router.load('workspace/settings-id'))), notFound('settings-id', workspacePath) + isNoPath('settings-id'));
+          assert.strictEqual(
+            firstLine(await rejection(() => router.load('workspace/settings-id'))),
+            notFound('settings-id', workspacePath) + isNoPath(gistOf('settings-id', workspacePath, '\'/workspace/settings\'')),
+          );
           assert.deepStrictEqual(log, [
-            warning('settings-id', workspacePath, isIdOf(workspacePath, 'settings'), aStringIsAPath, write(thePath('/workspace/settings'))),
+            warning('settings-id', workspacePath, isIdOf(workspacePath, 'settings'), pathOrId('/workspace/settings')),
           ]);
 
           assert.strictEqual(await router.load('/workspace/settings'), true);
@@ -823,7 +825,7 @@ describe('router/route-id-as-path.spec.ts', function () {
 
           assert.strictEqual(
             firstLine(await rejection(() => router.load({ route: 'workspace', children: [{ path: 'settings-id' }] }))),
-            notFound('settings-id', workspacePath) + isNoPath('settings-id'),
+            notFound('settings-id', workspacePath) + isNoPath(settingsGist),
           );
           assert.deepStrictEqual(log, [settingsAtWorkspace]);
 
@@ -855,7 +857,8 @@ describe('router/route-id-as-path.spec.ts', function () {
           return { App };
         }
         const boardPath = 'app-root/board-layout';
-        const listIdAtBoard = warning('list-id', boardPath, isIdOf(boardPath, 'list'), aStringIsAPath, write(thePath('list'), theId('list-id')));
+        const listIdAtBoard = warning('list-id', boardPath, isIdOf(boardPath, 'list'), pathOrId('list', 'list-id'));
+        const listIdGist = (where: string) => gistOf('list-id', where, '\'list\'', '{ route: \'list-id\' }');
 
         it('AUR3413 gives a path without a prefix, and the route id, for a path behind a route id of the same call, and looks no further up', async function () {
           const { App } = createBoardSite();
@@ -866,7 +869,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           // The route id selects the board for both targets.
           assert.strictEqual(
             firstLine(await rejection(() => board.contextRouter.load([{ route: 'chart' }, 'list-id']))),
-            notFound('list-id', boardPath) + isNoPath('list-id'),
+            notFound('list-id', boardPath) + isNoPath(listIdGist(boardPath)),
           );
           assert.deepStrictEqual(log, [listIdAtBoard]);
           log.length = 0;
@@ -893,7 +896,7 @@ describe('router/route-id-as-path.spec.ts', function () {
 
           assert.strictEqual(
             firstLine(await rejection(() => board.contextRouter.load(['chart', 'list-id']))),
-            notFound('list-id', boardPath) + isNoPath('list-id'),
+            notFound('list-id', boardPath) + isNoPath(listIdGist(boardPath)),
           );
           assert.deepStrictEqual(log, [listIdAtBoard]);
           log.length = 0;
@@ -922,10 +925,10 @@ describe('router/route-id-as-path.spec.ts', function () {
 
           assert.strictEqual(
             firstLine(await rejection(() => router.load([{ route: 'chart' }, 'list-id']))),
-            notFound('list-id', 'app-root') + isNoPath('list-id'),
+            notFound('list-id', 'app-root') + isNoPath(listIdGist('app-root')),
           );
           assert.deepStrictEqual(log, [
-            warning('list-id', 'app-root', isIdOf('app-root', 'list'), aStringIsAPath, write(thePath('list'), theId('list-id'))),
+            warning('list-id', 'app-root', isIdOf('app-root', 'list'), pathOrId('list', 'list-id')),
           ]);
 
           assert.match(await rejection(() => router.load([{ route: 'chart' }, '/list'])), /^AUR3408:/);
@@ -952,14 +955,14 @@ describe('router/route-id-as-path.spec.ts', function () {
           return App;
         }
         const shellPath = 'app-root/shell-layout';
-        const homeIsTheShell = warning('home', shellPath, isIdOf('app-root', ''), aStringIsAPath, write(thePath('/'), theId('home')));
+        const homeIsTheShell = warning('home', shellPath, isIdOf('app-root', ''), pathOrId('/', 'home'));
 
         it('AUR3413: the route id of the layout that took nothing of the path, whose path from the root is /', async function () {
           const { au, host, router, log } = await open(createShellSite(true));
           assert.html.textContent(host, 'shell');
           assert.strictEqual(await router.load('news'), true);
 
-          assert.strictEqual(firstLine(await rejection(() => router.load('home'))), notFound('home', shellPath) + isNoPath('home'));
+          assert.strictEqual(firstLine(await rejection(() => router.load('home'))), notFound('home', shellPath) + isNoPath(gistOf('home', 'app-root', '\'/\'', '{ route: \'home\' }')));
           assert.deepStrictEqual(log, [homeIsTheShell]);
 
           for (const instruction of ['/', { route: 'home' }]) {
@@ -985,9 +988,9 @@ describe('router/route-id-as-path.spec.ts', function () {
         it('AUR3413 gives the path alone for a route id of such a layout, which a route id written at the root does not find', async function () {
           const { au, host, router, vm, log } = await open(createShellSite(false));
 
-          assert.strictEqual(firstLine(await rejection(() => router.load('home'))), notFound('home', shellPath) + isNoPath('home'));
+          assert.strictEqual(firstLine(await rejection(() => router.load('home'))), notFound('home', shellPath) + isNoPath(gistOf('home', shellPath, '\'/welcome\'')));
           assert.deepStrictEqual(log, [
-            warning('home', shellPath, isIdOf(shellPath, 'welcome'), aStringIsAPath, write(thePath('/welcome'))),
+            warning('home', shellPath, isIdOf(shellPath, 'welcome'), pathOrId('/welcome')),
           ]);
           assert.match(await rejection(() => router.load({ route: 'home' })), /^AUR3405:/);
           assert.strictEqual(await router.load('/welcome'), true);
@@ -999,7 +1002,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           const shell = vm<{ contextRouter: IContextRouter }>('shell-layout');
           assert.match(await rejection(() => shell.contextRouter.load('home')), /^AUR3401:/);
           assert.deepStrictEqual(log, [
-            warning('home', shellPath, isIdOf(shellPath, 'welcome'), aStringIsAPath, write(thePath('welcome'), theId('home'))),
+            warning('home', shellPath, isIdOf(shellPath, 'welcome'), pathOrId('welcome', 'home')),
           ]);
 
           await au.stop(true);
@@ -1014,7 +1017,7 @@ describe('router/route-id-as-path.spec.ts', function () {
             notFound('reports', itemsPath) + routeOfAncestor('reports', 'workspace-layout', 'items-page', '../reports'),
           );
           assert.deepStrictEqual(log, [
-            warning('reports', itemsPath, isIdOf('app-root', 'report-list'), aStringIsAPath, write(thePath('../../report-list'))),
+            warning('reports', itemsPath, isIdOf('app-root', 'report-list'), pathOrId('../../report-list')),
           ]);
 
           assert.strictEqual(await items.contextRouter.load({ route: 'reports' }), true);
@@ -1059,7 +1062,7 @@ describe('router/route-id-as-path.spec.ts', function () {
 
           assert.match(await rejection(() => items.contextRouter.load('reports')), /^AUR3401:/);
           assert.deepStrictEqual(log, [
-            warning('reports', itemsPath, isIdOf('app-root', 'report-list'), aStringIsAPath, write(thePath('../../report-list'))),
+            warning('reports', itemsPath, isIdOf('app-root', 'report-list'), pathOrId('../../report-list')),
           ]);
           assert.strictEqual(await items.contextRouter.load({ route: 'reports' }), true);
           assert.html.textContent(host, 'workspace reports', 'the route id finds the route of the workspace first');
@@ -1089,8 +1092,8 @@ describe('router/route-id-as-path.spec.ts', function () {
           assert.match(await rejection(() => router.load('profile-id')), /^AUR3401:/);
           assert.match(await rejection(() => router.load('archive-id')), /^AUR3401:/);
           assert.deepStrictEqual(log, [
-            warning('profile-id', 'app-root', isIdOf('app-root', 'profile'), aStringIsAPath, write(thePath('/profile'), theId('profile-id'))),
-            warning('archive-id', 'app-root', isIdOf('app-root', 'archive'), aStringIsAPath, write(thePath('/archive'), theId('archive-id'))),
+            warning('profile-id', 'app-root', isIdOf('app-root', 'profile'), pathOrId('/profile', 'profile-id')),
+            warning('archive-id', 'app-root', isIdOf('app-root', 'archive'), pathOrId('/archive', 'archive-id')),
           ]);
           assert.strictEqual(imports, 0, 'a message must not import a page');
 
@@ -1134,10 +1137,10 @@ describe('router/route-id-as-path.spec.ts', function () {
             assert.match(await rejection(() => section.contextRouter.load(id)), /^AUR3401:/, id);
           }
           assert.deepStrictEqual(log, [
-            warning('list-id', sectionPath, isIdOf(sectionPath, 'list/:page?'), aStringIsAPath, write(thePath('list'), theId('list-id'))),
+            warning('list-id', sectionPath, isIdOf(sectionPath, 'list/:page?'), pathOrId('list', 'list-id')),
             // A path names a route with the rest of a path only where it has a value for that rest.
-            warning('files-id', sectionPath, isIdOf(sectionPath, 'files/*rest'), aStringIsAPath, write(theIdWithValues('files-id'), thePathWithValues('files/*rest'))),
-            warning('overview', sectionPath, isIdOf(sectionPath, ''), aStringIsAPath, write(thePath('./'), theId('overview'))),
+            warning('files-id', sectionPath, isIdOf(sectionPath, 'files/*rest'), idOrPathWithValues('files-id', 'files/*rest', '{ rest: ... }')),
+            warning('overview', sectionPath, isIdOf(sectionPath, ''), pathOrId('./', 'overview')),
           ]);
 
           for (const [path, shows] of [
@@ -1182,7 +1185,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           assert.match(await rejection(async () => (await openBoth()).load('overview')), /^AUR3401:/);
           // A URL has room for one of the two pages, which the router says of every navigation that writes such a URL.
           assert.deepStrictEqual(log.filter(line => !line.startsWith('AUR3407:')), [
-            warning('overview', sectionPath, isIdOf(sectionPath, ''), aStringIsAPath, write(thePath('./'), theId('overview'))),
+            warning('overview', sectionPath, isIdOf(sectionPath, ''), pathOrId('./', 'overview')),
           ]);
 
           // Both spellings are navigations of the section, as the path was: the notes next to the section stay.
@@ -1220,7 +1223,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           const { au, log } = await open(App);
 
           assert.deepStrictEqual(log, [
-            warning('about-id', 'app-root', isIdOf('app-root', 'about'), aStringIsAPath, write(thePath('/about'), theId('about-id'))),
+            warning('about-id', 'app-root', isIdOf('app-root', 'about'), pathOrId('/about', 'about-id')),
           ]);
 
           await au.stop(true);
@@ -1272,7 +1275,7 @@ describe('router/route-id-as-path.spec.ts', function () {
 
           // The link has two targets, and its href has room for one, which the router says as well.
           assert.strictEqual(log.length, 2, log.join(' | '));
-          assert.strictEqual(log[0], warning('list-id', 'app-root', isIdOf('app-root', 'list'), aStringIsAPath, write(thePath('list'), theId('list-id'))));
+          assert.strictEqual(log[0], warning('list-id', 'app-root', isIdOf('app-root', 'list'), pathOrId('list', 'list-id')));
           assert.strictEqual(log[1].startsWith('AUR3411:'), true, log[1]);
 
           await au.stop(true);
@@ -1294,8 +1297,8 @@ describe('router/route-id-as-path.spec.ts', function () {
           class App { }
 
           const { au, router, vm, log } = await open(App);
-          const atRoot = warning('list-id', 'app-root', isIdOf('app-root', 'list'), aStringIsAPath, write(thePath('/list'), theId('list-id')));
-          const atWorkspace = warning('list-id', workspacePath, isIdOf(workspacePath, 'entries'), aStringIsAPath, write(thePath('entries'), theId('list-id')));
+          const atRoot = warning('list-id', 'app-root', isIdOf('app-root', 'list'), pathOrId('/list', 'list-id'));
+          const atWorkspace = warning('list-id', workspacePath, isIdOf(workspacePath, 'entries'), pathOrId('entries', 'list-id'));
           assert.deepStrictEqual(log, [atRoot], 'for the links of the root');
 
           assert.strictEqual(await router.load('workspace'), true);
@@ -1323,8 +1326,9 @@ describe('router/route-id-as-path.spec.ts', function () {
         it('AUR3413 is written for a link whose path starts at another component by its prefix', async function () {
           const { au, log } = await openItems({ workspaceLinks: '<a load="/home"></a>', itemsLinks: '<a load="../settings-id"></a><a load="../home"></a>' });
 
-          // '../home' starts at the workspace, which has no route with that route id.
-          assert.deepStrictEqual(log, [homeAtRoot, settingsAtWorkspace]);
+          // '../home' starts at the workspace, which has no route with that route id. The path that the text gives for
+          // '../settings-id' has the ../ that the link has.
+          assert.deepStrictEqual(log, [homeAtRoot, warning('settings-id', workspacePath, isIdOf(workspacePath, 'settings'), pathOrId('../settings', 'settings-id'))]);
 
           await au.stop(true);
         });
@@ -1333,7 +1337,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           const { au, host, log } = await open(createSite({ links: '<a load="path: user; params.bind: { id: 7 }"></a>' }));
 
           assert.strictEqual(host.querySelector('a')!.getAttribute('href')!.endsWith(useHash ? '/#/user?id=7' : '/user?id=7'), true, 'the values went to the query');
-          assert.deepStrictEqual(log, [userWithParamsAtRoot]);
+          assert.deepStrictEqual(log, [userAtRoot]);
 
           await au.stop(true);
         });
@@ -1389,10 +1393,11 @@ describe('router/route-id-as-path.spec.ts', function () {
             }
             assert.deepStrictEqual(app.log, [homeAtRoot]);
 
+            // The path with params is told what the path alone is told, and that has been said.
             assert.strictEqual(await generate(app, 'user'), urlOf('user'));
             assert.strictEqual(await generate(app, { path: 'user', params: { id: '7' } }), urlOf('user?id=7'));
             assert.strictEqual(await generate(app, 'about'), urlOf('about'));
-            assert.deepStrictEqual(app.log, [homeAtRoot, userAtRoot, userWithParamsAtRoot]);
+            assert.deepStrictEqual(app.log, [homeAtRoot, userAtRoot]);
 
             await app.au.stop(true);
           });
@@ -1465,8 +1470,8 @@ describe('router/route-id-as-path.spec.ts', function () {
           // once for the table. The link by load looks its path up when the routes are there, and 'home' is a route path
           // by then.
           assert.deepStrictEqual(log, [
-            `AUR3180: 'home' is the route id of the route with the route path 'welcome' in 'app-root', and a route path of another route there. A string is a path, and a path is matched against route paths only, never against route ids: as a string, this text opens the other route. It opens the route with the route id only where a route id goes: route: home in a template, { route: 'home' } in code. If such a string was written for an earlier version of the router, it was written for the route with the route id. Give that route another route id, and each text names one route.`,
-            warning('about-id', 'app-root', isIdOf('app-root', 'about'), aStringIsAPath, write(thePath('/about'), theId('about-id'))),
+            `AUR3180: 'home' is the route id of the route with the route path 'welcome' in 'app-root', and a route path of another route there. As a path, 'home' opens that other route; in 'route' (load="route: home" in a template, { route: 'home' } in code), it opens the route with the route path 'welcome'. So that 'home' names one route, give the route with the route path 'welcome' another route id, and use the new one wherever 'home' is written in 'route'.`,
+            warning('about-id', 'app-root', isIdOf('app-root', 'about'), pathOrId('/about', 'about-id')),
           ]);
           assert.strictEqual(await router.load('home'), true);
           assert.html.textContent(host, 'home');
@@ -1665,9 +1670,12 @@ describe('router/route-id-as-path.spec.ts', function () {
       // in the place of what to write.
       describe('a URL from the browser that is a route id', function () {
         const fromTheUrl = 'The path comes from the URL that the browser opened.';
-        const aRouteIdInAUrl = 'In the legacy URL syntax, a route id can stand in the place of a path; a path is matched against route paths only.';
-        const registerLegacyUrlSyntax = 'If this URL was written by an earlier version of the router, register LegacyUrlSyntax.';
-        const homeFromTheUrl = warning('home', 'app-root', isIdOf('app-root', 'welcome'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax);
+        /** The sentence for a URL that an earlier version may have written, without its period. */
+        const registerLegacyUrlSyntax = 'If an earlier version of the router wrote this URL, register LegacyUrlSyntax (an export of \'@aurelia/router\') along with RouterConfiguration to have URLs read in the legacy URL syntax';
+        const aRouteIdInAUrl = `${registerLegacyUrlSyntax}, in which a route id can take the place of a path.`;
+        const homeFromTheUrl = warning('home', 'app-root', 'it is the route id of a route in \'app-root\', and that route has the route path \'welcome\'; the path to that route is \'/welcome\'.', fromTheUrl, aRouteIdInAUrl);
+        // A route that takes values: no path to it can be written from the URL, and LegacyUrlSyntax would not open it.
+        const userFromTheUrl = warning('user', 'app-root', isIdOf('app-root', 'users/:id'), fromTheUrl);
 
         it('AUR3413 says of the URL that the browser opens the application with that nobody wrote it, and names LegacyUrlSyntax in the place of what to write', async function () {
           const { au, host, router, log } = await open(createSite({ fallback: true }), { url: browserUrl('home') });
@@ -1691,7 +1699,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           await browseTo(browserUrl('about'));
           assert.html.textContent(host, 'about');
           assert.deepStrictEqual(log, [
-            warning('home/details', 'app-root', startsWithIdOf('home', 'app-root', 'welcome'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax),
+            warning('home/details', 'app-root', 'its first segment, \'home\', is the route id of a route in \'app-root\', and that route has the route path \'welcome\'; the path to that route is \'/welcome/details\'.', fromTheUrl, aRouteIdInAUrl),
           ]);
 
           await au.stop(true);
@@ -1700,10 +1708,10 @@ describe('router/route-id-as-path.spec.ts', function () {
         it('AUR3413 is written in front of AUR3401 where no fallback answers for such a URL, and the error names the warning', async function () {
           const { started, log } = await start(createSite(), { url: browserUrl('home') });
 
-          // The warning for a URL has nothing to write, so the error does not say that it has.
+          // The error has what the warning says of the URL, and names the warning.
           assert.strictEqual(
             firstLine(await rejection(() => started)),
-            `${notFound('home', 'app-root')}'home' is no path there: the warning AUR3413 in front of this error says what it is.`,
+            `${notFound('home', 'app-root')}'home' is the route id of a route in 'app-root'; the path to that route is '/welcome'. ${aRouteIdInAUrl} The warning AUR3413, logged before this error, has the details.`,
           );
           assert.deepStrictEqual(log, [homeFromTheUrl]);
         });
@@ -1712,15 +1720,17 @@ describe('router/route-id-as-path.spec.ts', function () {
           const path = 'home/details@side';
           const { started, log } = await start(createSite(), { url: browserUrl(path) });
 
-          assert.strictEqual(firstLine(await rejection(() => started)), `${notFound(path, 'app-root')}${addToRoutesList(path, 'app-root')} ${registerLegacyUrlSyntax}`);
+          assert.strictEqual(firstLine(await rejection(() => started)), `${notFound(path, 'app-root')}${addToRoutesList(path, 'app-root')} ${registerLegacyUrlSyntax}.`);
           assert.deepStrictEqual(log, []);
 
           // Where a fallback answers, nothing else says what the URL is.
           const withFallback = await open(createSite({ fallback: true }), { url: browserUrl(path) });
           assert.html.textContent(withFallback.host, 'not found');
           assert.deepStrictEqual(withFallback.log, [
-            warning(path, 'app-root', startsWithIdOf('home', 'app-root', 'welcome'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax),
-            `AUR3414: The path '${path}' matches no route path in 'app-root'. ${fromTheUrl} In the legacy URL syntax, '@side' names the viewport for the route in front of it; in a path it is ordinary text. ${registerLegacyUrlSyntax}`,
+            // The path has a shape of the legacy URL syntax: the warning for the route id says what the path is, and the
+            // other one names LegacyUrlSyntax.
+            warning(path, 'app-root', startsWithIdOf('home', 'app-root', 'welcome'), fromTheUrl),
+            `AUR3414: The path '${path}' matches no route path in 'app-root': in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. ${fromTheUrl} ${registerLegacyUrlSyntax}.`,
           ]);
           await withFallback.au.stop(true);
         });
@@ -1736,7 +1746,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           // A URL names no values for parameters, so the warning for 'user' says no more than the one for 'home'.
           assert.deepStrictEqual(log, [
             homeFromTheUrl,
-            warning('user', 'app-root', isIdOf('app-root', 'users/:id'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax),
+            userFromTheUrl,
           ]);
 
           await au.stop(true);
@@ -1762,7 +1772,7 @@ describe('router/route-id-as-path.spec.ts', function () {
           assert.html.textContent(host, 'not found');
           assert.deepStrictEqual(log, [
             homeAtRoot,
-            warning('user', 'app-root', isIdOf('app-root', 'users/:id'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax),
+            userFromTheUrl,
           ]);
 
           await au.stop(true);

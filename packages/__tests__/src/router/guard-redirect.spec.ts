@@ -515,7 +515,7 @@ describe('router/guard-redirect.spec.ts', function () {
             await app.router.load('workspace/panel');
             app.events.length = 0;
 
-            await assert.rejects(() => app.workspace().load('detail'), /AUR3405: No route has the id 'summary'\. Searched: 'app-root'/);
+            await assert.rejects(() => app.workspace().load('detail'), /AUR3405: No route has the route id 'summary'\. Searched: 'app-root'/);
             await app.settle();
 
             assert.deepStrictEqual(app.guardCalls, ['detail'], 'the guard is entered once');

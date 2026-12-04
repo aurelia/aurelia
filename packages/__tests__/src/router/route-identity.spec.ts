@@ -111,26 +111,50 @@ describe('router/route-identity.spec.ts', function () {
     assert.strictEqual(actual === expected, true, message);
   }
 
-  // The parts of AUR3405, the error for an id or a component that names no route.
-  const noRouteWithId = (id: string) => `AUR3405: No route has the id '${id}'.`;
+  /** Asserts that the message of `err` has none of `texts`. */
+  function assertNotIn(err: Error, ...texts: string[]): void {
+    for (const text of texts) {
+      assert.strictEqual(err.message.includes(text), false, `did not expect '${text}' in: ${err.message}`);
+    }
+  }
+
+  /** Asserts that `err` has this text, without the link to the page of its code. */
+  function assertText(err: Error, text: string): void {
+    assert.strictEqual(err.message.split('\n\nFor more information')[0], text);
+  }
+
+  // The parts of AUR3405, the error for a route id or a component that names no route.
+  const noRouteWithId = (id: string) => `AUR3405: No route has the route id '${id}'.`;
   const noRouteWithComponent = (name: string) => `AUR3405: No route has the component '${name}'.`;
-  /** The routes of one component, as the error lists them: the ids, and how many routes are not loaded yet. */
+  /** The routes of one component, as the error lists them: the route ids, and how many routes are not loaded yet. */
   const routesOf = (component: string, ids: string[], notLoaded: number = 0) =>
-    `'${component}' (${ids.length === 0 ? 'no routes' : `route ids: ${ids.map(id => `'${id}'`).join(', ')}`}${notLoaded === 0 ? '' : `; ${notLoaded} not loaded yet`})`;
+    `'${component}' (${ids.length === 0 ? 'no routes' : `route ids: ${ids.map(id => `'${id}'`).join(', ')}`}${notLoaded === 0 ? '' : `; ${notLoaded} ${notLoaded === 1 ? 'route' : 'routes'} not loaded yet`})`;
   const searched = (...routes: string[]) => `Searched${routes.length > 1 ? ', nearest first' : ''}: ${routes.join(', ')}.`;
-  const sharedContext = 'The targets of one call share one context: the one in which the first of them is found.';
-  const childrenOnly = 'A child is looked up among the routes of the route above it only.';
-  const startedAtRoot = 'The search started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component.';
-  const otherBranch = 'A route of another branch is reached by a path, or through the route above it: { route, children: [{ route }] }.';
-  const asPath = (path: string) => `load="${path}" in a template (path: ${path} next to other options), { path: '${path}' } in code`;
-  const isPathOfRoute = (id: string, routeId: string, component: string, path: string) =>
-    `'${id}' is a path of the route with the id '${routeId}' in '${component}', and a path is not an id. Write a path as a path: ${asPath(path)}.`;
-  const isStartOfPath = (id: string, firstPath: string, component: string, path: string) =>
-    `'${id}' is the start of '${firstPath}', the first path of a route in '${component}'. A route without an id of its own has its first path as its id. Give the route an id (id: '${id}'), or write { path: '${path}', params }, or { route: '${firstPath}', params }.`;
-  const looksLikePath = (id: string) => `'${id}' looks like a path, and a route id is never read as a path.`;
-  const writeAsPath = (path: string) => `Write a path as a path: ${asPath(path)}.`;
-  const byIdAlone = (id: string, component: string) =>
-    `route: ${id} in a template, { route: '${id}' } in code. The lookup goes on to the routes of the parents by itself, and finds '${id}' in '${component}'.`;
+  const sharedContext = 'The instructions of one call share one routing context, the one in which the first of them is found.';
+  const childrenOnly = 'A child is looked up only among the routes of its parent route.';
+  /** Said only where a routing context of the page that is shown has the route, and the lookup started at the root. */
+  const shownHasIt = (chain: string, id: string) =>
+    `'${chain}', which is shown now, has a route with the route id '${id}', but the lookup started at the application root. To start it at a component, use resolve(IContextRouter) in that component, or pass the component as the 'context' option.`;
+  const startedAtRoot = 'but the lookup started at the application root';
+  // A sentence that the error no longer has: the spellings show how a route of another branch is reached.
+  const otherBranch = 'A route of another branch is reached by a path, or through the route above it';
+  const usePath = (path: string) => `Use a path (load="${path}" in a template, '${path}' in code).`;
+  /** A route path of a route that was searched; `routeId` is the route id of that route where somebody wrote one. */
+  const isPathOfRoute = (id: string, routeId: string | null, component: string, path: string) =>
+    `'${id}' is a route path of ${routeId === null ? 'a route' : `the route with the route id '${routeId}'`} in '${component}', not a route id. ${usePath(path)}${routeId === null ? '' : ` Or use the route id of that route in 'route' (load="route: ${routeId}" in a template, { route: '${routeId}' } in code).`}`;
+  const looksLikePath = (id: string) => `'${id}' looks like a path, and 'route' takes a route id or a component.`;
+  /** The route id without the prefix in front of it; `use` is 'Use', or 'Or use' where it is the second spelling. */
+  const byIdAlone = (id: string, component: string, use: string = 'Use') =>
+    `${use} the route id alone (load="route: ${id}" in a template, { route: '${id}' } in code); the lookup continues to the routes of the parents on its own, and finds '${id}' in '${component}'.`;
+  // AUR3408 for a path with a prefix after a route in the same call, and for a later path of the members page that
+  // goes above its own start in the users layout, where the route before it was found. Each follows "The path '...'".
+  const afterARoute = ' comes after a route or a component in the same call, so it cannot start with \'/\' or \'../\': the instructions of one call share one routing context, the one in which the first of them is found. Navigate to that path in a call of its own.';
+  const aboveItsStartInACall = ', which starts at \'app-root/users-page\', goes above its own start: inside a path, \'..\' only removes the segment before it. Navigate to that path in a call of its own, where it can begin with \'../\' or \'/\'.';
+  /** The reason of AUR3166 for a value of '.' or '..', with the sentence that a development build adds. */
+  const cannotAppearInAUrl = (value: string, key: string, path: string) =>
+    `The value '${value}' for the parameter '${key}' of the path '${path}' cannot appear in a URL: a browser treats a segment that is '.' or '..' as a step in the path, even when it is escaped. To carry such a value, take the parameter '${key}' out of that path and pass the value in 'params': it then goes into the query.`;
+  /** What an instruction is, as the error for an object that is no instruction ends. */
+  const anInstructionObject = 'or an instruction object: { route, params?, viewport?, children? } or { path, params?, viewport? }. In the first object, \'route\' takes a route id (a string) or a component, and \'component\' is another key for \'route\'.';
 
   @customElement({ name: 'home-page', template: 'home' })
   class Home { }
@@ -420,23 +444,33 @@ describe('router/route-identity.spec.ts', function () {
           // `admins` is the path of the managers page, and not its id.
           app.navigations.length = 0;
           const err = await rejection(() => app.router.load({ route: 'users', children: ['admins'] }));
-          assertError(err, 'AUR3405', noRouteWithId('admins'), searched(atUsers), childrenOnly, isPathOfRoute('admins', 'managers', 'app-root/users-page', 'admins'));
+          assertError(
+            err,
+            'AUR3405',
+            noRouteWithId('admins'),
+            searched(atUsers),
+            childrenOnly,
+            // Below a route a path has no prefix, and the spellings are for code.
+            '\'admins\' is a route path of the route with the route id \'managers\' in \'app-root/users-page\', not a route id. Use a path in place of this instruction (\'admins\' in code). Or use the route id of that route ({ route: \'managers\' } in code).',
+          );
           assertNothingHappened(app, 'users members', 'users/members');
         });
 
-        const unreadable: [what: string, instruction: object][] = [
-          ['both route and component', { route: 'about', component: 'users' }],
-          ['a viewport and nothing to load', { viewport: 'side' }],
-          ['parameters and nothing to load', { params: { id: '7' } }],
-          ['a route that has no value', { route: void 0, params: { id: '7' } }],
-          ['a component that is null', { component: null }],
-          ['a name where route belongs', { name: 'about', params: { id: '7' } }],
-          ['a path next to route', { route: 'about', path: 'about-us' }],
-          ['the keys of a route configuration', { path: 'about-us', component: About, title: 'About' }],
-          ['a path and children', { path: 'users', children: ['members'] }],
-          ['a path that is no string', { path: 42 }],
+        // Each object, as the error quotes it and with what is wrong with it.
+        const neither = 'it has no value in any of \'route\', \'component\', and \'path\'';
+        const unreadable: [what: string, instruction: object, invalid: string][] = [
+          ['both route and component', { route: 'about', component: 'users' }, '{ route: \'about\', component: \'users\' }: it has both \'route\' and \'component\''],
+          ['a viewport and nothing to load', { viewport: 'side' }, `{ viewport: 'side' }: ${neither}`],
+          ['parameters and nothing to load', { params: { id: '7' } }, `{ params: { id: '7' } }: ${neither}`],
+          ['a route that has no value', { route: void 0, params: { id: '7' } }, `{ route: undefined, params: { id: '7' } }: ${neither}`],
+          ['a component that is null', { component: null }, `{ component: null }: ${neither}`],
+          ['a name where route belongs', { name: 'about', params: { id: '7' } }, `{ name: 'about', params: { id: '7' } }: ${neither}`],
+          ['a path next to route', { route: 'about', path: 'about-us' }, '{ route: \'about\', path: \'about-us\' }: it has \'path\' along with \'route\''],
+          ['the keys of a route configuration', { path: 'about-us', component: About, title: 'About' }, '{ path: \'about-us\', component: About, title: \'About\' }: it has \'path\' along with \'component\''],
+          ['a path and children', { path: 'users', children: ['members'] }, '{ path: \'users\', children: [\'members\'] }: it has \'children\' along with \'path\', and \'children\' goes only with \'route\''],
+          ['a path that is no string', { path: 42 }, '{ path: 42 }: its \'path\' is not a string'],
         ];
-        for (const [what, instruction] of unreadable) {
+        for (const [what, instruction, invalid] of unreadable) {
           it(`an object with ${what} is an error`, async function () {
             const app = await open(createApp().Root);
             app.navigations.length = 0;
@@ -446,8 +480,8 @@ describe('router/route-identity.spec.ts', function () {
             assertError(
               err,
               'AUR3400',
-              `Invalid instruction ${JSON.stringify(instruction)}`,
-              'an object that names a route or a component: { route, params?, viewport?, children? }. The id of the route, or the component, goes under \'route\'; \'component\' is another name for \'route\'. Such an object has one of the two names, and no \'path\'.',
+              `Invalid instruction ${invalid}.`,
+              anInstructionObject,
             );
             assertNothingHappened(app, 'home', '');
           });
@@ -547,7 +581,7 @@ describe('router/route-identity.spec.ts', function () {
         }
 
         for (const [id, why, hint] of [
-          ['fourth', 'a path that is not the first', isPathOfRoute('fourth', 'four', 'app-root', '/fourth')],
+          ['fourth', 'a path that is not the first', isPathOfRoute('fourth', null, 'app-root', '/fourth')],
           ['one', 'the path of a route that has an id', isPathOfRoute('one', 'written', 'app-root', '/one')],
           ['three', 'the path of a route whose component has an id', isPathOfRoute('three', 'static-id', 'app-root', '/three')],
           ['five', 'the path that a component declares, where the parent mounts it under another', ''],
@@ -604,7 +638,7 @@ describe('router/route-identity.spec.ts', function () {
 
             const err = await rejection(() => app.router.load({ route: 'same' }));
 
-            assertError(err, 'AUR3406', 'The id \'same\' is written for more than one route of \'app-root\': the routes with the paths \'a\' and \'b\'.');
+            assertError(err, 'AUR3406', 'The route id \'same\' is given to more than one route in \'app-root\': the routes with the route paths \'a\' and \'b\'. A route id names one route, so give each of them a route id of its own.');
             assertNothingHappened(app, '', '');
 
             // The mistake is only met by whoever asks for that id.
@@ -679,7 +713,7 @@ describe('router/route-identity.spec.ts', function () {
           assert.strictEqual(await app.router.load({ route: 'reports' }), true);
           assert.strictEqual(app.page, 'reports');
           assert.deepStrictEqual(app.log, [
-            'AUR3179: The route with the path \'reports\' of \'app-root\' was known by the id \'reports\' until its component was loaded, which declares the id \'reports-home\'. From now on the route answers to both. Write the id on the route, next to its path, and the route has that one id from the start.',
+            'AUR3179: The route with the route path \'reports\' in \'app-root\' had the route id \'reports\' until its component was loaded; the component declares the route id \'reports-home\'. From now on the route answers to both. Write the route id on the route, next to its route path (id: \'reports-home\'), so that the route has only that route id from the start.',
           ]);
 
           for (const id of ['reports-home', 'reports']) {
@@ -697,7 +731,9 @@ describe('router/route-identity.spec.ts', function () {
 
           const err = await rejection(() => app.router.load({ route: 'home' }));
 
-          assertError(err, 'AUR3405', noRouteWithId('home'), searched(atRoot), isPathOfRoute('home', '', 'app-root', '/home'), startedAtRoot, otherBranch);
+          assertError(err, 'AUR3405', noRouteWithId('home'), searched(atRoot), isPathOfRoute('home', null, 'app-root', '/home'));
+          // No routing context of the page has the route, so nothing is said about where the lookup started.
+          assertNotIn(err, startedAtRoot, otherBranch);
           assertNothingHappened(app, 'about', 'about-us');
         });
 
@@ -707,7 +743,13 @@ describe('router/route-identity.spec.ts', function () {
 
           const err = await rejection(() => app.router.load({ route: 'items', params: { id: '7' } }));
 
-          assertError(err, 'AUR3405', noRouteWithId('items'), searched(atRoot), isStartOfPath('items', 'items/:id', 'app-root', '/items/:id'));
+          assertError(
+            err,
+            'AUR3405',
+            noRouteWithId('items'),
+            searched(atRoot),
+            '\'items\' is the start of the route path \'items/:id\' of a route in \'app-root\', and that route has no route id of its own. Give it one (id: \'items\'). Or use a path with the values in \'params\' (load="path: /items/:id; params.bind: { id: \'7\' }" in a template, { path: \'/items/:id\', params: { id: \'7\' } } in code).',
+          );
           assertNothingHappened(app, 'home', '');
         });
       });
@@ -750,7 +792,9 @@ describe('router/route-identity.spec.ts', function () {
           const app = await openAtMembers();
 
           const err = await rejection(() => app.members.router.load({ route: 'managers' }));
-          assertError(err, 'AUR3405', noRouteWithId('managers'), searched(atRoot), startedAtRoot, otherBranch);
+          // The users layout, which is shown, has the route.
+          assertError(err, 'AUR3405', `${noRouteWithId('managers')} ${searched(atRoot)} ${shownHasIt('app-root/users-page', 'managers')}`);
+          assertNotIn(err, otherBranch);
           assertNothingHappened(app, 'users members', 'users/members');
 
           assert.strictEqual(await app.members.router.load({ route: 'managers' }, { context: app.members }), true);
@@ -764,7 +808,8 @@ describe('router/route-identity.spec.ts', function () {
 
           // From the root, the pages of the users layout are another branch.
           const err = await rejection(() => app.router.load({ route: 'members' }));
-          assertError(err, 'AUR3405', `${noRouteWithId('members')} ${searched(atRoot)} ${startedAtRoot} ${otherBranch}`);
+          // No routing context of the page that is shown has the route: the error ends with what was searched.
+          assertText(err, `${noRouteWithId('members')} ${searched(atRoot)}`);
           assertNothingHappened(app, 'about', 'about-us');
 
           assert.strictEqual(await app.router.load({ route: 'users', children: [{ route: 'members' }] }), true);
@@ -776,7 +821,7 @@ describe('router/route-identity.spec.ts', function () {
 
           const err = await rejection(() => app.members.contextRouter.load({ route: 'nowhere' }));
 
-          assertError(err, 'AUR3405', `${noRouteWithId('nowhere')} ${searched(atMembers, atUsers, atRoot)} ${otherBranch}`);
+          assertText(err, `${noRouteWithId('nowhere')} ${searched(atMembers, atUsers, atRoot)}`);
           assertNothingHappened(app, 'users members', 'users/members');
         });
 
@@ -822,7 +867,7 @@ describe('router/route-identity.spec.ts', function () {
             // The first is found at the root. The users layout, which asks, has the second; the root has not.
             const err = await rejection(() => app.users.contextRouter.load([{ route: 'about' }, { route: 'managers', viewport: 'side' }]));
 
-            assertError(err, 'AUR3405', `${noRouteWithId('managers')} ${searched(atRoot)} ${sharedContext} ${otherBranch}`);
+            assertText(err, `${noRouteWithId('managers')} ${searched(atRoot)} ${sharedContext}`);
             assertNothingHappened(app, 'users members []', 'users/members');
           });
 
@@ -842,7 +887,7 @@ describe('router/route-identity.spec.ts', function () {
 
               const err = await rejection(() => app.members.contextRouter.load([{ route: 'managers' }, path]));
 
-              assertError(err, 'AUR3408', `The path '${path}'`, 'Behind a route or a component in the same call, a path can start with neither');
+              assertError(err, 'AUR3408', `The path '${path}' comes after a route or a component in the same call, so it cannot start with '/' or '../': the instructions of one call share one routing context, the one in which the first of them is found. Navigate to that path in a call of its own.`);
               assertNothingHappened(app, 'users members []', 'users/members');
             });
           }
@@ -856,7 +901,7 @@ describe('router/route-identity.spec.ts', function () {
             // The path selects the users layout. The root has the route with the id about; the users layout has not.
             app.navigations.length = 0;
             const err = await rejection(() => app.users.contextRouter.load(['admins', { route: 'about', viewport: 'side' }]));
-            assertError(err, 'AUR3405', `${noRouteWithId('about')} ${searched(atUsers)} ${sharedContext} ${otherBranch}`);
+            assertText(err, `${noRouteWithId('about')} ${searched(atUsers)} ${sharedContext}`);
             assertNothingHappened(app, 'users admins [members]', 'users/admins');
           });
         });
@@ -867,7 +912,7 @@ describe('router/route-identity.spec.ts', function () {
 
           const err = await rejection(() => app.router.load({ route: 'users', children: [{ route: 'about' }] }));
 
-          assertError(err, 'AUR3405', `${noRouteWithId('about')} ${searched(atUsers)} ${childrenOnly} ${otherBranch}`);
+          assertText(err, `${noRouteWithId('about')} ${searched(atUsers)} ${childrenOnly}`);
           assertNothingHappened(app, 'home', '');
         });
 
@@ -950,7 +995,7 @@ describe('router/route-identity.spec.ts', function () {
 
             const err = await rejection(() => app.members.contextRouter.load({ route: Contact }));
 
-            assertError(err, 'AUR3405', `${noRouteWithComponent('contact-page')} ${searched(atMembers, atUsers, atRoot)} ${otherBranch}`);
+            assertText(err, `${noRouteWithComponent('contact-page')} ${searched(atMembers, atUsers, atRoot)}`);
             assertNothingHappened(app, 'users members', 'users/members');
           });
 
@@ -1153,8 +1198,9 @@ describe('router/route-identity.spec.ts', function () {
             assertError(
               err,
               'AUR3405',
-              `${noRouteWithId('../managers')} ${searched(atMembers, atUsers, atRoot)} ${looksLikePath('../managers')} ${writeAsPath('../managers')} Or name the route by its id alone: ${byIdAlone('managers', 'app-root/users-page')} ${otherBranch}`,
+              `${noRouteWithId('../managers')} ${searched(atMembers, atUsers, atRoot)} ${looksLikePath('../managers')} ${usePath('../admins')} ${byIdAlone('managers', 'app-root/users-page', 'Or use')}`,
             );
+            assertNotIn(err, otherBranch);
             assertNothingHappened(app, 'users members', 'users/members');
           });
 
@@ -1166,8 +1212,9 @@ describe('router/route-identity.spec.ts', function () {
             assertError(
               err,
               'AUR3405',
-              `${looksLikePath('../../order')} Name the route by its id alone: ${byIdAlone('order', 'app-root')} Or write a path as a path: ${asPath('../../order')}. A path names its parameters as segments, such as :id, and takes their values from params.`,
+              `${looksLikePath('../../order')} ${byIdAlone('order', 'app-root')} Or use a path with the values in 'params' (load="path: ../../orders/:no{{^\\d+$}}; params.bind: { no: '7' }" in a template, { path: '../../orders/:no{{^\\d+$}}', params: { no: '7' } } in code).`,
             );
+            assertNotIn(err, 'A path names its parameters as segments');
             assertNothingHappened(app, 'users members', 'users/members');
           });
 
@@ -1178,7 +1225,8 @@ describe('router/route-identity.spec.ts', function () {
             // prefix selects from there.
             const err = await rejection(() => app.users.contextRouter.load({ route: '../about' }));
 
-            assertError(err, 'AUR3405', `${looksLikePath('../about')} ${writeAsPath('../about')} ${otherBranch}`);
+            assertError(err, 'AUR3405', `${looksLikePath('../about')} ${usePath('../about')}`);
+            assertNotIn(err, 'Use the route id alone', otherBranch);
             assertNothingHappened(app, 'users members', 'users/members');
           });
 
@@ -1189,7 +1237,7 @@ describe('router/route-identity.spec.ts', function () {
 
               const err = await rejection(() => app.router.load({ component: written }));
 
-              assertError(err, 'AUR3405', `${noRouteWithId(written)} ${searched(atRoot)} ${looksLikePath(written)} ${writeAsPath(path)} ${startedAtRoot} ${otherBranch}`);
+              assertText(err, `${noRouteWithId(written)} ${searched(atRoot)} ${looksLikePath(written)} ${usePath(path)}`);
               assertNothingHappened(app, 'home', '');
             });
           }
@@ -1199,7 +1247,7 @@ describe('router/route-identity.spec.ts', function () {
 
             for (const written of ['..', '.']) {
               const err = await rejection(() => app.members.contextRouter.load({ component: written, children: [{ component: 'about' }] }));
-              assertError(err, 'AUR3405', `${noRouteWithId(written)} ${searched(atMembers, atUsers, atRoot)} ${looksLikePath(written)} ${writeAsPath(written)} ${otherBranch}`);
+              assertText(err, `${noRouteWithId(written)} ${searched(atMembers, atUsers, atRoot)} ${looksLikePath(written)} ${usePath(written)}`);
               assertNothingHappened(app, 'users members', 'users/members');
             }
           });
@@ -1255,7 +1303,8 @@ describe('router/route-identity.spec.ts', function () {
               const err = await rejection(() => app.router.load({ route: parent, children: [{ route: 'nowhere' }] }));
               await app.settled();
 
-              assertError(err, 'AUR3405', `${noRouteWithId('nowhere')} ${searched(routesOf(`app-root/${parent}-page`, ['inner']))} ${childrenOnly} ${otherBranch}`);
+              assertError(err, 'AUR3405', `${noRouteWithId('nowhere')} ${searched(routesOf(`app-root/${parent}-page`, ['inner']))} ${childrenOnly}`);
+              assertNotIn(err, otherBranch);
               // What an unknown path does as well: the navigation is cancelled, and another one restores the page.
               assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
               assert.strictEqual(app.page, 'home');
@@ -1281,7 +1330,7 @@ describe('router/route-identity.spec.ts', function () {
             // not place.
             assert.strictEqual(instructions.toPath(), 'lazy/inner');
             assert.deepStrictEqual(app.log, [
-              'AUR3411: The path \'lazy/inner\' leaves out the parameters tab=notes of \'inner\': a parameter is written where the path of a route has it, and what the path does not have goes to the query. Here no route has taken them yet: the instruction is only looked up among the routes when it is loaded, because those routes were not known when the path was written. That is so below a component that is loaded on demand, or that configures its routes in a hook.',
+              'AUR3411: The path \'lazy/inner\' leaves out the values { tab: \'notes\' } for \'inner\': the routes among which \'inner\' is looked up are not known when the href is written. A click on the link still navigates with the values; its href does not have them. To have them in the href, write a path with each value in place of its parameter.',
             ]);
 
             // The navigation looks the child up when its parent is there.
@@ -1328,7 +1377,7 @@ describe('router/route-identity.spec.ts', function () {
 
             const err = await rejection(() => app.router.load({ route: 'items/:id', params: { id: value } }));
 
-            assertError(err, 'AUR3166', 'for the route \'items/:id\'', `The value '${value}' for the parameter 'id' of the path 'items/:id' cannot stand in a URL`);
+            assertError(err, 'AUR3166', 'for the route \'items/:id\'', cannotAppearInAUrl(value, 'id', 'items/:id'));
             assertNothingHappened(app, 'home', '');
           });
         }
@@ -1537,7 +1586,7 @@ describe('router/route-identity.spec.ts', function () {
         it('an id or a component that names no route, and a parameter without a value, are the errors that they are for load', async function () {
           const app = await openAtMembers();
 
-          assertError(await failure(() => app.router.generatePath({ route: 'managers' })), 'AUR3405', noRouteWithId('managers'), searched(atRoot), startedAtRoot);
+          assertError(await failure(() => app.router.generatePath({ route: 'managers' })), 'AUR3405', noRouteWithId('managers'), searched(atRoot), shownHasIt('app-root/users-page', 'managers'));
           assertError(await failure(() => app.members.contextRouter.generatePath({ route: 'about-us' })), 'AUR3405', noRouteWithId('about-us'));
           assertError(await failure(() => app.members.contextRouter.generatePath(Contact)), 'AUR3405', noRouteWithComponent('contact-page'));
           assertError(await failure(() => app.router.generatePath({ route: 'users', children: ['admins'] })), 'AUR3405', noRouteWithId('admins'), searched(atUsers), childrenOnly);
@@ -1683,7 +1732,14 @@ describe('router/route-identity.spec.ts', function () {
               const err = await rejection(() => app.router.load('users/checked'));
               await app.settled();
 
-              assertError(err, 'AUR3405', `${noRouteWithId('managers')} ${searched(routesOfRoot)}`, otherBranch);
+              // The late page of the root is not loaded, and the users layout, which was shown when the guard was
+              // asked, has the route.
+              assertError(
+                err,
+                'AUR3405',
+                `${noRouteWithId('managers')} ${searched(routesOfRoot)} A route id that the component of a route declares is known only once that component is loaded. If 'managers' is one, write it on the route as well, next to its route path (id: 'managers'). ${shownHasIt('app-root/users-page', 'managers')}`,
+              );
+              assertNotIn(err, otherBranch);
               // What an unknown path does as well: the navigation is cancelled, and another one restores the page.
               // No navigation to what the guard named was started in between.
               assert.deepStrictEqual(app.navigations, ['start', 'cancel', 'start', 'end']);
@@ -2214,7 +2270,7 @@ describe('router/route-identity.spec.ts', function () {
 
               const err = await rejection(call);
 
-              assertError(err, 'AUR3408', `The path '${path}'`, 'Behind a route or a component in the same call, a path can start with neither');
+              assertError(err, 'AUR3408', `The path '${path}'${path.startsWith('members/') ? aboveItsStartInACall : afterARoute}`);
               assertNothingHappened(app, 'users members []', 'users/members');
             });
           }
@@ -2227,7 +2283,7 @@ describe('router/route-identity.spec.ts', function () {
             // The path selects the users layout. The root has the route with the id about; the users layout has not.
             app.navigations.length = 0;
             const err = await rejection(() => app.component<Members>('members-page').contextRouter.load([{ path: '../admins' }, { route: 'about', viewport: 'side' }]));
-            assertError(err, 'AUR3405', `${noRouteWithId('about')} ${searched(atUsers)} ${sharedContext} ${otherBranch}`);
+            assertText(err, `${noRouteWithId('about')} ${searched(atUsers)} ${sharedContext}`);
             assertNothingHappened(app, 'users admins [members]', 'users/admins');
           });
         });
@@ -2313,7 +2369,7 @@ describe('router/route-identity.spec.ts', function () {
 
               const err = await rejection(() => app.router.load({ route: 'users', children: [{ path }] }));
 
-              assertError(err, 'AUR3408', `The path '${path}'`, 'Below a route or a component, a path starts at the routes of that route');
+              assertError(err, 'AUR3408', `The path '${path}' is below a route or a component, where a path cannot start with '/' or go above its own start with '..': it starts at the routes of that route or component. Navigate to that path in a call of its own.`);
               assertNothingHappened(app, 'home', '');
             });
           }
@@ -2506,11 +2562,11 @@ describe('router/route-identity.spec.ts', function () {
               app.navigations.length = 0;
 
               const err = await rejection(() => app.router.load({ path: 'items/:id', params: { id: value } }));
-              assertError(err, 'AUR3166', 'for the path \'items/:id\'', `The value '${value}' for the parameter 'id' of the path 'items/:id' cannot stand in a URL`);
+              assertError(err, 'AUR3166', 'for the path \'items/:id\'', cannotAppearInAUrl(value, 'id', 'items/:id'));
 
               // In front of a path it selects no context either.
               const errInFront = await rejection(() => app.router.load({ path: ':up/items/7', params: { up: value } }));
-              assertError(errInFront, 'AUR3166', `The value '${value}' for the parameter 'up' of the path ':up/items/7' cannot stand in a URL`);
+              assertError(errInFront, 'AUR3166', cannotAppearInAUrl(value, 'up', ':up/items/7'));
               assertNothingHappened(app, 'home', '');
             });
           }
@@ -2621,7 +2677,7 @@ describe('router/route-identity.spec.ts', function () {
 
           const err = await rejection(() => app.router.load({ route: { path: 'items/:id', params: { id: '7' } } } as unknown as NavigationInstruction));
 
-          assertError(err, 'AUR3400', 'Invalid instruction {"path":"items/:id","params":{"id":"7"}}');
+          assertError(err, 'AUR3400', 'Invalid instruction { route: { path: \'items/:id\', params: { id: \'7\' } } }: it has an object with a path in \'route\', where a route id or a component goes.');
           assertNothingHappened(app, 'home', '');
         });
       });

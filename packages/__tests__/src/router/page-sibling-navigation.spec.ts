@@ -174,8 +174,18 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           }
         }
 
-        const warning = (path: string) =>
-          `AUR3415: The '..' at the start of the path '${path}' has no effect. It leads to the parent of the routing context that the path starts at, and the application root has no parent. The path started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component. Code that has no component writes the path from the root.`;
+        // The warning names the path as it was written, what is left of it without its run of ./ and ../, and how the
+        // call at hand passes the component that the path is meant to start at.
+        const warning = (path: string, rest: string, howToPass: string) =>
+          `AUR3415: The '..' at the start of the path '${path}' has no effect, and the path is read as ${rest === '' ? 'the empty path' : `'${rest}'`}: it starts at the application root, which has no parent. To start it at a component, use resolve(IContextRouter) in that component, or pass the component ${howToPass}. Otherwise, write the path from the application root.`;
+        /** The warning for a call of load with that one string. */
+        const loadOf = (path: string, rest: string) => warning(path, rest, `as the 'context' option (load('${path}', { context: this }))`);
+        /** The warning for a call of load with an object or an array. */
+        const loadWith = (path: string, rest: string) => warning(path, rest, `as the 'context' option (load(..., { context: this }))`);
+        /** The warning for the path generator with that one string. */
+        const generatePathOf = (path: string, rest: string) => warning(path, rest, `as the context (generatePath('${path}', this))`);
+        /** The warning for the path generator with an object or an array. */
+        const generatePathWith = (path: string, rest: string) => warning(path, rest, `as the context (generatePath(..., this))`);
 
         @customElement({ name: 'help-panel', template: 'help' })
         class HelpPanel { }
@@ -253,7 +263,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
             /AUR3401: Neither the route 'overview' matched any configured route at 'app-shell'/,
           );
           assert.html.textContent(host, 'projects form', 'the form stays');
-          assert.deepStrictEqual(log, [warning('../overview')]);
+          assert.deepStrictEqual(log, [loadOf('../overview', 'overview')]);
 
           await au.stop(true);
         });
@@ -264,25 +274,26 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           assert.strictEqual(await form.router.load('../dashboard'), true);
           assert.html.textContent(host, 'dashboard', 'the route of the root');
           assert.strictEqual(current.url, urlOf('dashboard'));
-          assert.deepStrictEqual(log, [warning('../dashboard')]);
+          assert.deepStrictEqual(log, [loadOf('../dashboard', 'dashboard')]);
 
           await au.stop(true);
         });
 
         // Every form of the prefix that the router takes off a path. From the root each of them leads to the root.
-        for (const { path, shows, url } of [
-          { path: '..', shows: 'dashboard', url: '' },
-          { path: '../', shows: 'dashboard', url: '' },
-          { path: './..', shows: 'dashboard', url: '' },
-          { path: './../dashboard', shows: 'dashboard', url: 'dashboard' },
-          { path: '../../projects/activity', shows: 'projects activity', url: 'projects/activity' },
-          { path: '..?q=1', shows: 'dashboard', url: '?q=1' },
-          { path: '../?q=1', shows: 'dashboard', url: '?q=1' },
-          { path: '../dashboard?q=1', shows: 'dashboard', url: 'dashboard?q=1' },
+        // `rest` is what is left of the path without its run of ./ and ../.
+        for (const { path, rest, shows, url } of [
+          { path: '..', rest: '', shows: 'dashboard', url: '' },
+          { path: '../', rest: '', shows: 'dashboard', url: '' },
+          { path: './..', rest: '', shows: 'dashboard', url: '' },
+          { path: './../dashboard', rest: 'dashboard', shows: 'dashboard', url: 'dashboard' },
+          { path: '../../projects/activity', rest: 'projects/activity', shows: 'projects activity', url: 'projects/activity' },
+          { path: '..?q=1', rest: '?q=1', shows: 'dashboard', url: '?q=1' },
+          { path: '../?q=1', rest: '?q=1', shows: 'dashboard', url: '?q=1' },
+          { path: '../dashboard?q=1', rest: 'dashboard?q=1', shows: 'dashboard', url: 'dashboard?q=1' },
           // In hash mode the text behind a # is the route, so only history mode writes a fragment like this.
           ...(useHash ? [] : [
-            { path: '..#top', shows: 'dashboard', url: '#top' },
-            { path: '../dashboard#top', shows: 'dashboard', url: 'dashboard#top' },
+            { path: '..#top', rest: '#top', shows: 'dashboard', url: '#top' },
+            { path: '../dashboard#top', rest: 'dashboard#top', shows: 'dashboard', url: 'dashboard#top' },
           ]),
         ]) {
           it(`AUR3415 is written for every form of the prefix that is taken off a path - ${path}`, async function () {
@@ -291,7 +302,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
             assert.strictEqual(await form.router.load(path), true);
             assert.html.textContent(host, shows);
             assert.strictEqual(current.url, urlOf(url));
-            assert.deepStrictEqual(log, [warning(path)]);
+            assert.deepStrictEqual(log, [loadOf(path, rest)]);
 
             await au.stop(true);
           });
@@ -310,10 +321,10 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           });
         }
 
-        for (const { instruction, shows, url } of [
-          { instruction: { path: '../dashboard' }, shows: 'dashboard', url: 'dashboard' },
-          { instruction: { path: '..?q=1' }, shows: 'dashboard', url: '?q=1' },
-          { instruction: { path: '../projects/:page', params: { page: 'activity' } }, shows: 'projects activity', url: 'projects/activity' },
+        for (const { instruction, rest, shows, url } of [
+          { instruction: { path: '../dashboard' }, rest: 'dashboard', shows: 'dashboard', url: 'dashboard' },
+          { instruction: { path: '..?q=1' }, rest: '?q=1', shows: 'dashboard', url: '?q=1' },
+          { instruction: { path: '../projects/:page', params: { page: 'activity' } }, rest: 'projects/:page', shows: 'projects activity', url: 'projects/activity' },
         ]) {
           it(`AUR3415 names the path of an object that holds one - ${JSON.stringify(instruction)}`, async function () {
             const { au, host, form, log, current } = await $startAtForm();
@@ -321,7 +332,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
             assert.strictEqual(await form.router.load(instruction), true);
             assert.html.textContent(host, shows);
             assert.strictEqual(current.url, urlOf(url));
-            assert.deepStrictEqual(log, [warning(instruction.path)]);
+            assert.deepStrictEqual(log, [loadWith(instruction.path, rest)]);
 
             await au.stop(true);
           });
@@ -344,7 +355,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
 
             assert.strictEqual(await form.router.load(instructions, { historyStrategy: 'none' }), true);
             assert.html.textContent(host, shows);
-            assert.deepStrictEqual(log, [warning(names)]);
+            assert.deepStrictEqual(log, [loadWith(names, 'dashboard')]);
 
             await au.stop(true);
           });
@@ -370,7 +381,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           assert.deepStrictEqual(log, [], 'while the call waits');
           assert.strictEqual(await navigated, true);
           assert.html.textContent(host, 'dashboard help');
-          assert.deepStrictEqual(log, [warning('../dashboard')]);
+          assert.deepStrictEqual(log, [loadWith('../dashboard', 'dashboard')]);
 
           await au.stop(true);
         });
@@ -382,7 +393,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           assert.strictEqual(await router.load('../projects/new'), true);
           assert.strictEqual(await router.load('../dashboard'), true);
           assert.html.textContent(host, 'dashboard');
-          assert.deepStrictEqual(log, [warning('../dashboard'), warning('../projects/new'), warning('../dashboard')]);
+          assert.deepStrictEqual(log, [loadOf('../dashboard', 'dashboard'), loadOf('../projects/new', 'projects/new'), loadOf('../dashboard', 'dashboard')]);
 
           await au.stop(true);
         });
@@ -394,7 +405,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           assert.strictEqual(current.url, urlOf('dashboard?q=1'));
           assert.strictEqual(await form.router.load('../projects/activity', { context: void 0 }), true);
           assert.html.textContent(host, 'projects activity');
-          assert.deepStrictEqual(log, [warning('../dashboard'), warning('../projects/activity')]);
+          assert.deepStrictEqual(log, [loadOf('../dashboard', 'dashboard'), loadOf('../projects/activity', 'projects/activity')]);
 
           await au.stop(true);
         });
@@ -494,7 +505,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           const { au, form, log } = await $startAtForm();
 
           assert.strictEqual(await form.router.generatePath('../overview'), urlOf('overview'));
-          assert.deepStrictEqual(log, [warning('../overview')]);
+          assert.deepStrictEqual(log, [generatePathOf('../overview', 'overview')]);
 
           await au.stop(true);
         });
@@ -506,12 +517,12 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           for (let i = 0; i < 3; ++i) assert.strictEqual(await router.generatePath('../dashboard'), urlOf('dashboard'));
           assert.strictEqual(await router.generatePath({ path: '../dashboard' }), urlOf('dashboard'));
           assert.strictEqual(await router.generatePath(['../dashboard']), urlOf('dashboard'));
-          assert.deepStrictEqual(log, [warning('../dashboard')], 'one path');
+          assert.deepStrictEqual(log, [generatePathOf('../dashboard', 'dashboard')], 'one path');
 
           assert.strictEqual(await router.generatePath({ path: '../projects/:page', params: { page: 'activity' } }), urlOf('projects/activity'));
           assert.strictEqual(await router.generatePath('../dashboard?q=1'), urlOf('dashboard?q=1'));
           assert.strictEqual(await router.generatePath('../dashboard'), urlOf('dashboard'));
-          assert.deepStrictEqual(log, [warning('../dashboard'), warning('../projects/:page'), warning('../dashboard?q=1')], 'three paths');
+          assert.deepStrictEqual(log, [generatePathOf('../dashboard', 'dashboard'), generatePathWith('../projects/:page', 'projects/:page'), generatePathOf('../dashboard?q=1', 'dashboard?q=1')], 'three paths');
 
           await au.stop(true);
         });
@@ -543,7 +554,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           assert.strictEqual(await router.generatePath('../dashboard'), urlOf('dashboard'));
           assert.strictEqual(await router.load('../dashboard', { queryParams: { q: '1' } }), true);
           assert.html.textContent(host, 'dashboard');
-          assert.deepStrictEqual(log, [warning('../dashboard'), warning('../dashboard'), warning('../dashboard')]);
+          assert.deepStrictEqual(log, [generatePathOf('../dashboard', 'dashboard'), loadOf('../dashboard', 'dashboard'), loadOf('../dashboard', 'dashboard')]);
 
           await au.stop(true);
         });

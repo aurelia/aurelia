@@ -620,11 +620,11 @@ describe('router/path-strings.spec.ts', function () {
           assert.strictEqual(await router.load({ component: 'settings', children: ['profile'] }), true);
           assert.html.textContent(host, 'settings account', 'a child given by its id');
 
-          // No route has the whole text as its id. The call fails before a navigation starts, and the error says how
-          // the text is written as a path.
+          // No route has the whole text as its route id. The call fails before a navigation starts, and the error says
+          // how the text is written as a path.
           const err = await failure(() => router.load({ component: 'settings/privacy/cookies' }));
-          assertError(err, 'AUR3405', 'No route has the id \'settings/privacy/cookies\'.');
-          assertError(err, 'AUR3405', '{ path: \'/settings/privacy/cookies\' }');
+          assertError(err, 'AUR3405', 'No route has the route id \'settings/privacy/cookies\'.');
+          assertError(err, 'AUR3405', '\'settings/privacy/cookies\' looks like a path, and \'route\' takes a route id or a component. Use a path (load="/settings/privacy/cookies" in a template, \'/settings/privacy/cookies\' in code).');
           assert.html.textContent(host, 'settings account', 'the page stays');
           assert.strictEqual(tab.href, address('settings/account'));
         });

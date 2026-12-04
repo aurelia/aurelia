@@ -128,11 +128,11 @@ describe('router/context-parent-navigation.spec.ts', function () {
       }
 
       /**
-       * Asserts that `call` fails because its object names a route by the text `id`, which no route has as its id.
-       * A prefix that selects a context is part of a path, so the text is looked up as an id, and the error says how
-       * the same text is written as a path.
+       * Asserts that `call` fails because its object names a route by the text `id`, which no route has as its route
+       * id. A prefix that selects a context is part of a path, so the text is looked up as a route id, and the error
+       * says how the same text is written as a path, with the values of the object where it has `params`.
        */
-      async function assertNoRouteNamed(call: () => unknown, id: string, hasParams = false): Promise<Error> {
+      async function assertNoRouteNamed(call: () => unknown, id: string, params: string | null = null): Promise<Error> {
         let error: Error | null = null;
         try {
           await call();
@@ -140,9 +140,12 @@ describe('router/context-parent-navigation.spec.ts', function () {
           error = e as Error;
         }
         const message = String(error?.message);
-        assert.strictEqual(message.startsWith(`AUR3405: No route has the id '${id}'.`), true, message);
-        assert.strictEqual(message.includes(`{ path: '${id}' }`), true, message);
-        assert.strictEqual(message.includes('A path names its parameters as segments'), hasParams, message);
+        assert.strictEqual(message.startsWith(`AUR3405: No route has the route id '${id}'.`), true, message);
+        const usePath = params === null
+          ? `Use a path (load="${id}" in a template, '${id}' in code).`
+          : `Use a path with its 'params' (load="path: ${id}; params.bind: ${params}" in a template, { path: '${id}', params: ${params} } in code).`;
+        assert.strictEqual(message.includes(`'${id}' looks like a path, and 'route' takes a route id or a component. ${usePath}`), true, message);
+        assert.strictEqual(message.includes('A path names its parameters as segments'), false, message);
         return error!;
       }
 
@@ -613,7 +616,7 @@ describe('router/context-parent-navigation.spec.ts', function () {
       }
 
       // Params do not make an object a path: what stands under `component` is an id, with or without params, and a parent
-      // prefix is the id of no route. The error says that a path takes its parameters as segments.
+      // prefix is the id of no route. The error spells the text as a path with those params.
       for (const parentDefault of [void 0, 'route'] as const) {
         const below = parentDefault === void 0 ? '' : ' below a parent with a default child';
         for (const component of ['../', '..', './..']) {
@@ -621,7 +624,7 @@ describe('router/context-parent-navigation.spec.ts', function () {
           it(`keeps the page for ${JSON.stringify(withParams)}, which names no route${below}`, async function () {
             const { au, host, current, page, hooks } = await createFixture({ parentDefault });
 
-            await assertNoRouteNamed(() => page.contextRouter.load(withParams), component, true);
+            await assertNoRouteNamed(() => page.contextRouter.load(withParams), component, '{ a: \'1\' }');
             assert.html.textContent(host, 'root workspace items');
             assert.deepStrictEqual(hooks(), []);
             assert.strictEqual(current.path, 'workspace/items');

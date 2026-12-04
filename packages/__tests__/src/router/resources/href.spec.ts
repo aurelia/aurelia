@@ -556,11 +556,11 @@ describe('router/resources/href.spec.ts', function () {
         });
 
         const mistakes: [what: string, value: string, code: string, text: string][] = [
-          ['an id that no route has', `{ route: 'nowhere' }`, 'AUR3405', 'No route has the id \'nowhere\'.'],
-          ['a path where the id of a route belongs', `{ route: 'users/admins' }`, 'AUR3405', '\'users/admins\' looks like a path, and a route id is never read as a path. Write a path as a path: load="/users/admins" in a template'],
-          ['a child that its parent has no route for', `{ route: 'users', children: [{ route: 'nowhere' }] }`, 'AUR3405', 'No route has the id \'nowhere\'. Searched: \'app-root/users-page\' (route ids: \'managers\'). A child is looked up among the routes of the route above it only.'],
+          ['an id that no route has', `{ route: 'nowhere' }`, 'AUR3405', 'No route has the route id \'nowhere\'.'],
+          ['a path where the id of a route belongs', `{ route: 'users/admins' }`, 'AUR3405', '\'users/admins\' looks like a path, and \'route\' takes a route id or a component. Use a path (load="/users/admins" in a template, \'/users/admins\' in code).'],
+          ['a child that its parent has no route for', `{ route: 'users', children: [{ route: 'nowhere' }] }`, 'AUR3405', 'No route has the route id \'nowhere\'. Searched: \'app-root/users-page\' (route ids: \'managers\'). A child is looked up only among the routes of its parent route.'],
           ['a value that the constraint of its parameter rejects', `{ route: 'order', params: { no: 'seven' } }`, 'AUR3166', 'The value \'seven\' for the parameter \'no\' of the path \'orders/:no{{^\\d+$}}\' does not satisfy the pattern'],
-          ['an id that is written for two routes', `{ route: 'same' }`, 'AUR3406', 'The id \'same\' is written for more than one route of \'app-root\''],
+          ['an id that is written for two routes', `{ route: 'same' }`, 'AUR3406', 'The route id \'same\' is given to more than one route in \'app-root\': the routes with the route paths \'first\' and \'second\'. A route id names one route, so give each of them a route id of its own.'],
         ];
         for (const [what, value, code, text] of mistakes) {
           it(`${what} is logged once, and the link has no href`, async function () {
@@ -589,7 +589,7 @@ describe('router/resources/href.spec.ts', function () {
           app.root.target = { route: 'nowhere' };
           await app.settled();
           assertHref(app.link(), null, 'a target that names no route');
-          assertLogged(app.errors, ['AUR3405', 'No route has the id \'nowhere\'.']);
+          assertLogged(app.errors, ['AUR3405', 'No route has the route id \'nowhere\'.']);
 
           app.root.target = { route: 'order', params: { no: 'seven' } };
           await app.settled();
@@ -814,9 +814,11 @@ describe('router/resources/href.spec.ts', function () {
     /** What AUR3166 says of a required parameter that has no value. A link adds a sentence behind it. */
     const noValue = (target: string, parameter: string, path: string) => `AUR3166: Unable to eagerly generate path for ${target}; reasons: No value for the required parameter '${parameter}' is provided for the path: '${path}'.`;
     /** What a link adds where it has no params at all. */
-    const noParams = 'The link has no \'params\', and so no value for any parameter. Write the values next to the route: load="route: ...; params.bind: { ... }" in a template, { route: ..., params: { ... } } in an object that is bound to load or to href.';
-    /** What a link adds, in a development build, where its params have `keys` and no key for the parameter. */
-    const otherKeys = (keys: string) => `The link has no href until such a value is there. Its 'params' has no key for a parameter without a value, and has ${keys}, which no parameter takes: is a key misspelled?`;
+    const noParams = 'The link has no \'params\', and so no value for any parameter. Add the values in \'params\' (load="route: ...; params.bind: { id: ... }" in a template, { route: ..., params: { id: ... } } in an object that is bound to load or to href).';
+    /** What a link adds, in a development build, where its params have `keys` and no key `missing` for a parameter. */
+    const otherKeys = (missing: string, keys: string) => `The link has no href until such a value is there. Its 'params' has no key ${missing}, but it has ${keys}, which no parameter takes. Is a key misspelled?`;
+    /** What AUR3408 says of a path of the workspace page that goes above its own start. */
+    const aboveItsStart = 'The path \'account/../../reports\', which starts at \'app-root/workspace-page\', goes above its own start: inside a path, \'..\' only removes the segment before it. To start at the parent route, begin the path with \'../\'; to start at the application root, begin it with \'/\'.';
     /** The warnings about a parameter without a value (AUR3166), each without the link to its page at its end. */
     const warned = (log: RouterLog) => log.warnings.filter(text => text.startsWith('AUR3166:')).map(text => text.split('\n\nFor more information')[0]);
 
@@ -989,7 +991,7 @@ describe('router/resources/href.spec.ts', function () {
             const link = app.link();
 
             assertHref(link, null);
-            assert.deepStrictEqual(warned(app.log), [`${noValue(target, 'id', 'users/:id')} ${otherKeys('\'userId\'')}`]);
+            assert.deepStrictEqual(warned(app.log), [`${noValue(target, 'id', 'users/:id')} ${otherKeys('\'id\'', '\'userId\'')}`]);
             assert.deepStrictEqual(app.log.errors, [], 'a warning, and no error');
 
             link.click();
@@ -1003,7 +1005,7 @@ describe('router/resources/href.spec.ts', function () {
             // Another value with such keys is another thing to say.
             app.root.values = { userId: 42, tab: 'notes' };
             await app.settled();
-            assert.deepStrictEqual(warned(app.log).slice(1), [`${noValue(target, 'id', 'users/:id')} ${otherKeys('\'userId\', \'tab\'')}`]);
+            assert.deepStrictEqual(warned(app.log).slice(1), [`${noValue(target, 'id', 'users/:id')} ${otherKeys('\'id\'', '\'userId\' and \'tab\'')}`]);
 
             app.root.values = { id: 42 };
             await app.settled();
@@ -1112,7 +1114,7 @@ describe('router/resources/href.spec.ts', function () {
           assert.deepStrictEqual(warned(app.log), [
             'AUR3166: Unable to eagerly generate path for the route \'product\'; reasons: '
             + 'No value for the required parameter \'id\' is provided for the path: \'products/:id{{^\\d+$}}\'.,'
-            + `No value for the required parameter 'sku' is provided for the path: 'skus/:sku'. ${otherKeys('\'skuu\'')}`,
+            + `No value for the required parameter 'sku' is provided for the path: 'skus/:sku'. ${otherKeys('\'id\'', '\'skuu\'')}`,
           ]);
           assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
         });
@@ -1191,7 +1193,7 @@ describe('router/resources/href.spec.ts', function () {
           assert.strictEqual(app.page, 'workspace');
           assertHref(app.link('#other'), 'workspace/account');
           for (const id of ['text', 'bound']) assertHref(app.link(`#${id}`), null, id);
-          const cannotBeResolved: [code: string, text: string] = ['AUR3408', 'The path \'account/../../reports\' cannot be resolved where it stands.'];
+          const cannotBeResolved: [code: string, text: string] = ['AUR3408', aboveItsStart];
           assertLogged(app.log.errors, cannotBeResolved, cannotBeResolved);
 
           for (const id of ['text', 'bound']) app.link(`#${id}`).click();
@@ -1227,8 +1229,8 @@ describe('router/resources/href.spec.ts', function () {
           for (const id of ['both', 'neither']) assertHref(app.link(`#${id}`), null, id);
           assertLogged(
             app.log.errors,
-            ['AUR3400', 'Invalid instruction {"route":"user","path":"users/7"}'],
-            ['AUR3400', 'Invalid instruction {"params":{"id":"7"}}'],
+            ['AUR3400', 'Invalid instruction { route: \'user\', path: \'users/7\' }: it has \'path\' along with \'route\'.'],
+            ['AUR3400', 'Invalid instruction { params: { id: \'7\' } }: it has no value in any of \'route\', \'component\', and \'path\'.'],
           );
 
           for (const id of ['both', 'neither']) app.link(`#${id}`).click();
@@ -1242,11 +1244,11 @@ describe('router/resources/href.spec.ts', function () {
 
         // The other ways in which a path cannot be resolved where it stands, and the other things that are no instruction.
         const untakable: [what: string, attribute: string, code: string, text: string][] = [
-          ['a path below a route that starts at the root', 'href.bind="{ route: \'workspace\', children: [{ path: \'/reports\' }] }"', 'AUR3408', 'The path \'/reports\' cannot be resolved where it stands.'],
-          ['a path behind a route that starts at the parent', 'href.bind="[{ route: \'user\', params: { id: \'7\' } }, \'../reports\']"', 'AUR3408', 'The path \'../reports\' cannot be resolved where it stands.'],
-          ['an object that has no name of an instruction', 'href.bind="{ page: \'reports\' }"', 'AUR3400', 'Invalid instruction {"page":"reports"}'],
-          ['a path that is only a query next to a viewport', 'href.bind="{ path: \'?page=2\', viewport: \'side\' }"', 'AUR3400', 'Invalid instruction {"path":"?page=2","viewport":"side"}'],
-          ['a navigation strategy', 'href.bind="strategy"', 'AUR3400', 'Invalid instruction VPI(c:NS)'],
+          ['a path below a route that starts at the root', 'href.bind="{ route: \'workspace\', children: [{ path: \'/reports\' }] }"', 'AUR3408', 'The path \'/reports\' is below a route or a component, where a path cannot start with \'/\' or go above its own start with \'..\': it starts at the routes of that route or component. Navigate to that path in a call of its own.'],
+          ['a path behind a route that starts at the parent', 'href.bind="[{ route: \'user\', params: { id: \'7\' } }, \'../reports\']"', 'AUR3408', 'The path \'../reports\' comes after a route or a component in the same call, so it cannot start with \'/\' or \'../\': the instructions of one call share one routing context, the one in which the first of them is found. Navigate to that path in a call of its own.'],
+          ['an object that has no name of an instruction', 'href.bind="{ page: \'reports\' }"', 'AUR3400', 'Invalid instruction { page: \'reports\' }: it has no value in any of \'route\', \'component\', and \'path\'.'],
+          ['a path that is only a query next to a viewport', 'href.bind="{ path: \'?page=2\', viewport: \'side\' }"', 'AUR3400', 'Invalid instruction { path: \'?page=2\', viewport: \'side\' }: a query-only or fragment-only path keeps the page that is shown, so an object with one cannot name a viewport.'],
+          ['a navigation strategy', 'href.bind="strategy"', 'AUR3400', 'Invalid instruction (an instance of NavigationStrategy): a navigation strategy is not an instruction; it goes in the \'component\' of a route configuration.'],
         ];
         for (const [what, attribute, code, text] of untakable) {
           it(`${what} is logged once while the link is bound, and the link has no href`, async function () {
@@ -1304,7 +1306,7 @@ describe('router/resources/href.spec.ts', function () {
           app.workspace.target = 'account/../../reports';
           await app.settled();
           assertHref(link, null, 'a path that leaves its start above');
-          assertLogged(app.log.errors, ['AUR3408', 'The path \'account/../../reports\' cannot be resolved where it stands.']);
+          assertLogged(app.log.errors, ['AUR3408', aboveItsStart]);
 
           // A click opens nothing: also not the page of the value before.
           link.click();
@@ -1315,7 +1317,7 @@ describe('router/resources/href.spec.ts', function () {
           app.workspace.target = { route: 'user', path: 'users/7' };
           await app.settled();
           assertHref(link, null, 'an object that is no instruction');
-          assertLogged(app.log.errors, ['AUR3408', '\'account/../../reports\''], ['AUR3400', 'Invalid instruction {"route":"user","path":"users/7"}']);
+          assertLogged(app.log.errors, ['AUR3408', '\'account/../../reports\''], ['AUR3400', 'Invalid instruction { route: \'user\', path: \'users/7\' }: it has \'path\' along with \'route\'.']);
 
           app.workspace.target = 'account';
           await app.settled();
@@ -1810,7 +1812,7 @@ describe('router/resources/href.spec.ts', function () {
           });
           // AUR3411: a path has room for one of two targets, and a development build says which one it leaves out.
           const leftOut = () => app.log.warnings.filter(text => text.startsWith('AUR3411:'));
-          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'nowhere\'.']);
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the route id \'nowhere\'.']);
           assert.strictEqual(leftOut().length, 1, `the warnings when the link is bound: ${leftOut().join(' | ')}`);
           assert.strictEqual(leftOut()[0].startsWith('AUR3411: The path \'about\' leaves out \'users\''), true, leftOut()[0]);
 
@@ -1824,7 +1826,7 @@ describe('router/resources/href.spec.ts', function () {
           app.root.id = 'elsewhere';
           app.root.targets = ['users', 'about'];
           await app.settled();
-          assertLogged(app.log.errors, ['AUR3405', '\'nowhere\''], ['AUR3405', 'No route has the id \'elsewhere\'.']);
+          assertLogged(app.log.errors, ['AUR3405', '\'nowhere\''], ['AUR3405', 'No route has the route id \'elsewhere\'.']);
           assert.strictEqual(leftOut().length, 2, 'the warnings for the other value');
           assert.strictEqual(leftOut()[1].startsWith('AUR3411: The path \'users\' leaves out \'about\''), true, leftOut()[1]);
 
@@ -1913,7 +1915,7 @@ describe('router/resources/href.spec.ts', function () {
           const app = await open({ root: '<a id="by-id" href.bind="{ route: \'reports-home\' }"></a><a id="by-path" href="reports"></a>' });
           const link = app.link('#by-id');
           assert.strictEqual(link.getAttribute('href'), null, 'before the module is loaded');
-          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'reports-home\'.']);
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the route id \'reports-home\'.']);
 
           // The link is looked up again after a navigation, among the routes that are known. Nothing is loaded for it.
           assert.strictEqual(await app.router.load('about'), true);
@@ -1939,7 +1941,7 @@ describe('router/resources/href.spec.ts', function () {
         // that route cannot be shown with what the link has, that is another thing to say.
         it('a link whose id a navigation has brought says once what keeps its route from being shown', async function () {
           const app = await open({ root: '<a href.bind="{ route: \'archive-year\' }"></a>' });
-          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'archive-year\'.']);
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the route id \'archive-year\'.']);
 
           // The module of the route declares the id. Its path has a parameter, and the link has no value for it.
           assert.strictEqual(await app.router.load('archive/2020'), true);
@@ -1957,7 +1959,7 @@ describe('router/resources/href.spec.ts', function () {
         // that holds as well where the route itself came late.
         it('a link whose id a navigation has brought says nothing where its route only lacks a value that its params can bring', async function () {
           const app = await open({ root: '<a href.bind="{ route: \'archive-year\', params: values }"></a>', state: { values: {} } });
-          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'archive-year\'.']);
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the route id \'archive-year\'.']);
 
           // The module of the route declares the id. Its path has a parameter, and the params of the link have no value
           // for it yet.
@@ -1979,14 +1981,14 @@ describe('router/resources/href.spec.ts', function () {
         it('a link whose id a navigation has brought warns once where its params have the value under a key that no parameter takes', async function () {
           const app = await open({ root: '<a href.bind="{ route: \'archive-year\', params: { yaer: 2020 } }"></a>' });
           const warned = () => app.log.warnings.filter(text => text.startsWith('AUR3166:'));
-          assertLogged(app.log.errors, ['AUR3405', 'No route has the id \'archive-year\'.']);
+          assertLogged(app.log.errors, ['AUR3405', 'No route has the route id \'archive-year\'.']);
           assert.deepStrictEqual(warned(), [], 'while no route has the id');
 
           assert.strictEqual(await app.router.load('archive/2020'), true);
           assert.strictEqual(app.link().getAttribute('href'), null);
           assert.strictEqual(warned().length, 1, `the warnings when the route is there: ${warned().join(' | ')}`);
           assert.strictEqual(warned()[0].includes('No value for the required parameter \'year\''), true, warned()[0]);
-          assert.strictEqual(warned()[0].includes('Its \'params\' has no key for a parameter without a value, and has \'yaer\', which no parameter takes: is a key misspelled?'), true, warned()[0]);
+          assert.strictEqual(warned()[0].includes('Its \'params\' has no key \'year\', but it has \'yaer\', which no parameter takes. Is a key misspelled?'), true, warned()[0]);
 
           for (const path of ['about', 'archive/2021', 'users/members']) assert.strictEqual(await app.router.load(path), true, path);
           assert.strictEqual(warned().length, 1, 'the warnings after three navigations');

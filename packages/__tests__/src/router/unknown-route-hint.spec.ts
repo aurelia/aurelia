@@ -28,7 +28,7 @@ describe('router/unknown-route-hint.spec.ts', function () {
     `'${path}' matches a route in the routes list of '${ancestor}'; its absolute path is '${absolutePath}'.`;
   const absolutePathIn = (message: string) => /its absolute path is '([^']+)'/.exec(message)?.[1];
   // Added to it where the absolute path cannot take the place of the path that was written.
-  const inACallOfItsOwn = ` Behind a route or a component in the same call, and below one, a path cannot start with '/': navigate to that path in a call of its own.`;
+  const inACallOfItsOwn = ` After a route or a component in the same call, or below one, a path cannot start with '/'. Navigate to that path in a call of its own.`;
   const firstLine = (message: string) => message.split('\n')[0];
 
   const itemsPath = 'app-root/workspace-layout/items-page';
@@ -623,12 +623,14 @@ describe('router/unknown-route-hint.spec.ts', function () {
           assert.strictEqual(await router.load('workspace/board'), true);
           const board = CustomElement.for<InstanceType<typeof Board>>(host.querySelector('board-layout')!).viewModel;
 
-          // no route id fixes the routing context of this call, so the hint is the one for a path of the navigation itself
+          // no route id fixes the routing context of this call, so the hint is the one for a path of the navigation
+          // itself; a prefix would move both instructions, so the hint says to navigate to that path in a call of its own
           const message = await rejection(() => board.contextRouter.load(['list', 'settings']));
 
           assert.strictEqual(
             firstLine(message),
-            notFound('settings', 'app-root/workspace-layout/board-layout') + routeOfAncestor('settings', 'workspace-layout', 'board-layout', '../settings'),
+            `${notFound('settings', 'app-root/workspace-layout/board-layout')}${routeOfAncestor('settings', 'workspace-layout', 'board-layout', '../settings')}`
+              + ' In a call with several instructions, a \'../\' or \'/\' at the start of one of them sets the routing context for all of them, so navigate to \'../settings\' in a call of its own.',
           );
           assert.html.textContent(host, 'workspace board');
 
@@ -1336,7 +1338,7 @@ describe('router/unknown-route-hint.spec.ts', function () {
 
       assert.html.textContent(host, 'entries entry settings', 'the name is shown as a parameter value');
       assert.deepStrictEqual(log.lines, [
-        `AUR3409: 'settings' is shown by the route ':key' of 'entries-layout', which takes it as a parameter. It also matches a route in the routes list of 'app-root'; from 'entries-layout' that route is '../settings'.`,
+        `AUR3409: 'settings' opens the route with the route path ':key' in 'app-root/entries-layout': that route takes it as the value of its parameter. 'settings' also matches a route in the routes list of 'app-root'; from 'entries-layout' that route is '../settings'. To keep opening the route with the route path ':key' without this warning, write the path with the value in 'params' (load="path: :key; params.bind: { key: 'settings' }" in a template, { path: ':key', params: { key: 'settings' } } in code).`,
       ]);
 
       await au.stop(true);
@@ -1372,7 +1374,7 @@ describe('router/unknown-route-hint.spec.ts', function () {
 
       assert.html.textContent(host, 'notes missing', 'the fallback is shown');
       assert.deepStrictEqual(log.lines, [
-        `AUR3410: 'settings' matched no configured route at 'app-root/notes-layout', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'notes-layout' that route is '../settings'.`,
+        `AUR3410: 'settings' matches no route path in 'app-root/notes-layout', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'notes-layout' that route is '../settings'.`,
       ]);
 
       await au.stop(true);

@@ -38,44 +38,37 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
     }
   }
 
-  // How a message writes a path that takes the place of a route id: for a template and for code.
-  const asPath = (path: string) => `load="${path}" in a template (path: ${path} next to other options), { path: '${path}' } in code.`;
+  // AUR3416: what the route id opens, the route of the component that earlier versions opened for it, and a path for
+  // each of the two. `note` names the route id of the route of the component where somebody wrote one, and `rest` is
+  // how the path to the route of the parent is written.
+  const routeOfParent = (id: string, routePath: string, above: string, at: string, note: string, rest: string) =>
+    `AUR3416: The route id '${id}' opens the route with the route path '${routePath}' in '${above}'. '${at}', where the lookup started, has a route with the route path '${id}'${note}; earlier versions of the router opened that route for '${id}'. To open that route, use a path (load="${id}" in a template, '${id}' in code). To keep opening the route in '${above}' without this warning, write the path to it${rest}`;
+  const written = (id: string) => ` (its route id is '${id}')`;
+  const thePath = (path: string) => ` (load="${path}" in a template, '${path}' in code).`;
+  const thePathWithValues = (path: string, values: string) =>
+    `, with the values in 'params' (load="path: ${path}; params.bind: ${values}" in a template, { path: '${path}', params: ${values} } in code).`;
 
-  // AUR3416, sentence by sentence. `ownId` says what the route id is of the route that has the text as its route
-  // path, and `pathOfRouteAbove` says how the path of the route of the parent is written.
-  const routeOfParent = (id: string, above: string, at: string, ownId: string, pathOfRouteAbove: string) => [
-    `AUR3416: The route id '${id}' names a route in '${above}', and none in '${at}', where the lookup started.`,
-    `'${at}' has a route whose route path is '${id}'${ownId}`,
-    'A route id is never read as a path, so that route is not opened.',
-    `To open it, write a path as a path: ${asPath(id)}`,
-    `To keep the route in '${above}' without this warning, write the path of that route${pathOfRouteAbove}`,
-  ].join(' ');
-  // The route id of that route is one that somebody wrote, or the first route path of the route.
-  const written = (id: string) => ` and whose route id is '${id}'.`;
-  const itsFirstRoutePath = (path: string) => `. It has no route id of its own, so its route id is its first route path, '${path}'.`;
-  const thePath = (path: string) => `: ${asPath(path)}`;
-  const thePathWithValues = (path: string) =>
-    `, with the values for its parameters in params: path: ${path}; params.bind: { ... } in a template, { path: '${path}', params: { ... } } in code.`;
-
-  // AUR3417: the object as it was given, its keys that are not read, and a sentence for each kind of key.
-  const notRead = (object: object, keys: string[], ...sentences: string[]) =>
-    `AUR3417: The instruction object ${JSON.stringify(object)} has ${keys.map(key => `'${key}'`).join(', ')}, which no instruction object has: nothing is read from there. ${sentences.join(' ')}`;
-  const valuesGoUnderParams = 'The values for parameters go under \'params\'.';
+  // AUR3417: the object as the source has it, its keys that are not read, and a sentence for each kind of key.
+  const notRead = (object: string, keys: string, ...sentences: string[]) =>
+    `AUR3417: The instruction object ${object} has ${keys}, which the router does not read on an instruction object. ${sentences.join(' ')}`;
+  const valuesGoInParams = 'The values for parameters go in \'params\'.';
   const pathIsTakenAsWritten = 'Without \'params\', a path is taken as it is written: a segment such as :id gets no value.';
-  const queryComesFromParams = 'What \'params\' has beyond the values for parameters goes to the query, and so does the queryParams option of a call.';
+  /** Where query values go; `params` is the object of params that carries them, where one can. */
+  const queryGoesInParams = (params: string | null) =>
+    `Put the query values in 'params': what no parameter takes goes into the query${params === null ? '' : ` (params: ${params})`}. The 'queryParams' option of a call does the same (load(..., { queryParams: { ... } })).`;
 
-  // AUR3180: the route id, the first route path of the route that has it, and the routing context of both routes.
-  const idIsRoutePath = (id: string, routePath: string, at: string) => [
-    `AUR3180: '${id}' is the route id of the route with the route path '${routePath}' in '${at}', and a route path of another route there.`,
-    'A string is a path, and a path is matched against route paths only, never against route ids: as a string, this text opens the other route.',
-    `It opens the route with the route id only where a route id goes: route: ${id} in a template, { route: '${id}' } in code.`,
-    'If such a string was written for an earlier version of the router, it was written for the route with the route id.',
-    'Give that route another route id, and each text names one route.',
-  ].join(' ');
+  // AUR3180: the route id, the first route path of the route that has it, the routing context of both routes, and
+  // the values of that route where it takes any.
+  const idIsRoutePath = (id: string, routePath: string, at: string, values: string | null = null) => {
+    const form = values === null
+      ? `load="route: ${id}" in a template, { route: '${id}' } in code`
+      : `load="route: ${id}; params.bind: ${values}" in a template, { route: '${id}', params: ${values} } in code`;
+    return `AUR3180: '${id}' is the route id of the route with the route path '${routePath}' in '${at}', and a route path of another route there. As a path, '${id}' opens that other route; in 'route' (${form}), it opens the route with the route path '${routePath}'. So that '${id}' names one route, give the route with the route path '${routePath}' another route id, and use the new one wherever '${id}' is written in 'route'.`;
+  };
 
   // What the router says when the component of a route that is loaded on demand declares a route id of its own.
   const idChanged = (routePath: string, at: string, before: string, declared: string) =>
-    `AUR3179: The route with the path '${routePath}' of '${at}' was known by the id '${before}' until its component was loaded, which declares the id '${declared}'. From now on the route answers to both. Write the id on the route, next to its path, and the route has that one id from the start.`;
+    `AUR3179: The route with the route path '${routePath}' in '${at}' had the route id '${before}' until its component was loaded; the component declares the route id '${declared}'. From now on the route answers to both. Write the route id on the route, next to its route path (id: '${declared}'), so that the route has only that route id from the start.`;
 
   /** An instruction object as an application writes it, with keys that the type of an instruction does not have. */
   const instructionOf = (object: object) => object as NavigationInstruction;
@@ -114,10 +107,10 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
       const browserUrl = (path: string) => useHash ? `#/${path}` : `/${path}`;
       /** How the href of a link to a path of the application ends, behind the address of the site. */
       const hrefOf = (path: string) => useHash ? `/#/${path}` : `/${path}`;
-      // With useUrlFragmentHash the text behind a # is the route, so a path cannot end with a fragment there.
-      const fragmentIsAnOption = useHash
-        ? 'A fragment is the fragment option of a call.'
-        : 'A fragment is the fragment option of a call, or the end of a path: \'faq#top\'.';
+      // Where a fragment goes, with what 'hash' holds named where the object has that key. With useUrlFragmentHash the
+      // text behind a # is the route, so a path cannot end with a fragment there.
+      const fragmentIsAnOption = (isHash: boolean) =>
+        `A fragment${isHash ? ', which is what \'hash\' holds,' : ''} goes in the 'fragment' option of a call (load(..., { fragment: '...' })).${useHash ? '' : ' Or put it at the end of a path, such as \'faq#top\'.'}`;
 
       /** Starts an application, at `url` where the browser opens it with one. */
       function start(App: Class<object>, { url, useEagerLoading = false, registrations = [] }: { url?: string; useEagerLoading?: boolean; registrations?: IRegistry[] } = {}) {
@@ -338,11 +331,11 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
       }
 
       describe('AUR3416: a route id that names a route of a parent, where the component has a route with that route path', function () {
-        const profileFromAccount = routeOfParent('profile', 'app-root', accountPath, itsFirstRoutePath(''), thePath('/me'));
-        const helpFromAccount = routeOfParent('help', 'app-root', accountPath, written('own-help'), thePath('/help'));
-        const memberFromAccount = routeOfParent('member', 'app-root', accountPath, written('own-member'), thePathWithValues('/members/:id'));
-        const laterFromAccount = routeOfParent('later', 'app-root', accountPath, written('own-later'), thePath('/archive'));
-        const devicesFromSecurity = routeOfParent('devices', accountPath, securityPath, itsFirstRoutePath(''), thePath('../device-list'));
+        const profileFromAccount = routeOfParent('profile', 'me', 'app-root', accountPath, '', thePath('/me'));
+        const helpFromAccount = routeOfParent('help', 'help', 'app-root', accountPath, written('own-help'), thePath('/help'));
+        const memberFromAccount = routeOfParent('member', 'members/:id', 'app-root', accountPath, written('own-member'), thePathWithValues('/members/:id', '{ id: ... }'));
+        const laterFromAccount = routeOfParent('later', 'archive', 'app-root', accountPath, written('own-later'), thePath('/archive'));
+        const devicesFromSecurity = routeOfParent('devices', 'device-list', accountPath, securityPath, '', thePath('../device-list'));
 
         for (const [how, load] of [
           ['IContextRouter.load', (account, instruction) => account.contextRouter.load(instruction)],
@@ -530,8 +523,8 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           class App { }
 
           const app = await open(App);
-          const fromFirst = routeOfParent('target', 'app-root', 'app-root/first-layout', itsFirstRoutePath('overview'), thePath('/goal'));
-          const fromSecond = routeOfParent('target', 'app-root', 'app-root/second-layout', itsFirstRoutePath('summary'), thePath('/goal'));
+          const fromFirst = routeOfParent('target', 'goal', 'app-root', 'app-root/first-layout', '', thePath('/goal'));
+          const fromSecond = routeOfParent('target', 'goal', 'app-root', 'app-root/second-layout', '', thePath('/goal'));
           const generate = async (path: string, layout: string) => {
             assert.strictEqual(await app.router.load(path), true);
             assert.strictEqual(await app.vm<{ contextRouter: IContextRouter }>(layout).contextRouter.generatePath({ route: 'target' }), urlOf('goal'));
@@ -575,8 +568,8 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
 
           // The two calls get a warning each: they are told to write another path.
           assert.deepStrictEqual(app.log, [
-            routeOfParent('board', 'app-root', accountPath, written('own-board'), thePath('/board')),
-            routeOfParent('board', 'app-root', accountPath, written('own-board'), thePathWithValues('/board/:tab')),
+            routeOfParent('board', 'board', 'app-root', accountPath, written('own-board'), thePath('/board')),
+            routeOfParent('board', 'board/:tab', 'app-root', accountPath, written('own-board'), thePathWithValues('/board/:tab', '{ tab: ... }')),
           ]);
         });
 
@@ -602,7 +595,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
 
           const app = await open(App);
           const innerPath = 'app-root/outer-layout/middle-layout/inner-layout';
-          const expected = routeOfParent('target', 'app-root/outer-layout', innerPath, itsFirstRoutePath('notes'), thePath('../../goal'));
+          const expected = routeOfParent('target', 'goal', 'app-root/outer-layout', innerPath, '', thePath('../../goal'));
           assert.strictEqual(await app.router.load('outer/middle/inner/notes'), true);
           assert.html.textContent(app.host, 'outer middle inner own target');
 
@@ -650,7 +643,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
 
           assert.strictEqual(await app.vm<Component>('account-layout').contextRouter.load({ route: 'profile' }), true);
           assert.html.textContent(app.host, 'me');
-          assert.deepStrictEqual(app.log, [routeOfParent('profile', 'app-root', accountPath, itsFirstRoutePath('overview'), thePath('/me'))]);
+          assert.deepStrictEqual(app.log, [routeOfParent('profile', 'me', 'app-root', accountPath, '', thePath('/me'))]);
         });
 
         describe('what the warning is not written for', function () {
@@ -783,7 +776,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
             // No route has the route id yet: the module that declares it is not loaded.
             assert.strictEqual(link.getAttribute('href'), null);
             assert.strictEqual(app.errors.length, 1, app.errors.join(' | '));
-            assert.strictEqual(app.errors[0].includes('AUR3405: No route has the id \'later\'.'), true, app.errors[0]);
+            assert.strictEqual(app.errors[0].includes('AUR3405: No route has the route id \'later\'.'), true, app.errors[0]);
             assert.deepStrictEqual(app.log, []);
 
             // A path that is generated for the component loads the module, and no navigation has happened yet.
@@ -816,13 +809,14 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
       });
 
       describe('AUR3417: an instruction object with a key that no instruction object has', function () {
-        for (const [key, value, sentence] of [
-          ['parameters', { id: '7' }, valuesGoUnderParams],
-          ['query', { page: '2' }, queryComesFromParams],
-          ['queryParams', { page: '2' }, queryComesFromParams],
-          ['hash', 'top', fragmentIsAnOption],
-          ['fragment', 'top', fragmentIsAnOption],
-        ] as [key: string, value: unknown, sentence: string][]) {
+        // `printed` is the value as the warning quotes it.
+        for (const [key, value, printed, sentence] of [
+          ['parameters', { id: '7' }, '{ id: \'7\' }', valuesGoInParams],
+          ['query', { page: '2' }, '{ page: \'2\' }', queryGoesInParams('{ page: \'2\' }')],
+          ['queryParams', { page: '2' }, '{ page: \'2\' }', queryGoesInParams('{ page: \'2\' }')],
+          ['hash', 'top', '\'top\'', fragmentIsAnOption(true)],
+          ['fragment', 'top', '\'top\'', fragmentIsAnOption(false)],
+        ] as [key: string, value: unknown, printed: string, sentence: string][]) {
           it(`AUR3417 is written for ${key} in an object that names a route, and says where such a thing goes`, async function () {
             const { host, router, current, log } = await open(createSite().App);
             const instruction = { route: 'list', [key]: value };
@@ -831,7 +825,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
             assert.strictEqual(await router.load(instructionOf(instruction)), true);
             assert.html.textContent(host, 'list');
             assert.strictEqual(current.url, urlOf('entries'));
-            assert.deepStrictEqual(log, [notRead(instruction, [key], sentence)]);
+            assert.deepStrictEqual(log, [notRead(`{ route: 'list', ${key}: ${printed} }`, `'${key}'`, sentence)]);
           });
 
           it(`AUR3417 is written for ${key} in an object that holds a path, and says where such a thing goes`, async function () {
@@ -842,7 +836,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
             assert.html.textContent(host, 'list');
             assert.strictEqual(current.url, urlOf('entries'));
             // An object that holds a path and has no params is taken as it is written, which matters for its parameters.
-            assert.deepStrictEqual(log, [notRead(instruction, [key], ...(key === 'parameters' ? [sentence, pathIsTakenAsWritten] : [sentence]))]);
+            assert.deepStrictEqual(log, [notRead(`{ path: 'entries', ${key}: ${printed} }`, `'${key}'`, ...(key === 'parameters' ? [sentence, pathIsTakenAsWritten] : [sentence]))]);
           });
         }
 
@@ -853,7 +847,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           assert.strictEqual(await router.load(instructionOf(instruction)), true);
           assert.html.textContent(host, 'member :id');
           assert.strictEqual(current.url, urlOf('members/:id'));
-          assert.deepStrictEqual(log, [notRead(instruction, ['parameters'], valuesGoUnderParams, pathIsTakenAsWritten)]);
+          assert.deepStrictEqual(log, [notRead('{ path: \'members/:id\', parameters: { id: 42 } }', '\'parameters\'', valuesGoInParams, pathIsTakenAsWritten)]);
         });
 
         it('AUR3417 does not say that of a path whose object has params next to the key that is not read', async function () {
@@ -862,7 +856,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
 
           assert.strictEqual(await router.load(instructionOf(instruction)), true);
           assert.html.textContent(host, 'member 7');
-          assert.deepStrictEqual(log, [notRead(instruction, ['parameters'], valuesGoUnderParams)]);
+          assert.deepStrictEqual(log, [notRead('{ path: \'members/:id\', params: { id: \'7\' }, parameters: { id: 42 } }', '\'parameters\'', valuesGoInParams)]);
         });
 
         it('AUR3417 does not say that either where the params of the object has no value: the key alone makes a path take values', async function () {
@@ -871,7 +865,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
 
           assert.strictEqual(await router.load(instructionOf(instruction)), true);
           assert.html.textContent(host, 'list');
-          assert.deepStrictEqual(log, [notRead(instruction, ['parameters'], valuesGoUnderParams)]);
+          assert.deepStrictEqual(log, [notRead('{ path: \'entries\', params: null, parameters: { page: 2 } }', '\'parameters\'', valuesGoInParams)]);
         });
 
         it('AUR3417 is not written in front of the error for a path that cannot be read: the path is read first', async function () {
@@ -895,7 +889,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
             'AUR3166: Unable to eagerly generate path for the route \'member\'; reasons: No value for the required parameter \'id\' is provided for the path: \'members/:id\'.',
           );
           assert.html.textContent(host, 'start');
-          assert.deepStrictEqual(log, [notRead(instruction, ['parameters'], valuesGoUnderParams)]);
+          assert.deepStrictEqual(log, [notRead('{ route: \'member\', parameters: { id: \'7\' } }', '\'parameters\'', valuesGoInParams)]);
         });
 
         it('AUR3417 names every such key of an object once, in one warning, with a sentence for each kind of key', async function () {
@@ -904,8 +898,15 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
 
           assert.strictEqual(await router.load(instructionOf(instruction)), true);
           assert.html.textContent(host, 'list');
+          // The query values are under two keys, which cannot be one object of params without losing one of them.
           assert.deepStrictEqual(log, [
-            notRead(instruction, ['parameters', 'query', 'queryParams', 'hash', 'fragment'], valuesGoUnderParams, queryComesFromParams, fragmentIsAnOption),
+            notRead(
+              '{ fragment: \'b\', route: \'list\', hash: \'a\', queryParams: { page: \'2\' }, query: { page: \'3\' }, parameters: { id: \'7\' } }',
+              '\'parameters\', \'query\', \'queryParams\', \'hash\', and \'fragment\'',
+              valuesGoInParams,
+              queryGoesInParams(null),
+              fragmentIsAnOption(true),
+            ),
           ]);
         });
 
@@ -915,7 +916,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
 
           assert.strictEqual(await router.load(instructionOf(instruction)), true);
           assert.html.textContent(host, 'list');
-          assert.deepStrictEqual(log, [notRead(instruction, ['query', 'hash'], queryComesFromParams, fragmentIsAnOption)]);
+          assert.deepStrictEqual(log, [notRead('{ route: \'list\', hash: \'\', query: {} }', '\'query\' and \'hash\'', queryGoesInParams('{}'), fragmentIsAnOption(true))]);
         });
 
         it('AUR3417 is written for an object below an object, in either form', async function () {
@@ -930,8 +931,8 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           assert.html.textContent(host, 'account device list');
 
           assert.deepStrictEqual(log, [
-            notRead(byRoute, ['query'], queryComesFromParams),
-            notRead(byPath, ['hash'], fragmentIsAnOption),
+            notRead('{ route: \'devices\', query: { sort: \'name\' } }', '\'query\'', queryGoesInParams('{ sort: \'name\' }')),
+            notRead('{ path: \'device-list\', hash: \'top\' }', '\'hash\'', fragmentIsAnOption(true)),
           ]);
         });
 
@@ -945,9 +946,9 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           await router.createViewportInstructions([instructionOf(first), instructionOf(second)], null, null, false, true);
 
           assert.deepStrictEqual(log, [
-            notRead(first, ['query'], queryComesFromParams),
-            notRead(child, ['fragment'], fragmentIsAnOption),
-            notRead(second, ['parameters'], valuesGoUnderParams, pathIsTakenAsWritten),
+            notRead('{ route: \'account\', query: { tab: \'a\' }, children: [{ route: \'devices\', fragment: \'top\' }] }', '\'query\'', queryGoesInParams('{ tab: \'a\' }')),
+            notRead('{ route: \'devices\', fragment: \'top\' }', '\'fragment\'', fragmentIsAnOption(false)),
+            notRead('{ path: \'entries\', parameters: { id: \'7\' } }', '\'parameters\'', valuesGoInParams, pathIsTakenAsWritten),
           ]);
         });
 
@@ -961,7 +962,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           assert.strictEqual(await app.account.router.load(instructionOf(instruction), { context: app.account.context }), true);
           assert.html.textContent(app.host, 'account device list');
 
-          const expected = notRead(instruction, ['query'], queryComesFromParams);
+          const expected = notRead('{ route: \'devices\', query: { sort: \'name\' } }', '\'query\'', queryGoesInParams('{ sort: \'name\' }'));
           assert.deepStrictEqual(app.log, [expected, expected]);
         });
 
@@ -969,7 +970,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           it(`AUR3417 is written once for a link and the object that it is bound to, and again for another object - <a ${attr}.bind>`, async function () {
             const menuEntry = { route: 'list', query: { page: 2 }, title: 'List', icon: 'list-icon' };
             const app = await open(createSite({ links: `<a ${attr}.bind="target"></a>`, target: menuEntry }).App);
-            const expected = notRead(menuEntry, ['query'], queryComesFromParams);
+            const expected = notRead('{ route: \'list\', query: { page: 2 }, title: \'List\', icon: \'list-icon\' }', '\'query\'', queryGoesInParams('{ page: 2 }'));
 
             // The link leads to the route, as it does without the warning.
             assert.strictEqual(app.link('a').getAttribute('href')!.endsWith(hrefOf('entries')), true, 'the href');
@@ -986,7 +987,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
             app.app<{ target: unknown }>().target = other;
             await app.settled();
             assert.strictEqual(app.link('a').getAttribute('href')!.endsWith(hrefOf('me')), true, 'the href for the other object');
-            assert.deepStrictEqual(app.log, [expected, notRead(other, ['fragment'], fragmentIsAnOption)]);
+            assert.deepStrictEqual(app.log, [expected, notRead('{ route: \'profile\', fragment: \'top\' }', '\'fragment\'', fragmentIsAnOption(false))]);
           });
         }
 
@@ -1000,16 +1001,17 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
 
           assert.strictEqual(app.host.querySelectorAll('a').length, 305);
           // Two of the rows read the same, and one has no such key.
+          const menuEntryNotRead = notRead('{ path: \'entries\', queryParams: { page: 2 } }', '\'queryParams\'', queryGoesInParams('{ page: 2 }'));
           assert.deepStrictEqual(app.log, [
-            notRead(menuEntry, ['queryParams'], queryComesFromParams),
-            notRead(rows[0], ['hash'], fragmentIsAnOption),
-            notRead(rows[2], ['hash'], fragmentIsAnOption),
+            menuEntryNotRead,
+            notRead('{ route: \'list\', hash: \'a\' }', '\'hash\'', fragmentIsAnOption(true)),
+            notRead('{ route: \'list\', hash: \'b\' }', '\'hash\'', fragmentIsAnOption(true)),
           ]);
 
           // A call with such an object is told all the same.
           assert.strictEqual(await app.router.load(instructionOf(menuEntry)), true);
           assert.strictEqual(app.log.length, 4, app.log.join(' | '));
-          assert.strictEqual(app.log[3], notRead(menuEntry, ['queryParams'], queryComesFromParams));
+          assert.strictEqual(app.log[3], menuEntryNotRead);
         });
 
         it('AUR3417 is written for a link in front of what the link reports: an error is logged as it is without the warning', async function () {
@@ -1017,7 +1019,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           const app = await open(createSite({ links: '<a load.bind="target"></a>', target }).App);
 
           assert.strictEqual(app.link('a').getAttribute('href'), null);
-          assert.deepStrictEqual(app.log, [notRead(target, ['parameters'], valuesGoUnderParams)]);
+          assert.deepStrictEqual(app.log, [notRead('{ route: \'member\', parameters: { id: 7 } }', '\'parameters\'', valuesGoInParams)]);
           // The link has no params, which is what its error says.
           assert.strictEqual(app.errors.length, 1, app.errors.join(' | '));
           assert.strictEqual(app.errors[0].includes('AUR3166: Unable to eagerly generate path for the route \'member\'; reasons: No value for the required parameter \'id\' is provided for the path: \'members/:id\'. The link has no \'params\', and so no value for any parameter.'), true, app.errors[0]);
@@ -1039,7 +1041,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           root.target = target;
           await app.settled();
           assert.strictEqual(app.link('a').getAttribute('href')!.endsWith(hrefOf('account/security/devices')), true, 'the href');
-          assert.deepStrictEqual(app.log, [notRead(target, ['query'], queryComesFromParams)]);
+          assert.deepStrictEqual(app.log, [notRead('{ path: \'devices\', query: { sort: \'name\' } }', '\'query\'', queryGoesInParams('{ sort: \'name\' }'))]);
           assert.deepStrictEqual(app.errors, []);
 
           // The layout goes, and with it the page that the path of the link starts at: its href cannot be written.
@@ -1058,7 +1060,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
         ] as [who: string, generate: (app: SiteApp, instruction: NavigationInstruction) => string | Promise<string>][]) {
           it(`AUR3417 is written once for a path that is generated again and again, and once more for an object that reads otherwise - ${who}`, async function () {
             const app = await open(createSite().App);
-            const expected = notRead({ route: 'list', query: { page: '2' } }, ['query'], queryComesFromParams);
+            const expected = notRead('{ route: \'list\', query: { page: \'2\' } }', '\'query\'', queryGoesInParams('{ page: \'2\' }'));
 
             // The path is that of the route alone, as it is without the warning. A getter that a template reads
             // creates its object anew each time.
@@ -1069,14 +1071,14 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
 
             const other = { route: 'list', query: { page: '3' } };
             assert.strictEqual(await generate(app, instructionOf(other)), urlOf('entries'));
-            assert.deepStrictEqual(app.log, [expected, notRead(other, ['query'], queryComesFromParams)]);
+            assert.deepStrictEqual(app.log, [expected, notRead('{ route: \'list\', query: { page: \'3\' } }', '\'query\'', queryGoesInParams('{ page: \'3\' }'))]);
           });
         }
 
         it('AUR3417 is written for what a canLoad hook returns, each time that the hook returns it: that is a call as well', async function () {
           const redirect = { route: 'login', query: { from: 'guarded' } };
           const { host, router, current, log } = await open(createSite({ guard: () => redirect }).App);
-          const expected = notRead(redirect, ['query'], queryComesFromParams);
+          const expected = notRead('{ route: \'login\', query: { from: \'guarded\' } }', '\'query\'', queryGoesInParams('{ from: \'guarded\' }'));
 
           // A path generator is told once for an object that reads like this one. The hook is told all the same.
           assert.strictEqual(await router.generatePath(instructionOf({ ...redirect })), urlOf('login'));
@@ -1100,7 +1102,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           assert.strictEqual(await router.load(instructionOf(instruction)), true);
           assert.html.textContent(host, 'list');
           assert.strictEqual(current.url, urlOf('entries?page=2'));
-          const expected = notRead(instruction, ['query'], queryComesFromParams);
+          const expected = notRead('{ path: \'?page=2\', query: { sort: \'name\' } }', '\'query\'', queryGoesInParams('{ sort: \'name\' }'));
           assert.deepStrictEqual(log, [expected]);
 
           // A path that is generated for such an object is the path of the page, with that query. The path
@@ -1157,7 +1159,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           it('instructions that are created at once, and instructions that are loaded again', async function () {
             const { host, router, log } = await open(createSite().App);
             const instruction = { route: 'list', query: { page: '2' } };
-            const expected = notRead(instruction, ['query'], queryComesFromParams);
+            const expected = notRead('{ route: \'list\', query: { page: \'2\' } }', '\'query\'', queryGoesInParams('{ page: \'2\' }'));
 
             router.createViewportInstructions(instructionOf(instruction), null, null);
             assert.deepStrictEqual(log, []);
@@ -1177,7 +1179,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
             const { host, router, log } = await open(createSite().App);
 
             assert.strictEqual(
-              (await rejection(() => router.load(instructionOf({ path: 'entries', route: 'list', query: { page: '2' } })))).startsWith('AUR3400: Invalid instruction {"path":"entries","route":"list","query":{"page":"2"}}:'),
+              (await rejection(() => router.load(instructionOf({ path: 'entries', route: 'list', query: { page: '2' } })))).startsWith('AUR3400: Invalid instruction { path: \'entries\', route: \'list\', query: { page: \'2\' } }:'),
               true,
             );
             assert.html.textContent(host, 'start');
@@ -1363,7 +1365,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
             { path: 'reports', redirectTo: 'report-list/latest' },
           ]));
 
-          assert.deepStrictEqual(log, [idIsRoutePath('reports', 'report-list/:year', 'app-root')]);
+          assert.deepStrictEqual(log, [idIsRoutePath('reports', 'report-list/:year', 'app-root', '{ year: ... }')]);
           assert.strictEqual(await router.load('reports'), true);
           assert.html.textContent(host, 'archive');
         });
@@ -1656,11 +1658,7 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           // The object as source would write it, its keys that are not read, and a sentence for each kind of key.
           const notReadOn = (object: string, keys: string, ...sentences: string[]) =>
             `AUR3417: The instruction object ${object} has ${keys}, which the router does not read on an instruction object. ${sentences.join(' ')}`;
-          const valuesGoInParams = 'The values for parameters go in \'params\'.';
           const withoutParamsAPathIsLiteral = 'Without \'params\', a path is taken as it is written: a segment such as :id gets no value.';
-          /** `merged` is the params that the object can have in the place of its query, or `null` where the text gives none. */
-          const queryGoesInParams = (merged: string | null) =>
-            `Put the query values in 'params': what no parameter takes goes into the query${merged === null ? '' : ` (params: ${merged})`}. The 'queryParams' option of a call does the same (load(..., { queryParams: { ... } })).`;
           // With useUrlFragmentHash the text after a # is the route, so a path cannot end with a fragment there.
           const fragmentGoesInAnOption = (hasHash: boolean) =>
             `A fragment${hasHash ? ', which is what \'hash\' holds,' : ''} goes in the 'fragment' option of a call (load(..., { fragment: '...' })).${useHash ? '' : ' Or put it at the end of a path, such as \'faq#top\'.'}`;

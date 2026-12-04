@@ -286,8 +286,8 @@ export class LinkState {
     const isFirst = !this._hasReported;
     this._hasReported = true;
     if (isFirst) logger.error(err);
-    // Only a link that has instructions is left with an href to take away. One without them lost its href when its
-    // target was looked up, or it threw for that, and then that is the error which was just logged.
+    // Only a link that has instructions is left with an href to take away. One without them was asked to give its
+    // href up when its target was looked up, and lost it or refused then (`_take`).
     if (this._instructions === null) return;
     // The code that the link gives its values to can throw for these two as well. Each is given by itself, so that
     // a link which refuses the one is still given the other.
@@ -330,6 +330,12 @@ export class LinkState {
   /**
    * Takes `instructions` for where the link leads, and writes its href from them, and whether they are shown.
    * `isRefresh` says that the link had them already, and writes them again after a navigation.
+   *
+   * Without instructions the link has no href to give, and its href is taken away. A link that is a component gets
+   * that as a property, which is code of the application and can throw for it. That must not fail the page that
+   * binds the link, where the same link with a path would have been shown: the component keeps the href that it has,
+   * and what it threw is logged, unless the link has said already what is wrong with its value. What a component
+   * throws for an href that it is given is thrown on.
    */
   private _take(instructions: ViewportInstructionTree | null, isRefresh: boolean): void {
     this._instructions = instructions;
@@ -346,9 +352,15 @@ export class LinkState {
     // Most navigations change nothing for most links: after one, the href is only written where it is another one
     // than the link has.
     if (!isRefresh || url !== this._href) {
-      link._setHref(url);
-      // Kept when the link has taken it: where the link throws for an href, it has the href that it had.
-      this._href = url;
+      try {
+        link._setHref(url);
+        // Kept when the link has taken it: where the link throws for an href, it has the href that it had.
+        this._href = url;
+      } catch (refused) {
+        if (url !== null) throw refused;
+        // The link is not marked as having reported: what its lookup fails with later is still to be logged.
+        if (!this._hasReported) router._logger.error(refused);
+      }
     }
     // The route of a link can become known after a navigation has ended, and can be one that is shown already.
     link._setActive?.(instructions !== null && router.isActive(instructions));

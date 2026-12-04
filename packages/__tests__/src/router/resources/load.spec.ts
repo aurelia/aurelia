@@ -3027,6 +3027,57 @@ describe('router/resources/load.spec.ts', function () {
           // href: a link that has nothing yet is not asked to give anything up.
           await assert.rejects(() => open({ root: '<strict-item load.bind="target"></strict-item>', state: { target } }), (err: unknown) => err === failure);
         });
+
+        // A component can refuse to be left without an href: its setter throws for null. A link that has no href to
+        // give keeps such a component as it is, and the page that binds the link is shown.
+        describe('a link on a component that refuses to be left without an href', function () {
+          it('starts the application where the route of the link is not there, and logs that mistake alone', async function () {
+            const app = await open({ root: '<strict-item load="route: nowhere"></strict-item><a load="reports"></a>' });
+
+            assert.strictEqual(app.page, 'home');
+            assert.strictEqual(app.log.errors.length, 1, `the number of errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+            assert.strictEqual((app.log.errors[0] as Error).message.startsWith('AUR3405:'), true, String(app.log.errors[0]));
+            assert.strictEqual(app.item.href, '', 'the component keeps the href that it has');
+
+            // The router works: the other link of the page opens its page.
+            app.link().click();
+            await app.settled();
+            assert.strictEqual(app.page, 'reports');
+            assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+            assert.deepStrictEqual(app.unhandled, []);
+          });
+
+          it('starts the application where a parameter of the link has no value yet, and logs once what the component threw', async function () {
+            const app = await open({ root: '<strict-item load="route: user; params.bind: values"></strict-item>', state: { values: {} } });
+
+            assert.strictEqual(app.page, 'home');
+            assert.strictEqual(app.log.errors.length, 1, `the number of errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+            assert.instanceOf(app.log.errors[0], TypeError, 'what the component threw, logged as the error that was raised');
+            assert.strictEqual(app.item.href, '', 'the component keeps the href that it has');
+
+            for (const path of ['reports', 'workspace/account']) assert.strictEqual(await app.router.load(path), true, path);
+            assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+
+            // The value arrives, and the component gets its href.
+            app.root.values = { id: '7' };
+            await app.settled();
+            assert.strictEqual(app.item.href.endsWith(to('users/7')), true, app.item.href);
+            assert.strictEqual(app.log.errors.length, 1, 'nothing more was logged');
+            assert.deepStrictEqual(app.unhandled, []);
+          });
+
+          it('starts the application where the link has no value at all', async function () {
+            const app = await open({ root: '<strict-item load.bind="target"></strict-item>', state: { target: null } });
+
+            assert.strictEqual(app.page, 'home');
+            assert.strictEqual(app.log.errors.length, 1, `the number of errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+            assert.instanceOf(app.log.errors[0], TypeError, 'what the component threw, logged as the error that was raised');
+
+            app.root.target = 'reports';
+            await app.settled();
+            assert.strictEqual(app.item.href.endsWith(to('reports')), true, app.item.href);
+          });
+        });
       });
     }
   });
@@ -3851,6 +3902,22 @@ describe('router/resources/load.spec.ts', function () {
           assert.strictEqual(item.href, address('projects/2/tasks'), 'the href of the link');
           assert.strictEqual(app.log.errors.length, 2, 'nothing more was logged');
           assert.deepStrictEqual(app.unhandled, []);
+        });
+
+        // Only the loss of its href is something that a link spares a component while it is bound. What a component
+        // throws for an href that the link gives it is an error of the page.
+        it('a link on a component that throws for the href itself still fails the page that binds the link', async function () {
+          const refusal = new Error('no href here');
+          /** A component that takes no href at all. */
+          @customElement({ name: 'plain-item', template: '<au-slot></au-slot>' })
+          class PlainItem {
+            public get href(): string | null { return null; }
+            public set href(value: string | null) {
+              if (value !== null) throw refusal;
+            }
+          }
+
+          await assert.rejects(() => open({ root: '<plain-item load="about"></plain-item>', registrations: [PlainItem] }), (err: unknown) => err === refusal);
         });
 
         // Whether a link is active goes to whatever `active` is bound to, which is code of the application as its href

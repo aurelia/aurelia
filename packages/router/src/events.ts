@@ -313,7 +313,7 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rtrNextTr]: 'scheduling next transition: %s',
   [Events.rtrTrFailed]: 'Transition %s failed with error: %s',
   [Events.rtrNoCtx]: 'Root RouteContext is not set. Did you forget to register RouteConfiguration, or try to navigate before calling Aurelia.start()?',
-  [Events.rtrReadingAddressPlainly]: 'What the legacy syntax read from the address does not resolve in transition %s (%s); reading the address as a plain path instead',
+  [Events.rtrReadingAddressPlainly]: 'What the legacy URL syntax read from the URL does not resolve in transition %s (%s); reading the URL as a plain path instead',
   [Events.rtrIsActiveFailed]: 'The instructions %s could not be compared with what is shown, so they are taken as not active: %s',
   // #endregion
 
@@ -395,7 +395,7 @@ const eventMessageMap: Record<Events, string> = {
   [Events.instrDuplicateRouteId]: 'The id \'%s\' is written for more than one route of \'%s\': the routes with the paths %s. An id names one route, so give each of them an id of its own.',
   // The second %s says what an address has room for. The router (router.ts) writes it: that depends on whether LegacyUrlSyntax is registered.
   // The last %s is a line for each viewport. describeUnwrittenViewports (route-tree.ts) writes them: what keeps a component in the address depends on its siblings.
-  [Events.instrViewportsNotInAddress]: 'The address \'%s\' does not carry everything that is on screen. %s What it leaves out is not there after a reload, in a bookmark or on Back:%s',
+  [Events.instrViewportsNotInAddress]: 'The URL \'%s\' does not carry everything that is on screen. %s What it leaves out is not there after a reload, in a bookmark or on Back:%s',
   [Events.instrParentSegmentBeyondPath]: 'The path \'%s\' cannot be resolved where it stands. Inside a path, \'..\' only removes the segment in front of it: a path cannot go above its own start with it. To navigate from the parent route start the path with \'../\', to navigate from the application root start it with \'/\'. Behind a route or a component in the same call, a path can start with neither: the targets of one call share one context, the one in which the first of them is found. Below a route or a component, a path starts at the routes of that route, and can start with neither as well.',
   [Events.instrParameterRouteTakesName]: '\'%s\' is shown by the route \'%s\' of \'%s\', which takes it as a parameter. It also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
   [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matched no configured route at \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',

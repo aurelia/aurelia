@@ -1229,8 +1229,8 @@ export class Router {
               Events.instrViewportsNotInAddress,
               `/${this._instructions.toPath()}`,
               this.options._legacyUrlSyntax === null
-                ? 'An address is a plain path: it has one route for each level of nested viewports and no viewport names.'
-                : 'LegacyUrlSyntax writes the routes of sibling viewports into the address, but only where opening the address leads back to them.',
+                ? 'A URL is a plain path: it has one route for each level of nested viewports and no viewport names.'
+                : 'LegacyUrlSyntax writes the routes of sibling viewports into the URL, but only where opening the URL leads back to them.',
               unwritten,
             ));
           }

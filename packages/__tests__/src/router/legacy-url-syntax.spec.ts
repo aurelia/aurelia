@@ -1,4 +1,4 @@
-import { Class, ILogEvent, IModule, IRegistry, ISink, LogLevel, LoggerConfiguration, Registration, resolve } from '@aurelia/kernel';
+import { Class, ILogConfig, ILogEvent, IModule, IRegistry, ISink, LogLevel, LoggerConfiguration, Registration, resolve } from '@aurelia/kernel';
 import {
   IContextRouter,
   ICurrentRoute,
@@ -1843,6 +1843,36 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           await app.settled();
           assert.strictEqual(app.page, useHash ? 'one[home] two[notes]' : 'one[home] two[]', 'page after Forward');
           assert.deepStrictEqual(app.navigations, ['api', 'api', ...visit, ...visit]);
+        });
+      });
+
+      // Whoever follows a navigation in the log finds there that the router gave up what the syntax read, and went on
+      // with the plain path. The router says so at debug level, in a development build only.
+      describe('the debug line for a URL that the legacy URL syntax does not resolve', function () {
+        /** What is logged at debug level, as the logger gets it: each text with its placeholders. */
+        class DebugLog implements ISink {
+          public readonly lines: string[] = [];
+          public handleEvent(event: ILogEvent): void {
+            if (event.severity === LogLevel.debug) this.lines.push(String(event.message));
+          }
+        }
+
+        it('is written once, and says that the URL is read as a plain path', async function () {
+          const app = await open(Panes, {
+            useHash,
+            registrations: [Registration.singleton(ISink, DebugLog), RouterConfiguration.customize({ useUrlFragmentHash: useHash }), LegacyUrlSyntax],
+          });
+          const log = app.container.getAll(ISink).find(sink => sink instanceof DebugLog) as DebugLog;
+          app.container.get(ILogConfig).level = LogLevel.debug;
+
+          // What looks like the name of a viewport is none, so the plain reading takes the place of what the syntax read.
+          app.tab.visit(address('items/sam@example.org'));
+          await app.settled();
+          assert.strictEqual(app.page, 'left[item sam@example.org] right[]');
+          assert.deepStrictEqual(
+            log.lines.filter(line => line.startsWith('AUR3273:')),
+            ['AUR3273: What the legacy URL syntax read from the URL does not resolve in transition %s (%s); reading the URL as a plain path instead'],
+          );
         });
       });
     });

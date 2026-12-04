@@ -729,23 +729,23 @@ export function describeUnwrittenViewports(node: RouteNode): string {
     if (writeNode(child).length === 0 || (legacy && !hasOwnText(child))) {
       // No configuration of a viewport gives text to a route that has none. The legacy syntax writes such a route
       // through what is below it, and would need text of the route itself to name its viewport.
-      remedy = 'its route is shown by an empty path, so no address can name it, and opening the address fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.';
+      remedy = 'its route is shown by an empty path, so no URL can name it, and opening the URL fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.';
     } else if (hasRoom && agents.find(x => x._handles(new ViewportRequest(name, component))) === agent) {
       hasRoom = false;
-      remedy = `configure viewport: '${name}' on the route of that component. Its path then leads into this viewport, so the address can carry it.`;
+      remedy = `configure viewport: '${name}' on the route of that component. Its path then leads into this viewport, so the URL can carry it.`;
     } else if (syntaxOf(node) === null) {
-      remedy = 'a plain path cannot carry it. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into the address.';
+      remedy = 'a plain path cannot carry it. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into the URL.';
     } else if (legacy) {
       // The syntax has room for the route. What is missing is a way to say where it goes.
-      remedy = 'the address cannot name its viewport: the viewport has no name, or an earlier viewport has the same one. Give the viewport a name of its own.';
+      remedy = 'the URL cannot name its viewport: the viewport has no name, or an earlier viewport has the same one. Give the viewport a name of its own.';
     } else {
       // The syntax is registered, and the address is a plain path here all the same (`usesLegacySyntax`): a fallback
       // answered somewhere in this page, for the text that the line names, or this is below a route with the empty
       // path.
       const unknown = findFallback(node.root)?.instruction!.toUrlComponent(false);
       remedy = unknown !== void 0
-        ? `a fallback is shown for '${unknown}', which names no route. An address with such a part is read as a plain path, also with LegacyUrlSyntax, so it has room for one route for each level of nested viewports. Give '${unknown}' a route to keep this viewport in the address.`
-        : 'it is below a route with the empty path, where an address has room for one route, also with LegacyUrlSyntax. Give that route a path that has text.';
+        ? `a fallback is shown for '${unknown}', which names no route. A URL with such a part is read as a plain path, also with LegacyUrlSyntax, so it has room for one route for each level of nested viewports. Give '${unknown}' a route to keep this viewport in the URL.`
+        : 'it is below a route with the empty path, where a URL has room for one route, also with LegacyUrlSyntax. Give that route a path that has text.';
     }
     lines += `\n- viewport '${name}' of '${ctx.routeConfigContext._friendlyPath}', showing '${component}': ${remedy}`;
   }

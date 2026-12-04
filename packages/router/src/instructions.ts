@@ -394,7 +394,7 @@ function describeUnwritten(instructions: readonly ViewportInstruction[], legacy:
       // An instruction without text, such as the route with the empty path, asks for nothing that a path could say.
       const others = instructions.slice(i + 1).map(nameOf).filter(name => name.length > 0);
       if (others.length > 0) {
-        return `${others.map(name => `'${name}'`).join(', ')}: a path has one route for each level of nested viewports, so of several instructions for one level it takes the first that has text. A link still loads all of them on a click; its href, like a path from generatePath, opens the first only. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into addresses.`;
+        return `${others.map(name => `'${name}'`).join(', ')}: a path has one route for each level of nested viewports, so of several instructions for one level it takes the first that has text. A link still loads all of them on a click; its href, like a path from generatePath, opens the first only. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into URLs.`;
       }
     }
     // An instruction that was resolved to a route has its parameters in the path and in the query already. And the

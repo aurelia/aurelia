@@ -455,7 +455,7 @@ function writeParameter(param: Parameter, value: string | undefined, path: strin
   }
   if (value === '.' || value === '..') {
     // No escape keeps such a value in an address: a browser resolves the segment before it sends the address.
-    errors.reasons.push(`The value '${value}' for the parameter '${key}' of the path '${path}' cannot stand in an address: a browser takes a segment that is '.' or '..' for a step in the path, also when it is escaped.`);
+    errors.reasons.push(`The value '${value}' for the parameter '${key}' of the path '${path}' cannot stand in a URL: a browser takes a segment that is '.' or '..' for a step in the path, also when it is escaped.`);
     return null;
   }
   return encodeURIComponent(value);

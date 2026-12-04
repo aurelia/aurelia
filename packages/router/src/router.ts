@@ -72,6 +72,13 @@ export interface IMissingValues {
    */
   readonly hasParams: boolean;
   /**
+   * Development only: the parameters to give a value. They are those of the first path that was tried which require
+   * one and have none, each once. A path is written from the first path of a route, so these are the values that
+   * are missing for it. Where the instruction has a `params`, a parameter that has a key there is left out: its
+   * value is only not there yet.
+   */
+  readonly missing: readonly string[];
+  /**
    * Development only: the keys of the `params` that have a value which no parameter takes, where the `params` has
    * no key at all for a parameter without a value. One of them is likely to be that key, misspelled.
    */

@@ -7,6 +7,7 @@ import { type ILocationManager } from '../location-manager';
 import { warnOfRouteIdPaths } from '../route-tree';
 import { type IRouterEvents } from '../router-events';
 import { InstructionError, RouteTargetError, UnknownRouteError, isUnresolved } from '../router';
+import { andList, orList, placeholderValues } from '../util';
 import { isPartialViewportInstruction } from '../validation';
 
 /**
@@ -212,20 +213,22 @@ export class LinkState {
     const logger = link._ctxRouter._logger;
     this._isLookedUpAgain = err instanceof UnknownRouteError && isText(link._getTarget());
 
-    const missing = err instanceof RouteTargetError ? err._missingValues : null;
-    if (missing !== null) {
-      const { target, reasons, unused } = missing;
+    const lacking = err instanceof RouteTargetError ? err._missingValues : null;
+    if (lacking !== null) {
+      const { target, reasons, missing, unused } = lacking;
       // An instruction that holds no values cannot tell a `params` that has no value yet from one that is not
       // there. What the link is bound to can.
-      if (missing.hasParams || awaitsParams(link._getTarget())) {
+      if (lacking.hasParams || awaitsParams(link._getTarget())) {
         if (__DEV__ && unused.length > 0) {
-          logger.warn(getMessage(Events.rcEagerPathGenerationFailed, target, `${reasons} The link has no href until such a value is there. Its 'params' has no key for a parameter without a value, and has ${unused.map(key => `'${key}'`).join(', ')}, which no parameter takes: is a key misspelled?`));
+          logger.warn(getMessage(Events.rcEagerPathGenerationFailed, target, `${reasons} The link has no href until such a value is there. Its 'params' has no key ${orList(missing)}, but it has ${andList(unused)}, which no parameter takes. Is a key misspelled?`));
         }
         return;
       }
       // A production build prints the code and the parameters only: there the error is logged as it was raised.
+      // A link has no call, so the spelling for code is that of the object that the link is bound to.
       if (__DEV__) {
-        err = new RouteTargetError(getMessage(Events.rcEagerPathGenerationFailed, target, `${reasons} The link has no 'params', and so no value for any parameter. Write the values next to the route: load="route: ...; params.bind: { ... }" in a template, { route: ..., params: { ... } } in an object that is bound to load or to href.`));
+        const values = placeholderValues(missing);
+        err = new RouteTargetError(getMessage(Events.rcEagerPathGenerationFailed, target, `${reasons} The link has no 'params', and so no value for any parameter. Add the values in 'params' (load="route: ...; params.bind: ${values}" in a template, { route: ..., params: ${values} } in an object that is bound to load or to href).`));
       }
     }
 

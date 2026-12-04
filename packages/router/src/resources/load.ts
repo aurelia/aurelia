@@ -167,14 +167,26 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
       return (asItIs ? path : { path, params }) as NavigationInstruction;
     }
 
-    const mistake = path != null
-      ? 'both a path and a route'
-      : isArray(route)
-        ? `an array under 'route': ${describeValue(route)}`
-        : isPartialViewportInstruction(route as IViewportInstruction) || isPathInstruction(route as IViewportInstruction)
-          ? `an instruction object under 'route': ${describeValue(route)}`
-          : null;
-    if (mistake !== null) throw new RouteTargetError(getMessage(Events.instrInvalidLinkRoute, mistake));
+    // A production build prints which of the mistakes it is, and what the route holds. A development build says
+    // what to write instead.
+    if (path != null) {
+      throw new RouteTargetError(getMessage(Events.instrInvalidLinkRoute, __DEV__
+        ? 'both a path and a route. Use only one of them (load="some/path" or load="route: some-id; params.bind: { ... }").'
+        : 'path-and-route'));
+    }
+    const holds = isArray(route)
+      ? 'array'
+      : isPartialViewportInstruction(route as IViewportInstruction) || isPathInstruction(route as IViewportInstruction)
+        ? 'object'
+        : null;
+    if (holds !== null) {
+      const described = describeValue(route);
+      throw new RouteTargetError(__DEV__
+        ? getMessage(Events.instrInvalidLinkRoute, holds === 'array'
+          ? `an array in 'route': ${described}. The key 'route' takes a route id or a component; bind an array to the attribute itself (load.bind="[ ... ]").`
+          : `an instruction object in 'route': ${described}. The key 'route' takes a route id or a component; bind an instruction object to the attribute itself (load.bind="{ ... }").`)
+        : getMessage(Events.instrInvalidLinkRoute, holds, described));
+    }
 
     // The object names its `params` only where the link has one. That is what tells a link whose values can still
     // come, with a later value of `params`, from a link that will never have any (`LinkState._report`).

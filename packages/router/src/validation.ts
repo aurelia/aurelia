@@ -82,17 +82,96 @@ export function isPathInstruction(value: NavigationInstruction | IViewportInstru
  * variable leaves behind that was not set.
  *
  * An object that has both names says two things, and one that has neither says nothing. A `path` next to one of them
- * is what a route configuration has, which is no instruction. Each of these is an error, and none is guessed at.
+ * is what a route configuration has, which is no instruction, and an object with a path is neither a route id nor a
+ * component. Each of these is an error that says which of them it is, and none is guessed at.
+ *
  * An object with a path and neither name is an instruction of its own, which names no route (`isPathInstruction`).
+ * It gets here only where nothing can read it as that: it has `children`, its path is no string, or it was not
+ * passed to a call or to a link.
  *
  * @internal
  */
 export function getInstructionTarget(instruction: IViewportInstruction): string | RouteableComponent {
-  const { route, component, path } = instruction;
-  if ((route == null) === (component == null) || path != null) {
-    throw new InstructionError(getMessage(Events.instrInvalid, describeValue(instruction)));
+  const { route, component, path, children } = instruction;
+  if (route != null && component != null) throw createInvalidInstructionError(instruction, 'both');
+  const target = route ?? component;
+  if (target == null) {
+    throw createInvalidInstructionError(
+      instruction,
+      typeof path === 'string' ? children != null ? 'path-children' : 'path-not-read' : path != null ? 'path-type' : 'neither',
+    );
   }
-  return (route ?? component)!;
+  const key = route != null ? 'route' : 'component';
+  if (path != null) throw createInvalidInstructionError(instruction, 'path-and-route', key);
+  if (isPathInstruction(target)) throw createInvalidInstructionError(instruction, 'path-in-route', key);
+  return target;
+}
+
+/**
+ * What is wrong with a value that is no instruction, as a production build names it.
+ *
+ * @internal
+ */
+export type InvalidInstructionFault =
+  | 'both' | 'path-and-route' | 'path-in-route' | 'path-children' | 'path-not-read' | 'path-type' | 'neither'
+  | 'query-viewport' | 'strategy';
+
+/**
+ * The error for a value that is no instruction (AUR3400). Its message quotes `value` as it was written, and says
+ * what is wrong with it before it says what an instruction is. `key` is the key that the reason names, where it
+ * names one: `route` or `component`.
+ *
+ * A production build prints the fault and then the value. The value comes last because it can have a colon in it.
+ *
+ * @internal
+ */
+export function createInvalidInstructionError(value: unknown, fault: InvalidInstructionFault, key: string = ''): InstructionError {
+  if (!__DEV__) return new InstructionError(getMessage(Events.instrInvalid, fault, describeValue(value)));
+  let reason: string;
+  switch (fault) {
+    case 'both': reason = 'it has both \'route\' and \'component\''; break;
+    case 'path-and-route': reason = `it has 'path' along with '${key}'`; break;
+    case 'path-in-route': reason = `it has an object with a path in '${key}', where a route id or a component goes`; break;
+    case 'path-children': reason = 'it has \'children\' along with \'path\', and \'children\' goes only with \'route\''; break;
+    case 'path-not-read': reason = 'an object with a path is an instruction only where it is passed to a call or a link, by itself, in an array, or in \'children\''; break;
+    case 'path-type': reason = 'its \'path\' is not a string'; break;
+    case 'neither': reason = 'it has no value in any of \'route\', \'component\', and \'path\''; break;
+    case 'query-viewport': reason = 'a query-only or fragment-only path keeps the page that is shown, so an object with one cannot name a viewport'; break;
+    case 'strategy': reason = 'a navigation strategy is not an instruction; it goes in the \'component\' of a route configuration'; break;
+  }
+  return new InstructionError(getMessage(Events.instrInvalid, describeValue(value), reason));
+}
+
+/**
+ * The error for a path that cannot start where it is written (AUR3408): it goes above its own start with `..`, or it
+ * has a prefix that selects a routing context (`/`, `../`) in a place where the routing context is given.
+ *
+ * - `above-start`: a `..` with nothing before it. `startsAt` is the routing context that the path starts at, or
+ * `null` where that is not known yet, and `isLater` says that the path is not the first instruction of its call.
+ * - `after-route`: a prefix after an instruction of the same call that names a route or a component.
+ * - `below-route`: a prefix, or a `..` with nothing before it, below a route or a component.
+ *
+ * A production build prints the place and then the path.
+ *
+ * @internal
+ */
+export function createPathPlaceError(path: string, place: 'above-start' | 'after-route' | 'below-route', startsAt: string | null = null, isLater: boolean = false): InstructionError {
+  if (!__DEV__) return new InstructionError(getMessage(Events.instrParentSegmentBeyondPath, place, path));
+  let rest: string;
+  switch (place) {
+    case 'above-start':
+      rest = `${startsAt === null ? '' : `, which starts at '${startsAt}',`} goes above its own start: inside a path, '..' only removes the segment before it. ${isLater
+        ? 'Navigate to that path in a call of its own, where it can begin with \'../\' or \'/\'.'
+        : 'To start at the parent route, begin the path with \'../\'; to start at the application root, begin it with \'/\'.'}`;
+      break;
+    case 'after-route':
+      rest = ' comes after a route or a component in the same call, so it cannot start with \'/\' or \'../\': the instructions of one call share one routing context, the one in which the first of them is found. Navigate to that path in a call of its own.';
+      break;
+    case 'below-route':
+      rest = ' is below a route or a component, where a path cannot start with \'/\' or go above its own start with \'..\': it starts at the routes of that route or component. Navigate to that path in a call of its own.';
+      break;
+  }
+  return new InstructionError(getMessage(Events.instrParentSegmentBeyondPath, path, rest));
 }
 
 export function expectType(expected: string, prop: string, value: unknown): never {

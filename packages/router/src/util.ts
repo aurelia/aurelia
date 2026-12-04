@@ -97,7 +97,7 @@ export function tryStringify(value: unknown): string {
  * How a message quotes a value that an application wrote, such as an instruction object: on one line, the way source
  * would write it. JSON drops what tells most about such a value: a class, a function, a key without a value.
  *
- * - a string stands in single quotes, with a backslash, a single quote and a line break escaped;
+ * - a string is in single quotes, with a backslash, a single quote and a line break escaped;
  * - a number, a boolean, `null`, `undefined`, a symbol and a bigint are what `String` makes of them;
  * - a class is its name, or `(class)` without one, and any other function is `(function)`;
  * - a promise is `(promise)`, an array `[a, b]`, and a plain object `{ key: value }`;
@@ -124,7 +124,7 @@ export function describeValue(value: unknown): string {
 
 function describe(value: unknown, level: number): string {
   switch (typeof value) {
-    case 'string': return quote(value);
+    case 'string': return asSource(value);
     case 'function': return isClass(value) ? value.name || '(class)' : '(function)';
     case 'object': break;
     // A symbol has no implicit text, and a bigint is written without the mark of its literal.
@@ -147,13 +147,21 @@ function describe(value: unknown, level: number): string {
     } catch {
       text = '(unreadable)';
     }
-    return `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : quote(key)}: ${text}`;
+    return `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : asSource(key)}: ${text}`;
   });
   return entries.length === 0 ? '{}' : `{ ${entries.join(', ')} }`;
 }
 
-/** A text as source writes it, in single quotes. */
-function quote(text: string): string {
+/**
+ * A text as source writes it, in single quotes: a backslash, a single quote and a line break are escaped.
+ *
+ * A message writes a path or a route id like this where it gives a spelling for code, so that the string is that
+ * text again when it is typed as it is printed. Without the escapes it is another text for a route path with a
+ * constraint: `'orders/:no{{^\d+$}}'` in source is the constraint `^d+$`.
+ *
+ * @internal
+ */
+export function asSource(text: string): string {
   return `'${text.replace(/[\\'\n\r]/g, char => char === '\n' ? '\\n' : char === '\r' ? '\\r' : `\\${char}`)}'`;
 }
 
@@ -177,8 +185,8 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 }
 
 /**
- * The items as a sentence lists them: 'a'; 'a' and 'b'; 'a', 'b', and 'c'. Each item stands in single quotes
- * unless `quoted` is `false`.
+ * The items as a sentence lists them: 'a'; 'a' and 'b'; 'a', 'b', and 'c'. Each item is in single quotes unless
+ * `quoted` is `false`.
  *
  * @internal
  */
@@ -230,7 +238,7 @@ export function requiredParameters(routePath: string): string[] {
 export function placeholderValues(names: readonly string[]): string {
   return names.length === 0
     ? '{}'
-    : `{ ${names.map(name => `${/^[A-Za-z_$][\w$]*$/.test(name) ? name : quote(name)}: ...`).join(', ')} }`;
+    : `{ ${names.map(name => `${/^[A-Za-z_$][\w$]*$/.test(name) ? name : asSource(name)}: ...`).join(', ')} }`;
 }
 
 /**
@@ -244,13 +252,37 @@ export function withoutOptionalParameters(routePath: string): string {
 }
 
 /**
- * How a message writes a plain path for a template and for code, behind the sentence that says what to do with it.
+ * How a message writes a plain path for a template and for code, after the sentence that says what to do with it.
  * It has no parentheses and no period of its own: the sentence around it gives both.
+ *
+ * The template has the path as it is, and code has it as source writes it (`asSource`).
  *
  * @internal
  */
 export function pathSpellings(path: string): string {
-  return `load="${path}" in a template, '${path}' in code`;
+  return `load="${path}" in a template, ${asSource(path)} in code`;
+}
+
+/**
+ * `pathSpellings` for a path that takes the values of its parameters from `params`: `values` is those values as a
+ * message writes them, known (`describeValue`) or to be filled in (`placeholderValues`).
+ *
+ * @internal
+ */
+export function pathWithParamsSpellings(path: string, values: string): string {
+  return `load="path: ${path}; params.bind: ${values}" in a template, { path: ${asSource(path)}, params: ${values} } in code`;
+}
+
+/**
+ * How a message writes a route id in `route` for a template and for code, with `values` in `params` where the route
+ * takes values (see `pathWithParamsSpellings`), after the sentence that says what to do with it.
+ *
+ * @internal
+ */
+export function routeSpellings(id: string, values: string | null = null): string {
+  return values === null
+    ? `load="route: ${id}" in a template, { route: ${asSource(id)} } in code`
+    : `load="route: ${id}; params.bind: ${values}" in a template, { route: ${asSource(id)}, params: ${values} } in code`;
 }
 
 export function ensureArrayOfStrings(value: string | string[]): string[] {

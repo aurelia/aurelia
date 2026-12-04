@@ -2356,6 +2356,81 @@ describe('router/resources/load.spec.ts', function () {
           assert.strictEqual(String(app.errors[0]).startsWith('AUR3271:'), true, 'the router has logged the failed navigation');
           assert.deepStrictEqual(app.unhandled, []);
         });
+
+        // What a link says where its route has something that a route does not take (AUR3412): the whole text of each
+        // form, and the spellings that the text gives, as links that work.
+        describe('what the error for the route of a link says', function () {
+          /** The text of the one error that was logged, without the link to its page. */
+          const loggedText = (errors: readonly (string | Error)[]): string => {
+            assert.strictEqual(errors.length, 1, `the number of errors in the log: ${errors.map(String).join(' | ')}`);
+            return (errors[0] as Error).message.split('\n\nFor more information')[0];
+          };
+
+          it('a path next to a route: use one of them, and each of the two is a link that works', async function () {
+            const app = await open(`
+              <a id="mistake" load="path: about-us; route: about"></a>
+              <a id="path" load="about-us"></a>
+              <a id="route" load="route: order; params.bind: { no: 7 }"></a>
+              <au-viewport></au-viewport>`);
+
+            assertHref(app.link('#mistake'), null);
+            assert.strictEqual(
+              loggedText(app.errors),
+              'AUR3412: The load attribute of a link has both a path and a route. Use only one of them (load="some/path" or load="route: some-id; params.bind: { ... }").',
+            );
+
+            assertHref(app.link('#path'), 'about-us');
+            assertHref(app.link('#route'), 'orders/7');
+            app.link('#route').click();
+            await app.settled();
+            assert.strictEqual(app.page, 'order 7');
+          });
+
+          it('an instruction object in route: the object as it was written, and where such an object is bound', async function () {
+            const app = await open(`
+              <a id="mistake" load="route.bind: { route: 'about' }"></a>
+              <a id="bound" load.bind="{ route: 'about' }"></a>
+              <au-viewport></au-viewport>`);
+
+            assertHref(app.link('#mistake'), null);
+            assert.strictEqual(
+              loggedText(app.errors),
+              'AUR3412: The load attribute of a link has an instruction object in \'route\': { route: \'about\' }. The key \'route\' takes a route id or a component; bind an instruction object to the attribute itself (load.bind="{ ... }").',
+            );
+
+            assertHref(app.link('#bound'), 'about-us');
+            app.link('#bound').click();
+            await app.settled();
+            assert.strictEqual(app.page, 'about');
+          });
+
+          it('an instruction object in route that has a component: the component by the name of its class', async function () {
+            const app = await open('<a load="route.bind: { route: About, params: { tab: \'notes\' } }"></a><au-viewport></au-viewport>', { About });
+
+            assert.strictEqual(
+              loggedText(app.errors),
+              'AUR3412: The load attribute of a link has an instruction object in \'route\': { route: About, params: { tab: \'notes\' } }. The key \'route\' takes a route id or a component; bind an instruction object to the attribute itself (load.bind="{ ... }").',
+            );
+          });
+
+          it('an array in route: the array as it was written, and where an array is bound', async function () {
+            const app = await open(`
+              <a id="mistake" load="route.bind: ['about-us']"></a>
+              <a id="bound" load.bind="['about-us']"></a>
+              <au-viewport></au-viewport>`);
+
+            assertHref(app.link('#mistake'), null);
+            assert.strictEqual(
+              loggedText(app.errors),
+              'AUR3412: The load attribute of a link has an array in \'route\': [\'about-us\']. The key \'route\' takes a route id or a component; bind an array to the attribute itself (load.bind="[ ... ]").',
+            );
+
+            assertHref(app.link('#bound'), 'about-us');
+            app.link('#bound').click();
+            await app.settled();
+            assert.strictEqual(app.page, 'about');
+          });
+        });
       });
     }
   });
@@ -3026,6 +3101,93 @@ describe('router/resources/load.spec.ts', function () {
           // The page fails with that error also where the link is on a component that refuses to be left without an
           // href: a link that has nothing yet is not asked to give anything up.
           await assert.rejects(() => open({ root: '<strict-item load.bind="target"></strict-item>', state: { target } }), (err: unknown) => err === failure);
+        });
+
+        // What a link adds to the error for a parameter without a value (AUR3166), as whole texts, with the names of
+        // the parameters that have no value, and the spellings that the text gives, as links that work.
+        describe('what a link says about a parameter without a value', function () {
+          const textOf = (error: string | Error): string => String((error as Error).message ?? error).split('\n\nFor more information')[0];
+          const addTheValues = (values: string) =>
+            `The link has no 'params', and so no value for any parameter. Add the values in 'params' (load="route: ...; params.bind: ${values}" in a template, { route: ..., params: ${values} } in an object that is bound to load or to href).`;
+          const isAKeyMisspelled = (missing: string, unused: string) =>
+            `The link has no href until such a value is there. Its 'params' has no key ${missing}, but it has ${unused}, which no parameter takes. Is a key misspelled?`;
+
+          it('a link that has no params names the values to add; with them in params, each form of the link has its href', async function () {
+            const app = await open({
+              root: `
+                <a id="mistake" load="route: user"></a>
+                <a id="template" load="route: user; params.bind: { id: 7 }"></a>
+                <a id="object" load.bind="{ route: 'user', params: { id: 8 } }"></a>
+                <a id="href" href.bind="{ route: 'user', params: { id: 9 } }"></a>`,
+            });
+
+            assertHref(app.link('#mistake'), null);
+            assert.strictEqual(app.log.errors.length, 1, `the number of errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+            assert.strictEqual(textOf(app.log.errors[0]), `${noValue('the route \'user\'', 'id', 'users/:id')} ${addTheValues('{ id: ... }')}`);
+
+            assertHref(app.link('#template'), 'users/7');
+            assertHref(app.link('#object'), 'users/8');
+            assertHref(app.link('#href'), 'users/9');
+            app.link('#template').click();
+            await app.settled();
+            assert.strictEqual(app.page, 'user 7');
+          });
+
+          it('a link to a route with two route paths names the values of the first, which is the one that a path is written from', async function () {
+            const app = await open({ root: '<a id="mistake" load="route: product"></a><a id="repaired" load="route: product; params.bind: { id: 7 }"></a>' });
+
+            assertHref(app.link('#mistake'), null);
+            assert.strictEqual(app.log.errors.length, 1, `the number of errors in the log: ${app.log.errors.map(String).join(' | ')}`);
+            assert.strictEqual(
+              textOf(app.log.errors[0]),
+              'AUR3166: Unable to eagerly generate path for the route \'product\'; reasons: '
+              + 'No value for the required parameter \'id\' is provided for the path: \'products/:id{{^\\d+$}}\'.,'
+              + `No value for the required parameter 'sku' is provided for the path: 'skus/:sku'. ${addTheValues('{ id: ... }')}`,
+            );
+            assertHref(app.link('#repaired'), 'products/7');
+          });
+
+          it('a link whose params has a value under another key names the key that is missing and the keys that no parameter takes', async function () {
+            const app = await open({ root: '<a load="route: user; params.bind: values"></a>', state: { values: { userId: 42 } } });
+
+            assertHref(app.link(), null);
+            assert.deepStrictEqual(warned(app.log), [`${noValue('the route \'user\'', 'id', 'users/:id')} ${isAKeyMisspelled('\'id\'', '\'userId\'')}`]);
+
+            app.root.values = { userId: 42, tab: 'notes' };
+            await app.settled();
+            app.root.values = { userId: 42, tab: 'notes', page: 2 };
+            await app.settled();
+            assert.deepStrictEqual(warned(app.log).slice(1), [
+              `${noValue('the route \'user\'', 'id', 'users/:id')} ${isAKeyMisspelled('\'id\'', '\'userId\' and \'tab\'')}`,
+              `${noValue('the route \'user\'', 'id', 'users/:id')} ${isAKeyMisspelled('\'id\'', '\'userId\', \'tab\', and \'page\'')}`,
+            ]);
+            assert.deepStrictEqual(app.log.errors, []);
+
+            // With the key of the parameter, the link has its href.
+            app.root.values = { id: 42 };
+            await app.settled();
+            assertHref(app.link(), 'users/42');
+          });
+
+          it('a path with two parameters that have no value names both keys, and only the one that params does not have at all', async function () {
+            const app = await open({
+              root: '<a load="path: users/:id/posts/:post; params.bind: values"></a>',
+              state: { values: { userId: 42 } },
+            });
+            const reasons = 'AUR3166: Unable to eagerly generate path for the path \'users/:id/posts/:post\'; reasons: No value for the required parameter \'id\' is provided for the path: \'users/:id/posts/:post\'.';
+
+            assertHref(app.link(), null);
+            assert.deepStrictEqual(warned(app.log), [`${reasons} ${isAKeyMisspelled('\'id\' or \'post\'', '\'userId\'')}`]);
+
+            // The key of the second parameter is there, and has no value yet: only the first one can be misspelled.
+            app.root.values = { userId: 42, post: void 0 };
+            await app.settled();
+            assert.deepStrictEqual(warned(app.log).slice(1), [`${reasons} ${isAKeyMisspelled('\'id\'', '\'userId\'')}`]);
+
+            app.root.values = { id: 42, post: 3 };
+            await app.settled();
+            assertHref(app.link(), 'users/42/posts/3');
+          });
         });
 
         // A component can refuse to be left without an href: its setter throws for null. A link that has no href to

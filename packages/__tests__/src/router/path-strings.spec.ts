@@ -775,6 +775,24 @@ describe('router/path-strings.spec.ts', function () {
           assert.strictEqual(tab.href, address('settings/account'));
         });
 
+        it('the error for such a path says where the path starts, and how a path starts at the parent route or at the application root', async function () {
+          const { host, router, settingsRouter } = await start();
+          await router.load('settings/account');
+
+          const err = await failure(() => settingsRouter().load('account/../../reports'));
+          assert.strictEqual(
+            err.message.split('\n\nFor more information')[0],
+            'AUR3408: The path \'account/../../reports\', which starts at \'app-root/settings-page\', goes above its own start: inside a path, \'..\' only removes the segment before it. To start at the parent route, begin the path with \'../\'; to start at the application root, begin it with \'/\'.',
+          );
+
+          // With either prefix the path leads to the reports, which are a route of the root.
+          for (const path of ['../reports', '/reports']) {
+            await router.load('settings/account');
+            assert.strictEqual(await settingsRouter().load(path), true, path);
+            assert.html.textContent(host, 'reports');
+          }
+        });
+
         for (const path of ['/../reports', '/settings/../../reports', 'settings/../../reports']) {
           it(`${path} stops at the application root, as in a browser`, async function () {
             const { host, tab, router } = await start();

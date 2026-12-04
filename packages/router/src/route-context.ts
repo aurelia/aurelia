@@ -63,7 +63,6 @@ import { noRoutes, resolveCustomElementDefinition, resolveRouteConfiguration, Ro
 import { redirectPathOf, warnOfRouteIdPaths, type RouteNode } from './route-tree';
 import {
   emptyQuery,
-  InstructionError,
   IRouter,
   NoAvailableViewportError,
   RouteTargetError,
@@ -71,8 +70,28 @@ import {
   warnOnce,
 } from './router';
 import { IRouterEvents } from './router-events';
-import { describeValue, ensureArrayOfStrings, ensureString, mergeQueryParams } from './util';
-import { getInstructionTarget, isPartialChildRouteConfig, isPartialCustomElementDefinition, isPartialViewportInstruction, isPathInstruction } from './validation';
+import {
+  asSource,
+  describeValue,
+  ensureArrayOfStrings,
+  ensureString,
+  mergeQueryParams,
+  pathSpellings,
+  pathWithParamsSpellings,
+  placeholderValues,
+  requiredParameters,
+  routeSpellings,
+  withoutOptionalParameters,
+} from './util';
+import {
+  createInvalidInstructionError,
+  createPathPlaceError,
+  getInstructionTarget,
+  isPartialChildRouteConfig,
+  isPartialCustomElementDefinition,
+  isPartialViewportInstruction,
+  isPathInstruction,
+} from './validation';
 import { ViewportAgent, type ViewportRequest } from './viewport-agent';
 import { Events, debug, error, getMessage, logAndThrow, trace, warn } from './events';
 import { ILocationManager } from './location-manager';
@@ -182,105 +201,211 @@ export function validateEagerInstructions(instructionOrInstructions: NavigationI
 }
 
 /**
- * The error for an instruction that names a route which is not there: no route that was searched has the id, or
- * the component (AUR3405). It is the error of an unknown route, as the one for a path that matches no route is
+ * The error for an instruction that names a route which is not there: no route that was searched has the route id,
+ * or the component (AUR3405). It is the error of an unknown route, as the one for a path that matches no route is
  * (AUR3401), so a navigation that meets it ends the same way.
  *
- * `target` is what was looked up, `searched` are the contexts whose routes were searched, nearest first, and `role`
- * is what `instruction` is in its call.
+ * `target` is what was looked up, `searched` are the routing contexts whose routes were searched, nearest first,
+ * and `role` is what `instruction` is in its call. `router` is the router of whoever asked, where the instruction
+ * is the first of a call: the message looks at the page that it shows.
  */
-function createUnknownTargetError(instruction: ViewportInstruction, target: string | CustomElementDefinition, searched: readonly IRouteConfigContext[], role: TargetRole): UnknownRouteError {
+function createUnknownTargetError(instruction: ViewportInstruction, target: string | CustomElementDefinition, searched: readonly IRouteConfigContext[], role: TargetRole, router: IRouter | null): UnknownRouteError {
   const isId = typeof target === 'string';
   const name = isId ? target : target.name;
-  // A production build prints the code and the parameters only.
+  // A production build prints the code and the parameters only: the name, where the search started, and which of
+  // the two the name is.
   return new UnknownRouteError(__DEV__
-    ? getMessage(
-      Events.instrUnknownRouteTarget,
-      `the ${isId ? 'id' : 'component'} '${name}'`,
-      describeUnknownTarget(isId ? target : null, Object.keys(instruction.params ?? emptyObject).length > 0, searched, role),
-    )
-    : getMessage(Events.instrUnknownRouteTarget, name, searched[0]._friendlyPath));
+    ? getMessage(Events.instrUnknownRouteTarget, `the ${isId ? 'route id' : 'component'} '${name}'`, describeUnknownTarget(instruction, target, searched, role, router))
+    : getMessage(Events.instrUnknownRouteTarget, name, searched[0]._friendlyPath, isId ? 'route-id' : 'component'));
+}
+
+/** The routes of a routing context that are known, loaded or not: all but those whose module is still on its way. */
+function knownRoutesOf(context: IRouteConfigContext): (RouteConfig | LazyRoute)[] {
+  return context.childRoutes.filter((x): x is RouteConfig | LazyRoute => !(x instanceof Promise));
 }
 
 /**
- * Development only (AUR3405): the routes that were searched for an id or a component, and what to write instead
- * where those routes show what was meant. `id` is `null` for a component.
+ * Development only (AUR3405): the routes that were searched for a route id or a component, what the text of a route
+ * id is where those routes show it, and what to write in its place (`describeMistakenRouteId`).
  *
- * Mostly an id is asked for that no route has because the route has no id of its own. Its id is then its first
- * path, whole: not a later path, and not the part in front of a parameter. The other common case is a path in the
- * place of an id, with a prefix that selects a context or with several segments.
+ * A call that names no routing context starts its lookup at the application root, and its author mostly meant a
+ * route next to a component. So the last sentence names a routing context of the page that is shown which has such
+ * a route, where there is one, and says how a lookup starts at a component.
  */
-function describeUnknownTarget(id: string | null, hasParams: boolean, searched: readonly IRouteConfigContext[], role: TargetRole): string {
+function describeUnknownTarget(instruction: ViewportInstruction, target: string | CustomElementDefinition, searched: readonly IRouteConfigContext[], role: TargetRole, router: IRouter | null): string {
+  const isId = typeof target === 'string';
+  const sentences = [`Searched${searched.length > 1 ? ', nearest first' : ''}: ${searched.map(context => {
+    // Each route id once: several routes can have one, as the routes of one component that declares its route id do.
+    const ids = [...new Set(knownRoutesOf(context).flatMap(x => x instanceof RouteConfig && x._idBeforeLoad !== null ? [x.id, x._idBeforeLoad] : [x.id]))];
+    const lazies = context.childRoutes.filter(x => x instanceof LazyRoute).length;
+    return `'${context._friendlyPath}' (${ids.length === 0 ? 'no routes' : `route ids: ${ids.map(x => `'${x}'`).join(', ')}`}${lazies === 0 ? '' : `; ${lazies} route${lazies === 1 ? '' : 's'} not loaded yet`})`;
+  }).join(', ')}.`];
+  if (role === TargetRole.later) sentences.push('The instructions of one call share one routing context, the one in which the first of them is found.');
+  if (role === TargetRole.child) sentences.push('A child is looked up only among the routes of its parent route.');
+  if (isId) sentences.push(...describeMistakenRouteId(target, instruction, searched, role));
+
+  if (role === TargetRole.first && router !== null && searched[0].isRoot) {
+    const shown = findShownContextWith(target, searched, router);
+    if (shown !== null) {
+      sentences.push(`'${shown._friendlyPath}', which is shown now, has a route ${isId ? `with the route id '${target}'` : `for the component '${target.name}'`}, but the lookup started at the application root. To start it at a component, use resolve(IContextRouter) in that component, or pass the component as the 'context' option.`);
+    }
+  }
+  return sentences.join(' ');
+}
+
+/**
+ * Development only (AUR3405): what `id` is, where the routes that were searched show it, and what to write in its
+ * place. These are the sentences of the first case that applies, and none where no case does:
+ *
+ * - a route path of a route, where the route id of that route is another text;
+ * - the start of the first route path of a route that has no route id of its own, so that its route id is that
+ * whole route path, parameters included;
+ * - a text that looks like a path: it has a prefix that selects a routing context, or several segments;
+ * - none of these, while a route that was searched is not loaded yet: its component can declare the route id.
+ *
+ * A spelling is one that works where the instruction is. The first instruction of a call can be a path with a
+ * prefix, and its spellings are given for a template and for code. A later instruction and a child are looked up in
+ * one routing context: a path in their place takes no prefix there, and is written for code alone.
+ */
+function describeMistakenRouteId(id: string, instruction: ViewportInstruction, searched: readonly IRouteConfigContext[], role: TargetRole): string[] {
   const start = searched[0];
-  const routesOf = (ctx: IRouteConfigContext) => ctx.childRoutes.filter((x): x is RouteConfig | LazyRoute => !(x instanceof Promise));
-  // The nearest route for which `test` holds, and how many contexts above the start of the search it is.
+  const isFirst = role === TargetRole.first;
+  // The nearest route for which `test` holds, and how many routing contexts above the start of the search it is.
   const find = (test: (route: RouteConfig | LazyRoute) => boolean): [route: RouteConfig | LazyRoute, level: number] | null => {
     for (let level = 0; level < searched.length; ++level) {
-      const route = routesOf(searched[level]).find(test);
+      const route = knownRoutesOf(searched[level]).find(test);
       if (route !== void 0) return [route, level];
     }
     return null;
   };
-  // How a path is written that leads from the start of the search to a route of that level.
-  const toPath = (level: number, path: string) => start.isRoot ? `/${path}` : `${'../'.repeat(level)}${path}`;
-  const asPath = (path: string) => `a path as a path: ${pathSpellings(path)}`;
 
-  const sentences = [`Searched${searched.length > 1 ? ', nearest first' : ''}: ${searched.map(ctx => {
-    // Each id once: several routes can have one, as the routes of one component that declares its id do.
-    const ids = [...new Set(routesOf(ctx).flatMap(x => x instanceof RouteConfig && x._idBeforeLoad !== null ? [x.id, x._idBeforeLoad] : [x.id]))];
-    const lazies = ctx.childRoutes.filter(x => x instanceof LazyRoute).length;
-    return `'${ctx._friendlyPath}' (${ids.length === 0 ? 'no routes' : `route ids: ${ids.map(x => `'${x}'`).join(', ')}`}${lazies === 0 ? '' : `; ${lazies} not loaded yet`})`;
-  }).join(', ')}.`];
-  if (role === TargetRole.later) sentences.push('The targets of one call share one context: the one in which the first of them is found.');
-  if (role === TargetRole.child) sentences.push('A child is looked up among the routes of the route above it only.');
-
-  if (id !== null) {
-    const byPath = find(x => x.path.includes(id));
-    const byStart = find(x => x._idSource === RouteIdSource.path && staticStartOf(x.path[0]) === id);
-    if (byPath !== null) {
-      const [route, level] = byPath;
-      sentences.push(`'${id}' is a path of the route with the id '${route.id}' in '${searched[level]._friendlyPath}', and a path is not an id. Write ${asPath(toPath(level, id))}`);
-    } else if (byStart !== null) {
-      const [{ path: [path] }, level] = byStart;
-      sentences.push(`'${id}' is the start of '${path}', the first path of a route in '${searched[level]._friendlyPath}'. A route without an id of its own has its first path as its id. Give the route an id (id: '${id}'), or write { path: '${toPath(level, path)}', params }, or { route: '${path}', params }.`);
-    } else if (id.includes('/') || id.startsWith('.')) {
-      sentences.push(`'${id}' looks like a path, and a route id is never read as a path.`);
-      // From the root, every prefix that selects a context leads to the root.
-      const path = asPath(start.isRoot ? `/${id.replace(/^(?:\.{0,2}\/)*(?:\.{1,2}$)?/, '')}` : id);
-      // A run of `./` and `../` in front of one name selects a context for that name. Without the run, the name is
-      // looked up as an id from where the search started. That leads to the same route only when the nearest
-      // context that has the id is the one that the run selects: a nearer one would answer in its place.
-      const [, prefix, name] = /^((?:\.{1,2}\/)+)([^/]+)$/.exec(id) ?? ['', '', null];
-      const up = prefix.split('../').length - 1;
-      const byId = name === null ? null : find(x => x.id === name || x instanceof RouteConfig && x._idBeforeLoad === name);
-      if (byId !== null && (byId[1] === up || byId[1] < up && searched[byId[1]].isRoot)) {
-        const route = `the route by its id alone: route: ${name} in a template, { route: '${name}' } in code. The lookup goes on to the routes of the parents by itself, and finds '${name}' in '${searched[byId[1]]._friendlyPath}'.`;
-        // With parameters the id comes first: a path has no place for them unless it names them itself.
-        sentences.push(...(hasParams ? [`Name ${route}`, `Or write ${path}`] : [`Write ${path}`, `Or name ${route}`]));
-      } else {
-        sentences.push(`Write ${path}`);
-      }
-      if (hasParams) sentences.push('A path names its parameters as segments, such as :id, and takes their values from params.');
+  // The values that a spelling has for the parameters of a route path: those of the instruction where it has any,
+  // and else a place for each value that the route path needs.
+  const own = Object.keys(instruction.params ?? emptyObject).length > 0 ? describeValue(instruction.params) : null;
+  const valuesFor = (routePath: string): string => own ?? placeholderValues(requiredParameters(routePath));
+  // A plain path in code. Below a route a string is a route id, so a path is an object there. What is written
+  // for code has a path, or a route id, as source writes it: typed as it is printed, the string is that text again.
+  const inCode = (path: string): string => role === TargetRole.child ? `{ path: ${asSource(path)} }` : asSource(path);
+  // A route id in 'route': for a template and for code, or for code alone.
+  const inRoute = (routeId: string, values: string | null): string => isFirst
+    ? routeSpellings(routeId, values)
+    : `${values === null ? `{ route: ${asSource(routeId)} }` : `{ route: ${asSource(routeId)}, params: ${values} }`} in code`;
+  /**
+   * The sentence for a path that takes the place of the route id. The path is written from `routePath`, with what
+   * `prefixed` puts before it for the first instruction of a call. A route path that takes values is written
+   * as it is, with the values in 'params', and any other one without its optional parameters.
+   */
+  const usePath = (use: string, routePath: string, prefixed: (path: string) => string): string => {
+    const takesValues = requiredParameters(routePath).length > 0;
+    const path = takesValues ? routePath : withoutOptionalParameters(routePath);
+    if (isFirst) {
+      return takesValues
+        ? `${use} a path with the values in 'params' (${pathWithParamsSpellings(prefixed(path), valuesFor(routePath))}).`
+        : `${use} a path (${pathSpellings(prefixed(path))}).`;
     }
+    return takesValues
+      ? `${use} a path with the values in 'params' in place of this instruction ({ path: ${asSource(path)}, params: ${valuesFor(routePath)} } in code).`
+      : `${use} a path in place of this instruction (${inCode(path)} in code).`;
+  };
+  // How a path leads from the start of the search to a route of that level.
+  const fromStart = (level: number) => (path: string): string => start.isRoot ? `/${path}` : `${'../'.repeat(level)}${path}`;
+
+  const byPath = find(x => x.path.includes(id));
+  if (byPath !== null) {
+    const [route, level] = byPath;
+    // A route id that nobody wrote is the first route path of its route, which is another one than this text.
+    const isWritten = route._idSource !== RouteIdSource.path;
+    const sentences = [
+      `'${id}' is a route path of ${isWritten ? `the route with the route id '${route.id}'` : 'a route'} in '${searched[level]._friendlyPath}', not a route id.`,
+      usePath('Use', id, fromStart(level)),
+    ];
+    // The route id is a spelling for that route only where the lookup finds no other route by it first: a nearer
+    // routing context can have a route with the same route id.
+    const nearest = find(x => x.id === route.id || x instanceof RouteConfig && x._idBeforeLoad === route.id);
+    if (isWritten && nearest?.[1] === level) {
+      const forms = inRoute(route.id, requiredParameters(id).length > 0 ? valuesFor(id) : null);
+      sentences.push(isFirst ? `Or use the route id of that route in 'route' (${forms}).` : `Or use the route id of that route (${forms}).`);
+    }
+    return sentences;
   }
 
-  if (role === TargetRole.first && start.isRoot) sentences.push('The search started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component.');
-  sentences.push('A route of another branch is reached by a path, or through the route above it: { route, children: [{ route }] }.');
-  return sentences.join(' ');
-}
+  const byStart = find(x => x._idSource === RouteIdSource.path && staticStartOf(x.path[0]) === id);
+  if (byStart !== null) {
+    const [{ path: [routePath] }, level] = byStart;
+    const values = valuesFor(routePath);
+    return [
+      `'${id}' is the start of the route path '${routePath}' of a route in '${searched[level]._friendlyPath}', and that route has no route id of its own. Give it one (id: ${asSource(id)}).`,
+      isFirst
+        ? `Or use a path with the values in 'params' (${pathWithParamsSpellings(fromStart(level)(routePath), values)}).`
+        : `Or use a path with the values in 'params' in place of this instruction ({ path: ${asSource(routePath)}, params: ${values} } in code).`,
+    ];
+  }
 
-/** The part of a configured path in front of its first parameter, or `null` for a path that has none or starts with one. */
-function staticStartOf(path: string): string | null {
-  const end = path.search(/\/[:*]/);
-  return end > 0 ? path.slice(0, end) : null;
+  if (id.includes('/') || id.startsWith('.')) {
+    const sentences = [`'${id}' looks like a path, and 'route' takes a route id or a component.`];
+    // A run of `./` and `../` before one name selects a routing context for that name. Without the run, the
+    // name is looked up as a route id from where the search started. That leads to the same route only when the
+    // nearest routing context that has the route id is the one that the run selects: a nearer one would answer in
+    // its place.
+    const [, prefix, name] = /^((?:\.{1,2}\/)+)([^/]+)$/.exec(id) ?? ['', '', null];
+    const up = prefix.split('../').length - 1;
+    const byId = name === null ? null : find(x => x.id === name || x instanceof RouteConfig && x._idBeforeLoad === name);
+    if (name !== null && byId !== null && (byId[1] === up || byId[1] < up && searched[byId[1]].isRoot)) {
+      const [route, level] = byId;
+      // The path to that route is the run as it was written, and the first route path of the route. From the
+      // root, every prefix that selects a routing context leads to the root.
+      const thePath = (use: string): string => usePath(use, route.path[0], path => start.isRoot ? `/${path}` : `${prefix}${path}`);
+      const theRouteId = (use: string): string =>
+        `${use} the route id alone (${inRoute(name, null)})${isFirst ? `; the lookup continues to the routes of the parents on its own, and finds '${name}' in '${searched[level]._friendlyPath}'` : ''}.`;
+      // With values the route id comes first: it takes them as they are.
+      sentences.push(...(own !== null ? [theRouteId('Use'), thePath('Or use')] : [thePath('Use'), theRouteId('Or use')]));
+    } else {
+      // The text is the path. A later instruction and a child take it without its prefix, and so does the root,
+      // where every such prefix leads to the root.
+      const text = id.replace(/^(?:\.{0,2}\/)*(?:\.{1,2}$)?/, '');
+      const path = !isFirst ? text : start.isRoot ? `/${text}` : id;
+      if (isFirst) {
+        sentences.push(own !== null ? `Use a path with its 'params' (${pathWithParamsSpellings(path, own)}).` : `Use a path (${pathSpellings(path)}).`);
+      } else {
+        sentences.push(`Use a path in place of this instruction (${own !== null ? `{ path: ${asSource(path)}, params: ${own} }` : inCode(path)} in code).`);
+      }
+    }
+    return sentences;
+  }
+
+  return searched.some(context => context.childRoutes.some(x => x instanceof LazyRoute))
+    ? [`A route id that the component of a route declares is known only once that component is loaded. If '${id}' is one, write it on the route as well, next to its route path (id: ${asSource(id)}).`]
+    : [];
 }
 
 /**
- * Development only: how a message writes a path that is to stand where a route id was written, for a template and
- * for code.
+ * Development only (AUR3405): the first routing context of the page that is shown which has a route with the route
+ * id `target`, or for the component `target`, and is none of those that were `searched`. `null` where there is none.
+ *
+ * The page that is shown is the route tree of the router. While a navigation runs, that is the tree which the
+ * navigation is building, and the page is the tree before it. The routes are looked at as they are: nothing is
+ * loaded for this, and a route id is compared without the lookup that fails for a route id of two routes.
  */
-function pathSpellings(path: string): string {
-  return `load="${path}" in a template (path: ${path} next to other options), { path: '${path}' } in code.`;
+function findShownContextWith(target: string | CustomElementDefinition, searched: readonly IRouteConfigContext[], router: IRouter): IRouteConfigContext | null {
+  const hasRoute = (route: RouteTableEntry): boolean => typeof target === 'string'
+    ? !(route instanceof Promise) && (route.id === target || route instanceof RouteConfig && route._idBeforeLoad === target)
+    : route instanceof RouteConfig && !route._isNavigationStrategy && route.component === target.Type;
+  const findIn = (node: RouteNode): IRouteConfigContext | null => {
+    const routes = node.context.routeConfigContext;
+    if (!searched.includes(routes) && routes.childRoutes.some(hasRoute)) return routes;
+    for (const child of node.children) {
+      const found = findIn(child);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  return findIn((router.isNavigating ? router.currentTr.previousRouteTree : router.routeTree).root);
+}
+
+/** The part of a route path before its first parameter, or `null` for a route path that has none or starts with one. */
+function staticStartOf(path: string): string | null {
+  const end = path.search(/\/[:*]/);
+  return end > 0 ? path.slice(0, end) : null;
 }
 
 /**
@@ -293,7 +418,8 @@ function pathSpellings(path: string): string {
  * there. Only the routes of `context` are looked at for this, and only a route path without a parameter counts:
  * with one, the text is no path that could be written for the route.
  *
- * The message says how each of the two routes is written as a path, because a path says which of them is meant.
+ * The message says which route the route id opens and which one an earlier version of the router opened, and how
+ * each of the two is written as a path, because a path says which of them is meant.
  * The path of the route of the parent opens that route as the route id does: it starts where the route id was
  * found, with a `../` for each level up, so the navigation happens there and everything above stays as it is.
  * Where the route is a route of the root, that is the same navigation as the path from the root, which is shorter.
@@ -321,7 +447,11 @@ export function warnOfRouteOfParent(instruction: ViewportInstruction, context: I
 
   const above = located.context;
   // The route path that the lookup wrote: of several, the one that takes the parameters of the instruction.
-  let path = located.result.vi.recognizedRoute!.route.endpoint.route.path;
+  const routePath = located.result.vi.recognizedRoute!.route.endpoint.route.path;
+  // The values are those of the instruction, which differ from one row of a list to the next: the message has a
+  // place for each of them, and is written once. Parameters that need no value are left out of a plain path.
+  const names = requiredParameters(routePath);
+  let path = names.length > 0 ? routePath : withoutOptionalParameters(routePath);
   if (above.isRoot) {
     path = `/${path}`;
   } else {
@@ -329,17 +459,14 @@ export function warnOfRouteOfParent(instruction: ViewportInstruction, context: I
   }
   const at = routes._friendlyPath;
   const aboveAt = above.routeConfigContext._friendlyPath;
-  const message = getMessage(Events.instrRouteOfAncestorForRoutePath, id, aboveAt, at, [
-    // Why the lookup passed that route over: it has another route id. Where nobody wrote one, that is its first
-    // route path, which can be the empty one.
-    own._idSource === RouteIdSource.path
-      ? `'${at}' has a route whose route path is '${id}'. It has no route id of its own, so its route id is its first route path, '${own.id}'.`
-      : `'${at}' has a route whose route path is '${id}' and whose route id is '${own.id}'.`,
-    'A route id is never read as a path, so that route is not opened.',
-    `To open it, write a path as a path: ${pathSpellings(id)}`,
-    `To keep the route in '${aboveAt}' without this warning, write the path of that route${hasParameter(path)
-      ? `, with the values for its parameters in params: path: ${path}; params.bind: { ... } in a template, { path: '${path}', params: { ... } } in code.`
-      : `: ${pathSpellings(path)}`}`,
+  const message = getMessage(Events.instrRouteOfAncestorForRoutePath, id, routePath, aboveAt, [
+    // The route of `context` is named by its route path. Its route id is added where somebody wrote one: where
+    // nobody did, it is the first route path of the route, which says nothing more.
+    `'${at}', where the lookup started, has a route with the route path '${id}'${own._idSource === RouteIdSource.path ? '' : ` (its route id is '${own.id}')`}; earlier versions of the router opened that route for '${id}'.`,
+    `To open that route, use a path (${pathSpellings(id)}).`,
+    `To keep opening the route in '${aboveAt}' without this warning, write the path to it${names.length > 0
+      ? `, with the values in 'params' (${pathWithParamsSpellings(path, placeholderValues(names))}).`
+      : ` (${pathSpellings(path)}).`}`,
   ].join(' '));
 
   const router = context.container.get(IRouter);
@@ -371,7 +498,14 @@ function warnOfRouteIdsAsRoutePaths(context: IRouteConfigContext, logger: ILogge
     const named = written.filter(x => x.id === id);
     const isOtherRouteWithPath = (route: RouteConfig | LazyRoute): boolean =>
       !named.includes(route) && route.path.includes(id) && !redirectLeadsTo(context, routes, route, id, named);
-    if (routes.some(isOtherRouteWithPath)) logger.warn(getMessage(Events.rcRouteIdIsRoutePath, id, named[0].path[0], context._friendlyPath, id, id));
+    if (routes.some(isOtherRouteWithPath)) {
+      // The route with the route id is named by its first route path. Where that takes values, the route id is
+      // written with them: without them it names no page.
+      const routePath = named[0].path[0];
+      const names = requiredParameters(routePath);
+      const inRoute = routeSpellings(id, names.length > 0 ? placeholderValues(names) : null);
+      logger.warn(getMessage(Events.rcRouteIdIsRoutePath, id, routePath, context._friendlyPath, id, inRoute, routePath, id, routePath, id));
+    }
   }
 }
 
@@ -429,7 +563,22 @@ type PathErrors = {
   readonly reasons: string[];
   /** The parameters whose reason is that their path requires them and that they have no value. */
   readonly missing: string[];
+  /**
+   * Development only: every parameter of the first path that could not be written which requires a value and has
+   * none. The reason of that path names the first of them, because a path is given up at the first parameter that
+   * cannot be written. Whoever says which values to add needs all of them.
+   */
+  unvalued?: readonly string[];
 };
+
+/** The parameters among `parameters` that require a value and have none in `params`, each once. */
+function findUnvalued(parameters: Iterable<Parameter>, params: Params): string[] {
+  const names = new Set<string>();
+  for (const { name, isOptional } of parameters) {
+    if (!isOptional && String(params[name] ?? '').length === 0) names.add(name);
+  }
+  return [...names];
+}
 
 /**
  * The value of the parameter `param` as it stands in a path: escaped, so that none of its characters is read as a
@@ -437,7 +586,7 @@ type PathErrors = {
  *
  * Returns the empty string for an optional parameter that has no value, and `null`, with the reason added to
  * `errors`, where the path cannot be written: a required parameter has no value, a value does not fit the constraint
- * of its parameter, or no address can carry it. An empty string is no value.
+ * of its parameter, or no URL can carry it. An empty string is no value.
  */
 function writeParameter(param: Parameter, value: string | undefined, path: string, errors: PathErrors): string | null {
   const key = param.name;
@@ -454,8 +603,12 @@ function writeParameter(param: Parameter, value: string | undefined, path: strin
     return null;
   }
   if (value === '.' || value === '..') {
-    // No escape keeps such a value in an address: a browser resolves the segment before it sends the address.
-    errors.reasons.push(`The value '${value}' for the parameter '${key}' of the path '${path}' cannot stand in a URL: a browser takes a segment that is '.' or '..' for a step in the path, also when it is escaped.`);
+    // No escape keeps such a value in a URL: a browser resolves the segment before it sends the URL. A development
+    // build says how the value can be carried all the same. What the path does not take of `params` goes into the
+    // query, so it is the parameter that has to go.
+    errors.reasons.push(`The value '${value}' for the parameter '${key}' of the path '${path}' cannot appear in a URL: a browser treats a segment that is '.' or '..' as a step in the path, even when it is escaped.${__DEV__
+      ? ` To carry such a value, take the parameter '${key}' out of that path and pass the value in 'params': it then goes into the query.`
+      : ''}`);
     return null;
   }
   return encodeURIComponent(value);
@@ -474,15 +627,17 @@ const pathParameter = /(^|\/)(?::([^/?#\s{}]+)(?:\{\{([^/]+?)\}\})?(\?)?|\*([^/?
  * the reason of each path, and `params` the values that the instruction gave, or `null` where it gave none.
  *
  * Where each of the paths only lacks a value, the error says so apart from its text
- * (`RouteTargetError._missingValues`).
+ * (`RouteTargetError._missingValues`), in a development build with the names of the parameters to give a value.
  */
-function createUnwritablePathError(target: string, { reasons, missing }: PathErrors, paths: readonly string[], params: Params | null): RouteTargetError {
+function createUnwritablePathError(target: string, { reasons, missing, unvalued = emptyArray }: PathErrors, paths: readonly string[], params: Params | null): RouteTargetError {
   const error = new RouteTargetError(getMessage(Events.rcEagerPathGenerationFailed, target, reasons));
   if (missing.length === reasons.length) {
     error._missingValues = {
       target,
       reasons,
       hasParams: params !== null,
+      // A parameter that has a key in `params` is not one to add: its value is only not there yet.
+      missing: __DEV__ ? unvalued.filter(name => params === null || !Object.keys(params).includes(name)) : emptyArray,
       unused: __DEV__ && params !== null ? findUnusedKeys(params, missing, paths) : emptyArray,
     };
   }
@@ -543,7 +698,10 @@ export function fillPath(path: string, params: Params, readAsAddress: (path: str
       continue;
     }
     const value = writeParameter(param, params[param.name], path, errors);
-    if (value === null) throw createUnwritablePathError(`the path '${path}'`, errors, [path], params);
+    if (value === null) {
+      if (__DEV__) errors.unvalued = findUnvalued(parameters.values(), params);
+      throw createUnwritablePathError(`the path '${path}'`, errors, [path], params);
+    }
     // An optional parameter without a value leaves no segment behind.
     if (value.length === 0) continue;
     taken.add(param.name);
@@ -1109,12 +1267,8 @@ export class RouteContext {
     const useHash = this._router.options.useUrlFragmentHash;
     const isQuery = path.startsWith('?') && !(useHash && path.includes('#'));
     if (isQuery || path.startsWith('#') && !useHash) {
-      // The page is kept as a whole, with what each of its viewports shows. The message says so right behind the
-      // object, in front of what an instruction is in general.
-      if ((object?.viewport?.length ?? 0) > 0) {
-        const reason = __DEV__ ? ' (a path that is only a query or only a fragment keeps the page that is shown as a whole, so its object names no viewport)' : '';
-        throw new InstructionError(getMessage(Events.instrInvalid, `${describeValue(object)}${reason}`));
-      }
+      // The page is kept as a whole, with what each of its viewports shows, so such an object names no viewport.
+      if ((object?.viewport?.length ?? 0) > 0) throw createInvalidInstructionError(object, 'query-viewport');
       // In an array the path is read as any path is. That gives what it says
       // about the query and the fragment, together with what the caller adds
       // to them: the `queryParams` and `fragment` options, and the `params` of
@@ -1206,7 +1360,7 @@ export class RouteContext {
         // silently.
         if ($instruction.startsWith('./')) $instruction = $instruction.slice(2);
         if (hadRootPrefixBeforeBaseRemoval || /^(?:\/|\.\.(?:\/|$))/.test($instruction)) {
-          throw new InstructionError(getMessage(Events.instrParentSegmentBeyondPath, instr));
+          throw createPathPlaceError(instr, 'after-route');
         }
         return $instruction;
       }
@@ -1311,7 +1465,7 @@ export class RouteContext {
         if (located !== null || !resolveLazyRoutes) return located;
         // An id is part of the configuration of a route, so nothing is loaded for one.
         return onResolve(typeof target === 'string' ? null : search(this, true), $located => {
-          if ($located === null) throw createUnknownTargetError(instruction, target, [...this.routeConfigContext.path].reverse(), TargetRole.first);
+          if ($located === null) throw createUnknownTargetError(instruction, target, [...this.routeConfigContext.path].reverse(), TargetRole.first, this._router);
           return $located;
         });
       });
@@ -1326,7 +1480,7 @@ export class RouteContext {
    * @internal
    */
   public _resolveInstruction(instruction: ViewportInstruction, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes: boolean, role: TargetRole): MaybePromise<PathGenerationResult | null> {
-    return this.routeConfigContext._resolveInstruction(instruction, parentRoutePath ?? this._routePath, traverseChildren, resolveLazyRoutes, role);
+    return this.routeConfigContext._resolveInstruction(instruction, parentRoutePath ?? this._routePath, traverseChildren, resolveLazyRoutes, role, this._router);
   }
 
   /** @internal */
@@ -1626,7 +1780,8 @@ export class RouteConfigContext {
             // has to find it afterwards as well: a link, for one, is there before and after.
             if (rdConfig.id !== lazy.id) {
               (rdConfig as Writable<RouteConfig>)._idBeforeLoad = lazy.id;
-              if (__DEV__) this._logger.warn(getMessage(Events.rcLazyRouteIdChanged, lazy.path[0], this._friendlyPath, lazy.id, rdConfig.id));
+              // The last parameter is the route id as source writes it, without the quotes that the text has around it.
+              if (__DEV__) this._logger.warn(getMessage(Events.rcLazyRouteIdChanged, lazy.path[0], this._friendlyPath, lazy.id, rdConfig.id, asSource(rdConfig.id).slice(1, -1)));
             }
           },
         );
@@ -1799,7 +1954,8 @@ export class RouteConfigContext {
     // A path is generated from the routes that are configured, for a component that is at hand: not for a module
     // that is still to be imported.
     if (generating && (isStrategy || type === NavigationInstructionType.Promise)) throw new Error(getMessage(Events.rcEagerPathGenerationFailed, instruction, emptyArray));
-    if (isStrategy) throw new InstructionError(getMessage(Events.instrInvalid, instruction));
+    // The strategy is what the error quotes: the object that held it is not at hand here.
+    if (isStrategy) throw createInvalidInstructionError(component.value, 'strategy');
     return (resolveCustomElementDefinition(component.value as Routeable, this) as [ITypedNavigationInstruction_Component, CustomElementDefinition | Promise<CustomElementDefinition>])[1];
   }
 
@@ -1814,15 +1970,18 @@ export class RouteConfigContext {
    * is an error (AUR3405). Without it the answer comes at once, from what is known now, and is `null` where that
    * does not tell.
    *
+   * `router` is the router of the routing context that asks. The message of the error needs it where the
+   * instruction is the first of a call (`createUnknownTargetError`), and a child is looked up without it.
+   *
    * @internal
    */
-  public _resolveInstruction(instruction: ViewportInstruction, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes: boolean, role: TargetRole): MaybePromise<PathGenerationResult | null> {
+  public _resolveInstruction(instruction: ViewportInstruction, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes: boolean, role: TargetRole, router: IRouter | null = null): MaybePromise<PathGenerationResult | null> {
     if (!resolveLazyRoutes && (instruction.component.type === NavigationInstructionType.Promise || this._allResolved !== null)) return null;
 
     return onResolve(this._getTarget(instruction, traverseChildren), target => onResolve(this._allResolved, () => onResolve(
       this._generateInstruction(instruction, target, resolveLazyRoutes, parentRoutePath, traverseChildren, resolveLazyRoutes),
       result => {
-        if (result === null && resolveLazyRoutes) throw createUnknownTargetError(instruction, target, [this], role);
+        if (result === null && resolveLazyRoutes) throw createUnknownTargetError(instruction, target, [this], role, router);
         return result;
       },
     )));
@@ -1900,7 +2059,10 @@ export class RouteConfigContext {
 
     const [first, second] = written;
     if (second !== void 0 && !written.every(x => x instanceof RouteConfig && x._idSource === RouteIdSource.component && x.component === (first as RouteConfig).component)) {
-      throw new RouteTargetError(getMessage(Events.instrDuplicateRouteId, id, this._friendlyPath, `'${first.path[0]}' and '${second.path[0]}'`));
+      // The two routes are named by their first route paths. A production build prints its parameters with a colon
+      // between them, and a route path can have one, so each of the two is a parameter in its own quotes there.
+      const routePaths = [`'${first.path[0]}'`, `'${second.path[0]}'`];
+      throw new RouteTargetError(getMessage(Events.instrDuplicateRouteId, id, this._friendlyPath, ...(__DEV__ ? [routePaths.join(' and ')] : routePaths)));
     }
     return written;
   }
@@ -2021,7 +2183,10 @@ export class RouteConfigContext {
     for (const param of endpoint.params) {
       const key = param.name;
       const value = writeParameter(param, params[key], configured, errors);
-      if (value === null) return null;
+      if (value === null) {
+        if (__DEV__) errors.unvalued ??= findUnvalued(endpoint.params, params);
+        return null;
+      }
       // RecognizedRoute decodes its parameters. Give it what goes into the path: a raw value is decoded once too
       // often ('100%' throws).
       if (value.length > 0) consumed[key] = value;

@@ -1335,6 +1335,81 @@ describe('router/resources/href.spec.ts', function () {
           // stand-in for `() => import('./some-page')`, where the module does not arrive
           await assert.rejects(() => open({ root: '<a href.bind="target"></a>', state: { target: () => Promise.reject(failure) } }), (err: unknown) => err === failure);
         });
+
+        // What a link by href logs, as whole texts: they are the texts of a link by load, with the names of the
+        // application in them, and what a text says to write is a link that works.
+        describe('what the errors and the warnings of a link say', function () {
+          const textOf = (error: string | Error): string => String((error as Error).message ?? error).split('\n\nFor more information')[0];
+          /** The text of the one error that was logged. */
+          const loggedText = (errors: readonly (string | Error)[]): string => {
+            assert.strictEqual(errors.length, 1, `the number of errors in the log: ${errors.map(String).join(' | ')}`);
+            return textOf(errors[0]);
+          };
+          const whatAnInstructionIs = 'An instruction is a path (a string), a component (a class, a custom element view model, or a custom element definition, whole or partial), or an instruction object: { route, params?, viewport?, children? } or { path, params?, viewport? }. In the first object, \'route\' takes a route id (a string) or a component, and \'component\' is another key for \'route\'.';
+
+          it('an object that names a route and has no params: the values to add, with which the link has its href', async function () {
+            const app = await open({ root: '<a id="mistake" href.bind="{ route: \'user\' }"></a><a id="repaired" href.bind="{ route: \'user\', params: { id: 7 } }"></a>' });
+
+            assertHref(app.link('#mistake'), null);
+            assert.strictEqual(
+              loggedText(app.log.errors),
+              `${noValue('the route \'user\'', 'id', 'users/:id')} The link has no 'params', and so no value for any parameter. Add the values in 'params' (load="route: ...; params.bind: { id: ... }" in a template, { route: ..., params: { id: ... } } in an object that is bound to load or to href).`,
+            );
+            assertHref(app.link('#repaired'), 'users/7');
+          });
+
+          it('an object whose params has a value under another key: the key that is missing and the key that no parameter takes', async function () {
+            const app = await open({ root: '<a href.bind="{ route: \'user\', params: values }"></a>', state: { values: { userId: 42 } } });
+
+            assertHref(app.link(), null);
+            assert.deepStrictEqual(warned(app.log), [
+              `${noValue('the route \'user\'', 'id', 'users/:id')} The link has no href until such a value is there. Its 'params' has no key 'id', but it has 'userId', which no parameter takes. Is a key misspelled?`,
+            ]);
+            assert.deepStrictEqual(app.log.errors, []);
+          });
+
+          it('an object that is no instruction: the object as it was written, and what is wrong with it', async function () {
+            const app = await open({ root: '<a href.bind="{ route: \'user\', path: \'users/7\' }"></a>' });
+
+            assertHref(app.link(), null);
+            assert.strictEqual(
+              loggedText(app.log.errors),
+              `AUR3400: Invalid instruction { route: 'user', path: 'users/7' }: it has 'path' along with 'route'. ${whatAnInstructionIs}`,
+            );
+          });
+
+          it('a path that is only a query next to a viewport: such a path keeps the page', async function () {
+            const app = await open({ root: '<a href.bind="{ path: \'?page=2\', viewport: \'side\' }"></a>' });
+
+            assertHref(app.link(), null);
+            assert.strictEqual(
+              loggedText(app.log.errors),
+              `AUR3400: Invalid instruction { path: '?page=2', viewport: 'side' }: a query-only or fragment-only path keeps the page that is shown, so an object with one cannot name a viewport. ${whatAnInstructionIs}`,
+            );
+          });
+
+          it('a path that goes above its own start: where it starts, and the two prefixes with which a path starts elsewhere', async function () {
+            const app = await open({
+              workspace: '<a id="mistake" href="account/../../reports"></a><a id="parent" href="../reports"></a><a id="root" href="/reports"></a>',
+              at: 'workspace',
+            });
+
+            assertHref(app.link('#mistake'), null);
+            assert.strictEqual(
+              loggedText(app.log.errors),
+              'AUR3408: The path \'account/../../reports\', which starts at \'app-root/workspace-page\', goes above its own start: inside a path, \'..\' only removes the segment before it. To start at the parent route, begin the path with \'../\'; to start at the application root, begin it with \'/\'.',
+            );
+
+            // The parent route of the workspace is the root, so both prefixes lead to the reports.
+            for (const id of ['parent', 'root']) {
+              assertHref(app.link(`#${id}`), 'reports', id);
+              app.link(`#${id}`).click();
+              await app.settled();
+              assert.strictEqual(app.page, 'reports', id);
+              assert.strictEqual(await app.router.load('workspace'), true);
+            }
+          });
+        });
       });
     }
   });

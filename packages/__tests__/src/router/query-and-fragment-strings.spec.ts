@@ -1175,6 +1175,23 @@ describe('router/query-and-fragment-strings.spec.ts', function () {
           assertKept(app, '');
         });
 
+        it('the error says why such an object cannot name a viewport, before what an instruction is; without the viewport the page is kept', async function () {
+          const app = await startAtMembers();
+
+          for (const [path, quoted] of [['?x=1', '{ path: \'?x=1\', viewport: \'v\' }'], ['#top', '{ path: \'#top\', viewport: \'v\' }']]) {
+            // With useUrlFragmentHash the text after a # is a route, so only a query keeps the page there.
+            if (useHash && path === '#top') continue;
+            const err = await rejection(() => app.router.load({ path, viewport: 'v' }));
+            assert.strictEqual(
+              err.message.split('\n\nFor more information')[0],
+              `AUR3400: Invalid instruction ${quoted}: a query-only or fragment-only path keeps the page that is shown, so an object with one cannot name a viewport. An instruction is a path (a string), a component (a class, a custom element view model, or a custom element definition, whole or partial), or an instruction object: { route, params?, viewport?, children? } or { path, params?, viewport? }. In the first object, 'route' takes a route id (a string) or a component, and 'component' is another key for 'route'.`,
+            );
+          }
+
+          assert.strictEqual(await app.router.load({ path: '?x=1' }), true);
+          assertKept(app, '?x=1');
+        });
+
         // An object that names no viewport can have the key all the same, as an object has that an application
         // fills in step by step.
         for (const viewport of ['', null]) {

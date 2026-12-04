@@ -1529,6 +1529,367 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
           });
         });
       });
+
+      // What each of the warnings says, as the whole text that a developer reads in the console, and each spelling
+      // that a text gives, navigated with as it is printed.
+      describe('what the warnings say', function () {
+        describe('AUR3416', function () {
+          // The route id, the route that it opens, the routing context in which the lookup started with what the route
+          // there is known by, and how the path to the route of the parent is written.
+          const opensRouteOfParent = (id: string, routePath: string, above: string, at: string, note: string, rest: string) =>
+            `AUR3416: The route id '${id}' opens the route with the route path '${routePath}' in '${above}'. '${at}', where the lookup started, has a route with the route path '${id}'${note}; earlier versions of the router opened that route for '${id}'. To open that route, use a path (load="${id}" in a template, '${id}' in code). To keep opening the route in '${above}' without this warning, write the path to it${rest}`;
+
+          it('names the route that the route id opens and the route that earlier versions opened, with a path for each: a route of the root', async function () {
+            const app = await openAccount({ accountLinks: '<a id="own" load="profile"></a><a id="above" load="/me"></a>' });
+            const expected = opensRouteOfParent('profile', 'me', 'app-root', accountPath, '', ' (load="/me" in a template, \'/me\' in code).');
+
+            assert.strictEqual(await app.account.contextRouter.load({ route: 'profile' }), true);
+            assert.html.textContent(app.host, 'me');
+            assert.deepStrictEqual(app.log, [expected]);
+
+            // The path opens the route of the account, and the path to the route of the root opens that one.
+            const spellings: [navigate: () => unknown, page: string, url: string][] = [
+              [() => app.vm<Component>('account-layout').contextRouter.load('profile'), 'account own profile', 'account/profile'],
+              [() => app.click('#own'), 'account own profile', 'account/profile'],
+              [() => app.vm<Component>('account-layout').contextRouter.load('/me'), 'me', 'me'],
+              [() => app.click('#above'), 'me', 'me'],
+            ];
+            for (const [navigate, page, url] of spellings) {
+              assert.strictEqual(await app.router.load('account/security'), true);
+              await navigate();
+              assert.html.textContent(app.host, page);
+              assert.strictEqual(app.current.url, urlOf(url));
+            }
+            assert.deepStrictEqual(app.log, [expected], 'no spelling is warned about');
+          });
+
+          it('says what the route of the component is known by, where somebody wrote a route id for it', async function () {
+            const app = await openAccount();
+
+            assert.strictEqual(await app.account.contextRouter.load({ route: 'help' }), true);
+            assert.html.textContent(app.host, 'help');
+            assert.deepStrictEqual(app.log, [
+              opensRouteOfParent('help', 'help', 'app-root', accountPath, ' (its route id is \'own-help\')', ' (load="/help" in a template, \'/help\' in code).'),
+            ]);
+          });
+
+          it('gives the path to a route that takes values with the values in params, once for all values', async function () {
+            const app = await openAccount({ accountLinks: '<a load="path: /members/:id; params.bind: { id: \'5\' }"></a>' });
+            const expected = opensRouteOfParent(
+              'member',
+              'members/:id',
+              'app-root',
+              accountPath,
+              ' (its route id is \'own-member\')',
+              ', with the values in \'params\' (load="path: /members/:id; params.bind: { id: ... }" in a template, { path: \'/members/:id\', params: { id: ... } } in code).',
+            );
+
+            for (const id of ['7', '8']) {
+              assert.strictEqual(await app.router.load('account'), true);
+              assert.strictEqual(await app.vm<Component>('account-layout').contextRouter.load({ route: 'member', params: { id } }), true);
+              assert.html.textContent(app.host, `member ${id}`);
+            }
+            assert.deepStrictEqual(app.log, [expected]);
+
+            // Both spellings, with a value where the text has its dots.
+            assert.strictEqual(await app.router.load('account'), true);
+            assert.strictEqual(await app.vm<Component>('account-layout').contextRouter.load({ path: '/members/:id', params: { id: '6' } }), true);
+            assert.html.textContent(app.host, 'member 6');
+            assert.strictEqual(await app.router.load('account'), true);
+            await app.click('account-layout a');
+            assert.html.textContent(app.host, 'member 5');
+            assert.strictEqual(await app.router.load('account'), true);
+            assert.strictEqual(await app.vm<Component>('account-layout').contextRouter.load('member'), true);
+            assert.html.textContent(app.host, 'account own member');
+            assert.deepStrictEqual(app.log, [expected]);
+          });
+
+          it('gives the path to a route of a parent that is not the root with ../', async function () {
+            const app = await openSecurity();
+            const expected = opensRouteOfParent('devices', 'device-list', accountPath, securityPath, '', ' (load="../device-list" in a template, \'../device-list\' in code).');
+
+            assert.strictEqual(await app.security.contextRouter.load({ route: 'devices' }), true);
+            assert.html.textContent(app.host, 'account device list');
+            assert.deepStrictEqual(app.log, [expected]);
+
+            for (const [path, page] of [['devices', 'account security own devices'], ['../device-list', 'account device list']]) {
+              assert.strictEqual(await app.router.load('account/security'), true);
+              assert.strictEqual(await app.vm<Component>('security-layout').contextRouter.load(path), true);
+              assert.html.textContent(app.host, page);
+            }
+            assert.deepStrictEqual(app.log, [expected]);
+          });
+
+          it('gives the path to a route whose parameters are all optional without those parameters', async function () {
+            @customElement({ name: 'board-page', template: 'board ${tab}' })
+            class Board {
+              public tab: string = '';
+              public loading(params: Params): void { this.tab = params.tab ?? 'all'; }
+            }
+            @customElement({ name: 'own-board', template: 'own board' })
+            class OwnBoard { }
+            @route({ routes: [{ path: ['overview', 'board'], component: OwnBoard }] })
+            @customElement({ name: 'area-layout', template: 'area <au-viewport></au-viewport>' })
+            class Area {
+              public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            }
+            @route({ routes: [{ id: 'board', path: 'board/:tab?', component: Board }, { path: 'area', component: Area }] })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class App { }
+
+            const app = await open(App);
+            assert.strictEqual(await app.router.load('area/overview'), true);
+            assert.strictEqual(await app.vm<Component>('area-layout').contextRouter.load({ route: 'board' }), true);
+            assert.html.textContent(app.host, 'board all');
+            assert.deepStrictEqual(app.log, [
+              opensRouteOfParent('board', 'board/:tab?', 'app-root', 'app-root/area-layout', '', ' (load="/board" in a template, \'/board\' in code).'),
+            ]);
+
+            assert.strictEqual(await app.router.load('area/overview'), true);
+            assert.strictEqual(await app.vm<Component>('area-layout').contextRouter.load('/board'), true);
+            assert.html.textContent(app.host, 'board all');
+            assert.strictEqual(app.current.url, urlOf('board'));
+          });
+        });
+
+        describe('AUR3417', function () {
+          // The object as source would write it, its keys that are not read, and a sentence for each kind of key.
+          const notReadOn = (object: string, keys: string, ...sentences: string[]) =>
+            `AUR3417: The instruction object ${object} has ${keys}, which the router does not read on an instruction object. ${sentences.join(' ')}`;
+          const valuesGoInParams = 'The values for parameters go in \'params\'.';
+          const withoutParamsAPathIsLiteral = 'Without \'params\', a path is taken as it is written: a segment such as :id gets no value.';
+          /** `merged` is the params that the object can have in the place of its query, or `null` where the text gives none. */
+          const queryGoesInParams = (merged: string | null) =>
+            `Put the query values in 'params': what no parameter takes goes into the query${merged === null ? '' : ` (params: ${merged})`}. The 'queryParams' option of a call does the same (load(..., { queryParams: { ... } })).`;
+          // With useUrlFragmentHash the text after a # is the route, so a path cannot end with a fragment there.
+          const fragmentGoesInAnOption = (hasHash: boolean) =>
+            `A fragment${hasHash ? ', which is what \'hash\' holds,' : ''} goes in the 'fragment' option of a call (load(..., { fragment: '...' })).${useHash ? '' : ' Or put it at the end of a path, such as \'faq#top\'.'}`;
+
+          it('says where the values for parameters go; in an object with a path, that the path is literal without params', async function () {
+            const { host, router, log } = await open(createSite().App);
+
+            assert.strictEqual(await router.load(instructionOf({ route: 'list', parameters: { id: '7' } })), true);
+            assert.strictEqual(await router.load(instructionOf({ path: 'members/:id', parameters: { id: '7' } })), true);
+            assert.html.textContent(host, 'member :id');
+            assert.deepStrictEqual(log, [
+              notReadOn('{ route: \'list\', parameters: { id: \'7\' } }', '\'parameters\'', valuesGoInParams),
+              notReadOn('{ path: \'members/:id\', parameters: { id: \'7\' } }', '\'parameters\'', valuesGoInParams, withoutParamsAPathIsLiteral),
+            ]);
+
+            // With the values in params, the segment gets its value.
+            assert.strictEqual(await router.load({ path: 'members/:id', params: { id: '7' } }), true);
+            assert.html.textContent(host, 'member 7');
+            assert.strictEqual(log.length, 2);
+          });
+
+          it('gives the params that carry the query values, and names the option of a call; both write the query', async function () {
+            const { host, router, current, log } = await open(createSite().App);
+
+            assert.strictEqual(await router.load(instructionOf({ route: 'list', query: { page: '2' } })), true);
+            assert.strictEqual(current.url, urlOf('entries'));
+            assert.deepStrictEqual(log, [notReadOn('{ route: \'list\', query: { page: \'2\' } }', '\'query\'', queryGoesInParams('{ page: \'2\' }'))]);
+
+            assert.strictEqual(await router.load('start'), true);
+            assert.strictEqual(await router.load({ route: 'list', params: { page: '2' } }), true);
+            assert.html.textContent(host, 'list');
+            assert.strictEqual(current.url, urlOf('entries?page=2'));
+            assert.strictEqual(await router.load('start'), true);
+            assert.strictEqual(await router.load({ route: 'list' }, { queryParams: { page: '2' } }), true);
+            assert.strictEqual(current.url, urlOf('entries?page=2'));
+            assert.strictEqual(log.length, 1);
+          });
+
+          it('gives the query values in one object with the params that the instruction has', async function () {
+            const { host, router, current, log } = await open(createSite().App);
+
+            assert.strictEqual(await router.load(instructionOf({ route: 'member', params: { id: '3' }, queryParams: { q: '1' } })), true);
+            assert.strictEqual(current.url, urlOf('members/3'));
+            assert.deepStrictEqual(log, [
+              notReadOn('{ route: \'member\', params: { id: \'3\' }, queryParams: { q: \'1\' } }', '\'queryParams\'', queryGoesInParams('{ id: \'3\', q: \'1\' }')),
+            ]);
+
+            assert.strictEqual(await router.load({ route: 'member', params: { id: '3', q: '1' } }), true);
+            assert.html.textContent(host, 'member 3');
+            assert.strictEqual(current.url, urlOf('members/3?q=1'));
+          });
+
+          it('gives no params where what the key holds is no plain object', async function () {
+            const { router, log } = await open(createSite().App);
+
+            assert.strictEqual(await router.load(instructionOf({ route: 'list', query: 'page=2' })), true);
+            assert.deepStrictEqual(log, [notReadOn('{ route: \'list\', query: \'page=2\' }', '\'query\'', queryGoesInParams(null))]);
+          });
+
+          it('says where a fragment goes, and that hash holds one; the option of a call writes it, and so does the end of a path', async function () {
+            const { host, router, current, log } = await open(createSite().App);
+
+            assert.strictEqual(await router.load(instructionOf({ route: 'list', hash: 'top' })), true);
+            assert.strictEqual(await router.load(instructionOf({ route: 'list', fragment: 'top' })), true);
+            assert.strictEqual(current.url, urlOf('entries'));
+            assert.deepStrictEqual(log, [
+              notReadOn('{ route: \'list\', hash: \'top\' }', '\'hash\'', fragmentGoesInAnOption(true)),
+              notReadOn('{ route: \'list\', fragment: \'top\' }', '\'fragment\'', fragmentGoesInAnOption(false)),
+            ]);
+
+            assert.strictEqual(await router.load('start'), true);
+            assert.strictEqual(await router.load({ route: 'list' }, { fragment: 'top' }), true);
+            assert.html.textContent(host, 'list');
+            assert.strictEqual(current.url, urlOf('entries#top'));
+            if (!useHash) {
+              assert.strictEqual(await router.load('start'), true);
+              assert.strictEqual(await router.load('entries#top'), true);
+              assert.html.textContent(host, 'list');
+              assert.strictEqual(current.url, urlOf('entries#top'));
+            }
+            assert.strictEqual(log.length, 2);
+          });
+
+          it('lists the keys as a sentence does, with a sentence for each kind of key', async function () {
+            const { router, log } = await open(createSite().App);
+
+            assert.strictEqual(await router.load(instructionOf({ route: 'list', query: {}, hash: '' })), true);
+            assert.strictEqual(await router.load(instructionOf({ route: 'list', parameters: { id: '7' }, query: { page: '3' }, queryParams: { sort: 'name' }, hash: 'a', fragment: 'b' })), true);
+            assert.deepStrictEqual(log, [
+              notReadOn('{ route: \'list\', query: {}, hash: \'\' }', '\'query\' and \'hash\'', queryGoesInParams('{}'), fragmentGoesInAnOption(true)),
+              notReadOn(
+                '{ route: \'list\', parameters: { id: \'7\' }, query: { page: \'3\' }, queryParams: { sort: \'name\' }, hash: \'a\', fragment: \'b\' }',
+                '\'parameters\', \'query\', \'queryParams\', \'hash\', and \'fragment\'',
+                valuesGoInParams,
+                // What queryParams holds comes after what query holds.
+                queryGoesInParams('{ page: \'3\', sort: \'name\' }'),
+                fragmentGoesInAnOption(true),
+              ),
+            ]);
+          });
+
+          it('gives no params where a key is in two of the objects: one of the two values would be lost', async function () {
+            const { host, router, current, log } = await open(createSite().App);
+
+            assert.strictEqual(await router.load(instructionOf({ route: 'list', query: { page: '3' }, queryParams: { page: '2' } })), true);
+            // The value of the query has the key of the parameter: in params it would take the place of that value.
+            assert.strictEqual(await router.load(instructionOf({ route: 'member', params: { id: '3' }, query: { id: 'x' } })), true);
+            assert.html.textContent(host, 'member 3');
+            assert.strictEqual(current.url, urlOf('members/3'));
+            assert.deepStrictEqual(log, [
+              notReadOn('{ route: \'list\', query: { page: \'3\' }, queryParams: { page: \'2\' } }', '\'query\' and \'queryParams\'', queryGoesInParams(null)),
+              notReadOn('{ route: \'member\', params: { id: \'3\' }, query: { id: \'x\' } }', '\'query\'', queryGoesInParams(null)),
+            ]);
+          });
+
+          it('quotes a component in the object by the name of its class', async function () {
+            const { App, Me } = createSite();
+            const { host, router, log } = await open(App);
+
+            assert.strictEqual(await router.load(instructionOf({ route: Me, query: { page: '2' } })), true);
+            assert.html.textContent(host, 'me');
+            assert.deepStrictEqual(log, [notReadOn('{ route: Me, query: { page: \'2\' } }', '\'query\'', queryGoesInParams('{ page: \'2\' }'))]);
+          });
+        });
+
+        describe('AUR3180', function () {
+          @customElement({ name: 'start-page', template: 'start' })
+          class Start { }
+          @customElement({ name: 'report-list', template: 'report list' })
+          class ReportList { }
+          @customElement({ name: 'archive-page', template: 'archive' })
+          class Archive { }
+          @customElement({ name: 'year-page', template: 'year ${year}' })
+          class Year {
+            public year: string = '';
+            public loading(params: Params): void { this.year = params.year!; }
+          }
+
+          function createApp(routes: Routeable[], links: string = '') {
+            @route({ routes: [{ path: ['', 'start'], component: Start }, ...routes] })
+            @customElement({ name: 'app-root', template: `${links}<au-viewport></au-viewport>` })
+            class App { }
+            return App;
+          }
+
+          // The route id, the first route path of its route, the routing context, and how the route id is written in 'route'.
+          const idIsAlsoARoutePath = (id: string, routePath: string, at: string, form: string) =>
+            `AUR3180: '${id}' is the route id of the route with the route path '${routePath}' in '${at}', and a route path of another route there. As a path, '${id}' opens that other route; in 'route' (${form}), it opens the route with the route path '${routePath}'. So that '${id}' names one route, give the route with the route path '${routePath}' another route id, and use the new one wherever '${id}' is written in 'route'.`;
+
+          it('says what the text opens as a path and in route, and what to change; each of the two opens what the text says', async function () {
+            const app = await open(createApp(
+              [{ id: 'reports', path: 'report-list', component: ReportList }, { path: 'reports', component: Archive }],
+              '<a id="path" load="reports"></a><a id="id" load="route: reports"></a>',
+            ));
+            const expected = idIsAlsoARoutePath('reports', 'report-list', 'app-root', 'load="route: reports" in a template, { route: \'reports\' } in code');
+            assert.deepStrictEqual(app.log, [expected]);
+
+            const spellings: [navigate: () => unknown, page: string][] = [
+              [() => app.router.load('reports'), 'archive'],
+              [() => app.click('#path'), 'archive'],
+              [() => app.router.load({ route: 'reports' }), 'report list'],
+              [() => app.click('#id'), 'report list'],
+            ];
+            for (const [navigate, page] of spellings) {
+              assert.strictEqual(await app.router.load('start'), true);
+              await navigate();
+              assert.html.textContent(app.host, page);
+            }
+            assert.deepStrictEqual(app.log, [expected]);
+
+            // With another route id for that route, each text names one route, and nothing is said.
+            const repaired = await open(createApp([{ id: 'all-reports', path: 'report-list', component: ReportList }, { path: 'reports', component: Archive }]));
+            assert.strictEqual(await repaired.router.load({ route: 'all-reports' }), true);
+            assert.html.textContent(repaired.host, 'report list');
+            assert.strictEqual(await repaired.router.load('reports'), true);
+            assert.html.textContent(repaired.host, 'archive');
+            assert.deepStrictEqual(repaired.log, []);
+          });
+
+          it('writes the route id with params where its route takes values; with a value, it opens that route', async function () {
+            const app = await open(createApp(
+              [{ id: 'reports', path: 'report-list/:year', component: Year }, { path: 'reports', component: Archive }],
+              '<a load="route: reports; params.bind: { year: \'2025\' }"></a>',
+            ));
+            assert.deepStrictEqual(app.log, [
+              idIsAlsoARoutePath('reports', 'report-list/:year', 'app-root', 'load="route: reports; params.bind: { year: ... }" in a template, { route: \'reports\', params: { year: ... } } in code'),
+            ]);
+
+            assert.strictEqual(await app.router.load('reports'), true);
+            assert.html.textContent(app.host, 'archive');
+            assert.strictEqual(await app.router.load({ route: 'reports', params: { year: '2026' } }), true);
+            assert.html.textContent(app.host, 'year 2026');
+            await app.click('a');
+            assert.html.textContent(app.host, 'year 2025');
+          });
+        });
+
+        describe('AUR3179', function () {
+          it('says which route id the route had, which one its component declares, and where to write it; written there, the route has that route id alone', async function () {
+            const { App } = createSite();
+            const app = await open(App);
+
+            assert.strictEqual(await app.router.load('archive'), true);
+            assert.html.textContent(app.host, 'later');
+            assert.deepStrictEqual(app.log, [
+              'AUR3179: The route with the route path \'archive\' in \'app-root\' had the route id \'archive\' until its component was loaded; the component declares the route id \'later\'. From now on the route answers to both. Write the route id on the route, next to its route path (id: \'later\'), so that the route has only that route id from the start.',
+            ]);
+            for (const id of ['archive', 'later']) {
+              assert.strictEqual(await app.router.load('start'), true);
+              assert.strictEqual(await app.router.load({ route: id }), true, id);
+              assert.html.textContent(app.host, 'later');
+            }
+
+            @route({ id: 'later' })
+            @customElement({ name: 'later-page', template: 'later' })
+            class Later { }
+            @route({ routes: [{ id: 'later', path: 'archive', component: onDemand(Later) }] })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class Repaired { }
+            const repaired = await open(Repaired);
+
+            // Before its component is loaded, the route has the route id that is written on it, and no other.
+            assert.strictEqual((await rejection(() => repaired.router.load({ route: 'archive' }))).startsWith('AUR3405:'), true);
+            assert.strictEqual(await repaired.router.load({ route: 'later' }), true);
+            assert.html.textContent(repaired.host, 'later');
+            assert.deepStrictEqual(repaired.log, []);
+          });
+        });
+      });
     });
   }
 });

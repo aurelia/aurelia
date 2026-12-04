@@ -1005,6 +1005,39 @@ describe('router/address-writing.spec.ts', function () {
           assert.deepStrictEqual(app.warnings, [asked, notCarried('/reports', keptByLegacySyntaxOnly('right', 'app-root', 'notes-panel'))]);
         });
 
+        it('the warning for a path that leaves routes out names them and the one route that the path opens, once for a text', async function () {
+          @route({ routes: [{ path: 'reports', component: Reports }, { path: 'notes', component: Notes }, { path: 'about', component: About }] })
+          @customElement({ name: 'app-root', template: `<a load.bind="targets"></a><a load.bind="targets"></a>${twoViewports}` })
+          class Root {
+            public readonly targets: NavigationInstruction[] = ['reports', 'notes'];
+          }
+          // What the warning says of a path, and of what the path leaves out.
+          const leavesRoutesOut = (path: string, others: string) =>
+            `AUR3411: The path '${path}' leaves out ${others}: a path has room for one route at each level of nested viewports. A click on a link still loads every one of these routes; the href of that link, like a path from generatePath, opens only '${path}'. Register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to write the routes of sibling viewports into the URL.`;
+
+          const app = await open(Root, { useHash });
+          const [link, second] = Array.from(app.host.querySelectorAll('a'));
+          assert.strictEqual(link.href, address('reports'), 'href');
+          assert.strictEqual(second.href, address('reports'), 'href of the second link');
+          // Two links have the same instructions, and the warning is written once.
+          assert.deepStrictEqual(app.warnings, [leavesRoutesOut('reports', '\'notes\'')]);
+
+          // Nor is it written again for a path that is generated from such instructions, however often.
+          for (let i = 0; i < 3; ++i) assert.strictEqual(await app.router.generatePath(['reports', 'notes']), rooted('reports'));
+          assert.deepStrictEqual(app.warnings, [leavesRoutesOut('reports', '\'notes\'')]);
+
+          // Other instructions are another text.
+          assert.strictEqual(await app.router.generatePath(['about', 'reports', 'notes']), rooted('about'));
+          assert.deepStrictEqual(app.warnings, [leavesRoutesOut('reports', '\'notes\''), leavesRoutesOut('about', '\'reports\' and \'notes\'')]);
+
+          // A click on the link loads both routes, and its href opens the one.
+          link.click();
+          await app.settled();
+          assert.strictEqual(app.page, 'left[reports] right[notes]');
+          const opened = await open(Root, { useHash, address: link.href });
+          assert.strictEqual(opened.page, 'left[reports] right[]', 'the page that the href opens');
+        });
+
         it('a link to an instruction that a navigation ended with has the path of that instruction, also when the address left it out', async function () {
           @route({ routes: [{ path: 'reports', component: Reports }, { id: 'item', path: 'items/:id', component: Item }] })
           @customElement({ name: 'app-root', template: `<a load.bind="target"></a>${twoViewports}` })

@@ -279,9 +279,13 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rcUnexpectedEmptyPathForEagerLoading]: 'Empty path encountered (%s) while the router is configured for eager loading. This may result in unexpected behavior. Consider using non-empty paths and/or "default" attribute for au-viewports.',
   [Events.rcParamterizedPathHasChildren]: 'The parameterized path %s has child routes while the router is configured without eager loading. This may result in unexpected behavior.',
   [Events.rcNoContextStringComponent]: 'Expected context for string component, got none.',
-  [Events.rcLazyRouteIdChanged]: 'The route with the path \'%s\' of \'%s\' was known by the id \'%s\' until its component was loaded, which declares the id \'%s\'. From now on the route answers to both. Write the id on the route, next to its path, and the route has that one id from the start.',
-  // The route id stands in the text three times: as what it is, and in the two forms in which a route id is written.
-  [Events.rcRouteIdIsRoutePath]: '\'%s\' is the route id of the route with the route path \'%s\' in \'%s\', and a route path of another route there. A string is a path, and a path is matched against route paths only, never against route ids: as a string, this text opens the other route. It opens the route with the route id only where a route id goes: route: %s in a template, { route: \'%s\' } in code. If such a string was written for an earlier version of the router, it was written for the route with the route id. Give that route another route id, and each text names one route.',
+  // The first route path of the route, its routing context, the route id that it had until now, and twice the route
+  // id that its component declares.
+  [Events.rcLazyRouteIdChanged]: 'The route with the route path \'%s\' in \'%s\' had the route id \'%s\' until its component was loaded; the component declares the route id \'%s\'. From now on the route answers to both. Write the route id on the route, next to its route path (id: \'%s\'), so that the route has only that route id from the start.',
+  // The text has the route id five times, the first route path of its route three times, and the routing context
+  // of both routes once. The fifth %s is how the route id is written in 'route', for a template and for code.
+  // warnOfRouteIdsAsRoutePaths (route-context.ts) writes it: a route that takes values has them there.
+  [Events.rcRouteIdIsRoutePath]: '\'%s\' is the route id of the route with the route path \'%s\' in \'%s\', and a route path of another route there. As a path, \'%s\' opens that other route; in \'route\' (%s), it opens the route with the route path \'%s\'. So that \'%s\' names one route, give the route with the route path \'%s\' another route id, and use the new one wherever \'%s\' is written in \'route\'.',
   // #endregion
 
   // #region router events
@@ -380,7 +384,10 @@ const eventMessageMap: Record<Events, string> = {
   // #endregion
 
   // #region instruction
-  [Events.instrInvalid]: 'Invalid instruction %s: an instruction is a path (a string), a component (a class, a custom element ViewModel or a (partial) custom element definition), or an object that names a route or a component: { route, params?, viewport?, children? }. The id of the route, or the component, goes under \'route\'; \'component\' is another name for \'route\'. Such an object has one of the two names, and no \'path\'. A path that goes to a viewport, or that takes the values for the parameters that it names, is an object of its own: { path, params?, viewport? }, which has neither of the two names and nothing below it.',
+  // The first %s quotes the value as it was written (describeValue, util.ts). The second %s says what is wrong with
+  // this value: createInvalidInstructionError (validation.ts) has a reason for each case. A production build prints
+  // a token for the reason and then the value.
+  [Events.instrInvalid]: 'Invalid instruction %s: %s. An instruction is a path (a string), a component (a class, a custom element view model, or a custom element definition, whole or partial), or an instruction object: { route, params?, viewport?, children? } or { path, params?, viewport? }. In the first object, \'route\' takes a route id (a string) or a component, and \'component\' is another key for \'route\'.',
   // The last %s is the hint. explainUnknownRoute (route-tree.ts) writes it: which hint is true depends on the routes of
   // the ancestors, and on whether a warning has said before what the path is. For a URL that may be written in the
   // legacy URL syntax, the hint ends with a sentence that names LegacyUrlSyntax. A production build, which has no
@@ -389,20 +396,27 @@ const eventMessageMap: Record<Events, string> = {
   [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route or registered component name at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
   [Events.instrIncompatiblePathGenerationInstr]: 'The given instruction is not compatible for eagerly generating path: %s',
-  // The first %s says what was asked for: an id, or a component. The last %s lists the routes that were searched and
-  // says what to write instead. describeUnknownTarget (route-context.ts) writes it: that depends on those routes.
+  // The first %s says what was asked for: a route id, or a component. The last %s lists the routes that were searched
+  // and says what to write instead. describeUnknownTarget (route-context.ts) writes it: that depends on those routes.
+  // A production build prints the name, the first routing context that was searched, and 'route-id' or 'component'.
   [Events.instrUnknownRouteTarget]: 'No route has %s. %s',
-  [Events.instrDuplicateRouteId]: 'The id \'%s\' is written for more than one route of \'%s\': the routes with the paths %s. An id names one route, so give each of them an id of its own.',
+  // The route id, the routing context, and the first route path of each of the two routes. A production build has
+  // the two route paths as two parameters, each in its quotes.
+  [Events.instrDuplicateRouteId]: 'The route id \'%s\' is given to more than one route in \'%s\': the routes with the route paths %s. A route id names one route, so give each of them a route id of its own.',
   // The second %s says what an address has room for. The router (router.ts) writes it: that depends on whether LegacyUrlSyntax is registered.
   // The last %s is a line for each viewport. describeUnwrittenViewports (route-tree.ts) writes them: what keeps a component in the address depends on its siblings.
   [Events.instrViewportsNotInAddress]: 'The URL \'%s\' does not carry everything that is on screen. %s What it leaves out is not there after a reload, in a bookmark or on Back:%s',
-  [Events.instrParentSegmentBeyondPath]: 'The path \'%s\' cannot be resolved where it stands. Inside a path, \'..\' only removes the segment in front of it: a path cannot go above its own start with it. To navigate from the parent route start the path with \'../\', to navigate from the application root start it with \'/\'. Behind a route or a component in the same call, a path can start with neither: the targets of one call share one context, the one in which the first of them is found. Below a route or a component, a path starts at the routes of that route, and can start with neither as well.',
+  // The second %s is the rest of the sentence, and what to do. createPathPlaceError (validation.ts) writes it: that
+  // depends on where the path is in its call. A production build prints a token for that place and then the path.
+  [Events.instrParentSegmentBeyondPath]: 'The path \'%s\'%s',
   [Events.instrParameterRouteTakesName]: '\'%s\' is shown by the route \'%s\' of \'%s\', which takes it as a parameter. It also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
   [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matched no configured route at \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
-  // The last %s says what is left out, and why. describeUnwritten (instructions.ts) writes it: it is a different thing for several targets and for parameters.
+  // The last %s says what is left out, and what to do. describeUnwritten (instructions.ts) writes it: it is a
+  // different thing for several instructions and for values that no route path has taken.
   [Events.instrInstructionsNotInPath]: 'The path \'%s\' leaves out %s',
-  // The %s says what the link has. LoadCustomAttribute (resources/load.ts) writes it.
-  [Events.instrInvalidLinkRoute]: 'The load attribute of a link has %s. A link goes by its path or by its route, not by both. Its \'route\' names one route, by the id of that route or by its component, with \'params\' for the parameters of the route, and takes nothing else. An instruction object ({ route, params?, viewport?, children? } or { path, params?, viewport? }) and an array of targets are bound to the attribute itself: load.bind="..." (path.bind: ... next to other options). A path is the value of the attribute: load="some/path" (path: some/path next to other options).',
+  // The %s says what the link has, and what to write instead. LoadCustomAttribute (resources/load.ts) writes it, in a
+  // development build only. A production build prints a token for the case, and the value where the case has one.
+  [Events.instrInvalidLinkRoute]: 'The load attribute of a link has %s',
   // The last %s says which route has the id, and what to write instead. describeRouteWithId (route-tree.ts) writes it:
   // both spellings depend on the route, and on where the path was written.
   [Events.instrRouteIdAsPath]: 'The path \'%s\' matches no route path in \'%s\'. %s',
@@ -410,12 +424,14 @@ const eventMessageMap: Record<Events, string> = {
   // (route-tree.ts) writes it: that depends on the shapes that the path has, and on whether somebody wrote the path.
   [Events.instrLegacySyntaxInPath]: 'The path \'%s\' matches no route path in \'%s\'. %s',
   [Events.instrParentPrefixAtRoot]: 'The \'..\' at the start of the path \'%s\' has no effect. It leads to the parent of the routing context that the path starts at, and the application root has no parent. The path started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component. Code that has no component writes the path from the root.',
-  // The last %s says which route has the text as its route path where the lookup started, and how each of the two
-  // routes is written as a path. warnOfRouteOfParent (route-context.ts) writes it: both paths depend on the routes.
-  [Events.instrRouteOfAncestorForRoutePath]: 'The route id \'%s\' names a route in \'%s\', and none in \'%s\', where the lookup started. %s',
-  // The second %s lists the keys, and the last %s says where such a thing goes. warnOfKeysNotRead (instructions.ts)
-  // writes it: that depends on the keys, and on the object that has them.
-  [Events.instrKeysNotRead]: 'The instruction object %s has %s, which no instruction object has: nothing is read from there. %s',
+  // The route id, the route path of the route that the lookup found, and the routing context of that route. The last
+  // %s says which route has the text as its route path where the lookup started, and how each of the two routes is
+  // written as a path. warnOfRouteOfParent (route-context.ts) writes it: both paths depend on the routes.
+  [Events.instrRouteOfAncestorForRoutePath]: 'The route id \'%s\' opens the route with the route path \'%s\' in \'%s\'. %s',
+  // The first %s quotes the object as it was written (describeValue, util.ts). The second %s lists the keys, and the
+  // last %s says where such a thing goes. warnOfKeysNotRead (instructions.ts) writes it: that depends on the keys,
+  // and on the object that has them.
+  [Events.instrKeysNotRead]: 'The instruction object %s has %s, which the router does not read on an instruction object. %s',
   // #endregion
 
   // #region navigation model

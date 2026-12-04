@@ -1566,6 +1566,25 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           assert.strictEqual(opened.tab.href, address('reports+notes'), 'address that the href ends at');
         });
 
+        it('without the syntax a link to two routes says what its href leaves out and names the registration; with that registration the href has both routes', async function () {
+          @route({ routes: [{ path: 'reports', component: Reports }, { path: 'notes', component: Notes }] })
+          @customElement({ name: 'app-root', template: `<a load.bind="paths"></a>${twoViewports}` })
+          class Root {
+            public readonly paths: NavigationInstruction[] = ['reports', 'notes'];
+          }
+          const router = RouterConfiguration.customize({ useUrlFragmentHash: useHash });
+
+          const plain = await open(Root, { useHash, registrations: [router] });
+          assert.strictEqual(plain.host.querySelector('a')!.href, address('reports'), 'href without the syntax');
+          assert.deepStrictEqual(plain.warnings, [
+            'AUR3411: The path \'reports\' leaves out \'notes\': a path has room for one route at each level of nested viewports. A click on a link still loads every one of these routes; the href of that link, like a path from generatePath, opens only \'reports\'. Register LegacyUrlSyntax (an export of \'@aurelia/router\') along with RouterConfiguration to write the routes of sibling viewports into the URL.',
+          ]);
+
+          const registered = await open(Root, { useHash, registrations: [router, LegacyUrlSyntax] });
+          assert.strictEqual(registered.host.querySelector('a')!.href, address('reports+notes'), 'href with the syntax');
+          assert.deepStrictEqual(registered.warnings, []);
+        });
+
         it('group the routes of sibling viewports behind the route of the page that asks for them', async function () {
           const app = await open(Desk, { useHash });
           assert.strictEqual(await app.router.load('workspace'), true);

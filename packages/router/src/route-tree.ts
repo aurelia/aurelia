@@ -1746,20 +1746,20 @@ function isAnsweredBelow(id: string, from: IRouteContext, to: IRouteContext): bo
 
 /**
  * Development only (AUR3413, AUR3414): warns where `path`, which names no route in the context of `node`, is
- * written as something that a path is not read as: the id of a route (`describePathAsRouteId`), or the legacy URL
- * syntax (`describeLegacySyntax`). Returns the warnings that it wrote, each with what the error of the navigation
- * says of it. `authoredVi` is the instruction that has the path, as it was passed in, and `written` says where the
- * path was written. `isUrl` says that the navigation runs with a URL that the browser supplied, and `hasFallback`
- * that a fallback answers for the path.
+ * written as something that a path is not read as: the route id of a route (`describePathAsRouteId`), or the legacy
+ * URL syntax (`describeLegacySyntax`). Returns the warnings that it wrote, each with what the error of the
+ * navigation says of it. `authoredVi` is the instruction that has the path, as it was passed in, and `written` says
+ * where the path was written. `isUrl` says that the navigation runs with a URL that the browser supplied, and
+ * `hasFallback` that a fallback answers for the path.
  *
  * This is about a path that the navigation was given, and that is read as a path and as nothing else. The `default`
- * of a viewport can be the id of a route as it is, and what `LegacyUrlSyntax` made of a URL is an attempt to read
- * that URL with the syntax. A navigation that keeps the page, and one that shows the page before again, runs with
- * the instructions of a page that was opened earlier, when all of this was said.
+ * of a viewport can be the route id of a route as it is, and what `LegacyUrlSyntax` made of a URL is an attempt to
+ * read that URL with the syntax. A navigation that keeps the page, and one that shows the page before again, runs
+ * with the instructions of a page that was opened earlier, when all of this was said.
  *
  * A URL of the browser is such a path where `LegacyUrlSyntax` is not registered. Where it is, the URL was read with
- * that syntax first, which reads the id of a route as well: it names no route either way, and the warnings would
- * have nothing to add.
+ * that syntax first, which reads the route id of a route as well: it names no route either way, and the warnings
+ * would have nothing to add.
  *
  * A URL can also have a path that the application wrote itself. The router writes the path of a navigation into
  * the URL, also where a fallback answered for it, and the browser comes back to that URL on Back. Whoever wrote the
@@ -1794,38 +1794,38 @@ function warnOfOtherReadings(log: ILogger, node: RouteNode, authoredVi: Viewport
 }
 
 /**
- * Development only (AUR3413): what `path` is where it names no route and is the id of a route, or starts with one,
- * and what to write in its place (`describeRouteWithId`). `null` where it is no such id. `written` says where the
- * path was written, and `legacy` is what the path has of the legacy URL syntax, where it has something.
+ * Development only (AUR3413): what `path` is where it names no route and is the route id of a route, or starts with
+ * one, and what to write in its place (`describeRouteWithId`). `null` where it is no such route id. `written` says
+ * where the path was written, and `legacy` is what the path has of the legacy URL syntax, where it has something.
  *
- * A path is matched against route paths only, and an id in its place is a mistake that is easy to make: the legacy
- * URL syntax reads an id wherever a path can stand, and a name from Aurelia 1, written as a string in a page, is
- * mostly the id of a route of a parent. So the ids are those of the routes of three kinds of routing contexts,
- * nearest first: the context in which the path names no route; each context above it that handed the path on to it
- * unread, through a route with the empty path; and, where that leads to the context that the path was written for,
- * every parent of that context. What a route that has text left of a longer path was meant for the routes of that
- * route, and no further up.
+ * A path is matched against route paths only, and a route id in its place is a mistake that is easy to make: the
+ * legacy URL syntax reads a route id wherever a path can be, and a name from Aurelia 1, written as a string in a
+ * page, is mostly the route id of a route of a parent. So the route ids are those of the routes of three kinds of
+ * routing contexts, nearest first: the context in which the path names no route; each context above it that handed
+ * the path on to it unread, through a route with the empty route path; and, where that leads to the context that
+ * the path was written for, every parent of that context. What a route that has text left of a longer path was
+ * meant for the routes of that route, and no further up.
  *
- * Only an id that is written counts, on the route or by its component. An id that nobody wrote is the first path
- * of its route, and a path that names a route of a parent like that has a hint of its own (`findRouteOfAncestor`).
- * The same holds for an id that is written and is a route path of its own route as well: the text is as much a
- * path of that route as its id.
+ * Only a route id that is written counts, on the route or by its component. A route id that nobody wrote is the
+ * first route path of its route, and a path that names a route of a parent like that has a hint of its own
+ * (`findRouteOfAncestor`). The same holds for a route id that is written and is a route path of its own route as
+ * well: the text is as much a route path of that route as its route id.
  *
  * `isUrl` says that the path comes from a URL that the browser supplied, which nobody wrote.
  */
 function describePathAsRouteId(written: WrittenPath, path: string, isUrl: boolean, legacy: LegacyDescription | null): PathDescription | null {
   const { start, taken, isUnread, isFirst } = written;
   const contexts = [...written.passed];
-  // The targets of one call share one routing context, and what stands below a route is looked up among the routes
-  // of that route. So only in the place of the first target does a path lead to a route of a parent, with '../',
-  // or an id, which is looked up in the parents as well.
+  // The instructions of one call share one routing context, and what is below a route is looked up among the routes
+  // of that route. So only in the place of the first instruction does a path lead to a route of a parent, with
+  // '../', or a route id, which is looked up in the parents as well.
   const below = contexts.length - 1;
   if (isUnread && isFirst) {
     for (let parent = start.context.parent; parent !== null; parent = parent.parent) contexts.push(parent);
   }
 
-  // The whole path can be an id, and so can the first segment of a longer one: the legacy URL syntax reads an id
-  // in each segment.
+  // The whole path can be a route id, and so can the first segment of a longer one: the legacy URL syntax reads a
+  // route id in each segment.
   const candidates: [id: string, rest: string | null][] = [[path, null]];
   const slash = path.indexOf('/');
   if (slash > 0) candidates.push([path.slice(0, slash), path.slice(slash + 1)]);
@@ -1839,10 +1839,10 @@ function describePathAsRouteId(written: WrittenPath, path: string, isUrl: boolea
       if (route === void 0 || route.path.some(x => x === id || rest !== null && x.split('/')[0] === id)) continue;
 
       // A path to the route, from where the path was written: absolute where that is the root, as the message for
-      // an id that names no route writes a path (`describeUnknownTarget`), and else with '../' for each level up,
-      // after the prefix that the author of the path wrote. Such a path is a navigation of the same routing context
-      // as the path that it takes the place of, so everything above that context stays as it is. A path from the
-      // root would replace all that the root shows.
+      // a route id that names no route writes a path (`describeUnknownTarget`), and else with '../' for each level
+      // up, after the prefix that the author of the path wrote. Such a path is a navigation of the same routing
+      // context as the path that it takes the place of, so everything above that context stays as it is. A path
+      // from the root would replace all that the root shows.
       const up = '../'.repeat(Math.max(i - below, 0));
       const isAbsolute = isFirst && start.context.isRoot;
       const toPath = (routePath: string): string => {
@@ -1850,10 +1850,10 @@ function describePathAsRouteId(written: WrittenPath, path: string, isUrl: boolea
         // A path without text is the own route of a context. Written as './', it is not taken for a missing value.
         return isAbsolute ? `/${whole}` : `${written.prefix}${up}${whole}` || './';
       };
-      // An id in the place of the path is looked up in the context that the call was given for and, as the first
-      // target of a call, in the parents of that context. The first context that has a route for it answers, also
-      // by an id that nobody wrote. So the id finds this route only where the route is not below the context that
-      // the path was written for, and where no context on the way answers first.
+      // A route id in the place of the path is looked up in the context that the call was given for and, as the
+      // first instruction of a call, in the parents of that context. The first context that has a route for it
+      // answers, also by a route id that nobody wrote. So the route id finds this route only where the route is not
+      // below the context that the path was written for, and where no context on the way answers first.
       const isFoundById = isUnread && i >= below
         && !contexts.slice(below, i).some(x => hasRouteWithId(x, id))
         && !isAnsweredBelow(id, written.given, start.context);
@@ -1864,9 +1864,9 @@ function describePathAsRouteId(written: WrittenPath, path: string, isUrl: boolea
 }
 
 /**
- * Development only (AUR3413): warns where a link has a path, or a path is generated for one, that is the id of a
- * route of the routing context that it starts at, and no path there. `instructions` are what was created for the
- * link or for the generator.
+ * Development only (AUR3413): warns where a link has a path, or a path is generated for one, that is the route id
+ * of a route of the routing context that it starts at, and matches no route path there. `instructions` are what was
+ * created for the link or for the generator.
  *
  * An href and a generated path are written from a path as it is given, whether it names a route or not. So nothing
  * else says what such a path is before a navigation with it fails, or ends at a fallback (`describePathAsRouteId`).
@@ -1894,8 +1894,8 @@ export function warnOfRouteIdPaths(instructions: ViewportInstructionTree): void 
     if (route === void 0 || route.path.includes(path) || !namesNoRoute(ctx, path)) return;
 
     // The path starts at the context, and so does a path that is written in its place: after the prefix that its
-    // author wrote. As at a miss, it is absolute at the root, in the place of the first target of a call: after a
-    // route, a path cannot start with '/'.
+    // author wrote. As at a miss, it is absolute at the root, in the place of the first instruction of a call: after
+    // a route, a path cannot start with '/'.
     const isFirst = index === 0;
     const prefix = written?.prefixes[index] ?? '';
     const toPath = (routePath: string): string => isFirst && ctx.isRoot ? `/${routePath}` : `${prefix}${routePath}` || './';
@@ -1980,24 +1980,24 @@ function spellRoute(id: string, values: string | null = null): Spelling {
 }
 
 /**
- * Development only (AUR3413): the text for `path`, which names no route and is the id of `route`, or starts with
- * it: what the path is, and what to write in its place. `where` names the routing context that has the route.
- * `rest` is `null` where the whole path is the id. Where only its first segment is, `rest` is what follows that
- * segment.
+ * Development only (AUR3413): the text for `path`, which names no route and is the route id of `route`, or starts
+ * with it: what the path is, and what to write in its place. `where` names the routing context that has the route.
+ * `rest` is `null` where the whole path is the route id. Where only its first segment is, `rest` is what follows
+ * that segment.
  *
- * `toPath` writes a path among the routes of that context as it has to stand in the place of the path.
- * `isFoundById` says whether the id, written in that place where an id goes, is looked up among those routes, and
- * `isWholePath` whether `path` is all that its author wrote, and not what a route left of a longer path.
+ * `toPath` writes a path among the routes of that context as it has to be written in the place of the path.
+ * `isFoundById` says whether the route id, written in that place where a route id goes, is looked up among those
+ * routes, and `isWholePath` whether `path` is all that its author wrote, and not what a route left of a longer path.
  *
  * The route is named by its first route path. Which spellings there are depends on whether that route path takes
  * values (`requiredParameters`), and on the rest:
  *
  * - Without values, the path to the route is the route path without its optional parameters, with the rest after
- * it. The id is a second spelling where there is no rest.
- * - With values and without a rest, both spellings take the values from `params`, and the id comes first: a path
- * with values is the less common thing to write.
+ * it. The route id is a second spelling where there is no rest.
+ * - With values and without a rest, both spellings take the values from `params`, and the route id comes first: a
+ * path with values is the less common thing to write.
  * - With values and a rest that fits them (`fitRest`), the path has each value in the place of its parameter, and
- * the id has the values in `params`.
+ * the route id has the values in `params`.
  * - With a rest that does not fit, the spellings are those without a rest, and the text says that they leave the
  * rest out.
  *
@@ -2093,7 +2093,7 @@ function pathBelowRoute(routePath: string, rest: string | null): string {
  * `hasSlash` says that one of the values has a slash. `null` where the rest does not fit.
  *
  * The legacy URL syntax reads the segments after a route id as routes below that route. Whoever wrote them after
- * the id of a route with parameters mostly meant the values. So the rest fits where each of its segments has a
+ * the route id of a route with parameters mostly meant the values. So the rest fits where each of its segments has a
  * parameter in its place: the parameters are the last segments of the route path, each segment satisfies the
  * constraint of its parameter, every parameter that needs a value has a segment, and no segment is left over,
  * unless the last parameter takes the rest of a path (`*name`).
@@ -2566,9 +2566,9 @@ function pathLeadsBackTo(node: RouteNode): boolean {
  * that page, written without '../', then shows this route with the name as its parameter value, and nothing
  * fails. The same happens to the links of a page that gets its first child routes.
  *
- * That is about a path. An instruction that names this route by its id or by its component has the value where
- * its author put it. And so has a path that came with `params`: its author wrote the parameter, and gave it the
- * value.
+ * That is about a path. An instruction that names this route by its route id or by its component has the value
+ * where its author put it. And so has a path that came with `params`: its author wrote the parameter, and gave it
+ * the value.
  *
  * The warning says how each of the two routes is opened. The route of the parent is the path with '../', which
  * needs a call of its own where the call has several instructions: a prefix moves all of them. This route is kept

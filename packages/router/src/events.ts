@@ -445,8 +445,9 @@ const eventMessageMap: Record<Events, string> = {
   // that start which paths somebody was told about.
   [Events.instrLegacySyntaxInPath]: 'The path \'%s\' matches no route path in \'%s\': %s',
   // The path as it was written; what it is read as, which is the path without its prefix, in quotes, or 'the empty
-  // path'; and how the call at hand passes the component that the path is meant to start at. warnOfParentPrefix
-  // (router.ts) writes the last two: they depend on the path, and on whether load or a path generator was called.
+  // path' where the prefix leaves no path: nothing, or only a query or a fragment; and how the call at hand passes
+  // the component that the path is meant to start at. warnOfParentPrefix (router.ts) writes the last two: they
+  // depend on the path, and on whether load or a path generator was called.
   [Events.instrParentPrefixAtRoot]: 'The \'..\' at the start of the path \'%s\' has no effect, and the path is read as %s: it starts at the application root, which has no parent. To start it at a component, use resolve(IContextRouter) in that component, or pass the component %s. Otherwise, write the path from the application root.',
   // The route id, the route path of the route that the lookup found, and the routing context of that route. The last
   // %s says which route has the text as its route path where the lookup started, and how each of the two routes is

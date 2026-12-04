@@ -1424,7 +1424,10 @@ function warnOfParentPrefix(router: Router, instructions: ViewportInstructionTre
     said.add(about);
   }
 
-  // A query or a fragment is no part of the path: with nothing in front of it, the path is the empty one.
+  // What the prefixes left of the path is quoted, with its query and its fragment: written in the place of the path,
+  // that text is read as the path is. Not so where no path is left before a query or a fragment. By itself, such a
+  // text keeps the page that is shown, and this path does not: it is the empty path of the root, with that query or
+  // fragment. So there the warning names the empty path, as it does where nothing is left.
   const readAs = /^(?:[?#]|$)/.test(rest) ? 'the empty path' : `'${rest}'`;
   const given = isOneString ? asSource(path) : '...';
   router._logger.warn(getMessage(

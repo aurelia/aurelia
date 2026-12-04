@@ -615,8 +615,8 @@ describe('router/context-parent-navigation.spec.ts', function () {
         });
       }
 
-      // Params do not make an object a path: what stands under `component` is an id, with or without params, and a parent
-      // prefix is the id of no route. The error spells the text as a path with those params.
+      // Params do not make an object a path: what `component` holds is a route id, with or without params, and a parent
+      // prefix is the route id of no route. The error spells the text as a path with those params.
       for (const parentDefault of [void 0, 'route'] as const) {
         const below = parentDefault === void 0 ? '' : ' below a parent with a default child';
         for (const component of ['../', '..', './..']) {

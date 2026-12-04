@@ -2967,7 +2967,7 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(app.tab.href, address('people/7'));
           });
 
-          it('the start of the first route path of a route without a route id of its own: an id for the route, or the path with its values', async function () {
+          it('the start of the first route path of a route without a route id of its own: a route id for the route, or the path with its values', async function () {
             const app = await open(createSite('<a load="path: /users/:id; params.bind: { id: \'7\' }"></a>'));
 
             const err = await rejection(() => app.router.load({ route: 'users' }));
@@ -3208,7 +3208,7 @@ describe('router/route-identity.spec.ts', function () {
             }
           });
 
-          it('a later instruction that is the start of a route path: an id for the route, or the path with its values', async function () {
+          it('a later instruction that is the start of a route path: a route id for the route, or the path with its values', async function () {
             const app = await open(createSite());
 
             const err = await rejection(() => app.router.load(['start', { route: 'users' }]));

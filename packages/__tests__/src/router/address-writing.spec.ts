@@ -421,8 +421,8 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.tab.href, address('reports'), 'address');
           assert.strictEqual(app.current.path, 'reports', 'current route path');
           assert.deepStrictEqual(app.current.parameterInformation.map(information => information.viewport), ['right', 'left']);
-          // Going back is a navigation of its own, and it writes the address once more. What that leaves out has been
-          // said already, so it is not said again.
+          // Going back is a navigation of its own, and it writes the URL once more. What that leaves out has been said
+          // already, so it is not said again.
           assert.deepStrictEqual(app.warnings, [warning]);
         });
 
@@ -611,7 +611,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.deepStrictEqual(app.warnings, [warning]);
 
           // A navigation that names home as well changes nothing: home is still what the default of its viewport shows.
-          // What the address leaves out is the same, and has been said.
+          // What the URL leaves out is the same, and has been said.
           assert.strictEqual(await app.router.load(['home', { component: 'notes', viewport: 'right' }]), true);
           assert.strictEqual(app.page, 'left[home] right[notes]');
           assert.strictEqual(app.tab.href, address('home'), 'address after a navigation that names home');
@@ -966,7 +966,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.deepStrictEqual(app.warnings, [notCarried(useHash, '/box', blank)]);
 
           // The path of the box could not keep the blank panel either. So the box is still what the default of its
-          // viewport shows, and leaves the address to the notes. What is left out is the same, and has been said.
+          // viewport shows, and leaves the URL to the notes. What is left out is the same, and has been said.
           assert.strictEqual(await app.router.load([emptyBox, 'notes']), true);
           assert.strictEqual(app.page, 'left[box[blank]] right[notes]');
           assert.strictEqual(app.tab.href, address('notes'), 'address with the notes');

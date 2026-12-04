@@ -285,6 +285,20 @@ export function routeSpellings(id: string, values: string | null = null): string
     : `load="route: ${id}; params.bind: ${values}" in a template, { route: ${asSource(id)}, params: ${values} } in code`;
 }
 
+/**
+ * How a message writes an instruction object, or an array of instructions, for a template and for code, after the
+ * sentence that says what to do with it. `object` is what code writes, and a template binds that to the attribute
+ * itself.
+ *
+ * That is the form for what the options of the attribute have no place for: the viewport of an instruction, and
+ * several instructions.
+ *
+ * @internal
+ */
+export function objectSpellings(object: string): string {
+  return `load.bind="${object}" in a template, ${object} in code`;
+}
+
 export function ensureArrayOfStrings(value: string | string[]): string[] {
   return typeof value === 'string' ? [value] : value;
 }

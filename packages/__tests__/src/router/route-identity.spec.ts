@@ -3301,6 +3301,299 @@ describe('router/route-identity.spec.ts', function () {
           });
         });
 
+        // An instruction can name the viewport that its route goes to. What the error says to write in its place
+        // names that viewport as well: every spelling is an object then, with the viewport as its last key, and a
+        // template binds that object to the attribute. Written without the viewport, a spelling would open the page
+        // in the first viewport that is free.
+        describe('AUR3405, for an instruction that names a viewport', function () {
+          it('a route path of a route whose route id is written: the path and the route id, each as an object with the viewport, which opens the page there', async function () {
+            const app = await open(createSite(
+              '<a id="path" load.bind="{ path: \'/welcome\', viewport: \'side\' }"></a><a id="id" load.bind="{ route: \'home\', viewport: \'side\' }"></a>',
+            ));
+
+            const err = await rejection(() => app.router.load({ route: 'welcome', viewport: 'side' }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'welcome'. ${searchedSite} 'welcome' is a route path of the route with the route id 'home' in 'site-root', not a route id. Use a path (load.bind="{ path: '/welcome', viewport: 'side' }" in a template, { path: '/welcome', viewport: 'side' } in code). Or use the route id of that route in 'route' (load.bind="{ route: 'home', viewport: 'side' }" in a template, { route: 'home', viewport: 'side' } in code).`,
+            );
+
+            // Each of the four spellings opens the page in the side viewport, and the first viewport stays free.
+            const spellings: (() => unknown)[] = [
+              () => app.router.load({ path: '/welcome', viewport: 'side' }),
+              () => app.router.load({ route: 'home', viewport: 'side' }),
+              () => click(app, '#path'),
+              () => click(app, '#id'),
+            ];
+            for (const navigate of spellings) {
+              assert.strictEqual(await app.router.load('start'), true);
+              assert.strictEqual(app.page, 'start []');
+              await navigate();
+              assert.strictEqual(app.page, '[welcome]');
+            }
+
+            // Without the viewport, the same path opens the page in the first viewport.
+            assert.strictEqual(await app.router.load('start'), true);
+            assert.strictEqual(await app.router.load('/welcome'), true);
+            assert.strictEqual(app.page, 'welcome []');
+          });
+
+          it('a route path that takes values: the values come before the viewport', async function () {
+            const app = await open(createSite());
+
+            const err = await rejection(() => app.router.load({ route: 'orders/:no', viewport: 'side' }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'orders/:no'. ${searchedSite} 'orders/:no' is a route path of the route with the route id 'order' in 'site-root', not a route id. Use a path with the values in 'params' (load.bind="{ path: '/orders/:no', params: { no: ... }, viewport: 'side' }" in a template, { path: '/orders/:no', params: { no: ... }, viewport: 'side' } in code). Or use the route id of that route in 'route' (load.bind="{ route: 'order', params: { no: ... }, viewport: 'side' }" in a template, { route: 'order', params: { no: ... }, viewport: 'side' } in code).`,
+            );
+
+            // The spellings, with a value where the text has its dots.
+            assert.strictEqual(await app.router.load({ path: '/orders/:no', params: { no: '5' }, viewport: 'side' }), true);
+            assert.strictEqual(app.page, '[order 5]');
+            assert.strictEqual(await app.router.load({ route: 'order', params: { no: '6' }, viewport: 'side' }), true);
+            assert.strictEqual(app.page, '[order 6]');
+
+            // The values that the instruction has are in the spelling as they were given.
+            const withValues = await rejection(() => app.router.load({ route: 'people/:id', params: { id: '7' }, viewport: 'side' }));
+            assert.strictEqual(
+              textOf(withValues),
+              `AUR3405: No route has the route id 'people/:id'. ${searchedSite} 'people/:id' is a route path of a route in 'site-root', not a route id. Use a path with the values in 'params' (load.bind="{ path: '/people/:id', params: { id: '7' }, viewport: 'side' }" in a template, { path: '/people/:id', params: { id: '7' }, viewport: 'side' } in code).`,
+            );
+            assert.strictEqual(await app.router.load({ path: '/people/:id', params: { id: '7' }, viewport: 'side' }), true);
+            assert.strictEqual(app.page, '[people 7]');
+          });
+
+          it('a route path that takes values, without a viewport and with one: the options of the attribute, or an object that is bound to it', async function () {
+            @route({ routes: [{ id: 'user', path: 'users/:id', component: User }, { path: 'start', component: Start }] })
+            @customElement({ name: 'site-root', template: '<au-viewport></au-viewport> [<au-viewport name="side" default.bind="null"></au-viewport>]' })
+            class Users { }
+            const app = await open(Users);
+            const isRoutePath = 'AUR3405: No route has the route id \'users/:id\'. Searched: \'site-root\' (route ids: \'user\', \'start\'). \'users/:id\' is a route path of the route with the route id \'user\' in \'site-root\', not a route id.';
+
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: 'users/:id' }))),
+              `${isRoutePath} Use a path with the values in 'params' (load="path: /users/:id; params.bind: { id: ... }" in a template, { path: '/users/:id', params: { id: ... } } in code). Or use the route id of that route in 'route' (load="route: user; params.bind: { id: ... }" in a template, { route: 'user', params: { id: ... } } in code).`,
+            );
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: 'users/:id', viewport: 'side' }))),
+              `${isRoutePath} Use a path with the values in 'params' (load.bind="{ path: '/users/:id', params: { id: ... }, viewport: 'side' }" in a template, { path: '/users/:id', params: { id: ... }, viewport: 'side' } in code). Or use the route id of that route in 'route' (load.bind="{ route: 'user', params: { id: ... }, viewport: 'side' }" in a template, { route: 'user', params: { id: ... }, viewport: 'side' } in code).`,
+            );
+
+            // With a value where the text has its dots: the first two open the page in the first viewport, and
+            // the other two in the side viewport.
+            for (const [instruction, page] of [
+              [{ path: '/users/:id', params: { id: '7' } }, 'user 7 []'],
+              [{ route: 'user', params: { id: '7' } }, 'user 7 []'],
+              [{ path: '/users/:id', params: { id: '7' }, viewport: 'side' }, '[user 7]'],
+              [{ route: 'user', params: { id: '7' }, viewport: 'side' }, '[user 7]'],
+            ] as [NavigationInstruction, string][]) {
+              assert.strictEqual(await app.router.load('start'), true);
+              assert.strictEqual(await app.router.load(instruction), true);
+              assert.strictEqual(app.page, page);
+            }
+          });
+
+          it('the start of a route path: the route id to give the route is a configuration and has no viewport, and the path with its values has it', async function () {
+            const app = await open(createSite());
+
+            const err = await rejection(() => app.router.load({ route: 'users', viewport: 'side' }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'users'. ${searchedSite} 'users' is the start of the route path 'users/:id' of a route in 'site-root', and that route has no route id of its own. Give it one (id: 'users'). Or use a path with the values in 'params' (load.bind="{ path: '/users/:id', params: { id: ... }, viewport: 'side' }" in a template, { path: '/users/:id', params: { id: ... }, viewport: 'side' } in code).`,
+            );
+
+            assert.strictEqual(await app.router.load({ path: '/users/:id', params: { id: '5' }, viewport: 'side' }), true);
+            assert.strictEqual(app.page, '[user 5]');
+          });
+
+          it('../ before a route id of the parent: the path to that route and the route id alone, each as an object with the viewport', async function () {
+            const app = await openArea();
+
+            const err = await rejection(() => app.area.contextRouter.load({ route: '../a', viewport: 'side' }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id '../a'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../a' looks like a path, and 'route' takes a route id or a component. Use a path (load.bind="{ path: '../apage', viewport: 'side' }" in a template, { path: '../apage', viewport: 'side' } in code). Or use the route id alone (load.bind="{ route: 'a', viewport: 'side' }" in a template, { route: 'a', viewport: 'side' } in code); the lookup continues to the routes of the parents on its own, and finds 'a' in 'site-root'.`,
+            );
+
+            // From the area, each of the two opens the page in the side viewport of the root.
+            for (const spelling of [{ path: '../apage', viewport: 'side' }, { route: 'a', viewport: 'side' }]) {
+              assert.strictEqual(await app.router.load('area/detail'), true);
+              assert.strictEqual(app.page, 'area detail []');
+              assert.strictEqual(await app.component<Asking>('area-layout').contextRouter.load(spelling), true);
+              assert.strictEqual(app.page, '[a]');
+            }
+
+            // With values, the route id comes first, and the path has the values before the viewport.
+            assert.strictEqual(await app.router.load('area/detail'), true);
+            const withValues = await rejection(() => app.component<Asking>('area-layout').contextRouter.load({ route: '../item', params: { id: '7' }, viewport: 'side' }));
+            assert.strictEqual(
+              textOf(withValues),
+              `AUR3405: No route has the route id '../item'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../item' looks like a path, and 'route' takes a route id or a component. Use the route id alone (load.bind="{ route: 'item', viewport: 'side' }" in a template, { route: 'item', viewport: 'side' } in code); the lookup continues to the routes of the parents on its own, and finds 'item' in 'site-root'. Or use a path with the values in 'params' (load.bind="{ path: '../items/:id', params: { id: '7' }, viewport: 'side' }" in a template, { path: '../items/:id', params: { id: '7' }, viewport: 'side' } in code).`,
+            );
+            assert.strictEqual(await app.component<Asking>('area-layout').contextRouter.load({ path: '../items/:id', params: { id: '7' }, viewport: 'side' }), true);
+            assert.strictEqual(app.page, '[item 7]');
+          });
+
+          it('a text that looks like a path: the path as an object with the viewport, after the params where the instruction has them', async function () {
+            const app = await open(createSite());
+
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: 'area/detail', viewport: 'side' }))),
+              `AUR3405: No route has the route id 'area/detail'. ${searchedSite} 'area/detail' looks like a path, and 'route' takes a route id or a component. Use a path (load.bind="{ path: '/area/detail', viewport: 'side' }" in a template, { path: '/area/detail', viewport: 'side' } in code).`,
+            );
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: 'area/detail', params: { tab: 'notes' }, viewport: 'side' }))),
+              `AUR3405: No route has the route id 'area/detail'. ${searchedSite} 'area/detail' looks like a path, and 'route' takes a route id or a component. Use a path with its 'params' (load.bind="{ path: '/area/detail', params: { tab: 'notes' }, viewport: 'side' }" in a template, { path: '/area/detail', params: { tab: 'notes' }, viewport: 'side' } in code).`,
+            );
+
+            assert.strictEqual(await app.router.load({ path: '/area/detail', viewport: 'side' }), true);
+            assert.strictEqual(app.page, '[area detail]');
+            assert.strictEqual(await app.router.load('start'), true);
+            assert.strictEqual(await app.router.load({ path: '/area/detail', params: { tab: 'notes' }, viewport: 'side' }), true);
+            assert.strictEqual(app.page, '[area detail]');
+          });
+
+          // What the error says of each instruction, after the routes that were searched and the sentence about the
+          // routing context of a call.
+          const later: [what: string, instruction: NavigationInstruction, id: string, says: string][] = [
+            [
+              'a route path',
+              { route: 'welcome', viewport: 'side' },
+              'welcome',
+              '\'welcome\' is a route path of the route with the route id \'home\' in \'site-root\', not a route id. Use a path in place of this instruction ({ path: \'welcome\', viewport: \'side\' } in code). Or use the route id of that route ({ route: \'home\', viewport: \'side\' } in code).',
+            ],
+            [
+              'a route path that takes values',
+              { route: 'orders/:no', viewport: 'side' },
+              'orders/:no',
+              '\'orders/:no\' is a route path of the route with the route id \'order\' in \'site-root\', not a route id. Use a path with the values in \'params\' in place of this instruction ({ path: \'orders/:no\', params: { no: ... }, viewport: \'side\' } in code). Or use the route id of that route ({ route: \'order\', params: { no: ... }, viewport: \'side\' } in code).',
+            ],
+            [
+              'the start of a route path',
+              { route: 'users', viewport: 'side' },
+              'users',
+              '\'users\' is the start of the route path \'users/:id\' of a route in \'site-root\', and that route has no route id of its own. Give it one (id: \'users\'). Or use a path with the values in \'params\' in place of this instruction ({ path: \'users/:id\', params: { id: ... }, viewport: \'side\' } in code).',
+            ],
+            [
+              './ before a route id',
+              { route: './a', viewport: 'side' },
+              './a',
+              '\'./a\' looks like a path, and \'route\' takes a route id or a component. Use a path in place of this instruction ({ path: \'apage\', viewport: \'side\' } in code). Or use the route id alone ({ route: \'a\', viewport: \'side\' } in code).',
+            ],
+            [
+              './ before a route id, with params',
+              { route: './item', params: { id: '7' }, viewport: 'side' },
+              './item',
+              '\'./item\' looks like a path, and \'route\' takes a route id or a component. Use the route id alone ({ route: \'item\', viewport: \'side\' } in code). Or use a path with the values in \'params\' in place of this instruction ({ path: \'items/:id\', params: { id: \'7\' }, viewport: \'side\' } in code).',
+            ],
+            [
+              'a text that looks like a path',
+              { route: '/welcome', viewport: 'side' },
+              '/welcome',
+              '\'/welcome\' looks like a path, and \'route\' takes a route id or a component. Use a path in place of this instruction ({ path: \'welcome\', viewport: \'side\' } in code).',
+            ],
+            [
+              'a text that looks like a path, with params',
+              { route: 'area/detail', params: { tab: 'notes' }, viewport: 'side' },
+              'area/detail',
+              '\'area/detail\' looks like a path, and \'route\' takes a route id or a component. Use a path in place of this instruction ({ path: \'area/detail\', params: { tab: \'notes\' }, viewport: \'side\' } in code).',
+            ],
+          ];
+          for (const [what, instruction, id, says] of later) {
+            it(`a later instruction of a call: each spelling for code is an object with the viewport - ${what}`, async function () {
+              const app = await open(createSite());
+
+              const err = await rejection(() => app.router.load(['start', instruction]));
+
+              assert.strictEqual(textOf(err), `AUR3405: No route has the route id '${id}'. ${searchedSite} ${sharedRoutingContext} ${says}`);
+            });
+          }
+
+          it('a later instruction of a call: each spelling, written in its place, opens the page in the viewport', async function () {
+            const app = await open(createSite());
+
+            for (const [second, page] of [
+              [{ path: 'welcome', viewport: 'side' }, 'start [welcome]'],
+              [{ route: 'home', viewport: 'side' }, 'start [welcome]'],
+              [{ path: 'orders/:no', params: { no: '7' }, viewport: 'side' }, 'start [order 7]'],
+              [{ route: 'order', params: { no: '7' }, viewport: 'side' }, 'start [order 7]'],
+              [{ path: 'apage', viewport: 'side' }, 'start [a]'],
+            ] as [NavigationInstruction, string][]) {
+              assert.strictEqual(await app.router.load('begin'), true);
+              assert.strictEqual(await app.router.load(['start', second]), true);
+              assert.strictEqual(app.page, page);
+            }
+          });
+
+          it('a second route path of the start page: the path as an object with the viewport, for the first instruction of a call and for a later one', async function () {
+            const app = await open(createApp({ rootSide: true }).Root);
+            assert.strictEqual(app.page, 'home []');
+
+            const first = await rejection(() => app.router.load({ route: 'home', viewport: 'side' }));
+            assert.strictEqual(
+              textOf(first),
+              `AUR3405: No route has the route id 'home'. ${searched(atRoot)} 'home' is a route path of a route in 'app-root', not a route id. Use a path (load.bind="{ path: '/home', viewport: 'side' }" in a template, { path: '/home', viewport: 'side' } in code).`,
+            );
+            const second = await rejection(() => app.router.load([{ route: 'about' }, { route: 'home', viewport: 'side' }]));
+            assert.strictEqual(
+              textOf(second),
+              `AUR3405: No route has the route id 'home'. ${searched(atRoot)} ${sharedContext} 'home' is a route path of a route in 'app-root', not a route id. Use a path in place of this instruction ({ path: 'home', viewport: 'side' } in code).`,
+            );
+            // Without a viewport, a later instruction gets the path as a string.
+            const plain = await rejection(() => app.router.load([{ route: 'about' }, { route: 'home' }]));
+            assert.strictEqual(
+              textOf(plain),
+              `AUR3405: No route has the route id 'home'. ${searched(atRoot)} ${sharedContext} 'home' is a route path of a route in 'app-root', not a route id. Use a path in place of this instruction ('home' in code).`,
+            );
+
+            // The page opens in the side viewport. The first viewport is free then, and shows the start page, as it
+            // does whenever nothing else is asked for it.
+            assert.strictEqual(await app.router.load('about-us'), true);
+            assert.strictEqual(app.page, 'about []');
+            assert.strictEqual(await app.router.load({ path: '/home', viewport: 'side' }), true);
+            assert.strictEqual(app.page, 'home [home]');
+            assert.strictEqual(await app.router.load([{ route: 'about' }, { path: 'home', viewport: 'side' }]), true);
+            assert.strictEqual(app.page, 'about [home]');
+          });
+
+          it('a child: each spelling for code is an object with the viewport, and opens the page in that viewport of its parent', async function () {
+            const app = await open(createApp({ side: true }).Root);
+
+            const err = await rejection(() => app.router.load({ route: 'users', children: [{ route: 'admins', viewport: 'side' }] }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'admins'. ${searched(atUsers)} ${childrenOnly} 'admins' is a route path of the route with the route id 'managers' in 'app-root/users-page', not a route id. Use a path in place of this instruction ({ path: 'admins', viewport: 'side' } in code). Or use the route id of that route ({ route: 'managers', viewport: 'side' } in code).`,
+            );
+
+            for (const child of [{ path: 'admins', viewport: 'side' }, { route: 'managers', viewport: 'side' }]) {
+              assert.strictEqual(await app.router.load('about-us'), true);
+              assert.strictEqual(await app.router.load({ route: 'users', children: [child] }), true);
+              assert.strictEqual(app.page, 'users [admins]');
+            }
+            // Without the viewport, the page opens in the first viewport of the users page.
+            assert.strictEqual(await app.router.load('about-us'), true);
+            assert.strictEqual(await app.router.load({ route: 'users', children: [{ path: 'admins' }] }), true);
+            assert.strictEqual(app.page, 'users admins []');
+
+            const pathLike = await rejection(() => app.router.load({ route: 'users', children: [{ route: './admins/x', viewport: 'side' }] }));
+            assert.strictEqual(
+              textOf(pathLike),
+              `AUR3405: No route has the route id './admins/x'. ${searched(atUsers)} ${childrenOnly} './admins/x' looks like a path, and 'route' takes a route id or a component. Use a path in place of this instruction ({ path: 'admins/x', viewport: 'side' } in code).`,
+            );
+          });
+
+          it('a viewport without text is none: the spellings are those of an instruction without a viewport', async function () {
+            const app = await open(createSite());
+
+            for (const viewport of ['', null]) {
+              const err = await rejection(() => app.router.load({ route: 'welcome', viewport }));
+              assert.strictEqual(
+                textOf(err),
+                `AUR3405: No route has the route id 'welcome'. ${searchedSite} 'welcome' is a route path of the route with the route id 'home' in 'site-root', not a route id. Use a path (load="/welcome" in a template, '/welcome' in code). Or use the route id of that route in 'route' (load="route: home" in a template, { route: 'home' } in code).`,
+              );
+            }
+          });
+        });
+
         describe('AUR3405, for a route that is not loaded yet', function () {
           @route({ id: 'summary' })
           @customElement({ name: 'reports-page', template: 'reports' })

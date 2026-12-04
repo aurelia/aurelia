@@ -52,6 +52,7 @@ import {
   asSource,
   describeValue,
   mergeURLSearchParams,
+  objectSpellings,
   pathSpellings,
   pathWithParamsSpellings,
   placeholderValues,
@@ -2312,7 +2313,6 @@ function spellLegacyString(node: RouteNode, written: WrittenPath, string: string
   const isOnly = parts.length === 1;
   const read = parts.map((part, i) => readLegacyPart(part, written, isOnly, i === 0));
   const hasPlaceToFill = read.some(x => x.kind === 'route' && x.hasPlaceToFill);
-  const inTemplateAndCode = (code: string): string => `load.bind="${code}" in a template, ${code} in code`;
 
   if (!isOnly) {
     const codes = read.map(part => codeOfLegacyPart(part));
@@ -2321,7 +2321,7 @@ function spellLegacyString(node: RouteNode, written: WrittenPath, string: string
 
     const array = `[${codes.join(', ')}]`;
     return {
-      sentence: `${written.taken.length === 0 ? 'Write the routes as an array' : `Write the whole path, '${string}', as an array`} (${inTemplateAndCode(array)}).`,
+      sentence: `${written.taken.length === 0 ? 'Write the routes as an array' : `Write the whole path, '${string}', as an array`} (${objectSpellings(array)}).`,
       code: array,
       forUrl: 'siblings',
       hasCondition: false,
@@ -2331,10 +2331,10 @@ function spellLegacyString(node: RouteNode, written: WrittenPath, string: string
 
   const [only] = read;
   const code = codeOfLegacyPart(only, true);
-  const orInTheInstruction = code === null ? '' : `; a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (${inTemplateAndCode(code)}).`;
+  const orInTheInstruction = code === null ? '' : `; a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (${objectSpellings(code)}).`;
   switch (only.kind) {
     case 'route': {
-      const forms = only.viewport === null ? spellRoute(only.id, only.values).both : inTemplateAndCode(code!);
+      const forms = only.viewport === null ? spellRoute(only.id, only.values).both : objectSpellings(code!);
       if (only.values !== null) {
         return {
           sentence: only.isFound

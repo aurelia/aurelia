@@ -76,6 +76,7 @@ import {
   ensureArrayOfStrings,
   ensureString,
   mergeQueryParams,
+  objectSpellings,
   pathSpellings,
   pathWithParamsSpellings,
   placeholderValues,
@@ -266,6 +267,9 @@ function describeUnknownTarget(instruction: ViewportInstruction, target: string 
  * A spelling is one that works where the instruction is. The first instruction of a call can be a path with a
  * prefix, and its spellings are given for a template and for code. A later instruction and a child are looked up in
  * one routing context: a path in their place takes no prefix there, and is written for code alone.
+ *
+ * A spelling takes the place of the instruction, so it keeps the viewport that the instruction names: written
+ * without it, a spelling would open its route in the first viewport that is free.
  */
 function describeMistakenRouteId(id: string, instruction: ViewportInstruction, searched: readonly IRouteConfigContext[], role: TargetRole): string[] {
   const start = searched[0];
@@ -283,13 +287,24 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
   // and else a place for each value that the route path needs.
   const own = Object.keys(instruction.params ?? emptyObject).length > 0 ? describeValue(instruction.params) : null;
   const valuesFor = (routePath: string): string => own ?? placeholderValues(requiredParameters(routePath));
-  // A plain path in code. Below a route a string is a route id, so a path is an object there. What is written
-  // for code has a path, or a route id, as source writes it: typed as it is printed, the string is that text again.
-  const inCode = (path: string): string => role === TargetRole.child ? `{ path: ${asSource(path)} }` : asSource(path);
-  // A route id in 'route': for a template and for code, or for code alone.
-  const inRoute = (routeId: string, values: string | null): string => isFirst
-    ? routeSpellings(routeId, values)
-    : `${values === null ? `{ route: ${asSource(routeId)} }` : `{ route: ${asSource(routeId)}, params: ${values} }`} in code`;
+  // The viewport that the instruction names, where it names one.
+  const viewport = typeof instruction.viewport === 'string' && instruction.viewport.length > 0 ? instruction.viewport : null;
+  /**
+   * The forms of one spelling: `text` as a path, or as a route id in 'route', with `values` in 'params' where it
+   * has any. The first instruction of a call gets the forms for a template and for code, and any other instruction
+   * the one for code alone.
+   *
+   * An instruction that names a viewport is spelled as an object with the viewport as its last key, which a
+   * template binds to the attribute itself. Without a viewport, a plain path in code is a string, except below a
+   * route: a string is a route id there, so a path is an object. What is written for code has a path, or a route
+   * id, as source writes it: typed as it is printed, the string is that text again.
+   */
+  const spell = (key: 'path' | 'route', text: string, values: string | null): string => {
+    const object = `{ ${key}: ${asSource(text)}${values === null ? '' : `, params: ${values}`}${viewport === null ? '' : `, viewport: ${asSource(viewport)}`} }`;
+    if (!isFirst) return `${key === 'path' && values === null && viewport === null && role !== TargetRole.child ? asSource(text) : object} in code`;
+    if (viewport !== null) return objectSpellings(object);
+    return key === 'route' ? routeSpellings(text, values) : values === null ? pathSpellings(text) : pathWithParamsSpellings(text, values);
+  };
   /**
    * The sentence for a path that takes the place of the route id. The path is written from `routePath`, with what
    * `prefixed` puts before it for the first instruction of a call. A route path that takes values is written
@@ -298,14 +313,8 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
   const usePath = (use: string, routePath: string, prefixed: (path: string) => string): string => {
     const takesValues = requiredParameters(routePath).length > 0;
     const path = takesValues ? routePath : withoutOptionalParameters(routePath);
-    if (isFirst) {
-      return takesValues
-        ? `${use} a path with the values in 'params' (${pathWithParamsSpellings(prefixed(path), valuesFor(routePath))}).`
-        : `${use} a path (${pathSpellings(prefixed(path))}).`;
-    }
-    return takesValues
-      ? `${use} a path with the values in 'params' in place of this instruction ({ path: ${asSource(path)}, params: ${valuesFor(routePath)} } in code).`
-      : `${use} a path in place of this instruction (${inCode(path)} in code).`;
+    const forms = spell('path', isFirst ? prefixed(path) : path, takesValues ? valuesFor(routePath) : null);
+    return `${use} a path${takesValues ? ' with the values in \'params\'' : ''}${isFirst ? '' : ' in place of this instruction'} (${forms}).`;
   };
   // How a path leads from the start of the search to a route of that level.
   const fromStart = (level: number) => (path: string): string => start.isRoot ? `/${path}` : `${'../'.repeat(level)}${path}`;
@@ -323,7 +332,7 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
     // routing context can have a route with the same route id.
     const nearest = find(x => x.id === route.id || x instanceof RouteConfig && x._idBeforeLoad === route.id);
     if (isWritten && nearest?.[1] === level) {
-      const forms = inRoute(route.id, requiredParameters(id).length > 0 ? valuesFor(id) : null);
+      const forms = spell('route', route.id, requiredParameters(id).length > 0 ? valuesFor(id) : null);
       sentences.push(isFirst ? `Or use the route id of that route in 'route' (${forms}).` : `Or use the route id of that route (${forms}).`);
     }
     return sentences;
@@ -332,12 +341,12 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
   const byStart = find(x => x._idSource === RouteIdSource.path && staticStartOf(x.path[0]) === id);
   if (byStart !== null) {
     const [{ path: [routePath] }, level] = byStart;
-    const values = valuesFor(routePath);
+    // The route id is given to the route in its configuration, which names no viewport. The path is a spelling
+    // for the instruction, like any other.
+    const forms = spell('path', isFirst ? fromStart(level)(routePath) : routePath, valuesFor(routePath));
     return [
       `'${id}' is the start of the route path '${routePath}' of a route in '${searched[level]._friendlyPath}', and that route has no route id of its own. Give it one (id: ${asSource(id)}).`,
-      isFirst
-        ? `Or use a path with the values in 'params' (${pathWithParamsSpellings(fromStart(level)(routePath), values)}).`
-        : `Or use a path with the values in 'params' in place of this instruction ({ path: ${asSource(routePath)}, params: ${values} } in code).`,
+      `Or use a path with the values in 'params'${isFirst ? '' : ' in place of this instruction'} (${forms}).`,
     ];
   }
 
@@ -356,7 +365,7 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
       // root, every prefix that selects a routing context leads to the root.
       const thePath = (use: string): string => usePath(use, route.path[0], path => start.isRoot ? `/${path}` : `${prefix}${path}`);
       const theRouteId = (use: string): string =>
-        `${use} the route id alone (${inRoute(name, null)})${isFirst ? `; the lookup continues to the routes of the parents on its own, and finds '${name}' in '${searched[level]._friendlyPath}'` : ''}.`;
+        `${use} the route id alone (${spell('route', name, null)})${isFirst ? `; the lookup continues to the routes of the parents on its own, and finds '${name}' in '${searched[level]._friendlyPath}'` : ''}.`;
       // With values the route id comes first: it takes them as they are.
       sentences.push(...(own !== null ? [theRouteId('Use'), thePath('Or use')] : [thePath('Use'), theRouteId('Or use')]));
     } else {
@@ -364,11 +373,8 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
       // where every such prefix leads to the root.
       const text = id.replace(/^(?:\.{0,2}\/)*(?:\.{1,2}$)?/, '');
       const path = !isFirst ? text : start.isRoot ? `/${text}` : id;
-      if (isFirst) {
-        sentences.push(own !== null ? `Use a path with its 'params' (${pathWithParamsSpellings(path, own)}).` : `Use a path (${pathSpellings(path)}).`);
-      } else {
-        sentences.push(`Use a path in place of this instruction (${own !== null ? `{ path: ${asSource(path)}, params: ${own} }` : inCode(path)} in code).`);
-      }
+      const forms = spell('path', path, own);
+      sentences.push(isFirst ? `Use a path${own !== null ? ' with its \'params\'' : ''} (${forms}).` : `Use a path in place of this instruction (${forms}).`);
     }
     return sentences;
   }

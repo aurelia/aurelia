@@ -3007,6 +3007,146 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(app.tab.href, address('people/7'));
           });
 
+          it('a route path that takes no value, in an instruction that has params: the path and the route id, each with those params, which go into the query', async function () {
+            const app = await open(createSite(
+              '<a id="path" load="path: /apage; params.bind: { tab: \'x\' }"></a><a id="id" load="route: a; params.bind: { tab: \'x\' }"></a>',
+            ));
+
+            const err = await rejection(() => app.router.load({ route: 'apage', params: { tab: 'x' } }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'apage'. ${searchedSite} 'apage' is a route path of the route with the route id 'a' in 'site-root', not a route id. Use a path with its 'params' (load="path: /apage; params.bind: { tab: 'x' }" in a template, { path: '/apage', params: { tab: 'x' } } in code). Or use the route id of that route in 'route' (load="route: a; params.bind: { tab: 'x' }" in a template, { route: 'a', params: { tab: 'x' } } in code).`,
+            );
+
+            // Each of the four spellings opens the page with the value in the query.
+            const spellings: (() => unknown)[] = [
+              () => app.router.load({ path: '/apage', params: { tab: 'x' } }),
+              () => app.router.load({ route: 'a', params: { tab: 'x' } }),
+              () => click(app, '#path'),
+              () => click(app, '#id'),
+            ];
+            for (const navigate of spellings) {
+              assert.strictEqual(await app.router.load('start'), true);
+              await navigate();
+              assert.strictEqual(app.page, 'a []');
+              assert.strictEqual(app.tab.href, address('apage?tab=x'));
+            }
+
+            // Without the params, the path opens the page without the query.
+            assert.strictEqual(await app.router.load('start'), true);
+            assert.strictEqual(await app.router.load('/apage'), true);
+            assert.strictEqual(app.page, 'a []');
+            assert.strictEqual(app.tab.href, address('apage'));
+          });
+
+          it('a route path of a route whose route id nobody wrote, in an instruction that has params: the path alone, with those params', async function () {
+            const app = await open(createSite('<a load="path: /begin; params.bind: { tab: \'x\' }"></a>'));
+
+            const err = await rejection(() => app.router.load({ route: 'begin', params: { tab: 'x' } }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'begin'. ${searchedSite} 'begin' is a route path of a route in 'site-root', not a route id. Use a path with its 'params' (load="path: /begin; params.bind: { tab: 'x' }" in a template, { path: '/begin', params: { tab: 'x' } } in code).`,
+            );
+
+            assert.strictEqual(await app.router.load({ path: '/begin', params: { tab: 'x' } }), true);
+            assert.strictEqual(app.page, 'start []');
+            assert.strictEqual(app.tab.href, address('begin?tab=x'));
+            assert.strictEqual(await app.router.load('welcome'), true);
+            await click(app, 'a');
+            assert.strictEqual(app.page, 'start []');
+            assert.strictEqual(app.tab.href, address('begin?tab=x'));
+          });
+
+          it('a route path of a route of the parent that takes no value, in an instruction that has params: the path with ../ and the route id, each with those params', async function () {
+            const app = await openArea('', '<a id="path" load="path: ../welcome; params.bind: { tab: \'x\' }"></a><a id="id" load="route: home; params.bind: { tab: \'x\' }"></a>');
+
+            const err = await rejection(() => app.area.contextRouter.load({ route: 'welcome', params: { tab: 'x' } }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'welcome'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. 'welcome' is a route path of the route with the route id 'home' in 'site-root', not a route id. Use a path with its 'params' (load="path: ../welcome; params.bind: { tab: 'x' }" in a template, { path: '../welcome', params: { tab: 'x' } } in code). Or use the route id of that route in 'route' (load="route: home; params.bind: { tab: 'x' }" in a template, { route: 'home', params: { tab: 'x' } } in code).`,
+            );
+
+            // From the area, each of the four spellings opens the page of the root with the value in the query.
+            const spellings: ((area: Asking) => unknown)[] = [
+              area => area.contextRouter.load({ path: '../welcome', params: { tab: 'x' } }),
+              area => area.contextRouter.load({ route: 'home', params: { tab: 'x' } }),
+              () => click(app, '#path'),
+              () => click(app, '#id'),
+            ];
+            for (const navigate of spellings) {
+              assert.strictEqual(await app.router.load('area/detail'), true);
+              await navigate(app.component<Asking>('area-layout'));
+              assert.strictEqual(app.page, 'welcome []');
+              assert.strictEqual(app.tab.href, address('welcome?tab=x'));
+            }
+          });
+
+          it('a route path whose parameters are all optional, in an instruction that has params: the path keeps a parameter that those params have a value for, as the route id does', async function () {
+            @customElement({ name: 'board-page', template: 'board ${tab}' })
+            class Board {
+              public tab: string = '';
+              public loading(params: Params): void { this.tab = params.tab ?? 'all'; }
+            }
+
+            @route({ routes: [{ id: 'board', path: 'boards/:tab?', component: Board }, { path: 'start', component: Start }] })
+            @customElement({
+              name: 'site-root',
+              template: '<a id="path" load="path: /boards/:tab?; params.bind: { tab: \'open\' }"></a><a id="id" load="route: board; params.bind: { tab: \'open\' }"></a><au-viewport></au-viewport>',
+            })
+            class Boards { }
+
+            const app = await open(Boards);
+            const isRoutePath = 'AUR3405: No route has the route id \'boards/:tab?\'. Searched: \'site-root\' (route ids: \'board\', \'start\'). \'boards/:tab?\' is a route path of the route with the route id \'board\' in \'site-root\', not a route id.';
+
+            // Without params, the path is written without the parameter: it has no value to take.
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: 'boards/:tab?' }))),
+              `${isRoutePath} Use a path (load="/boards" in a template, '/boards' in code). Or use the route id of that route in 'route' (load="route: board" in a template, { route: 'board' } in code).`,
+            );
+            // With a value for the parameter, the path is the route path as it is, so that the value goes where
+            // the route id puts it.
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: 'boards/:tab?', params: { tab: 'open' } }))),
+              `${isRoutePath} Use a path with its 'params' (load="path: /boards/:tab?; params.bind: { tab: 'open' }" in a template, { path: '/boards/:tab?', params: { tab: 'open' } } in code). Or use the route id of that route in 'route' (load="route: board; params.bind: { tab: 'open' }" in a template, { route: 'board', params: { tab: 'open' } } in code).`,
+            );
+            const spellings: (() => unknown)[] = [
+              () => app.router.load({ path: '/boards/:tab?', params: { tab: 'open' } }),
+              () => app.router.load({ route: 'board', params: { tab: 'open' } }),
+              () => click(app, '#path'),
+              () => click(app, '#id'),
+            ];
+            for (const navigate of spellings) {
+              assert.strictEqual(await app.router.load('start'), true);
+              await navigate();
+              assert.strictEqual(app.page, 'board open');
+              assert.strictEqual(app.tab.href, address('boards/open'));
+            }
+            // Written without the parameter, the path would send that value into the query.
+            assert.strictEqual(await app.router.load('start'), true);
+            assert.strictEqual(await app.router.load({ path: '/boards', params: { tab: 'open' } }), true);
+            assert.strictEqual(app.page, 'board all');
+            assert.strictEqual(app.tab.href, address('boards?tab=open'));
+
+            // With params that have no value for the parameter, the path is written without it, and both
+            // spellings send the params into the query.
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: 'boards/:tab?', params: { sort: 'asc' } }))),
+              `${isRoutePath} Use a path with its 'params' (load="path: /boards; params.bind: { sort: 'asc' }" in a template, { path: '/boards', params: { sort: 'asc' } } in code). Or use the route id of that route in 'route' (load="route: board; params.bind: { sort: 'asc' }" in a template, { route: 'board', params: { sort: 'asc' } } in code).`,
+            );
+            for (const spelling of [{ path: '/boards', params: { sort: 'asc' } }, { route: 'board', params: { sort: 'asc' } }]) {
+              assert.strictEqual(await app.router.load('start'), true);
+              assert.strictEqual(await app.router.load(spelling), true);
+              assert.strictEqual(app.page, 'board all');
+              assert.strictEqual(app.tab.href, address('boards?sort=asc'));
+            }
+
+            // The same holds for the path to a route whose route id has ./ before it.
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: './board', params: { tab: 'open' } }))),
+              'AUR3405: No route has the route id \'./board\'. Searched: \'site-root\' (route ids: \'board\', \'start\'). \'./board\' looks like a path, and \'route\' takes a route id or a component. Use the route id alone (load="route: board; params.bind: { tab: \'open\' }" in a template, { route: \'board\', params: { tab: \'open\' } } in code); the lookup continues to the routes of the parents on its own, and finds \'board\' in \'site-root\'. Or use a path with its \'params\' (load="path: /boards/:tab?; params.bind: { tab: \'open\' }" in a template, { path: \'/boards/:tab?\', params: { tab: \'open\' } } in code).',
+            );
+          });
+
           it('the start of the first route path of a route without a route id of its own: a route id for the route, or the path with its values', async function () {
             const app = await open(createSite('<a load="path: /users/:id; params.bind: { id: \'7\' }"></a>'));
 
@@ -3134,13 +3274,13 @@ describe('router/route-identity.spec.ts', function () {
             }
           });
 
-          it('../ before a route id of the parent, in an instruction whose params no parameter of the route takes: the route id with those params, which go into the query', async function () {
-            const app = await openArea('', '<a load="route: a; params.bind: { tab: \'notes\' }"></a>');
+          it('../ before a route id of the parent, in an instruction whose params no parameter of the route takes: the route id and the path, each with those params, which go into the query', async function () {
+            const app = await openArea('', '<a load="route: a; params.bind: { tab: \'notes\' }"></a><a id="path" load="path: ../apage; params.bind: { tab: \'notes\' }"></a>');
 
             const err = await rejection(() => app.area.contextRouter.load({ route: '../a', params: { tab: 'notes' } }));
             assert.strictEqual(
               textOf(err),
-              `AUR3405: No route has the route id '../a'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../a' looks like a path, and 'route' takes a route id or a component. Use the route id alone (load="route: a; params.bind: { tab: 'notes' }" in a template, { route: 'a', params: { tab: 'notes' } } in code); the lookup continues to the routes of the parents on its own, and finds 'a' in 'site-root'. Or use a path (load="../apage" in a template, '../apage' in code).`,
+              `AUR3405: No route has the route id '../a'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../a' looks like a path, and 'route' takes a route id or a component. Use the route id alone (load="route: a; params.bind: { tab: 'notes' }" in a template, { route: 'a', params: { tab: 'notes' } } in code); the lookup continues to the routes of the parents on its own, and finds 'a' in 'site-root'. Or use a path with its 'params' (load="path: ../apage; params.bind: { tab: 'notes' }" in a template, { path: '../apage', params: { tab: 'notes' } } in code).`,
             );
 
             // The route id with the params opens the page with the value in the query, from code and from a link.
@@ -3151,6 +3291,21 @@ describe('router/route-identity.spec.ts', function () {
             await click(app, 'a');
             assert.strictEqual(app.page, 'a []');
             assert.strictEqual(app.tab.href, address('apage?tab=notes'));
+
+            // The path with the params opens the same URL, from code and from a link.
+            assert.strictEqual(await app.router.load('area/detail'), true);
+            assert.strictEqual(await app.component<Asking>('area-layout').contextRouter.load({ path: '../apage', params: { tab: 'notes' } }), true);
+            assert.strictEqual(app.page, 'a []');
+            assert.strictEqual(app.tab.href, address('apage?tab=notes'));
+            assert.strictEqual(await app.router.load('area/detail'), true);
+            await click(app, '#path');
+            assert.strictEqual(app.page, 'a []');
+            assert.strictEqual(app.tab.href, address('apage?tab=notes'));
+
+            // Without the params, the path opens the page without the query.
+            assert.strictEqual(await app.router.load('area/detail'), true);
+            assert.strictEqual(await app.component<Asking>('area-layout').contextRouter.load('../apage'), true);
+            assert.strictEqual(app.tab.href, address('apage'));
           });
 
           it('a route path with a constraint: in code the path has its backslash as source writes it, and each spelling opens the page', async function () {
@@ -3264,6 +3419,29 @@ describe('router/route-identity.spec.ts', function () {
             }
           });
 
+          it('a later instruction that is a route path, with params: the path as an object with those params, and the route id with them', async function () {
+            const app = await open(createSite());
+
+            const err = await rejection(() => app.router.load(['start', { route: 'apage', params: { tab: 'x' } }]));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'apage'. ${searchedSite} ${sharedRoutingContext} 'apage' is a route path of the route with the route id 'a' in 'site-root', not a route id. Use a path in place of this instruction ({ path: 'apage', params: { tab: 'x' } } in code). Or use the route id of that route ({ route: 'a', params: { tab: 'x' } } in code).`,
+            );
+
+            // In the place of the instruction, each of the two opens the page, and the URL has the value in its query.
+            for (const second of [{ path: 'apage', params: { tab: 'x' } }, { route: 'a', params: { tab: 'x' } }]) {
+              assert.strictEqual(await app.router.load('begin'), true);
+              assert.strictEqual(await app.router.load(['start', second]), true);
+              assert.strictEqual(app.page, 'start [a]');
+              assert.strictEqual(app.tab.href, address('start?tab=x'));
+            }
+            // The path as a string has no place for the value.
+            assert.strictEqual(await app.router.load('begin'), true);
+            assert.strictEqual(await app.router.load(['start', 'apage']), true);
+            assert.strictEqual(app.page, 'start [a]');
+            assert.strictEqual(app.tab.href, address('start'));
+          });
+
           it('the path for a later instruction has no prefix, so it can come after a route: with / at its start it could not', async function () {
             const app = await open(createSite());
 
@@ -3361,6 +3539,23 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(app.page, 'start []');
           });
 
+          it('a later instruction with ./ before a route id, and with params that no parameter of the route takes: the route id and the path, each with those params', async function () {
+            const app = await open(createSite());
+
+            const err = await rejection(() => app.router.load(['start', { route: './a', params: { tab: 'x' } }]));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id './a'. ${searchedSite} ${sharedRoutingContext} './a' looks like a path, and 'route' takes a route id or a component. Use the route id alone ({ route: 'a', params: { tab: 'x' } } in code). Or use a path in place of this instruction ({ path: 'apage', params: { tab: 'x' } } in code).`,
+            );
+
+            for (const second of [{ route: 'a', params: { tab: 'x' } }, { path: 'apage', params: { tab: 'x' } }]) {
+              assert.strictEqual(await app.router.load('begin'), true);
+              assert.strictEqual(await app.router.load(['start', second]), true);
+              assert.strictEqual(app.page, 'start [a]');
+              assert.strictEqual(app.tab.href, address('start?tab=x'));
+            }
+          });
+
           it('a later instruction that looks like a path: the text without its prefix, and with params as an object', async function () {
             const app = await open(createSite());
 
@@ -3396,6 +3591,33 @@ describe('router/route-identity.spec.ts', function () {
             // The same text as a string is looked up as a route id again.
             const again = await rejection(() => app.router.load({ route: 'area', children: ['in'] }));
             assert.strictEqual(again.message.startsWith('AUR3405: No route has the route id \'in\'.'), true, again.message);
+          });
+
+          it('a child that is a route path, or has ./ before a route id, with params that no parameter of the route takes: the path and the route id, each with those params', async function () {
+            const app = await open(createSite());
+
+            const routePath = await rejection(() => app.router.load({ route: 'area', children: [{ route: 'in', params: { tab: 'x' } }] }));
+            assert.strictEqual(
+              textOf(routePath),
+              `AUR3405: No route has the route id 'in'. Searched: ${areaRoutes}. ${amongRoutesOfParent} 'in' is a route path of the route with the route id 'inner' in 'site-root/area-layout', not a route id. Use a path in place of this instruction ({ path: 'in', params: { tab: 'x' } } in code). Or use the route id of that route ({ route: 'inner', params: { tab: 'x' } } in code).`,
+            );
+            const prefixed = await rejection(() => app.router.load({ route: 'area', children: [{ route: './inner', params: { tab: 'x' } }] }));
+            assert.strictEqual(
+              textOf(prefixed),
+              `AUR3405: No route has the route id './inner'. Searched: ${areaRoutes}. ${amongRoutesOfParent} './inner' looks like a path, and 'route' takes a route id or a component. Use the route id alone ({ route: 'inner', params: { tab: 'x' } } in code). Or use a path in place of this instruction ({ path: 'in', params: { tab: 'x' } } in code).`,
+            );
+
+            // As the child, each of the two opens the page, and the URL has the value in its query.
+            for (const child of [{ path: 'in', params: { tab: 'x' } }, { route: 'inner', params: { tab: 'x' } }]) {
+              assert.strictEqual(await app.router.load('begin'), true);
+              assert.strictEqual(await app.router.load({ route: 'area', children: [child] }), true);
+              assert.strictEqual(app.page, 'area inner []');
+              assert.strictEqual(app.tab.href, address('area/in?tab=x'));
+            }
+            // Without the params, the path opens the page without the query.
+            assert.strictEqual(await app.router.load('begin'), true);
+            assert.strictEqual(await app.router.load({ route: 'area', children: [{ path: 'in' }] }), true);
+            assert.strictEqual(app.tab.href, address('area/in'));
           });
 
           it('a child that looks like a path: the text without its prefix, as an object', async function () {
@@ -3470,6 +3692,33 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(await app.router.load('start'), true);
             assert.strictEqual(await app.router.load('/welcome'), true);
             assert.strictEqual(app.page, 'welcome []');
+          });
+
+          it('a route path that takes no value, in an instruction that has params: the path and the route id, each as an object with those params before the viewport', async function () {
+            const app = await open(createSite(
+              '<a id="path" load.bind="{ path: \'/apage\', params: { tab: \'x\' }, viewport: \'side\' }"></a><a id="id" load.bind="{ route: \'a\', params: { tab: \'x\' }, viewport: \'side\' }"></a>',
+            ));
+
+            const err = await rejection(() => app.router.load({ route: 'apage', params: { tab: 'x' }, viewport: 'side' }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'apage'. ${searchedSite} 'apage' is a route path of the route with the route id 'a' in 'site-root', not a route id. Use a path with its 'params' (load.bind="{ path: '/apage', params: { tab: 'x' }, viewport: 'side' }" in a template, { path: '/apage', params: { tab: 'x' }, viewport: 'side' } in code). Or use the route id of that route in 'route' (load.bind="{ route: 'a', params: { tab: 'x' }, viewport: 'side' }" in a template, { route: 'a', params: { tab: 'x' }, viewport: 'side' } in code).`,
+            );
+
+            // Each of the four spellings opens the page in the side viewport, and the URL has the value in its query.
+            const spellings: (() => unknown)[] = [
+              () => app.router.load({ path: '/apage', params: { tab: 'x' }, viewport: 'side' }),
+              () => app.router.load({ route: 'a', params: { tab: 'x' }, viewport: 'side' }),
+              () => click(app, '#path'),
+              () => click(app, '#id'),
+            ];
+            for (const navigate of spellings) {
+              assert.strictEqual(await app.router.load('start'), true);
+              assert.strictEqual(app.page, 'start []');
+              await navigate();
+              assert.strictEqual(app.page, '[a]');
+              assert.strictEqual(app.tab.href, address('?tab=x'));
+            }
           });
 
           it('a route path that takes values: the values come before the viewport', async function () {
@@ -3669,6 +3918,18 @@ describe('router/route-identity.spec.ts', function () {
               'area/detail',
               '\'area/detail\' looks like a path, and \'route\' takes a route id or a component. Use a path in place of this instruction ({ path: \'area/detail\', params: { tab: \'notes\' }, viewport: \'side\' } in code).',
             ],
+            [
+              'a route path, with params that no parameter of the route takes',
+              { route: 'welcome', params: { tab: 'x' }, viewport: 'side' },
+              'welcome',
+              '\'welcome\' is a route path of the route with the route id \'home\' in \'site-root\', not a route id. Use a path in place of this instruction ({ path: \'welcome\', params: { tab: \'x\' }, viewport: \'side\' } in code). Or use the route id of that route ({ route: \'home\', params: { tab: \'x\' }, viewport: \'side\' } in code).',
+            ],
+            [
+              './ before a route id, with params that no parameter of the route takes',
+              { route: './a', params: { tab: 'x' }, viewport: 'side' },
+              './a',
+              '\'./a\' looks like a path, and \'route\' takes a route id or a component. Use the route id alone ({ route: \'a\', params: { tab: \'x\' }, viewport: \'side\' } in code). Or use a path in place of this instruction ({ path: \'apage\', params: { tab: \'x\' }, viewport: \'side\' } in code).',
+            ],
           ];
           for (const [what, instruction, id, says] of later) {
             it(`a later instruction of a call: each spelling for code is an object with the viewport - ${what}`, async function () {
@@ -3695,6 +3956,22 @@ describe('router/route-identity.spec.ts', function () {
               assert.strictEqual(await app.router.load('begin'), true);
               assert.strictEqual(await app.router.load(['start', second]), true);
               assert.strictEqual(app.page, page);
+            }
+          });
+
+          it('a later instruction of a call, with params that no parameter of its route takes: each spelling, written in its place, opens the page in the viewport, and the URL has the value in its query', async function () {
+            const app = await open(createSite());
+
+            for (const [second, page] of [
+              [{ path: 'welcome', params: { tab: 'x' }, viewport: 'side' }, 'start [welcome]'],
+              [{ route: 'home', params: { tab: 'x' }, viewport: 'side' }, 'start [welcome]'],
+              [{ route: 'a', params: { tab: 'x' }, viewport: 'side' }, 'start [a]'],
+              [{ path: 'apage', params: { tab: 'x' }, viewport: 'side' }, 'start [a]'],
+            ] as [NavigationInstruction, string][]) {
+              assert.strictEqual(await app.router.load('begin'), true);
+              assert.strictEqual(await app.router.load(['start', second]), true);
+              assert.strictEqual(app.page, page);
+              assert.strictEqual(app.tab.href, address('start?tab=x'));
             }
           });
 
@@ -3768,6 +4045,25 @@ describe('router/route-identity.spec.ts', function () {
               assert.strictEqual(await app.router.load('about-us'), true);
               assert.strictEqual(await app.router.load({ route: 'users', children: [child] }), true);
               assert.strictEqual(app.page, 'users [section staff]');
+            }
+          });
+
+          it('a child that is a route path, with params that no parameter of the route takes: the path and the route id, each with those params before the viewport', async function () {
+            const app = await open(createApp({ side: true }).Root);
+
+            const err = await rejection(() => app.router.load({ route: 'users', children: [{ route: 'admins', params: { tab: 'x' }, viewport: 'side' }] }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'admins'. ${searched(atUsers)} ${childrenOnly} 'admins' is a route path of the route with the route id 'managers' in 'app-root/users-page', not a route id. Use a path in place of this instruction ({ path: 'admins', params: { tab: 'x' }, viewport: 'side' } in code). Or use the route id of that route ({ route: 'managers', params: { tab: 'x' }, viewport: 'side' } in code).`,
+            );
+
+            // As the child, each of the two opens the page in the side viewport of the users page, and the URL has
+            // the value in its query.
+            for (const child of [{ path: 'admins', params: { tab: 'x' }, viewport: 'side' }, { route: 'managers', params: { tab: 'x' }, viewport: 'side' }]) {
+              assert.strictEqual(await app.router.load('about-us'), true);
+              assert.strictEqual(await app.router.load({ route: 'users', children: [child] }), true);
+              assert.strictEqual(app.page, 'users [admins]');
+              assert.strictEqual(app.tab.href, address('users?tab=x'));
             }
           });
 

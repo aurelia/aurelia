@@ -230,6 +230,22 @@ export function requiredParameters(routePath: string): string[] {
 }
 
 /**
+ * The names of the optional parameters of a route path: `:name?`. As for `requiredParameters`, a name ends before
+ * a constraint, so it is `page` for `:page{{^\d+$}}?`.
+ *
+ * @internal
+ */
+export function optionalParameterNames(routePath: string): string[] {
+  const names: string[] = [];
+  for (const segment of routePath.split('/')) {
+    if (segment.startsWith(':') && segment.endsWith('?')) {
+      names.push(/^:([^?\s{}]+)/.exec(segment)?.[1] ?? segment.slice(1, -1));
+    }
+  }
+  return names;
+}
+
+/**
  * How a message writes the values for parameters where it does not know them: an object with a key for each of the
  * `names`, and dots where the developer puts a value, such as `{ id: ... }`. Without a name it is `{}`.
  *

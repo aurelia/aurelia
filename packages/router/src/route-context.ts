@@ -77,6 +77,7 @@ import {
   ensureString,
   mergeQueryParams,
   objectSpellings,
+  optionalParameterNames,
   pathSpellings,
   pathWithParamsSpellings,
   placeholderValues,
@@ -268,8 +269,10 @@ function describeUnknownTarget(instruction: ViewportInstruction, target: string 
  * prefix, and its spellings are given for a template and for code. A later instruction and a child are looked up in
  * one routing context: a path in their place takes no prefix there, and is written for code alone.
  *
- * A spelling takes the place of the instruction, so it keeps the viewport that the instruction names: written
- * without it, a spelling would open its route in the first viewport that is free.
+ * A spelling takes the place of the instruction, so it keeps what the instruction has next to its text. That is
+ * the viewport that the instruction names: written without it, a spelling would open its route in the first
+ * viewport that is free. And it is the 'params' of the instruction, also where no parameter of the route path
+ * takes them: they go into the query then, as they do for an instruction that names the route.
  */
 function describeMistakenRouteId(id: string, instruction: ViewportInstruction, searched: readonly IRouteConfigContext[], role: TargetRole): string[] {
   const start = searched[0];
@@ -283,10 +286,21 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
     return null;
   };
 
+  // The 'params' of the instruction as a message writes them, where it has any.
+  const own = Object.keys(instruction.params ?? emptyObject).length > 0 ? describeValue(instruction.params) : null;
   // The values that a spelling has for the parameters of a route path: those of the instruction where it has any,
   // and else a place for each value that the route path needs.
-  const own = Object.keys(instruction.params ?? emptyObject).length > 0 ? describeValue(instruction.params) : null;
   const valuesFor = (routePath: string): string => own ?? placeholderValues(requiredParameters(routePath));
+  // What a spelling for a route with `routePath` has in 'params', and `null` where it has none: the instruction has
+  // no 'params', and the route path needs no value. So the 'params' of the instruction are in every spelling,
+  // whether or not a parameter of the route path takes them. And for an instruction without 'params', a spelling
+  // has a place for each value that its route cannot be opened without.
+  const paramsFor = (routePath: string): string | null =>
+    own === null && requiredParameters(routePath).length === 0 ? null : valuesFor(routePath);
+  // Whether the 'params' of the instruction have a value for an optional parameter of `routePath`. A value is what
+  // a path takes for one from its 'params' (`fillPath`): an empty string is none.
+  const hasValueForOptional = (routePath: string): boolean =>
+    optionalParameterNames(routePath).some(name => String(instruction.params?.[name] ?? '').length > 0);
   // The viewport that the instruction names, where it names one.
   const viewport = typeof instruction.viewport === 'string' && instruction.viewport.length > 0 ? instruction.viewport : null;
   /**
@@ -307,14 +321,23 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
   };
   /**
    * The sentence for a path that takes the place of the route id. The path is written from `routePath`, with what
-   * `prefixed` puts before it for the first instruction of a call. A route path that takes values is written
-   * as it is, with the values in 'params', and any other one without its optional parameters.
+   * `prefixed` puts before it for the first instruction of a call.
+   *
+   * A route path that takes values is written as it is, with the values in 'params'. Any other one is written
+   * without its optional parameters, and with the 'params' of the instruction where it has any: no parameter takes
+   * them, so they go into the query.
+   *
+   * One case is written otherwise: the 'params' of the instruction have a value for an optional parameter of the
+   * route path. There the route path is written as it is, so that the parameter takes that value, as it does where
+   * the route is named by its route id. Without the parameter in the path, the value would go into the query, and
+   * the two spellings of one message would open two URLs.
    */
   const usePath = (use: string, routePath: string, prefixed: (path: string) => string): string => {
     const takesValues = requiredParameters(routePath).length > 0;
-    const path = takesValues ? routePath : withoutOptionalParameters(routePath);
-    const forms = spell('path', isFirst ? prefixed(path) : path, takesValues ? valuesFor(routePath) : null);
-    return `${use} a path${takesValues ? ' with the values in \'params\'' : ''}${isFirst ? '' : ' in place of this instruction'} (${forms}).`;
+    const path = takesValues || hasValueForOptional(routePath) ? routePath : withoutOptionalParameters(routePath);
+    const forms = spell('path', isFirst ? prefixed(path) : path, paramsFor(routePath));
+    const withWhat = takesValues ? ' with the values in \'params\'' : own !== null && isFirst ? ' with its \'params\'' : '';
+    return `${use} a path${withWhat}${isFirst ? '' : ' in place of this instruction'} (${forms}).`;
   };
   // How a path leads from the start of the search to a route of that level.
   const fromStart = (level: number) => (path: string): string => start.isRoot ? `/${path}` : `${'../'.repeat(level)}${path}`;
@@ -332,7 +355,7 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
     // routing context can have a route with the same route id.
     const nearest = find(x => x.id === route.id || x instanceof RouteConfig && x._idBeforeLoad === route.id);
     if (isWritten && nearest?.[1] === level) {
-      const forms = spell('route', route.id, requiredParameters(id).length > 0 ? valuesFor(id) : null);
+      const forms = spell('route', route.id, paramsFor(id));
       sentences.push(isFirst ? `Or use the route id of that route in 'route' (${forms}).` : `Or use the route id of that route (${forms}).`);
     }
     return sentences;
@@ -364,13 +387,8 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
       // The path to that route is the run as it was written, and the first route path of the route. From the
       // root, every prefix that selects a routing context leads to the root.
       const thePath = (use: string): string => usePath(use, route.path[0], path => start.isRoot ? `/${path}` : `${prefix}${path}`);
-      // The route id is written with the 'params' of the instruction, because the spelling takes the place of the
-      // whole instruction. An instruction without 'params' gets a place for each value that the route path needs:
-      // without them, the route id names a route that cannot be opened.
-      const needed = requiredParameters(route.path[0]);
-      const values = own ?? (needed.length > 0 ? placeholderValues(needed) : null);
       const theRouteId = (use: string): string =>
-        `${use} the route id alone (${spell('route', name, values)})${isFirst ? `; the lookup continues to the routes of the parents on its own, and finds '${name}' in '${searched[level]._friendlyPath}'` : ''}.`;
+        `${use} the route id alone (${spell('route', name, paramsFor(route.path[0]))})${isFirst ? `; the lookup continues to the routes of the parents on its own, and finds '${name}' in '${searched[level]._friendlyPath}'` : ''}.`;
       // With values the route id comes first: it takes them as they are.
       sentences.push(...(own !== null ? [theRouteId('Use'), thePath('Or use')] : [thePath('Use'), theRouteId('Or use')]));
     } else {

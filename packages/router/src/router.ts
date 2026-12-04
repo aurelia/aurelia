@@ -8,7 +8,7 @@ import { RouteConfig, RouteType } from './route';
 import { IRouteViewModel } from './component-agent';
 import { RouteTree, RouteNode, createAndAppendNodes, describeUnwrittenViewports, isShown, warnOfRouteIdPaths } from './route-tree';
 import { InstructionKind, IViewportInstruction, NavigationInstruction, RouteContextLike, ViewportInstructionTree, ViewportInstruction } from './instructions';
-import { Batch, mergeDistinct, UnwrapPromise } from './util';
+import { asSource, Batch, mergeDistinct, UnwrapPromise } from './util';
 import { type ViewportAgent } from './viewport-agent';
 import { INavigationOptions, NavigationOptions, type RouterOptions, IRouterOptions, ILegacyUrlSyntax } from './options';
 import { Events, debug, error, getMessage, trace } from './events';
@@ -594,7 +594,7 @@ export class Router {
           // development build says so. Instructions that the call was given as such do not count. They were created
           // elsewhere, with a context of their own.
           if (__DEV__ && options?.context === void 0 && instructions !== instructionOrInstructions) {
-            warnOfParentPrefix(this, instructions, false);
+            warnOfParentPrefix(this, instructions, false, typeof instructionOrInstructions === 'string');
           }
 
           // While this call waited, a later request has started its navigation. This one starts none, and ends as a
@@ -733,8 +733,9 @@ export class Router {
    * (`warnOnce`). They are about something that an application can have in many places, or ask for again and again:
    * the same link in every row of a list, a path that is generated every time that a template is rendered.
    *
-   * One warning is remembered by a part of what it says, and not as it was written: the one for viewports that a
-   * URL leaves out, by its lines, without the URL (`warnOfUnwrittenViewports`).
+   * Two warnings are remembered by a part of what they say, and not as they were written: the one for viewports
+   * that a URL leaves out by its lines, without the URL (`warnOfUnwrittenViewports`), and the one for a parent
+   * prefix at the root by its path, without the call (`warnOfParentPrefix`).
    *
    * It also has each path that somebody was told names no route, with its routing context: a URL that the router
    * wrote from such a path is not explained a second time, in the words for a URL (`warnOfOtherReadings`).
@@ -764,7 +765,7 @@ export class Router {
       vit => {
         // As for `load`: without a context the path starts at the root, where a parent prefix has no effect. A path
         // is often generated again and again, so this is said once for a path here, and not once for a call.
-        if (__DEV__ && context === void 0) warnOfParentPrefix(this, vit, true);
+        if (__DEV__ && context === void 0) warnOfParentPrefix(this, vit, true, typeof instructionOrInstructions === 'string');
         // A path is written as it is given, whether it names a route or not.
         if (__DEV__) warnOfRouteIdPaths(vit);
         return (vit = this._withPage(vit)).toUrl(true, this.options._urlParser, (vit.options.context as IRouteContext).isRoot);
@@ -1404,14 +1405,34 @@ export class Router {
  * The root has no parent, so the prefixes had no effect: the path leads to a route of the root, or to none, where
  * its author mostly meant a route next to a component.
  *
- * With `once`, the warning is written once for a path, for a caller that is asked for the same path again and again.
+ * The warning says what the path is read as, and how the call at hand passes a component for the path to start at.
+ * `generates` says that the caller is a path generator, and `isOneString` that it was given that one path as a
+ * string: only then is the call spelled with its path. Any other call has more than the path to say.
+ *
+ * A path generator is asked for the same path again and again, so it is told once for a path, in whichever form it
+ * is given the path.
  */
-function warnOfParentPrefix(router: Router, instructions: ViewportInstructionTree, once: boolean): void {
-  const path = instructions._prefixes?.followedPath ?? null;
+function warnOfParentPrefix(router: Router, instructions: ViewportInstructionTree, generates: boolean, isOneString: boolean): void {
+  const { followedPath: path, followedRest: rest } = instructions._prefixes ?? { followedPath: null, followedRest: '' };
   if (path === null) return;
-  const message = getMessage(Events.instrParentPrefixAtRoot, path);
-  if (once) warnOnce(router, router._logger, message);
-  else router._logger.warn(message);
+
+  if (generates) {
+    const said = router._said ??= new Set();
+    // The path is remembered by itself, and not by the text of the warning, which has the call in it.
+    const about = `AUR${Events.instrParentPrefixAtRoot}: ${path}`;
+    if (said.has(about)) return;
+    said.add(about);
+  }
+
+  // A query or a fragment is no part of the path: with nothing in front of it, the path is the empty one.
+  const readAs = /^(?:[?#]|$)/.test(rest) ? 'the empty path' : `'${rest}'`;
+  const given = isOneString ? asSource(path) : '...';
+  router._logger.warn(getMessage(
+    Events.instrParentPrefixAtRoot,
+    path,
+    readAs,
+    generates ? `as the context (generatePath(${given}, this))` : `as the 'context' option (load(${given}, { context: this }))`,
+  ));
 }
 
 /**

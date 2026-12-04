@@ -317,8 +317,10 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rtrNextTr]: 'scheduling next transition: %s',
   [Events.rtrTrFailed]: 'Transition %s failed with error: %s',
   [Events.rtrNoCtx]: 'Root RouteContext is not set. Did you forget to register RouteConfiguration, or try to navigate before calling Aurelia.start()?',
-  [Events.rtrReadingAddressPlainly]: 'What the legacy URL syntax read from the URL does not resolve in transition %s (%s); reading the URL as a plain path instead',
-  [Events.rtrIsActiveFailed]: 'The instructions %s could not be compared with what is shown, so they are taken as not active: %s',
+  // The transition, and what kept the URL from resolving: a route or a viewport that is not there.
+  [Events.rtrReadingAddressPlainly]: 'The URL, as the legacy URL syntax reads it, does not resolve in transition %s (%s); reading the URL as a plain path instead',
+  // The instructions that Router.isActive was asked for, and the error that kept them from being compared.
+  [Events.rtrIsActiveFailed]: 'The instructions %s could not be compared with what is shown, so they are treated as inactive: %s',
   // #endregion
 
   // #region viewport agent
@@ -413,8 +415,17 @@ const eventMessageMap: Record<Events, string> = {
   // The second %s is the rest of the sentence, and what to do. createPathPlaceError (validation.ts) writes it: that
   // depends on where the path is in its call. A production build prints a token for that place and then the path.
   [Events.instrParentSegmentBeyondPath]: 'The path \'%s\'%s',
-  [Events.instrParameterRouteTakesName]: '\'%s\' is shown by the route \'%s\' of \'%s\', which takes it as a parameter. It also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
-  [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matched no configured route at \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.',
+  // The path; the route path of the route that took it, and the routing context of that route; 'value of its
+  // parameter', or 'values of its parameters'; the path again; the component whose routes list has the route that the
+  // path matches as well, the component that the path was written for, and the path with '../' that leads to that
+  // route. The last %s says how each of the two routes is opened without this warning. warnOfParameterRouteTakingName
+  // (route-tree.ts) writes it: that depends on the values, and on the other instructions of the call.
+  [Events.instrParameterRouteTakesName]: '\'%s\' opens the route with the route path \'%s\' in \'%s\': that route takes it as the %s. \'%s\' also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.%s',
+  // The path, the routing context in which it matches no route path, the component whose routes list has the route
+  // that it matches, the component that the path was written for, and the path with '../' that leads to that route.
+  // The last %s is empty, or says that this path needs a call of its own: explainUnknownRoute (route-tree.ts) adds
+  // it for a call with several instructions.
+  [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matches no route path in \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.%s',
   // The last %s says what is left out, and what to do. describeUnwritten (instructions.ts) writes it: it is a
   // different thing for several instructions and for values that no route path has taken.
   [Events.instrInstructionsNotInPath]: 'The path \'%s\' leaves out %s',
@@ -433,7 +444,10 @@ const eventMessageMap: Record<Events, string> = {
   // id in a path start alike, with the path and where it matches no route path: warnOfOtherReadings remembers by
   // that start which paths somebody was told about.
   [Events.instrLegacySyntaxInPath]: 'The path \'%s\' matches no route path in \'%s\': %s',
-  [Events.instrParentPrefixAtRoot]: 'The \'..\' at the start of the path \'%s\' has no effect. It leads to the parent of the routing context that the path starts at, and the application root has no parent. The path started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component. Code that has no component writes the path from the root.',
+  // The path as it was written; what it is read as, which is the path without its prefix, in quotes, or 'the empty
+  // path'; and how the call at hand passes the component that the path is meant to start at. warnOfParentPrefix
+  // (router.ts) writes the last two: they depend on the path, and on whether load or a path generator was called.
+  [Events.instrParentPrefixAtRoot]: 'The \'..\' at the start of the path \'%s\' has no effect, and the path is read as %s: it starts at the application root, which has no parent. To start it at a component, use resolve(IContextRouter) in that component, or pass the component %s. Otherwise, write the path from the application root.',
   // The route id, the route path of the route that the lookup found, and the routing context of that route. The last
   // %s says which route has the text as its route path where the lookup started, and how each of the two routes is
   // written as a path. warnOfRouteOfParent (route-context.ts) writes it: both paths depend on the routes.

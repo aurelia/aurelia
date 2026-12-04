@@ -1893,6 +1893,39 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             ['AUR3273: What the legacy URL syntax read from the URL does not resolve in transition %s (%s); reading the URL as a plain path instead'],
           );
         });
+
+        it('says that the URL does not resolve as the legacy URL syntax reads it', async function () {
+          const app = await open(Panes, {
+            useHash,
+            registrations: [Registration.singleton(ISink, DebugLog), RouterConfiguration.customize({ useUrlFragmentHash: useHash }), LegacyUrlSyntax],
+          });
+          const log = app.container.getAll(ISink).find(sink => sink instanceof DebugLog) as DebugLog;
+          app.container.get(ILogConfig).level = LogLevel.debug;
+
+          app.tab.visit(address('items/sam@example.org'));
+          await app.settled();
+          assert.strictEqual(app.page, 'left[item sam@example.org] right[]');
+          assert.deepStrictEqual(
+            log.lines.filter(line => line.startsWith('AUR3273:')),
+            ['AUR3273: The URL, as the legacy URL syntax reads it, does not resolve in transition %s (%s); reading the URL as a plain path instead'],
+          );
+        });
+
+        it('the debug line for instructions that cannot be compared with the page says that they are treated as inactive', async function () {
+          const app = await open(Panes, {
+            useHash,
+            registrations: [Registration.singleton(ISink, DebugLog), RouterConfiguration.customize({ useUrlFragmentHash: useHash }), LegacyUrlSyntax],
+          });
+          const log = app.container.getAll(ISink).find(sink => sink instanceof DebugLog) as DebugLog;
+          app.container.get(ILogConfig).level = LogLevel.debug;
+
+          // The route of the search decodes the value that it matches, and this one does not decode.
+          assert.strictEqual(app.router.isActive('search/50%', app.container.get(IRouteContext)), false);
+          assert.deepStrictEqual(
+            log.lines.filter(line => line.startsWith('AUR3274:')),
+            ['AUR3274: The instructions %s could not be compared with what is shown, so they are treated as inactive: %s'],
+          );
+        });
       });
 
       // The warning for what is on screen and not in the URL, where LegacyUrlSyntax writes the URL: what each line

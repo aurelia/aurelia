@@ -1498,4 +1498,288 @@ describe('router/unknown-route-hint.spec.ts', function () {
       await side.au.stop(true);
     });
   });
+
+  // Two warnings for a path that names a route of a parent and is answered by something else: what each of them
+  // says, and that what it says to write does what it says.
+  describe('what the warnings say where a parameter route or a fallback answers for a route of a parent', function () {
+    class WarningLog implements ISink {
+      public readonly lines: string[] = [];
+      public handleEvent(event: ILogEvent): void {
+        const message = String(event.message);
+        if (event.severity === LogLevel.warn && !message.startsWith('AUR3176:')) this.lines.push(message.split('\n')[0]);
+      }
+    }
+
+    type Asking = { readonly contextRouter: IContextRouter };
+
+    // A library whose sections take a path in different ways, next to a settings page of the root:
+    //
+    //     app-root          settings | entries | pairs | files | sections | notes
+    //       entries-layout  index | :key
+    //       pairs-layout    :group/:key
+    //       files-layout    *rest
+    //       sections-layout :key, whose page has a page x below it
+    //       notes-layout    note, and the fallback of the root for everything else
+    //
+    // Each layout has a second viewport, named side, which shows nothing by itself. `entriesLinks` and `indexLinks`
+    // are markup with links for the entries layout and for its index page.
+    function createLibrary({ entriesLinks = '', indexLinks = '' }: { entriesLinks?: string; indexLinks?: string } = {}) {
+      const viewports = '[<au-viewport></au-viewport>] [<au-viewport name="side" default.bind="null"></au-viewport>]';
+
+      @customElement({ name: 'settings-page', template: 'settings' })
+      class Settings { }
+      @customElement({ name: 'missing-page', template: 'missing' })
+      class Missing { }
+      // Shows the values that its route took.
+      @customElement({ name: 'value-page', template: 'value ${values}' })
+      class Value {
+        public values: string = '';
+        public loading(params: Params): void { this.values = Object.entries(params).map(([name, value]) => `${name}=${value}`).join(' '); }
+      }
+      @customElement({ name: 'x-page', template: 'x' })
+      class X { }
+      @route({ routes: [{ path: 'x', component: X }] })
+      @customElement({ name: 'section-page', template: 'section ${key} <au-viewport></au-viewport>' })
+      class Section {
+        public key: string = '';
+        public loading(params: Params): void { this.key = params.key!; }
+      }
+      @customElement({ name: 'index-page', template: `index${indexLinks}` })
+      class Index {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+      @customElement({ name: 'note-page', template: 'note' })
+      class Note { }
+
+      @route({ routes: [{ path: 'index', component: Index }, { path: ':key', component: Value }] })
+      @customElement({ name: 'entries-layout', template: `entries${entriesLinks} ${viewports}` })
+      class Entries {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+      @route({ routes: [{ path: ':group/:key', component: Value }] })
+      @customElement({ name: 'pairs-layout', template: `pairs ${viewports}` })
+      class Pairs {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+      @route({ routes: [{ path: '*rest', component: Value }] })
+      @customElement({ name: 'files-layout', template: `files ${viewports}` })
+      class Files {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+      @route({ routes: [{ path: ':key', component: Section }] })
+      @customElement({ name: 'sections-layout', template: `sections ${viewports}` })
+      class Sections {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+      @route({ routes: [{ path: 'note', component: Note }], fallback: 'missing' })
+      @customElement({ name: 'notes-layout', template: `notes ${viewports}` })
+      class Notes {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
+
+      @route({
+        routes: [
+          { path: 'settings', component: Settings },
+          { path: 'entries', component: Entries },
+          { path: 'pairs', component: Pairs },
+          { path: 'files', component: Files },
+          { path: 'sections', component: Sections },
+          { path: 'notes', component: Notes },
+          { id: 'missing', path: 'missing', component: Missing },
+        ],
+      })
+      @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+      class App { }
+
+      return App;
+    }
+
+    /** Opens the library at `at`. */
+    async function openLibrary(at: string, options?: Parameters<typeof createLibrary>[0]) {
+      const ctx = TestContext.create();
+      const { container } = ctx;
+      container.register(TestRouterConfiguration.for(LogLevel.warn, [WarningLog]), RouterConfiguration);
+      const au = new Aurelia(container);
+      const host = ctx.createElement('div');
+      await au.app({ component: createLibrary(options), host }).start();
+      const router = container.get(IRouter);
+      assert.strictEqual(await router.load(at), true);
+      const log = (container.getAll(ISink).find(x => x instanceof WarningLog) as WarningLog).lines;
+      log.length = 0;
+      return {
+        au,
+        host,
+        router,
+        log,
+        /** The rendered page, as the user reads it. */
+        get page(): string { return (host.textContent ?? '').replace(/\s+/g, ' ').trim(); },
+        vm: (name: string) => CustomElement.for<Asking>(host.querySelector(name)!).viewModel,
+        /** Clicks the link, and waits for what comes of it: nobody has the promise of that navigation. */
+        async click(selector: string): Promise<void> {
+          host.querySelector<HTMLElement>(selector)!.click();
+          do {
+            await new Promise(res => setTimeout(res));
+            await tasksSettled();
+          } while (router.isNavigating);
+        },
+      };
+    }
+
+    const settingsAsAKey = `AUR3409: 'settings' opens the route with the route path ':key' in 'app-root/entries-layout': that route takes it as the value of its parameter. 'settings' also matches a route in the routes list of 'app-root'; from 'entries-layout' that route is '../settings'. To keep opening the route with the route path ':key' without this warning, write the path with the value in 'params' (load="path: :key; params.bind: { key: 'settings' }" in a template, { path: ':key', params: { key: 'settings' } } in code).`;
+
+    it('AUR3409 says which route the path opens, which route of the parent it matches as well, and how each of the two is written', async function () {
+      const app = await openLibrary('entries/index', { entriesLinks: `<a load="path: :key; params.bind: { key: 'settings' }"></a>` });
+      const { au, router, log } = app;
+
+      assert.strictEqual(await app.vm('entries-layout').contextRouter.load('settings'), true);
+      assert.strictEqual(app.page, 'entries [value key=settings] []');
+      assert.deepStrictEqual(log, [settingsAsAKey]);
+
+      // The path with the value in params keeps the page of the parameter route, and says that this route is meant:
+      // nothing is written for it, in a call or for a link.
+      for (const navigate of [() => app.vm('entries-layout').contextRouter.load({ path: ':key', params: { key: 'settings' } }), () => app.click('a')]) {
+        assert.strictEqual(await router.load('entries/index'), true);
+        await navigate();
+        assert.strictEqual(app.page, 'entries [value key=settings] []');
+      }
+      assert.deepStrictEqual(log, [settingsAsAKey]);
+
+      // The path with ../ opens the route of the parent.
+      assert.strictEqual(await router.load('entries/index'), true);
+      assert.strictEqual(await app.vm('entries-layout').contextRouter.load('../settings'), true);
+      assert.strictEqual(app.page, 'settings');
+      assert.deepStrictEqual(log, [settingsAsAKey]);
+
+      await au.stop(true);
+    });
+
+    it('AUR3409 is written once for a text, however often the path is navigated with', async function () {
+      const app = await openLibrary('entries/index');
+      const { au, router, log } = app;
+
+      for (let i = 0; i < 3; ++i) {
+        assert.strictEqual(await app.vm('entries-layout').contextRouter.load('settings'), true);
+        assert.strictEqual(app.page, 'entries [value key=settings] []');
+        assert.strictEqual(await router.load('entries/index'), true);
+      }
+      assert.deepStrictEqual(log, [settingsAsAKey]);
+
+      await au.stop(true);
+    });
+
+    it('AUR3409 says of a route that took several values that it took them, and gives each in params', async function () {
+      const app = await openLibrary('pairs');
+      const { au, router, log } = app;
+
+      assert.strictEqual(await app.vm('pairs-layout').contextRouter.load('settings/x'), true);
+      assert.strictEqual(app.page, 'pairs [value group=settings key=x] []');
+      assert.deepStrictEqual(log, [
+        `AUR3409: 'settings/x' opens the route with the route path ':group/:key' in 'app-root/pairs-layout': that route takes it as the values of its parameters. 'settings/x' also matches a route in the routes list of 'app-root'; from 'pairs-layout' that route is '../settings'. To keep opening the route with the route path ':group/:key' without this warning, write the path with the values in 'params' (load="path: :group/:key; params.bind: { group: 'settings', key: 'x' }" in a template, { path: ':group/:key', params: { group: 'settings', key: 'x' } } in code).`,
+      ]);
+
+      assert.strictEqual(await router.load('pairs'), true);
+      assert.strictEqual(await app.vm('pairs-layout').contextRouter.load({ path: ':group/:key', params: { group: 'settings', key: 'x' } }), true);
+      assert.strictEqual(app.page, 'pairs [value group=settings key=x] []');
+      assert.strictEqual(log.length, 1);
+
+      await au.stop(true);
+    });
+
+    it('AUR3409 gives no path with params where a value has a slash, which params would escape, nor where a rest of the path goes below the route', async function () {
+      const files = await openLibrary('files');
+
+      assert.strictEqual(await files.vm('files-layout').contextRouter.load('settings/x'), true);
+      assert.strictEqual(files.page, 'files [value rest=settings/x] []');
+      assert.strictEqual(await files.router.load('files'), true);
+      assert.strictEqual(await files.vm('files-layout').contextRouter.load('settings'), true);
+      assert.strictEqual(files.page, 'files [value rest=settings] []');
+      assert.deepStrictEqual(files.log, [
+        `AUR3409: 'settings/x' opens the route with the route path '*rest' in 'app-root/files-layout': that route takes it as the value of its parameter. 'settings/x' also matches a route in the routes list of 'app-root'; from 'files-layout' that route is '../settings'. To keep opening the route with the route path '*rest', leave the path as it is: this warning appears only once for each path.`,
+        // Without a slash, the value is written from params as it is.
+        `AUR3409: 'settings' opens the route with the route path '*rest' in 'app-root/files-layout': that route takes it as the value of its parameter. 'settings' also matches a route in the routes list of 'app-root'; from 'files-layout' that route is '../settings'. To keep opening the route with the route path '*rest' without this warning, write the path with the value in 'params' (load="path: *rest; params.bind: { rest: 'settings' }" in a template, { path: '*rest', params: { rest: 'settings' } } in code).`,
+      ]);
+      assert.strictEqual(await files.router.load('files'), true);
+      assert.strictEqual(await files.vm('files-layout').contextRouter.load({ path: '*rest', params: { rest: 'settings' } }), true);
+      assert.strictEqual(files.page, 'files [value rest=settings] []');
+      assert.strictEqual(files.log.length, 2);
+      await files.au.stop(true);
+
+      const sections = await openLibrary('sections');
+      assert.strictEqual(await sections.vm('sections-layout').contextRouter.load('settings/x'), true);
+      assert.strictEqual(sections.page, 'sections [section settings x] []');
+      assert.deepStrictEqual(sections.log, [
+        `AUR3409: 'settings/x' opens the route with the route path ':key' in 'app-root/sections-layout': that route takes it as the value of its parameter. 'settings/x' also matches a route in the routes list of 'app-root'; from 'sections-layout' that route is '../settings'. To keep opening the route with the route path ':key', leave the path as it is: this warning appears only once for each path.`,
+      ]);
+      await sections.au.stop(true);
+    });
+
+    it('AUR3409 says of a call with several instructions that the path with ../ needs a call of its own', async function () {
+      const app = await openLibrary('entries/index');
+      const { au, log } = app;
+
+      assert.strictEqual(await app.vm('entries-layout').contextRouter.load(['settings', { path: 'index', viewport: 'side' }], { historyStrategy: 'none' }), true);
+      assert.strictEqual(app.page, 'entries [value key=settings] [index]');
+      assert.deepStrictEqual(log, [
+        `AUR3409: 'settings' opens the route with the route path ':key' in 'app-root/entries-layout': that route takes it as the value of its parameter. 'settings' also matches a route in the routes list of 'app-root'; from 'entries-layout' that route is '../settings'. To open that route instead, navigate to '../settings' in a call of its own: in a call with several instructions, a '../' or '/' at the start of one of them sets the routing context for all of them. To keep opening the route with the route path ':key' without this warning, write the path with the value in 'params' (load="path: :key; params.bind: { key: 'settings' }" in a template, { path: ':key', params: { key: 'settings' } } in code).`,
+      ]);
+
+      // The path with its value in params takes the place of the string in the same call.
+      assert.strictEqual(await app.vm('entries-layout').contextRouter.load([{ path: ':key', params: { key: 'settings' } }, { path: 'index', viewport: 'side' }], { historyStrategy: 'none' }), true);
+      assert.strictEqual(app.page, 'entries [value key=settings] [index]');
+      assert.strictEqual(log.length, 1);
+
+      await au.stop(true);
+    });
+
+    it('AUR3409 gives the path with params with the ../ that the author of the path wrote', async function () {
+      const app = await openLibrary('entries/index', { indexLinks: `<a load="path: ../:key; params.bind: { key: 'settings' }"></a>` });
+      const { au, router, log } = app;
+
+      // From the index page, the path starts at the entries, one level up.
+      assert.strictEqual(await app.vm('index-page').contextRouter.load('../settings'), true);
+      assert.strictEqual(app.page, 'entries [value key=settings] []');
+      assert.deepStrictEqual(log, [
+        `AUR3409: 'settings' opens the route with the route path ':key' in 'app-root/entries-layout': that route takes it as the value of its parameter. 'settings' also matches a route in the routes list of 'app-root'; from 'entries-layout' that route is '../settings'. To keep opening the route with the route path ':key' without this warning, write the path with the value in 'params' (load="path: ../:key; params.bind: { key: 'settings' }" in a template, { path: '../:key', params: { key: 'settings' } } in code).`,
+      ]);
+
+      for (const navigate of [() => app.vm('index-page').contextRouter.load({ path: '../:key', params: { key: 'settings' } }), () => app.click('a')]) {
+        assert.strictEqual(await router.load('entries/index'), true);
+        await navigate();
+        assert.strictEqual(app.page, 'entries [value key=settings] []');
+      }
+      assert.strictEqual(log.length, 1);
+
+      await au.stop(true);
+    });
+
+    it('AUR3410 says that the path matches no route path where the fallback is shown, and which route of the parent it matches', async function () {
+      const app = await openLibrary('notes/note');
+      const { au, router, log } = app;
+
+      assert.strictEqual(await app.vm('notes-layout').contextRouter.load('settings'), true);
+      assert.strictEqual(app.page, 'notes [missing] []');
+      assert.deepStrictEqual(log, [
+        `AUR3410: 'settings' matches no route path in 'app-root/notes-layout', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'notes-layout' that route is '../settings'.`,
+      ]);
+
+      assert.strictEqual(await router.load('notes/note'), true);
+      assert.strictEqual(await app.vm('notes-layout').contextRouter.load('../settings'), true);
+      assert.strictEqual(app.page, 'settings');
+
+      await au.stop(true);
+    });
+
+    it('AUR3410 says of a call with several instructions that the path with ../ needs a call of its own', async function () {
+      const app = await openLibrary('notes/note');
+      const { au, log } = app;
+
+      assert.strictEqual(await app.vm('notes-layout').contextRouter.load(['settings', { path: 'note', viewport: 'side' }], { historyStrategy: 'none' }), true);
+      assert.strictEqual(app.page, 'notes [missing] [note]');
+      assert.deepStrictEqual(log, [
+        `AUR3410: 'settings' matches no route path in 'app-root/notes-layout', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'notes-layout' that route is '../settings'. In a call with several instructions, a '../' or '/' at the start of one of them sets the routing context for all of them, so navigate to '../settings' in a call of its own.`,
+      ]);
+
+      await au.stop(true);
+    });
+  });
 });

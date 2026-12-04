@@ -1598,7 +1598,7 @@ function explainUnknownRoute(
   // Not in a page without child routes: it has no viewport to show a fallback in, so the fallback that its route
   // configuration has, mostly inherited from the root, fails there on the missing viewport (AUR3174) or as an
   // unknown element (AUR3552), and "the fallback is shown" would be untrue.
-  if (found !== null && !ctx._isLeaf) log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, at, found[0], component, found[2]));
+  if (found !== null && !ctx._isLeaf) log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, at, found[0], component, found[2], inACallOfItsOwn(found[2])));
 }
 
 /**
@@ -2557,6 +2557,74 @@ function pathLeadsBackTo(node: RouteNode): boolean {
   return ctx.parent!._childViewportAgents.find(x => x._accepts(req)) === agent;
 }
 
+/**
+ * Development only (AUR3409): warns where `route`, a route of the context of `node` that begins with a parameter,
+ * takes a path that matches a route of a parent as well. `rr` is the match, and `originalVi` the instruction that
+ * has the path, as it was passed in.
+ *
+ * A route that begins with a parameter matches every name, the name of a page of the parent included: a link to
+ * that page, written without '../', then shows this route with the name as its parameter value, and nothing
+ * fails. The same happens to the links of a page that gets its first child routes.
+ *
+ * That is about a path. An instruction that names this route by its id or by its component has the value where
+ * its author put it. And so has a path that came with `params`: its author wrote the parameter, and gave it the
+ * value.
+ *
+ * The warning says how each of the two routes is opened. The route of the parent is the path with '../', which
+ * needs a call of its own where the call has several instructions: a prefix moves all of them. This route is kept
+ * by the path with its values in `params`, which also says that this route is meant, so nothing is written for it.
+ * No such path is given where it would not open what the path opened: a value with a slash is escaped where it is
+ * written from `params`, and a rest of the path that went on below the route has no place in it. The warning is
+ * written once for a text (`warnOnce`), so such a path can stay as it is.
+ */
+function warnOfParameterRouteTakingName(
+  log: ILogger,
+  node: RouteNode,
+  rr: $RecognizedRoute,
+  route: ConfigurableRoute<RouteTableEntry>,
+  originalVi: ViewportInstruction | null,
+): void {
+  if (!/^[:*]/.test(route.path) || originalVi?._kind !== InstructionKind.path || typeof originalVi.component.value !== 'string' || originalVi._hasParams === true) return;
+
+  const ctx = node.context;
+  const path = originalVi.component.value;
+  const found = findRouteOfAncestor(ctx, path, originalVi);
+  if (found === null) return;
+
+  const router = ctx.container.get(IRouter);
+  const instructions = router.currentTr.instructions;
+  const routePath = route.path.replace(`/*${RESIDUE}`, '');
+  // What the route took: a value for each parameter that has one, and what it left of the path for the routes
+  // below it.
+  const { [RESIDUE]: rest = '', ...params } = rr.route.params;
+  const values = Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== void 0));
+  const valueOrValues = Object.keys(values).length > 1 ? 'values' : 'value';
+
+  let howToOpen = '';
+  if (instructions.children.length > 1) {
+    howToOpen += ` To open that route instead, navigate to '${found[2]}' in a call of its own: in a call with several instructions, a '../' or '/' at the start of one of them sets the routing context for all of them.`;
+  }
+  if (rest.length === 0 && !Object.values(values).some(value => value.includes('/'))) {
+    // The path with its values in `params` takes the place of the path, so it starts where that one did.
+    const withValues = spellPath(`${instructions._prefixes?.prefixes[instructions.children.indexOf(originalVi)] ?? ''}${routePath}`, describeValue(values));
+    howToOpen += ` To keep opening the route with the route path '${routePath}' without this warning, write the path with the ${valueOrValues} in 'params' (${withValues.both}).`;
+  } else {
+    howToOpen += ` To keep opening the route with the route path '${routePath}', leave the path as it is: this warning appears only once for each path.`;
+  }
+  warnOnce(router, log, getMessage(
+    Events.instrParameterRouteTakesName,
+    path,
+    routePath,
+    ctx.routeConfigContext._friendlyPath,
+    `${valueOrValues} of its parameter${valueOrValues === 'values' ? 's' : ''}`,
+    path,
+    found[0],
+    ctx.routeConfigContext.component.name,
+    found[2],
+    howToOpen,
+  ));
+}
+
 function createConfiguredNode(
   log: ILogger,
   node: RouteNode,
@@ -2567,15 +2635,7 @@ function createConfiguredNode(
 ): RouteNode | Promise<RouteNode> {
   const ctx = node.context;
   const rt = node._tree;
-  if (__DEV__ && /^[:*]/.test(route.path) && originalVi?._kind === InstructionKind.path && typeof originalVi.component.value === 'string') {
-    // A route that begins with a parameter matches every name, the name of a page of the parent included: a link to
-    // that page, written without '../', then shows this route with the name as its parameter value, and nothing
-    // fails. The same happens to the links of a page that gets its first child routes.
-    // That is about a path. An instruction that names this route by its id or by its component has the value where
-    // its author put it.
-    const found = findRouteOfAncestor(ctx, originalVi.component.value, originalVi);
-    if (found !== null) log.warn(getMessage(Events.instrParameterRouteTakesName, originalVi.component.value, route.path, ctx.routeConfigContext.component.name, found[0], ctx.routeConfigContext.component.name, found[2]));
-  }
+  if (__DEV__) warnOfParameterRouteTakingName(log, node, rr, route, originalVi);
   // a matched lazy route is resolved here - i.e. the factory such as `() => import('./x')` runs on first match
   return onResolve(route.handler instanceof LazyRoute ? route.handler._resolve() : route.handler, $handler => {
     route.handler = $handler;

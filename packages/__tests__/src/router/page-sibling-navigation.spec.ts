@@ -547,6 +547,100 @@ describe('router/page-sibling-navigation.spec.ts', function () {
 
           await au.stop(true);
         });
+
+        // What the warning says: what the path is read as, and how the call at hand passes the component that the
+        // path is meant to start at.
+        describe('what the warning says', function () {
+          const said = (path: string, readAs: string, howToPass: string) =>
+            `AUR3415: The '..' at the start of the path '${path}' has no effect, and the path is read as ${readAs}: it starts at the application root, which has no parent. To start it at a component, use resolve(IContextRouter) in that component, or pass the component ${howToPass}. Otherwise, write the path from the application root.`;
+
+          it('a call of load with one string: what the path is read as, and the call with the context option; each way to start the path at the component opens the page', async function () {
+            const { au, host, form, router, vm, log } = await $startAtForm();
+
+            await assert.rejects(() => form.router.load('../overview') as Promise<boolean>, /AUR3401/);
+            assert.deepStrictEqual(log, [
+              `AUR3415: The '..' at the start of the path '../overview' has no effect, and the path is read as 'overview': it starts at the application root, which has no parent. To start it at a component, use resolve(IContextRouter) in that component, or pass the component as the 'context' option (load('../overview', { context: this })). Otherwise, write the path from the application root.`,
+            ]);
+
+            const ways: ((component: ProjectForm) => boolean | Promise<boolean>)[] = [
+              component => component.router.load('../overview', { context: component }),
+              component => component.contextRouter.load('../overview'),
+              component => component.router.load('/projects/overview'),
+            ];
+            for (const navigate of ways) {
+              assert.strictEqual(await router.load('projects/new'), true);
+              assert.strictEqual(await navigate(vm<ProjectForm>('project-form')), true);
+              assert.html.textContent(host, 'projects overview');
+            }
+            assert.strictEqual(log.length, 1);
+
+            await au.stop(true);
+          });
+
+          it('a path of which only the prefix is there is read as the empty path', async function () {
+            const { au, host, form, router, log } = await $startAtForm();
+
+            assert.strictEqual(await form.router.load('..'), true);
+            assert.html.textContent(host, 'dashboard');
+            assert.strictEqual(await router.load('projects/new'), true);
+            assert.strictEqual(await router.load('..?q=1'), true);
+            assert.html.textContent(host, 'dashboard');
+            assert.deepStrictEqual(log, [
+              said('..', 'the empty path', `as the 'context' option (load('..', { context: this }))`),
+              said('..?q=1', 'the empty path', `as the 'context' option (load('..?q=1', { context: this }))`),
+            ]);
+
+            await au.stop(true);
+          });
+
+          it('a call of load with an object or an array: the call is named without its instructions', async function () {
+            const { au, host, form, router, log } = await $startAtForm();
+
+            assert.strictEqual(await form.router.load({ path: '../dashboard' }), true);
+            assert.html.textContent(host, 'dashboard');
+            assert.strictEqual(await router.load('projects/new'), true);
+            assert.strictEqual(await router.load(['../dashboard'], { historyStrategy: 'none' }), true);
+            assert.strictEqual(await router.load({ path: '../projects/:page', params: { page: 'activity' } }), true);
+            assert.html.textContent(host, 'projects activity');
+            const inAnyOtherCall = `as the 'context' option (load(..., { context: this }))`;
+            assert.deepStrictEqual(log, [
+              said('../dashboard', `'dashboard'`, inAnyOtherCall),
+              said('../dashboard', `'dashboard'`, inAnyOtherCall),
+              said('../projects/:page', `'projects/:page'`, inAnyOtherCall),
+            ]);
+
+            await au.stop(true);
+          });
+
+          it('a path generator: the call with the component as its context, which gives the path from that component', async function () {
+            const { au, form, log } = await $startAtForm();
+
+            assert.strictEqual(await form.router.generatePath('../overview'), urlOf('overview'));
+            assert.strictEqual(await form.router.generatePath({ path: '../projects/:page', params: { page: 'activity' } }), urlOf('projects/activity'));
+            assert.deepStrictEqual(log, [
+              `AUR3415: The '..' at the start of the path '../overview' has no effect, and the path is read as 'overview': it starts at the application root, which has no parent. To start it at a component, use resolve(IContextRouter) in that component, or pass the component as the context (generatePath('../overview', this)). Otherwise, write the path from the application root.`,
+              said('../projects/:page', `'projects/:page'`, 'as the context (generatePath(..., this))'),
+            ]);
+
+            assert.strictEqual(await form.router.generatePath('../overview', form), 'overview');
+            assert.strictEqual(await form.contextRouter.generatePath('../overview'), 'overview');
+            assert.strictEqual(log.length, 2);
+
+            await au.stop(true);
+          });
+
+          it('a path generator is told once for a path, in the words for the call that asked first', async function () {
+            const { au, form, log } = await $startAtForm();
+            const router = form.router;
+
+            assert.strictEqual(await router.generatePath('../dashboard'), urlOf('dashboard'));
+            assert.strictEqual(await router.generatePath({ path: '../dashboard' }), urlOf('dashboard'));
+            assert.strictEqual(await router.generatePath(['../dashboard']), urlOf('dashboard'));
+            assert.deepStrictEqual(log, [said('../dashboard', `'dashboard'`, `as the context (generatePath('../dashboard', this))`)]);
+
+            await au.stop(true);
+          });
+        });
       });
     });
   }

@@ -1492,13 +1492,15 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             }
           });
 
-          it('in an application whose root shows a layout by the empty route path, a URL starts with a route where the layout has that route', async function () {
+          it('in an application whose root shows a layout by the empty route path, a URL starts with a route where the layout has that route, or the root has it by its route id', async function () {
             @customElement({ name: 'reports-page', template: 'reports' })
             class Reports { }
+            @customElement({ name: 'welcome-page', template: 'welcome' })
+            class Welcome { }
             @route({ routes: [{ path: 'reports', component: Reports }] })
             @customElement({ name: 'shell-layout', template: 'shell <au-viewport></au-viewport>' })
             class Shell { }
-            @route({ routes: [{ path: '', component: Shell }] })
+            @route({ routes: [{ path: '', component: Shell }, { id: 'home', path: 'welcome', component: Welcome }] })
             @customElement({ name: 'site-root', template: '<au-viewport></au-viewport>' })
             class Site { }
             const failure = async (path: string) => firstLine(await rejection(async () => (await start(Site, { url: browserUrl(path) })).started));
@@ -1513,6 +1515,17 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
               await failure('nowhere@main'),
               unknown('nowhere@main', shellAt, `did you forget to add 'nowhere@main' to the routes list of the route decorator of 'shell-layout'?`),
             );
+
+            // A route id of the root counts as well. The root handed the URL on to the layout unread, and the legacy URL
+            // syntax looks a route id up from the root: with LegacyUrlSyntax registered, the URL opens that route.
+            assert.strictEqual(
+              await failure('home@default'),
+              unknown('home@default', shellAt, `did you forget to add 'home@default' to the routes list of the route decorator of 'shell-layout'? ${registerLegacyUrlSyntax}`),
+            );
+            const registered = await start(Site, { url: browserUrl('home@default'), registrations: [LegacyUrlSyntax] });
+            await registered.started;
+            assert.html.textContent(registered.host, 'welcome');
+            await registered.au.stop(true);
           });
 
           it('the error does not name LegacyUrlSyntax where its hint names a route of an ancestor, which the URL does not lead to', async function () {

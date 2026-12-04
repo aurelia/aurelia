@@ -403,9 +403,11 @@ const eventMessageMap: Record<Events, string> = {
   // The route id, the routing context, and the first route path of each of the two routes. A production build has
   // the two route paths as two parameters, each in its quotes.
   [Events.instrDuplicateRouteId]: 'The route id \'%s\' is given to more than one route in \'%s\': the routes with the route paths %s. A route id names one route, so give each of them a route id of its own.',
-  // The second %s says what an address has room for. The router (router.ts) writes it: that depends on whether LegacyUrlSyntax is registered.
-  // The last %s is a line for each viewport. describeUnwrittenViewports (route-tree.ts) writes them: what keeps a component in the address depends on its siblings.
-  [Events.instrViewportsNotInAddress]: 'The URL \'%s\' does not carry everything that is on screen. %s What it leaves out is not there after a reload, in a bookmark or on Back:%s',
+  // The URL that the navigation wrote, without the deployment base, and a line for each viewport whose component the
+  // URL does not carry. describeUnwrittenViewports (route-tree.ts) writes the lines: what keeps a component in the
+  // URL depends on its route, on its viewport and on its siblings. warnOfUnwrittenViewports (router.ts) writes the
+  // warning once for a set of lines.
+  [Events.instrViewportsNotInAddress]: 'The URL \'%s\' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:%s',
   // The second %s is the rest of the sentence, and what to do. createPathPlaceError (validation.ts) writes it: that
   // depends on where the path is in its call. A production build prints a token for that place and then the path.
   [Events.instrParentSegmentBeyondPath]: 'The path \'%s\'%s',

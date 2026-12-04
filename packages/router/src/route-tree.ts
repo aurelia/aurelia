@@ -704,55 +704,132 @@ function configOf(node: RouteNode): RouteConfig {
 }
 
 /**
- * Development only (AUR3407): a line for each viewport below `node` whose component the address does not carry,
- * with what would keep that component. What such a component shows in viewports of its own gets no line: it is gone
- * with the component, and nothing that could be said about those viewports alone would keep it.
+ * Development only (AUR3407): a line for each viewport below `node` whose component the URL does not carry, with
+ * what would keep that component (`describeRemedy`). What such a component shows in viewports of its own gets no
+ * line: it is gone with the component, and nothing that could be said about those viewports alone would keep it.
  *
  * @internal
  */
 export function describeUnwrittenViewports(node: RouteNode): string {
   const ctx = node.context;
   const children = node.children;
-  const agents = ctx.getAvailableViewportAgents();
-  const legacy = usesLegacySyntax(node);
-  // A plain path has room for one route of this context. While it carries none that needs the address, a route gets
-  // in by configuring its viewport, provided that the name is enough to find the viewport again.
-  let hasRoom = !children.some(x => x._written === Written.yes && !isRecreated(x, false));
+  // A plain path has room for one route of this context. While it carries none that needs the URL, a route gets in
+  // by configuring its viewport, provided that the name is enough to find the viewport again. The first line that
+  // says so takes the room.
+  const room = { isFree: !children.some(x => x._written === Written.yes && !isRecreated(x, false)) };
   let lines = '';
-  for (const agent of agents) {
+  for (const agent of ctx.getAvailableViewportAgents()) {
     const child = children.find(x => x.context.vpa === agent);
     if (child === void 0 || child._written !== Written.lost) continue;
 
-    const name = agent.viewport.name;
-    const component = child.component.name;
-    let remedy: string;
-    if (writeNode(child).length === 0 || (legacy && !hasOwnText(child))) {
-      // No configuration of a viewport gives text to a route that has none. The legacy syntax writes such a route
-      // through what is below it, and would need text of the route itself to name its viewport.
-      remedy = 'its route is shown by an empty path, so no URL can name it, and opening the URL fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.';
-    } else if (hasRoom && agents.find(x => x._handles(new ViewportRequest(name, component))) === agent) {
-      hasRoom = false;
-      remedy = `configure viewport: '${name}' on the route of that component. Its path then leads into this viewport, so the URL can carry it.`;
-    } else if (syntaxOf(node) === null) {
-      remedy = 'a plain path cannot carry it. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into the URL.';
-    } else if (legacy) {
-      // The syntax has room for the route. What is missing is a way to say where it goes.
-      remedy = 'the URL cannot name its viewport: the viewport has no name, or an earlier viewport has the same one. Give the viewport a name of its own.';
-    } else {
-      // The syntax is registered, and the address is a plain path here all the same (`usesLegacySyntax`): a fallback
-      // answered somewhere in this page, for the text that the line names, or this is below a route with the empty
-      // path.
-      const unknown = findFallback(node.root)?.instruction!.toUrlComponent(false);
-      remedy = unknown !== void 0
-        ? `a fallback is shown for '${unknown}', which names no route. A URL with such a part is read as a plain path, also with LegacyUrlSyntax, so it has room for one route for each level of nested viewports. Give '${unknown}' a route to keep this viewport in the URL.`
-        : 'it is below a route with the empty path, where a URL has room for one route, also with LegacyUrlSyntax. Give that route a path that has text.';
-    }
-    lines += `\n- viewport '${name}' of '${ctx.routeConfigContext._friendlyPath}', showing '${component}': ${remedy}`;
+    lines += `\n- viewport '${agent.viewport.name}' of '${ctx.routeConfigContext._friendlyPath}', showing '${child.component.name}': ${describeRemedy(node, child, room)}`;
   }
   for (const child of children) {
     if (child._written !== Written.lost) lines += describeUnwrittenViewports(child);
   }
   return lines;
+}
+
+/**
+ * Development only (AUR3407): what would keep the component of `child` in the URL. `child` is a child of `node`
+ * that the URL does not carry (`Written.lost`), and `room` says whether a plain path still has room for a route of
+ * `node`.
+ *
+ * A route without text comes first. No configuration of a viewport gives text to such a route, and the legacy URL
+ * syntax writes it through what is below it, and would need text of the route itself to name its viewport. So the
+ * route needs a route path that has text. That has to be its first one: a route that is named by its route id or by
+ * its component is written with its first route path. Where the route was navigated to by a path, that path has to
+ * match the new route path as well.
+ *
+ * With text, the route can still be one that the URL has no room for, or whose viewport the URL cannot name. So the
+ * line goes on with what the viewport needs then, unless the URL has the route once it has text.
+ */
+function describeRemedy(node: RouteNode, child: RouteNode, room: { isFree: boolean }): string {
+  const legacy = usesLegacySyntax(node);
+  if (writeNode(child).length > 0 && (!legacy || hasOwnText(child))) return describeRemedyWithText(node, child, legacy, room);
+
+  // The route path that was matched: the empty one, or one that has only parameters, which have no value here.
+  const routePath = child.path.replace(`/*${RESIDUE}`, '');
+  const how = child.instruction!._kind === InstructionKind.path ? ', and navigate to the route by a path that matches it' : '';
+  const remedy = `${routePath.length === 0
+    ? 'its route has the empty route path'
+    : `its route path, '${routePath}', has no text while its parameters have no value`
+  }, so no URL can name it, and opening the URL fills the viewport with the viewport's default instead. Give the route a route path that has text, as its first route path${how}.`;
+  return isWrittenWithText(node, child, legacy) ? remedy : `${remedy} Once it has one: ${describeRemedyWithText(node, child, legacy, room)}`;
+}
+
+/**
+ * Development only (AUR3407): what would keep the component of `child` in the URL where its route has text, or once
+ * it has. `legacy` says whether the legacy URL syntax writes the children of `node` (`usesLegacySyntax`).
+ *
+ * - A plain path that still has room takes the route where the route configuration names the viewport, provided
+ * that the name is enough to find the viewport again. That takes the room.
+ * - Otherwise a plain path cannot carry the route, and `LegacyUrlSyntax` can.
+ * - Where that syntax writes the URL, it has room for the route, and what is missing is a way to say where the
+ * route goes: the viewport has the default name, which stands for any viewport, or an earlier viewport takes a
+ * request for its name.
+ * - Where the syntax is registered and the URL is a plain path all the same, a fallback answered somewhere in the
+ * page, or this is below a route with the empty route path.
+ */
+function describeRemedyWithText(node: RouteNode, child: RouteNode, legacy: boolean, room: { isFree: boolean }): string {
+  const agents = node.context.getAvailableViewportAgents();
+  const agent = child.context.vpa;
+  const name = agent.viewport.name;
+  const component = child.component.name;
+  const byName = new ViewportRequest(name, component);
+  if (room.isFree && agents.find(x => x._handles(byName)) === agent) {
+    room.isFree = false;
+    return `configure the viewport on the route of that component (viewport: '${name}'). A path to that route then leads into this viewport, so the URL can carry the component.`;
+  }
+  if (syntaxOf(node) === null) {
+    return 'a plain path cannot carry the component. Register LegacyUrlSyntax (an export of \'@aurelia/router\') along with RouterConfiguration to write the routes of sibling viewports into the URL.';
+  }
+  if (legacy) {
+    // A viewport without a name has the default name as well, and nothing tells the two apart.
+    if (name === defaultViewportName) return 'the URL cannot name this viewport, which has no name of its own. Give the viewport a name (<au-viewport name="...">).';
+
+    const taken = writtenBefore(node, agent).filter(x => !configOf(x)._isLoadedOnDemand).map(x => x.context.vpa);
+    const first = agents.find(x => !taken.includes(x) && x._handles(byName));
+    return first !== void 0 && agents.indexOf(first) < agents.indexOf(agent)
+      ? `the URL cannot name this viewport: an earlier viewport has the same name, '${name}'. Give the viewport a name of its own.`
+      // The viewport itself does not take the component by its name alone, as where its `used-by` has changed.
+      : `a URL that names this viewport does not lead '${component}' back into it.`;
+  }
+  const unknown = findFallback(node.root)?.instruction!.toUrlComponent(false);
+  return unknown !== void 0
+    ? `'${unknown}' matches no route path, so a fallback is shown for it. A URL with a part that no route path matches cannot carry the routes of sibling viewports, even with LegacyUrlSyntax. Add a route with the route path '${unknown}' to keep this viewport in the URL.`
+    : 'it is below a route with the empty route path, where a URL has room for only one route, even with LegacyUrlSyntax. Give that route a route path that has text, as its first route path; the empty one can stay after it.';
+}
+
+/**
+ * Development only (AUR3407): whether the URL would have the route of `child`, a child of `node` whose route has no
+ * text, if that route had text. That is what `finalizeChildren` would decide for the child then, with everything
+ * else as it is: a plain path has the first child that its path leads back to, and the legacy URL syntax has every
+ * child that its place or the name of its viewport leads back to.
+ */
+function isWrittenWithText(node: RouteNode, child: RouteNode, legacy: boolean): boolean {
+  const agents = node.context.getAvailableViewportAgents();
+  const agent = child.context.vpa;
+  const written = writtenBefore(node, agent);
+  const leadsTo = (viewport: string, taken: readonly ViewportAgent[]): boolean =>
+    agents.find(x => !taken.includes(x) && x._handles(new ViewportRequest(viewport, child.component.name))) === agent;
+  if (!legacy) return written.length === 0 && leadsTo(configOf(child).viewport, emptyArray);
+
+  const taken = written.filter(x => !configOf(x)._isLoadedOnDemand).map(x => x.context.vpa);
+  const name = agent.viewport.name;
+  return leadsTo(configOf(child).viewport, taken) || (name !== defaultViewportName && leadsTo(name, taken));
+}
+
+/**
+ * Development only (AUR3407): the children of `node` in the viewports before `agent` that the URL has because they
+ * need it. A child that the `default` of its viewport shows again does not count: the URL has it only where nothing
+ * else needs the room (`finalizeChildren`).
+ */
+function writtenBefore(node: RouteNode, agent: ViewportAgent): RouteNode[] {
+  const agents = node.context.getAvailableViewportAgents();
+  return agents.slice(0, agents.indexOf(agent))
+    .map(x => node.children.find(child => child.context.vpa === x))
+    .filter((x): x is RouteNode => x !== void 0 && (x._written === Written.yes || x._written === Written.named) && !isRecreated(x, false));
 }
 
 /**

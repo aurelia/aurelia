@@ -1400,6 +1400,211 @@ describe('router/address-writing.spec.ts', function () {
           });
         });
       });
+
+      // The warning for what is on screen and not in the URL: its text, line by line, and how often it is written.
+      // What a line says to do is done as well, and leaves nothing to say.
+      describe('what the warning for a viewport that the URL leaves out says', function () {
+        /** The URL of an application path, as the warning names it. */
+        const shown = (path: string) => `${useHash ? '/#/' : '/'}${path}`;
+        const warningFor = (path: string, ...lines: string[]) =>
+          `AUR3407: The URL '${shown(path)}' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:${lines.map(line => `\n- ${line}`).join('')}`;
+        const registerLegacyUrlSyntax = `a plain path cannot carry the component. Register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to write the routes of sibling viewports into the URL.`;
+        const emptyRoutePath = (how: string = '') =>
+          `its route has the empty route path, so no URL can name it, and opening the URL fills the viewport with the viewport's default instead. Give the route a route path that has text, as its first route path${how}.`;
+        const byAPath = ', and navigate to the route by a path that matches it';
+
+        it('names the URL that the router wrote, with its query and its fragment, and says of a second route that a plain path cannot carry it', async function () {
+          @route({ routes: [{ path: 'reports', component: Reports }, { path: 'notes', component: Notes }, { path: 'tools', component: Tools }] })
+          @customElement({ name: 'app-root', template: twoViewports })
+          class Root { }
+
+          const app = await open(Root, { useHash });
+          assert.strictEqual(await app.router.load(['reports', 'notes']), true);
+          assert.strictEqual(app.page, 'left[reports] right[notes]');
+          assert.deepStrictEqual(app.warnings, [
+            `AUR3407: The URL '${useHash ? '/#/reports' : '/reports'}' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:\n- viewport 'right' of 'app-root', showing 'notes-panel': a plain path cannot carry the component. Register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to write the routes of sibling viewports into the URL.`,
+          ]);
+
+          // In hash mode the text after a # is the route, so only a query is written like this there.
+          assert.strictEqual(await app.router.load(['reports', 'tools'], useHash ? { queryParams: { x: '1' } } : { queryParams: { x: '1' }, fragment: 'top' }), true);
+          assert.strictEqual(app.tab.href, address(useHash ? 'reports?x=1' : 'reports?x=1#top'), 'address');
+          assert.strictEqual(
+            app.warnings[1],
+            `AUR3407: The URL '${useHash ? '/#/reports?x=1' : '/reports?x=1#top'}' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:\n- viewport 'right' of 'app-root', showing 'tools-panel': ${registerLegacyUrlSyntax}`,
+          );
+        });
+
+        it('is written once for a set of lines: again for another component in the viewport, and not when the page is shown again', async function () {
+          @route({ routes: [{ path: 'reports', component: Reports }, { path: 'notes', component: Notes }, { path: 'about', component: About }, { path: 'tools', component: Tools }] })
+          @customElement({ name: 'app-root', template: twoViewports })
+          class Root { }
+
+          const app = await open(Root, { useHash });
+          const notes = warningFor('reports', `viewport 'right' of 'app-root', showing 'notes-panel': ${registerLegacyUrlSyntax}`);
+
+          assert.strictEqual(await app.router.load(['reports', 'notes']), true);
+          assert.deepStrictEqual(app.warnings, [notes]);
+
+          // The same viewport is left out with the same component: the URL is another one, and the lines are the same.
+          assert.strictEqual(await app.router.load(['about', 'notes']), true);
+          assert.strictEqual(app.page, 'left[about] right[notes]');
+          assert.deepStrictEqual(app.warnings, [notes]);
+
+          // Another component in that viewport is another thing to lose.
+          assert.strictEqual(await app.router.load(['about', 'tools']), true);
+          assert.strictEqual(app.page, 'left[about] right[tools]');
+          assert.deepStrictEqual(app.warnings, [notes, warningFor('about', `viewport 'right' of 'app-root', showing 'tools-panel': ${registerLegacyUrlSyntax}`)]);
+
+          // A navigation that fails shows the page before again, with a navigation of its own.
+          await assert.rejects(async () => app.router.load('nowhere'), /AUR3401/);
+          do {
+            await new Promise(resolve => setTimeout(resolve));
+          } while (app.router.isNavigating);
+          assert.strictEqual(app.page, 'left[about] right[tools]');
+          assert.strictEqual(app.warnings.length, 2);
+        });
+
+        it('says of a route that only the instruction placed how its route configuration keeps it, and with that configuration the URL has the route', async function () {
+          @route({ routes: [{ path: 'reports', component: Reports }, { path: 'notes', component: Notes }] })
+          @customElement({ name: 'app-root', template: twoViewports })
+          class Root { }
+
+          const app = await open(Root, { useHash });
+          assert.strictEqual(await app.router.load({ component: 'notes', viewport: 'right' }), true);
+          assert.strictEqual(app.page, 'left[] right[notes]');
+          assert.deepStrictEqual(app.warnings, [
+            `AUR3407: The URL '${useHash ? '/#/' : '/'}' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:\n- viewport 'right' of 'app-root', showing 'notes-panel': configure the viewport on the route of that component (viewport: 'right'). A path to that route then leads into this viewport, so the URL can carry the component.`,
+          ]);
+
+          @route({ routes: [{ path: 'reports', component: Reports }, { path: 'notes', component: Notes, viewport: 'right' }] })
+          @customElement({ name: 'app-root', template: twoViewports })
+          class Configured { }
+
+          const configured = await open(Configured, { useHash });
+          assert.strictEqual(await configured.router.load('notes'), true);
+          assert.strictEqual(configured.page, 'left[] right[notes]');
+          assert.strictEqual(configured.tab.href, address('notes'), 'address');
+          assert.deepStrictEqual(configured.warnings, []);
+        });
+
+        it('says of a route with the empty route path that no URL can name it, and what its viewport needs once the route has text', async function () {
+          const template = 'left[<au-viewport name="left"></au-viewport>] right[<au-viewport name="right" default="notes"></au-viewport>]';
+          @route({ routes: [{ path: '', component: Home }, { path: 'about', component: About }, { path: 'notes', component: Notes }] })
+          @customElement({ name: 'app-root', template })
+          class Root { }
+
+          const app = await open(Root, { useHash });
+          assert.strictEqual(app.page, 'left[home] right[notes]');
+
+          // The route is navigated to by the empty path, next to another route that the URL has.
+          assert.strictEqual(await app.router.load(['about', { path: '', viewport: 'right' }]), true);
+          assert.strictEqual(app.page, 'left[about] right[home]');
+          assert.deepStrictEqual(app.warnings, [
+            `AUR3407: The URL '${useHash ? '/#/about' : '/about'}' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:\n- viewport 'right' of 'app-root', showing 'home-page': its route has the empty route path, so no URL can name it, and opening the URL fills the viewport with the viewport's default instead. Give the route a route path that has text, as its first route path, and navigate to the route by a path that matches it. Once it has one: a plain path cannot carry the component. Register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to write the routes of sibling viewports into the URL.`,
+          ]);
+
+          // Named by its component, the route is written with its first route path, so that route path is enough.
+          const byComponent = await open(Root, { useHash });
+          assert.strictEqual(await byComponent.router.load(['about', { component: Home, viewport: 'right' }]), true);
+          assert.deepStrictEqual(byComponent.warnings, [
+            warningFor('about', `viewport 'right' of 'app-root', showing 'home-page': ${emptyRoutePath()} Once it has one: ${registerLegacyUrlSyntax}`),
+          ]);
+        });
+
+        it('adds nothing where the URL has the route once it has text: with a first route path that has text, the console stays quiet', async function () {
+          @customElement({ name: 'blank-panel', template: 'blank' })
+          class Blank { }
+
+          const boxWith = (path: string[]) => {
+            @route({ routes: [{ path, component: Blank }, { path: 'tools', component: Tools }] })
+            @customElement({ name: 'tool-box', template: 'box[<au-viewport default="tools"></au-viewport>]' })
+            class ToolBox { }
+            @route({ routes: [{ path: 'box', component: ToolBox }] })
+            @customElement({ name: 'app-root', template: '<au-viewport default="box"></au-viewport>' })
+            class Root { }
+            return Root;
+          };
+          const byItsComponent: NavigationInstruction = { component: 'box', children: [{ component: Blank }] };
+          const byTheEmptyPath: NavigationInstruction = { component: 'box', children: [{ path: '' }] };
+          const line = (how: string) => warningFor('box', `viewport 'default' of 'app-root/tool-box', showing 'blank-panel': ${emptyRoutePath(how)}`);
+
+          let app = await open(boxWith(['']), { useHash });
+          assert.strictEqual(app.page, 'box[tools]');
+          assert.strictEqual(await app.router.load(byItsComponent), true);
+          assert.strictEqual(app.page, 'box[blank]');
+          assert.deepStrictEqual(app.warnings, [line('')]);
+          app = await open(boxWith(['']), { useHash });
+          assert.strictEqual(await app.router.load(byTheEmptyPath), true);
+          assert.strictEqual(app.page, 'box[blank]');
+          assert.deepStrictEqual(app.warnings, [line(byAPath)]);
+
+          // A route path that has text, as the first one: the route is written by it, and found by it.
+          app = await open(boxWith(['blank', '']), { useHash });
+          for (const instruction of [byItsComponent, 'box/blank']) {
+            assert.strictEqual(await app.router.load(instruction), true);
+            assert.strictEqual(app.page, 'box[blank]');
+            assert.strictEqual(app.tab.href, address('box/blank'), 'address');
+            assert.strictEqual(await app.router.load('box/tools'), true);
+          }
+          assert.deepStrictEqual(app.warnings, []);
+
+          // As a later route path it is found by a path, and the route is still written with the empty one.
+          app = await open(boxWith(['', 'blank']), { useHash });
+          assert.strictEqual(await app.router.load('box/blank'), true);
+          assert.strictEqual(app.tab.href, address('box/blank'), 'address');
+          assert.deepStrictEqual(app.warnings, []);
+          assert.strictEqual(await app.router.load(byItsComponent), true);
+          assert.strictEqual(app.tab.href, address('box'), 'address');
+          assert.deepStrictEqual(app.warnings, [line('')]);
+        });
+
+        it('says after that how the route configuration keeps the route, where a plain path has room for it', async function () {
+          const template = 'left[<au-viewport name="left" default.bind="null"></au-viewport>] right[<au-viewport name="right" default.bind="null"></au-viewport>]';
+          @route({ routes: [{ path: '', component: Home }, { path: 'about', component: About }] })
+          @customElement({ name: 'app-root', template })
+          class Root { }
+
+          const app = await open(Root, { useHash });
+          assert.strictEqual(app.page, 'left[home] right[]');
+          assert.strictEqual(await app.router.load({ component: Home, viewport: 'right' }), true);
+          assert.strictEqual(app.page, 'left[] right[home]');
+          assert.deepStrictEqual(app.warnings, [
+            `AUR3407: The URL '${useHash ? '/#/' : '/'}' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:\n- viewport 'right' of 'app-root', showing 'home-page': its route has the empty route path, so no URL can name it, and opening the URL fills the viewport with the viewport's default instead. Give the route a route path that has text, as its first route path. Once it has one: configure the viewport on the route of that component (viewport: 'right'). A path to that route then leads into this viewport, so the URL can carry the component.`,
+          ]);
+
+          // Both done: a route path that has text, and the viewport on the route.
+          @route({ routes: [{ path: 'home', component: Home, viewport: 'right' }, { path: 'about', component: About }] })
+          @customElement({ name: 'app-root', template })
+          class Repaired { }
+
+          const repaired = await open(Repaired, { useHash });
+          assert.strictEqual(await repaired.router.load({ component: Home, viewport: 'right' }), true);
+          assert.strictEqual(repaired.page, 'left[] right[home]');
+          assert.strictEqual(repaired.tab.href, address('home'), 'address');
+          assert.deepStrictEqual(repaired.warnings, []);
+          const reopened = await open(Repaired, { useHash, address: repaired.tab.href });
+          assert.strictEqual(reopened.page, 'left[] right[home]', 'reopened page');
+        });
+
+        it('names the route path of a route that has only parameters, which have no value', async function () {
+          @customElement({ name: 'list-page', template: 'list[${page}]' })
+          class List {
+            public page: string = '';
+            public loading(params: Params): void { this.page = params.page ?? ''; }
+          }
+          const template = 'left[<au-viewport name="left"></au-viewport>] right[<au-viewport name="right" default.bind="null"></au-viewport>]';
+          @route({ routes: [{ path: ':page?', component: List }, { path: 'about', component: About }] })
+          @customElement({ name: 'app-root', template })
+          class Root { }
+
+          const app = await open(Root, { useHash });
+          assert.strictEqual(await app.router.load(['about', { component: List, viewport: 'right' }]), true);
+          assert.strictEqual(app.page, 'left[about] right[list[]]');
+          assert.deepStrictEqual(app.warnings, [
+            `AUR3407: The URL '${useHash ? '/#/about' : '/about'}' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:\n- viewport 'right' of 'app-root', showing 'list-page': its route path, ':page?', has no text while its parameters have no value, so no URL can name it, and opening the URL fills the viewport with the viewport's default instead. Give the route a route path that has text, as its first route path. Once it has one: a plain path cannot carry the component. Register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to write the routes of sibling viewports into the URL.`,
+          ]);
+        });
+      });
     });
   }
 });

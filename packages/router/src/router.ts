@@ -733,6 +733,9 @@ export class Router {
    * (`warnOnce`). They are about something that an application can have in many places, or ask for again and again:
    * the same link in every row of a list, a path that is generated every time that a template is rendered.
    *
+   * One warning is remembered by a part of what it says, and not as it was written: the one for viewports that a
+   * URL leaves out, by its lines, without the URL (`warnOfUnwrittenViewports`).
+   *
    * It also has each path that somebody was told names no route, with its routing context: a URL that the router
    * wrote from such a path is not explained a second time, in the words for a URL (`warnOfOtherReadings`).
    *
@@ -1225,23 +1228,9 @@ export class Router {
         this._isNavigating = false;
 
         const historyStrategy = tr.options._getHistoryStrategy(tr.finalInstructions);
-        if (__DEV__ && historyStrategy !== 'none' && !tr._keepsPage) {
-          // What is on screen and not in the address is gone when the address is opened again. That is easy to
-          // overlook while the application runs, so it is said once for every navigation that writes such an address.
-          // A navigation with the history strategy 'none' writes no address, so there is none to report on. And one
-          // that keeps the page gives it another query or fragment: what is missing was said when the page was opened.
-          const unwritten = describeUnwrittenViewports(tr.routeTree.root);
-          if (unwritten.length > 0) {
-            this._logger.warn(getMessage(
-              Events.instrViewportsNotInAddress,
-              `/${this._instructions.toPath()}`,
-              this.options._legacyUrlSyntax === null
-                ? 'A URL is a plain path: it has one route for each level of nested viewports and no viewport names.'
-                : 'LegacyUrlSyntax writes the routes of sibling viewports into the URL, but only where opening the URL leads back to them.',
-              unwritten,
-            ));
-          }
-        }
+        // A navigation with the history strategy 'none' writes no URL, so there is none to report on. And one that
+        // keeps the page gives it another query or fragment: what is missing was said when the page was opened.
+        if (__DEV__ && historyStrategy !== 'none' && !tr._keepsPage) warnOfUnwrittenViewports(this, tr);
 
         // apply history state
         const newUrl = tr.finalInstructions.toUrl(true, this.options._urlParser, true);
@@ -1423,6 +1412,29 @@ function warnOfParentPrefix(router: Router, instructions: ViewportInstructionTre
   const message = getMessage(Events.instrParentPrefixAtRoot, path);
   if (once) warnOnce(router, router._logger, message);
   else router._logger.warn(message);
+}
+
+/**
+ * Development only (AUR3407): warns where the URL that the navigation `tr` wrote does not carry everything that is
+ * on screen, with a line for each viewport whose component is gone when the URL is opened again
+ * (`describeUnwrittenViewports`). That is easy to overlook while the application runs.
+ *
+ * The warning is written once for a set of lines, for as long as the router lives. The lines are what it is
+ * remembered by, and not its whole text, which has the URL: a side panel that stays open while the application
+ * navigates is reported once, and again when it shows another component.
+ */
+function warnOfUnwrittenViewports(router: Router, tr: Transition): void {
+  const lines = describeUnwrittenViewports(tr.routeTree.root);
+  if (lines.length === 0) return;
+
+  const said = router._said ??= new Set();
+  if (said.has(lines)) return;
+  said.add(lines);
+
+  // The URL as the router writes it, without the deployment base. In hash mode that starts with '/#/'. Otherwise
+  // it has no '/' at its start, which the URL of a page has.
+  const url = tr.finalInstructions.toUrl(true, router.options._urlParser, true);
+  router._logger.warn(getMessage(Events.instrViewportsNotInAddress, router.options.useUrlFragmentHash ? url : `/${url}`, lines));
 }
 
 /**

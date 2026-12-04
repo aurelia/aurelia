@@ -146,10 +146,11 @@ describe('router/route-identity.spec.ts', function () {
   /** The route id without the prefix in front of it; `use` is 'Use', or 'Or use' where it is the second spelling. */
   const byIdAlone = (id: string, component: string, use: string = 'Use') =>
     `${use} the route id alone (load="route: ${id}" in a template, { route: '${id}' } in code); the lookup continues to the routes of the parents on its own, and finds '${id}' in '${component}'.`;
-  // AUR3408 for a path with a prefix after a route in the same call, and for a later path of the members page that
-  // goes above its own start in the users layout, where the route before it was found. Each follows "The path '...'".
+  // AUR3408 for a path with a prefix after a route in the same call, and for a path after a route that goes above its
+  // own start. Each follows "The path '...'". The second names no routing context: the path starts where the route
+  // before it is found, and that route is not looked up yet when the path is read.
   const afterARoute = ' comes after a route or a component in the same call, so it cannot start with \'/\' or \'../\': the instructions of one call share one routing context, the one in which the first of them is found. Navigate to that path in a call of its own.';
-  const aboveItsStartInACall = ', which starts at \'app-root/users-page\', goes above its own start: inside a path, \'..\' only removes the segment before it. Navigate to that path in a call of its own, where it can begin with \'../\' or \'/\'.';
+  const aboveItsStartAfterARoute = ' goes above its own start: inside a path, \'..\' only removes the segment before it. Navigate to that path in a call of its own, where it can begin with \'../\' or \'/\'.';
   /** The reason of AUR3166 for a value of '.' or '..', with the sentence that a development build adds. */
   const cannotAppearInAUrl = (value: string, key: string, path: string) =>
     `The value '${value}' for the parameter '${key}' of the path '${path}' cannot appear in a URL: a browser treats a segment that is '.' or '..' as a step in the path, even when it is escaped. To carry such a value, take the parameter '${key}' out of that path and pass the value in 'params': it then goes into the query.`;
@@ -450,10 +451,19 @@ describe('router/route-identity.spec.ts', function () {
             noRouteWithId('admins'),
             searched(atUsers),
             childrenOnly,
-            // Below a route a path has no prefix, and the spellings are for code.
-            '\'admins\' is a route path of the route with the route id \'managers\' in \'app-root/users-page\', not a route id. Use a path in place of this instruction (\'admins\' in code). Or use the route id of that route ({ route: \'managers\' } in code).',
+            // Below a route a string is a route id, as the call itself shows, so the path is spelled as an object.
+            // It has no prefix there, and the spellings are for code.
+            '\'admins\' is a route path of the route with the route id \'managers\' in \'app-root/users-page\', not a route id. Use a path in place of this instruction ({ path: \'admins\' } in code). Or use the route id of that route ({ route: \'managers\' } in code).',
           );
           assertNothingHappened(app, 'users members', 'users/members');
+
+          // Each of the two, written in the place of the string, opens the page.
+          for (const child of [{ path: 'admins' }, { route: 'managers' }]) {
+            assert.strictEqual(await app.router.load({ route: 'users', children: [child] }), true);
+            assert.strictEqual(app.page, 'users admins');
+            assert.strictEqual(app.tab.href, address('users/admins'));
+            assert.strictEqual(await app.router.load({ route: 'users', children: [{ route: 'members' }] }), true);
+          }
         });
 
         // Each object, as the error quotes it and with what is wrong with it.
@@ -1209,13 +1219,19 @@ describe('router/route-identity.spec.ts', function () {
 
             const err = await rejection(() => app.members.contextRouter.load({ route: '../../order', params: { no: '7' } }));
 
+            // The route path has a constraint with a backslash. A template has it as it is. Code has it as source
+            // writes it, with the backslash doubled: with one, the string in the source would be another constraint.
             assertError(
               err,
               'AUR3405',
-              `${looksLikePath('../../order')} ${byIdAlone('order', 'app-root')} Or use a path with the values in 'params' (load="path: ../../orders/:no{{^\\d+$}}; params.bind: { no: '7' }" in a template, { path: '../../orders/:no{{^\\d+$}}', params: { no: '7' } } in code).`,
+              `${looksLikePath('../../order')} ${byIdAlone('order', 'app-root')} Or use a path with the values in 'params' (load="path: ../../orders/:no{{^\\d+$}}; params.bind: { no: '7' }" in a template, { path: '../../orders/:no{{^\\\\d+$}}', params: { no: '7' } } in code).`,
             );
             assertNotIn(err, 'A path names its parameters as segments');
             assertNothingHappened(app, 'users members', 'users/members');
+
+            // The object as the error prints it for code, typed here as source: it opens the order.
+            assert.strictEqual(await app.members.contextRouter.load({ path: '../../orders/:no{{^\\d+$}}', params: { no: '7' } }), true);
+            assert.strictEqual(app.page, 'order 7');
           });
 
           it('../ in front of an id that a nearer component has as well: the error names the path only', async function () {
@@ -2270,7 +2286,7 @@ describe('router/route-identity.spec.ts', function () {
 
               const err = await rejection(call);
 
-              assertError(err, 'AUR3408', `The path '${path}'${path.startsWith('members/') ? aboveItsStartInACall : afterARoute}`);
+              assertError(err, 'AUR3408', `The path '${path}'${path.startsWith('members/') ? aboveItsStartAfterARoute : afterARoute}`);
               assertNothingHappened(app, 'users members []', 'users/members');
             });
           }
@@ -3075,8 +3091,12 @@ describe('router/route-identity.spec.ts', function () {
               'AUR3405: No route has the route id \'../invoice\'. Searched, nearest first: \'billing-root/billing-layout\' (route ids: \'list\'), \'billing-root\' (route ids: \'invoice\', \'billing\'). \'../invoice\' looks like a path, and \'route\' takes a route id or a component. Use the route id alone (load="route: invoice" in a template, { route: \'invoice\' } in code); the lookup continues to the routes of the parents on its own, and finds \'invoice\' in \'billing-root\'. Or use a path with the values in \'params\' (load="path: ../invoices/:no{{^\\d+$}}; params.bind: { no: \'7\' }" in a template, { path: \'../invoices/:no{{^\\\\d+$}}\', params: { no: \'7\' } } in code).',
             );
 
-            // The object is typed here as the message prints it for code. With one backslash, the string would have
-            // another constraint, which the value does not satisfy.
+            // With one backslash in the source, the string would have another constraint, which the value does not
+            // satisfy. This is that string: a backslash before a d means nothing in source.
+            const withOneBackslash = await rejection(() => app.component<Asking>('billing-layout').contextRouter.load({ path: '../invoices/:no{{^d+$}}', params: { no: '7' } }));
+            assertError(withOneBackslash, 'AUR3166', 'The value \'7\' for the parameter \'no\' of the path \'invoices/:no{{^d+$}}\' does not satisfy the pattern \'/^d+$/\'.');
+            assert.strictEqual(app.page, 'billing start');
+            // The object is typed here as the message prints it for code.
             assert.strictEqual(await app.component<Asking>('billing-layout').contextRouter.load({ path: '../invoices/:no{{^\\d+$}}', params: { no: '7' } }), true);
             assert.strictEqual(app.page, 'invoice 7');
             // The link of the layout is written as the message prints it for a template.
@@ -3599,6 +3619,11 @@ describe('router/route-identity.spec.ts', function () {
             // The route is one of the users layout, and the members page asks.
             const err = await rejection(() => app.members.contextRouter.load([{ route: 'managers' }, { path: 'members/../../about-us', viewport: 'side' }]));
             assert.strictEqual(textOf(err), `AUR3408: The path 'members/../../about-us' ${aboveItsStart} ${inACallOfItsOwn}`);
+
+            // A route of the root is found two levels above the page that asks, and the path would start there. The
+            // error is raised before that lookup, so it is the same.
+            const above = await rejection(() => app.members.contextRouter.load([{ route: 'about' }, { path: 'members/../../about-us', viewport: 'side' }]));
+            assert.strictEqual(textOf(above), `AUR3408: The path 'members/../../about-us' ${aboveItsStart} ${inACallOfItsOwn}`);
           });
 
           it('a path with a prefix after a route or a component: a call of its own', async function () {

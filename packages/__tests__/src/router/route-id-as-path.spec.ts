@@ -45,9 +45,11 @@ describe('router/route-id-as-path.spec.ts', function () {
   /** The path to the route, and the route id in 'route' where a lookup from the place of the path finds it. */
   const pathOrId = (path: string, id?: string) =>
     `Write the path to that route (load="${path}" in a template, '${path}' in code).${id === void 0 ? '' : ` Or use the route id in 'route' (load="route: ${id}" in a template, { route: '${id}' } in code).`}`;
-  // A route whose route path needs values is named by its route id first, and both spellings take the values.
+  // A route whose route path needs values is named by its route id first, and both spellings take the values. A
+  // template has the path as it is. Code has it as source writes it: the backslash of a constraint is doubled there,
+  // because with one, the string in the source would be another constraint.
   const idOrPathWithValues = (id: string, path: string, values: string) =>
-    `Use the route id in 'route', with the values in 'params' (load="route: ${id}; params.bind: ${values}" in a template, { route: '${id}', params: ${values} } in code). Or write the path to that route, with the values in 'params' (load="path: ${path}; params.bind: ${values}" in a template, { path: '${path}', params: ${values} } in code).`;
+    `Use the route id in 'route', with the values in 'params' (load="route: ${id}; params.bind: ${values}" in a template, { route: '${id}', params: ${values} } in code). Or write the path to that route, with the values in 'params' (load="path: ${path}; params.bind: ${values}" in a template, { path: '${path.replace(/\\/g, '\\\\')}', params: ${values} } in code).`;
   // Where the route id is the first segment of a longer path, and its route takes no value.
   const pathInPlaceOf = (id: string, path: string) =>
     `Write the path to that route in place of '${id}' (load="${path}" in a template, '${path}' in code).`;
@@ -563,6 +565,13 @@ describe('router/route-id-as-path.spec.ts', function () {
             warning('product', 'app-root', isIdOf('app-root', 'product/:id{{^\\d+$}}'), idOrPathWithValues('product', '/product/:id{{^\\d+$}}', '{ id: ... }')),
           ]);
 
+          // Each spelling for code, typed as source with a value, opens the product.
+          assert.strictEqual(await router.load({ route: 'product', params: { id: '8' } }), true);
+          assert.html.textContent(host, 'product 8');
+          assert.strictEqual(await router.load({ path: '/product/:id{{^\\d+$}}', params: { id: '9' } }), true);
+          assert.html.textContent(host, 'product 9');
+          assert.strictEqual(log.length, 1);
+
           await au.stop(true);
         });
 
@@ -806,14 +815,18 @@ describe('router/route-id-as-path.spec.ts', function () {
         it('AUR3413 gives the whole path where the route id is behind a route that took a part of the path, and no route id for such a part', async function () {
           const { au, host, router, log } = await open(createSite());
 
+          // The error quotes what the workspace left of the path. The path to the route is a spelling for the whole
+          // path, which does not go in the place of that part, so the error leaves it to the warning.
           assert.strictEqual(
             firstLine(await rejection(() => router.load('workspace/settings-id'))),
-            notFound('settings-id', workspacePath) + isNoPath(gistOf('settings-id', workspacePath, '\'/workspace/settings\'')),
+            notFound('settings-id', workspacePath) + isNoPath(gistOf('settings-id', workspacePath)),
           );
           assert.deepStrictEqual(log, [
             warning('settings-id', workspacePath, isIdOf(workspacePath, 'settings'), pathOrId('/workspace/settings')),
           ]);
 
+          // Written where the part was, the path to the route names no route; written as the whole path, it opens it.
+          assert.match(await rejection(() => router.load('workspace//workspace/settings')), /^AUR3401:/);
           assert.strictEqual(await router.load('/workspace/settings'), true);
           assert.html.textContent(host, 'workspace settings');
 

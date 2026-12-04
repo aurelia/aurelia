@@ -174,8 +174,9 @@ describe('router/page-sibling-navigation.spec.ts', function () {
           }
         }
 
-        // The warning names the path as it was written, what is left of it without its run of ./ and ../, and how the
-        // call at hand passes the component that the path is meant to start at.
+        // The warning names the path as it was written, what the path is read as, and how the call at hand passes the
+        // component that the path is meant to start at. `rest` is what is left of the path without its run of ./ and
+        // ../, and empty where no path is left.
         const warning = (path: string, rest: string, howToPass: string) =>
           `AUR3415: The '..' at the start of the path '${path}' has no effect, and the path is read as ${rest === '' ? 'the empty path' : `'${rest}'`}: it starts at the application root, which has no parent. To start it at a component, use resolve(IContextRouter) in that component, or pass the component ${howToPass}. Otherwise, write the path from the application root.`;
         /** The warning for a call of load with that one string. */
@@ -280,19 +281,21 @@ describe('router/page-sibling-navigation.spec.ts', function () {
         });
 
         // Every form of the prefix that the router takes off a path. From the root each of them leads to the root.
-        // `rest` is what is left of the path without its run of ./ and ../.
+        // `rest` is what the warning says the path is read as: what is left of the path without its run of ./ and ../,
+        // with its query and its fragment. Where no path is left, the warning names the empty path, also before a
+        // query or a fragment: by itself, such a text keeps the page, and is not what the path is read as.
         for (const { path, rest, shows, url } of [
           { path: '..', rest: '', shows: 'dashboard', url: '' },
           { path: '../', rest: '', shows: 'dashboard', url: '' },
           { path: './..', rest: '', shows: 'dashboard', url: '' },
           { path: './../dashboard', rest: 'dashboard', shows: 'dashboard', url: 'dashboard' },
           { path: '../../projects/activity', rest: 'projects/activity', shows: 'projects activity', url: 'projects/activity' },
-          { path: '..?q=1', rest: '?q=1', shows: 'dashboard', url: '?q=1' },
-          { path: '../?q=1', rest: '?q=1', shows: 'dashboard', url: '?q=1' },
+          { path: '..?q=1', rest: '', shows: 'dashboard', url: '?q=1' },
+          { path: '../?q=1', rest: '', shows: 'dashboard', url: '?q=1' },
           { path: '../dashboard?q=1', rest: 'dashboard?q=1', shows: 'dashboard', url: 'dashboard?q=1' },
           // In hash mode the text behind a # is the route, so only history mode writes a fragment like this.
           ...(useHash ? [] : [
-            { path: '..#top', rest: '#top', shows: 'dashboard', url: '#top' },
+            { path: '..#top', rest: '', shows: 'dashboard', url: '#top' },
             { path: '../dashboard#top', rest: 'dashboard#top', shows: 'dashboard', url: 'dashboard#top' },
           ]),
         ]) {
@@ -323,7 +326,7 @@ describe('router/page-sibling-navigation.spec.ts', function () {
 
         for (const { instruction, rest, shows, url } of [
           { instruction: { path: '../dashboard' }, rest: 'dashboard', shows: 'dashboard', url: 'dashboard' },
-          { instruction: { path: '..?q=1' }, rest: '?q=1', shows: 'dashboard', url: '?q=1' },
+          { instruction: { path: '..?q=1' }, rest: '', shows: 'dashboard', url: '?q=1' },
           { instruction: { path: '../projects/:page', params: { page: 'activity' } }, rest: 'projects/:page', shows: 'projects activity', url: 'projects/activity' },
         ]) {
           it(`AUR3415 names the path of an object that holds one - ${JSON.stringify(instruction)}`, async function () {
@@ -599,6 +602,46 @@ describe('router/page-sibling-navigation.spec.ts', function () {
             assert.deepStrictEqual(log, [
               said('..', 'the empty path', `as the 'context' option (load('..', { context: this }))`),
               said('..?q=1', 'the empty path', `as the 'context' option (load('..?q=1', { context: this }))`),
+            ]);
+
+            await au.stop(true);
+          });
+
+          // The text that the warning quotes can be written in the place of the path, and is then read as the path
+          // was. A query or a fragment by itself is not read like that: it keeps the page that is shown.
+          it('what is left of a path is quoted with its query, and a query or a fragment alone is not quoted: by itself it would keep the page', async function () {
+            const { au, host, router, vm, log, current } = await $startAtForm();
+            const backToTheForm = async () => {
+              assert.strictEqual(await router.load('projects/new'), true);
+              assert.html.textContent(host, 'projects form');
+              return vm<ProjectForm>('project-form');
+            };
+
+            assert.strictEqual(await router.load('../dashboard?q=1'), true);
+            assert.html.textContent(host, 'dashboard');
+            assert.strictEqual(current.url, urlOf('dashboard?q=1'));
+            await backToTheForm();
+            assert.strictEqual(await router.load('dashboard?q=1'), true, 'the text that the warning quotes');
+            assert.html.textContent(host, 'dashboard');
+            assert.strictEqual(current.url, urlOf('dashboard?q=1'));
+
+            // With only a query after the prefix, the path is the empty one: the start page of the root, with the
+            // query. In history mode a fragment is the same. Alone, each of the two keeps the page and changes its URL.
+            const alone = useHash ? ['?q=1'] : ['?q=1', '#top'];
+            for (const text of alone) {
+              await backToTheForm();
+              assert.strictEqual(await router.load(`..${text}`), true);
+              assert.html.textContent(host, 'dashboard', `..${text}`);
+              assert.strictEqual(current.url, urlOf(text));
+              const form = await backToTheForm();
+              assert.strictEqual(await router.load(text), true);
+              assert.strictEqual(vm<ProjectForm>('project-form') === form, true, `${text} keeps the page`);
+              assert.strictEqual(current.url, urlOf(`projects/new${text}`));
+            }
+
+            assert.deepStrictEqual(log, [
+              said('../dashboard?q=1', `'dashboard?q=1'`, `as the 'context' option (load('../dashboard?q=1', { context: this }))`),
+              ...alone.map(text => said(`..${text}`, 'the empty path', `as the 'context' option (load('..${text}', { context: this }))`)),
             ]);
 
             await au.stop(true);

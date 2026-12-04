@@ -3959,6 +3959,49 @@ describe('router/route-identity.spec.ts', function () {
             }
           });
 
+          it('a later instruction of a call, in a root with three viewports: each spelling opens the page in the viewport that it names, and without the viewport the page goes to another one', async function () {
+            // This root has one more viewport between the first one and the side viewport. The second instruction
+            // of a call goes there unless it names a viewport, so the side viewport is reached by its name alone.
+            @route({
+              routes: [
+                { id: 'home', path: 'welcome', component: Welcome },
+                { path: ['start', 'begin'], component: Start },
+                { id: 'order', path: 'orders/:no', component: Order },
+              ],
+            })
+            @customElement({
+              name: 'site-root',
+              template: '<au-viewport></au-viewport> [<au-viewport name="middle" default.bind="null"></au-viewport>] [<au-viewport name="side" default.bind="null"></au-viewport>]',
+            })
+            class Wide { }
+
+            const app = await open(Wide);
+
+            const err = await rejection(() => app.router.load(['start', { route: 'welcome', viewport: 'side' }]));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id 'welcome'. Searched: 'site-root' (route ids: 'home', 'start', 'order'). ${sharedRoutingContext} 'welcome' is a route path of the route with the route id 'home' in 'site-root', not a route id. Use a path in place of this instruction ({ path: 'welcome', viewport: 'side' } in code). Or use the route id of that route ({ route: 'home', viewport: 'side' } in code).`,
+            );
+
+            // In the place of the instruction, each spelling opens the page in the side viewport, and the middle
+            // one stays free. The same spelling without its viewport opens the page in the middle viewport.
+            for (const [second, page] of [
+              [{ path: 'welcome', viewport: 'side' }, 'start [] [welcome]'],
+              ['welcome', 'start [welcome] []'],
+              [{ route: 'home', viewport: 'side' }, 'start [] [welcome]'],
+              [{ route: 'home' }, 'start [welcome] []'],
+              [{ path: 'orders/:no', params: { no: '7' }, viewport: 'side' }, 'start [] [order 7]'],
+              [{ path: 'orders/:no', params: { no: '7' } }, 'start [order 7] []'],
+              [{ route: 'order', params: { no: '7' }, viewport: 'side' }, 'start [] [order 7]'],
+              [{ route: 'order', params: { no: '7' } }, 'start [order 7] []'],
+            ] as [NavigationInstruction, string][]) {
+              assert.strictEqual(await app.router.load('begin'), true);
+              assert.strictEqual(app.page, 'start [] []');
+              assert.strictEqual(await app.router.load(['start', second]), true);
+              assert.strictEqual(app.page, page);
+            }
+          });
+
           it('a later instruction of a call, with params that no parameter of its route takes: each spelling, written in its place, opens the page in the viewport, and the URL has the value in its query', async function () {
             const app = await open(createSite());
 

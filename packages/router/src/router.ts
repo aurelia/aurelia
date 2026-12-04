@@ -1400,15 +1400,15 @@ export class Router {
 
 /**
  * Development only (AUR3415): warns that `instructions` were created from a path with parent prefixes
- * (`ViewportInstructionTree._parentPrefixedPath`), for a caller whose path started at the root because it named no
- * context. The root has no parent, so the prefixes had no effect: the path leads to a route of the root, or to none,
- * where its author mostly meant a route next to a component.
+ * (`ViewportInstructionTree._prefixes`), for a caller whose path started at the root because it named no context.
+ * The root has no parent, so the prefixes had no effect: the path leads to a route of the root, or to none, where
+ * its author mostly meant a route next to a component.
  *
  * With `once`, the warning is written once for a path, for a caller that is asked for the same path again and again.
  */
 function warnOfParentPrefix(router: Router, instructions: ViewportInstructionTree, once: boolean): void {
-  const path = instructions._parentPrefixedPath;
-  if (path === void 0) return;
+  const path = instructions._prefixes?.followedPath ?? null;
+  if (path === null) return;
   const message = getMessage(Events.instrParentPrefixAtRoot, path);
   if (once) warnOnce(router, router._logger, message);
   else router._logger.warn(message);

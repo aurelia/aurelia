@@ -1428,4 +1428,74 @@ describe('router/unknown-route-hint.spec.ts', function () {
       await au.stop(true);
     });
   });
+
+  // What the hint says beyond the route of an ancestor: where the path with its prefix can be written.
+  describe('what the hint says for a call with several instructions, and for a path that takes no prefix', function () {
+    const inACallWithSeveral = (spelled: string) =>
+      ` In a call with several instructions, a '../' or '/' at the start of one of them sets the routing context for all of them, so navigate to '${spelled}' in a call of its own.`;
+    const boardPath = 'app-root/workspace-layout/board-layout';
+
+    it('behind the spelling with ../: a prefix moves the whole call, so the path is navigated to in a call of its own', async function () {
+      const { App, Board } = createSideApp();
+      const { au, host, router } = await start(App);
+      assert.strictEqual(await router.load('workspace/board'), true);
+      const board = () => CustomElement.for<InstanceType<typeof Board>>(host.querySelector('board-layout')!).viewModel;
+
+      assert.strictEqual(
+        firstLine(await rejection(() => board().contextRouter.load(['list', 'settings']))),
+        `AUR3401: Neither the route 'settings' matched any configured route at 'app-root/workspace-layout/board-layout' nor a fallback is configured for the viewport 'default' - 'settings' matches a route in the routes list of 'workspace-layout'; from 'board-layout' that route is '../settings'. In a call with several instructions, a '../' or '/' at the start of one of them sets the routing context for all of them, so navigate to '../settings' in a call of its own.`,
+      );
+      assert.html.textContent(host, 'workspace board');
+
+      // Written into the same call, the prefix moves the list to the workspace as well, which has no such route.
+      assert.strictEqual(
+        firstLine(await rejection(() => board().contextRouter.load(['list', '../settings']))),
+        notFound('list', 'app-root/workspace-layout') + addToRoutesList('list', 'workspace-layout'),
+      );
+      // In a call of its own it opens the route of the workspace.
+      assert.strictEqual(await board().contextRouter.load('../settings'), true);
+      assert.html.textContent(host, 'workspace settings');
+
+      await au.stop(true);
+    });
+
+    it('behind the absolute path: the same, where the path can start with /', async function () {
+      const { App } = createSideApp();
+      const { au, host, router } = await start(App);
+
+      // The first of the two paths leads into the items page, which has no route for its last segment.
+      assert.strictEqual(
+        firstLine(await rejection(() => router.load(['workspace/items/settings', 'reports']))),
+        notFound('settings', itemsPath) + routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings') + inACallWithSeveral('/workspace/settings'),
+      );
+
+      assert.strictEqual(await router.load('/workspace/settings'), true);
+      assert.html.textContent(host, 'workspace settings');
+
+      await au.stop(true);
+    });
+
+    it('after or below a route of the same call a path takes no prefix: the absolute path, and that it needs a call of its own', async function () {
+      const { au, host, router } = await startAtItems();
+
+      assert.strictEqual(
+        firstLine(await rejection(() => router.load({ route: 'workspace', children: [{ route: 'items', children: [{ path: 'settings' }] }] }))),
+        `AUR3401: Neither the route 'settings' matched any configured route at 'app-root/workspace-layout/items-page' nor a fallback is configured for the viewport 'default' - 'settings' matches a route in the routes list of 'workspace-layout'; its absolute path is '/workspace/settings'. After a route or a component in the same call, or below one, a path cannot start with '/'. Navigate to that path in a call of its own.`,
+      );
+      assert.strictEqual(await router.load('/workspace/settings'), true);
+      assert.html.textContent(host, 'workspace settings');
+      await au.stop(true);
+
+      // After a route in a call with several instructions the hint says that once, in the words for such a path.
+      const { App, Board } = createSideApp();
+      const side = await start(App);
+      assert.strictEqual(await side.router.load('workspace/board'), true);
+      const board = CustomElement.for<InstanceType<typeof Board>>(side.host.querySelector('board-layout')!).viewModel;
+      assert.strictEqual(
+        firstLine(await rejection(() => board.contextRouter.load([{ route: 'list' }, 'settings']))),
+        `${notFound('settings', boardPath)}${routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings')} After a route or a component in the same call, or below one, a path cannot start with '/'. Navigate to that path in a call of its own.`,
+      );
+      await side.au.stop(true);
+    });
+  });
 });

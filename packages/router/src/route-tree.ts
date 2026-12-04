@@ -47,7 +47,18 @@ import {
   type ILegacyUrlSyntax,
   type NavigationOptions,
 } from './options';
-import { mergeURLSearchParams } from './util';
+import {
+  andList,
+  asSource,
+  describeValue,
+  mergeURLSearchParams,
+  pathSpellings,
+  pathWithParamsSpellings,
+  placeholderValues,
+  requiredParameters,
+  routeSpellings,
+  withoutOptionalParameters,
+} from './util';
 import {
   State,
   type ViewportAgent,
@@ -1546,14 +1557,9 @@ function createFallbackNode(
  * that says so, with or without a fallback (`warnOfOtherReadings`): the navigation ends as it does for any path
  * that names no route, and only the warning tells what the path is.
  *
- * Without a fallback that is the error of the unknown route, which is thrown here with a hint. The usual mistake is
- * a path that names a route of an ancestor, so the hint says how that route is reached: by a path that starts with
- * '../' (`findRouteOfAncestor`), or else by its absolute path (`findAbsolutePathOfRoute`). Where no ancestor has
- * such a route, the hint asks about the routes list of the component itself, unless a warning has said what the
- * path is: then it names the warning. A URL that may be written in the legacy URL syntax gets one more sentence,
- * which names what reads that syntax (`mayBeLegacyUrl`).
- *
- * With a fallback nothing fails, and a warning names the route of the ancestor.
+ * Without a fallback that is the error of the unknown route, which is thrown here with a hint
+ * (`describeUnknownRoute`). With a fallback nothing fails, and a warning names the route of an ancestor that the
+ * path matches (`findRouteOfAncestor`).
  */
 function explainUnknownRoute(
   log: ILogger,
@@ -1567,34 +1573,24 @@ function explainUnknownRoute(
   const name = authoredVi.component.value;
   const at = ctx.routeConfigContext._friendlyPath;
   const component = ctx.routeConfigContext.component.name;
-  const isUrl = ctx.container.get(IRouter).currentTr.instructions._isAddress === true;
+  const instructions = ctx.container.get(IRouter).currentTr.instructions;
+  const isUrl = instructions._isAddress === true;
   const isLegacyUrl = mayBeLegacyUrl(authoredVi, node, path);
-  // Said first: where one applies, it is mostly all that is wrong with the path. Not in front of an error that
-  // names `LegacyUrlSyntax` itself: for a URL, that name is what the warnings have in the place of what to write.
-  const warnings = isLegacyUrl && !hasFallback ? [] : warnOfOtherReadings(log, node, authoredVi, path, isUrl, hasFallback);
+  const written = findWrittenPath(node, authoredVi);
+  // Said first: where one applies, it is mostly all that is wrong with the path. Not for a URL that has a character
+  // of the legacy URL syntax and fails: the error says of such a URL what there is to say.
+  const said = isLegacyUrl && !hasFallback ? [] : warnOfOtherReadings(log, node, authoredVi, written, path, isUrl, hasFallback);
   const found = findRouteOfAncestor(ctx, path, authoredVi);
+  // A prefix at the start of one instruction selects the routing context for every instruction of its call. So
+  // where the call has several, a path with a prefix is no answer inside that call.
+  const inACallOfItsOwn = (spelled: string): string => instructions.children.length > 1
+    ? ` In a call with several instructions, a '../' or '/' at the start of one of them sets the routing context for all of them, so navigate to '${spelled}' in a call of its own.`
+    : '';
   if (!hasFallback) {
-    // The absolute path is for what is read as a path. The `default` of a viewport is not: a '/' in front of it
-    // selects nothing.
-    const isPath = authoredVi._kind === InstructionKind.path;
-    // Behind or below a route of the same call a path takes no prefix, neither '../' nor '/' (AUR3408). So the
-    // spelling with '../' is no answer there, and the absolute path is one only in a call of its own.
-    const takesNoPrefix = isPath && isBehindOrBelowRoute(authoredVi, node);
-    const relative = takesNoPrefix ? null : found;
-    const absolute = isPath && relative === null ? findAbsolutePathOfRoute(ctx, path) : null;
-    let hint = `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?`;
-    if (relative !== null) {
-      hint = `'${relative[1]}' matches a route in the routes list of '${relative[0]}'; from '${component}' that route is '${relative[2]}'.`;
-    } else if (absolute !== null) {
-      hint = `'${absolute[1]}' matches a route in the routes list of '${absolute[0]}'; its absolute path is '${absolute[2]}'.`;
-      if (takesNoPrefix) hint += ` Behind a route or a component in the same call, and below one, a path cannot start with '/': navigate to that path in a call of its own.`;
-    } else if (warnings.length > 0) {
-      // A route was not forgotten where the path is one that a warning has explained, so the question is not asked
-      // of it. The warning for a URL has nothing to write: nobody wrote the URL.
-      const said = warnings.length > 1 ? `warnings ${warnings.join(' and ')} in front of this error say` : `warning ${warnings[0]} in front of this error says`;
-      hint = `'${name}' is no path there: the ${said} what it is${isUrl ? '' : ', and what to write'}.`;
-    }
-    if (isLegacyUrl) hint += ` ${legacyUrlAdvice}`;
+    const hint = describeUnknownRoute(node, authoredVi, path, found, said, inACallOfItsOwn)
+      // The question of the routes list is all that there is to say. A URL that the legacy URL syntax reads as
+      // starting with a route gets one more sentence, which names what reads that syntax.
+      ?? `did you forget to add '${name}' to the routes list of the route decorator of '${component}'?${isLegacyUrl && startsWithRoute(written.passed, path) ? ` ${legacyUrlAdvice}` : ''}`;
     throw new UnknownRouteError(getMessage(Events.instrNoFallback, name, at, viewport, hint));
   }
   // The fallback answers, so nothing fails, and a link to a page of the parent shows the not-found page instead
@@ -1606,11 +1602,155 @@ function explainUnknownRoute(
 }
 
 /**
+ * Development only (AUR3401): the hint of the error for `path`, which names no route in the context of `node`, or
+ * `null` where nothing is known about the path. It is the first of these that applies:
+ *
+ * - The usual mistake is a path that names a route of an ancestor, so the hint says how that route is reached: by
+ * a path that starts with '../' (`found`, from `findRouteOfAncestor`), or else by its absolute path
+ * (`findAbsolutePathOfRoute`). After or below a route of the same call a path takes no prefix, neither '../' nor
+ * '/' (AUR3408): the spelling with '../' is no answer there, and the absolute path only in a call of its own.
+ * `inACallOfItsOwn` adds the same for a call with several instructions.
+ * - Where a warning has said what the path is (`said`), the hint has what each warning gave to say here, and names
+ * the warnings: an error is read in places that a warning does not reach.
+ */
+function describeUnknownRoute(
+  node: RouteNode,
+  authoredVi: ViewportInstruction,
+  path: string,
+  found: ReturnType<typeof findRouteOfAncestor>,
+  said: readonly SaidOfPath[],
+  inACallOfItsOwn: (spelled: string) => string,
+): string | null {
+  const ctx = node.context;
+  // The absolute path is for what is read as a path. The `default` of a viewport is not: a '/' in front of it
+  // selects nothing.
+  const isPath = authoredVi._kind === InstructionKind.path;
+  const takesNoPrefix = isPath && isBehindOrBelowRoute(authoredVi, node);
+  const relative = takesNoPrefix ? null : found;
+  if (relative !== null) {
+    return `'${relative[1]}' matches a route in the routes list of '${relative[0]}'; from '${ctx.routeConfigContext.component.name}' that route is '${relative[2]}'.${inACallOfItsOwn(relative[2])}`;
+  }
+  const absolute = isPath ? findAbsolutePathOfRoute(ctx, path) : null;
+  if (absolute !== null) {
+    return `'${absolute[1]}' matches a route in the routes list of '${absolute[0]}'; its absolute path is '${absolute[2]}'.${takesNoPrefix
+      ? ` After a route or a component in the same call, or below one, a path cannot start with '/'. Navigate to that path in a call of its own.`
+      : inACallOfItsOwn(absolute[2])}`;
+  }
+  if (said.length === 0) return null;
+
+  const codes = said.map(x => x.code);
+  return `${said.map(x => x.gist).join(' ')} ${codes.length > 1 ? `The warnings ${codes.join(' and ')}, logged before this error, have` : `The warning ${codes[0]}, logged before this error, has`} the details.`;
+}
+
+/**
+ * Development only: what a warning says about a path that names no route. `text` is what the warning has after the
+ * path and its routing context, and `gist` is what the error of the navigation says of it: what the path is, and
+ * what to write in its place in code.
+ */
+type PathDescription = { readonly text: string; readonly gist: string };
+
+/** Development only: a warning that was written about a path, by its code, with what the error says of it. */
+type SaidOfPath = { readonly code: string; readonly gist: string };
+
+/**
+ * Development only: where a path that names no route was written.
+ *
+ * A path gets to the routing context in which it names no route in one of two ways. It is an instruction there: an
+ * instruction of the call, or one below a route of the call. Or it is what the routes above left of a longer path.
+ * A message that says what to write has to say it for the whole path, from where its author wrote it.
+ */
+type WrittenPath = {
+  /** The instruction that has the whole path: an instruction of the call, or one below a route of the call. */
+  readonly vi: ViewportInstruction;
+  /** The route node of the routing context that this instruction starts at, after the prefix of its path. */
+  readonly start: RouteNode;
+  /** What the routes took of the path before the rest of it named no route, outermost first. */
+  readonly taken: readonly string[];
+  /** Whether no route took any text: the path that names no route is the whole path. */
+  readonly isUnread: boolean;
+  /**
+   * The routing contexts that had the path unread, nearest first: the one in which it names no route, and each
+   * context above it that handed the path on through a route with the empty route path. Where the path is unread
+   * as a whole, the last of them is the context of `start`.
+   */
+  readonly passed: readonly IRouteContext[];
+  /** Whether that instruction is one of the call. */
+  readonly isOfCall: boolean;
+  /** Whether it is the first instruction of the call. */
+  readonly isFirst: boolean;
+  /** What the author of the path wrote in front of it: `/`, a run of `../`, or nothing. */
+  readonly prefix: string;
+  /** The routing context that the call was given for: the lookup of a route id in its first instruction starts there. */
+  readonly given: IRouteContext;
+};
+
+/**
+ * Development only: where the path that `authoredVi` has in the context of `node` was written (`WrittenPath`).
+ *
+ * While the instruction is none of the call, and the node above has a path, it is what the route of that node left
+ * of a path, and the search goes on with that route, one level up. It ends at the routing context that the path was
+ * written for.
+ */
+function findWrittenPath(node: RouteNode, authoredVi: ViewportInstruction): WrittenPath {
+  const instructions = node.context.container.get(IRouter).currentTr.instructions;
+  const targets = instructions.children;
+  const passed = [node.context];
+  const taken: string[] = [];
+  let isUnread = true;
+  let vi = authoredVi;
+  let start = node;
+  while (!targets.includes(vi) && start.instruction?._kind === InstructionKind.path) {
+    const text = start.instruction.toUrlComponent(false);
+    vi = start._originalInstruction!;
+    start = start.context.parent!.node;
+    if (text.length > 0) {
+      isUnread = false;
+      taken.unshift(text);
+    } else if (isUnread) {
+      passed.push(start.context);
+    }
+  }
+  const index = targets.indexOf(vi);
+  const written = instructions._prefixes;
+  return {
+    vi,
+    start,
+    taken,
+    isUnread,
+    passed,
+    isOfCall: index >= 0,
+    isFirst: index === 0,
+    prefix: index < 0 ? '' : written?.prefixes[index] ?? '',
+    given: index === 0 ? written?.context ?? start.context : start.context,
+  };
+}
+
+/**
+ * Whether `ctx` has a route that a lookup by the route id `id` finds: by its route id, or by the one that it had
+ * before its component was loaded.
+ */
+function hasRouteWithId(ctx: IRouteContext, id: string): boolean {
+  return ctx.routeConfigContext.childRoutes.some(x => !isPromise(x) && (x.id === id || x instanceof RouteConfig && x._idBeforeLoad === id));
+}
+
+/**
+ * Development only: whether a lookup by the route id `id` that starts at `from` finds a route before it gets to
+ * `to`, a routing context above `from`. Such a route answers in the place of every route further up.
+ */
+function isAnsweredBelow(id: string, from: IRouteContext, to: IRouteContext): boolean {
+  for (let ctx: IRouteContext | null = from; ctx !== null && ctx !== to; ctx = ctx.parent) {
+    if (hasRouteWithId(ctx, id)) return true;
+  }
+  return false;
+}
+
+/**
  * Development only (AUR3413, AUR3414): warns where `path`, which names no route in the context of `node`, is
  * written as something that a path is not read as: the id of a route (`describePathAsRouteId`), or the legacy URL
- * syntax (`describeLegacySyntax`). Returns the codes of the warnings that it wrote. `authoredVi` is the instruction
- * that has the path, as it was passed in. `isUrl` says that the navigation runs with a URL that the browser
- * supplied, and `hasFallback` that a fallback answers for the path.
+ * syntax (`describeLegacySyntax`). Returns the warnings that it wrote, each with what the error of the navigation
+ * says of it. `authoredVi` is the instruction that has the path, as it was passed in, and `written` says where the
+ * path was written. `isUrl` says that the navigation runs with a URL that the browser supplied, and `hasFallback`
+ * that a fallback answers for the path.
  *
  * This is about a path that the navigation was given, and that is read as a path and as nothing else. The `default`
  * of a viewport can be the id of a route as it is, and what `LegacyUrlSyntax` made of a URL is an attempt to read
@@ -1626,74 +1766,59 @@ function explainUnknownRoute(
  * path was told what to write when it named no route, and the words for a URL would be about another cause, an
  * earlier version of the router. So each path that somebody was told about is kept (`Router._said`), and a URL
  * with that path gets no warning. That holds while a fallback answers for it: where the navigation fails, its error
- * names the warning in front of it.
+ * has what the warning says.
  */
-function warnOfOtherReadings(log: ILogger, node: RouteNode, authoredVi: ViewportInstruction, path: string, isUrl: boolean, hasFallback: boolean): string[] {
+function warnOfOtherReadings(log: ILogger, node: RouteNode, authoredVi: ViewportInstruction, written: WrittenPath, path: string, isUrl: boolean, hasFallback: boolean): SaidOfPath[] {
   const router = node.context.container.get(IRouter);
   const tr = router.currentTr;
-  const warnings: string[] = [];
-  if (authoredVi._kind !== InstructionKind.path || tr._keepsPage || tr._restoresPage === true || isUrl && syntaxOf(node) !== null) return warnings;
+  const said: SaidOfPath[] = [];
+  if (authoredVi._kind !== InstructionKind.path || tr._keepsPage || tr._restoresPage === true || isUrl && syntaxOf(node) !== null) return said;
 
   const at = node.context.routeConfigContext._friendlyPath;
-  const said = router._said ??= new Set();
-  const warn = (code: Events.instrRouteIdAsPath | Events.instrLegacySyntaxInPath, text: string | null): void => {
-    if (text === null) return;
+  const known = router._said ??= new Set();
+  const warn = (code: Events.instrRouteIdAsPath | Events.instrLegacySyntaxInPath, description: PathDescription | null): void => {
+    if (description === null) return;
     // What the warning starts with in either of its forms: which path it is about, and where that names no route.
     const about = getMessage(code, path, at, '');
-    if (!isUrl) said.add(about);
-    else if (hasFallback && said.has(about)) return;
-    log.warn(getMessage(code, path, at, text));
-    warnings.push(`AUR${code}`);
+    if (!isUrl) known.add(about);
+    else if (hasFallback && known.has(about)) return;
+    log.warn(getMessage(code, path, at, description.text));
+    said.push({ code: `AUR${code}`, gist: description.gist });
   };
-  warn(Events.instrRouteIdAsPath, describePathAsRouteId(node, authoredVi, path, isUrl));
-  warn(Events.instrLegacySyntaxInPath, describeLegacySyntax(path, isUrl));
-  return warnings;
+  // What the path has of the legacy URL syntax is looked at first: where it has something, the other warning says
+  // what the path is, and leaves what to write to this one.
+  const legacy = describeLegacySyntax(node, written, path, isUrl);
+  warn(Events.instrRouteIdAsPath, describePathAsRouteId(written, path, isUrl, legacy));
+  warn(Events.instrLegacySyntaxInPath, legacy);
+  return said;
 }
 
 /**
- * Development only (AUR3413): what `path` is where it names no route in the context of `node` and is the id of a
- * route, or starts with one, and what to write in its place (`describeRouteWithId`). `null` where it is no such id.
- * `authoredVi` is the instruction that has the path, as it was passed in.
+ * Development only (AUR3413): what `path` is where it names no route and is the id of a route, or starts with one,
+ * and what to write in its place (`describeRouteWithId`). `null` where it is no such id. `written` says where the
+ * path was written, and `legacy` is what the path has of the legacy URL syntax, where it has something.
  *
  * A path is matched against route paths only, and an id in its place is a mistake that is easy to make: the legacy
  * URL syntax reads an id wherever a path can stand, and a name from Aurelia 1, written as a string in a page, is
  * mostly the id of a route of a parent. So the ids are those of the routes of three kinds of routing contexts,
- * nearest first: the context of `node`; each context above it that handed the path on to it unread, through a
- * route with the empty path; and, where that leads to the context that the path was written for, every parent of
- * that context. What a route that has text left of a longer path was meant for the routes of that route, and no
- * further up.
+ * nearest first: the context in which the path names no route; each context above it that handed the path on to it
+ * unread, through a route with the empty path; and, where that leads to the context that the path was written for,
+ * every parent of that context. What a route that has text left of a longer path was meant for the routes of that
+ * route, and no further up.
  *
  * Only an id that is written counts, on the route or by its component. An id that nobody wrote is the first path
  * of its route, and a path that names a route of a parent like that has a hint of its own (`findRouteOfAncestor`).
+ * The same holds for an id that is written and is a route path of its own route as well: the text is as much a
+ * path of that route as its id.
  *
  * `isUrl` says that the path comes from a URL that the browser supplied, which nobody wrote.
  */
-function describePathAsRouteId(node: RouteNode, authoredVi: ViewportInstruction, path: string, isUrl: boolean): string | null {
-  const targets = node.context.container.get(IRouter).currentTr.instructions.children;
-  const contexts = [node.context];
-  // What the routes took of the path as it was written, before the rest of it got here.
-  const taken: string[] = [];
-  let isUnread = true;
-  // The instruction that brought the path to the context of `start`. While it is no target of the call, it is what
-  // the route of `start` left of a path, and the search goes on with that route, one level up. It ends at the
-  // context that the path was written for: as a target of the call, or below a route of the call.
-  let vi = authoredVi;
-  let start = node;
-  while (!targets.includes(vi) && start.instruction?._kind === InstructionKind.path) {
-    const text = start.instruction.toUrlComponent(false);
-    vi = start._originalInstruction!;
-    start = start.context.parent!.node;
-    if (text.length > 0) {
-      isUnread = false;
-      taken.unshift(text);
-    } else if (isUnread) {
-      contexts.push(start.context);
-    }
-  }
+function describePathAsRouteId(written: WrittenPath, path: string, isUrl: boolean, legacy: LegacyDescription | null): PathDescription | null {
+  const { start, taken, isUnread, isFirst } = written;
+  const contexts = [...written.passed];
   // The targets of one call share one routing context, and what stands below a route is looked up among the routes
   // of that route. So only in the place of the first target does a path lead to a route of a parent, with '../',
   // or an id, which is looked up in the parents as well.
-  const isFirst = targets[0] === vi;
   const below = contexts.length - 1;
   if (isUnread && isFirst) {
     for (let parent = start.context.parent; parent !== null; parent = parent.parent) contexts.push(parent);
@@ -1708,28 +1833,31 @@ function describePathAsRouteId(node: RouteNode, authoredVi: ViewportInstruction,
     for (let i = 0; i < contexts.length; ++i) {
       const routes = contexts[i].routeConfigContext;
       const route = findRouteWithId(routes, id);
-      // A longer path that starts like a route path of that very route was written as a path of the route. It names
-      // no route for another reason, such as a value that a parameter of the route does not take.
-      if (route === void 0 || rest !== null && route.path.some(x => x.split('/')[0] === id)) continue;
+      // A path that is a route path of that very route, or a longer one that starts like such a route path, was
+      // written as a path of the route. It names no route for another reason: it was written in a component below,
+      // or it has a value that a parameter of the route does not take.
+      if (route === void 0 || route.path.some(x => x === id || rest !== null && x.split('/')[0] === id)) continue;
 
       // A path to the route, from where the path was written: absolute where that is the root, as the message for
-      // an id that names no route writes a path (`describeUnknownTarget`), and else with '../' for each level up.
-      // Such a path is a navigation of the same routing context as the path that it takes the place of, so
-      // everything above that context stays as it is. A path from the root would replace all that the root shows.
+      // an id that names no route writes a path (`describeUnknownTarget`), and else with '../' for each level up,
+      // after the prefix that the author of the path wrote. Such a path is a navigation of the same routing context
+      // as the path that it takes the place of, so everything above that context stays as it is. A path from the
+      // root would replace all that the root shows.
       const up = '../'.repeat(Math.max(i - below, 0));
       const isAbsolute = isFirst && start.context.isRoot;
       const toPath = (routePath: string): string => {
         const whole = [...taken, routePath].filter(part => part.length > 0).join('/');
         // A path without text is the own route of a context. Written as './', it is not taken for a missing value.
-        return isAbsolute ? `/${whole}` : `${up}${whole}` || './';
+        return isAbsolute ? `/${whole}` : `${written.prefix}${up}${whole}` || './';
       };
-      // An id in the place of the path is looked up in the context that the path was written for and, as the first
+      // An id in the place of the path is looked up in the context that the call was given for and, as the first
       // target of a call, in the parents of that context. The first context that has a route for it answers, also
-      // by an id that nobody wrote. So the id finds this route only where the route is not below that context, and
-      // where no context on the way answers first.
-      const isFoundById = isUnread && i >= below && !contexts.slice(below, i).some(x =>
-        x.routeConfigContext.childRoutes.some(y => !isPromise(y) && (y.id === id || y instanceof RouteConfig && y._idBeforeLoad === id)));
-      return describeRouteWithId(route, routes._friendlyPath, rest, toPath, isFoundById, authoredVi._hasParams === true, isUrl);
+      // by an id that nobody wrote. So the id finds this route only where the route is not below the context that
+      // the path was written for, and where no context on the way answers first.
+      const isFoundById = isUnread && i >= below
+        && !contexts.slice(below, i).some(x => hasRouteWithId(x, id))
+        && !isAnsweredBelow(id, written.given, start.context);
+      return describeRouteWithId(route, path, routes._friendlyPath, rest, toPath, isFoundById, taken.length === 0, isUrl, legacy);
     }
   }
   return null;
@@ -1755,23 +1883,28 @@ export function warnOfRouteIdPaths(instructions: ViewportInstructionTree): void 
   if (routes.allResolved !== null) return;
 
   const at = routes._friendlyPath;
-  const [first] = instructions.children;
-  for (const instruction of instructions.children) {
-    if (instruction._kind !== InstructionKind.path) continue;
+  const written = instructions._prefixes;
+  instructions.children.forEach((instruction, index) => {
+    if (instruction._kind !== InstructionKind.path) return;
     const path = instruction.component.value as string;
     const route = findRouteWithId(routes, path);
     // A route id that is a route path of its own route as well is no mistake, and a common thing to write
     // ({ id: 'home', path: 'home' }). Such a path is a path of that route, so the recognizer is not asked about it
     // for every link that has it.
-    if (route === void 0 || route.path.includes(path) || !namesNoRoute(ctx, path)) continue;
+    if (route === void 0 || route.path.includes(path) || !namesNoRoute(ctx, path)) return;
 
-    // The path starts at the context, and so does a path that is written in its place. As at a miss, it is absolute
-    // at the root, in the place of the first target of a call: behind a route, a path cannot start with '/'.
-    const toPath = (routePath: string): string => instruction === first && ctx.isRoot ? `/${routePath}` : routePath || './';
-    const text = describeRouteWithId(route, at, null, toPath, true, instruction._hasParams === true, false);
+    // The path starts at the context, and so does a path that is written in its place: after the prefix that its
+    // author wrote. As at a miss, it is absolute at the root, in the place of the first target of a call: after a
+    // route, a path cannot start with '/'.
+    const isFirst = index === 0;
+    const prefix = written?.prefixes[index] ?? '';
+    const toPath = (routePath: string): string => isFirst && ctx.isRoot ? `/${routePath}` : `${prefix}${routePath}` || './';
+    // The route id is looked up from where the instructions were given. A prefix can have led away from there.
+    const isFoundById = !(isFirst && written !== void 0 && isAnsweredBelow(path, written.context, ctx));
+    const { text } = describeRouteWithId(route, path, at, null, toPath, isFoundById, true, false, null);
     const router = ctx.container.get(IRouter);
     warnOnce(router, router._logger, getMessage(Events.instrRouteIdAsPath, path, at, text));
-  }
+  });
 }
 
 /**
@@ -1801,88 +1934,313 @@ function findRouteWithId(routes: IRouteConfigContext, id: string): RouteConfig |
   return routes.childRoutes.find((x): x is RouteConfig | LazyRoute => !isPromise(x) && x._idSource !== RouteIdSource.path && x.id === id);
 }
 
+/** Development only: what a message says of a path that comes from a URL of the browser, which nobody wrote. */
+const fromTheUrl = 'The path comes from the URL that the browser opened.';
+
 /**
- * Development only (AUR3413): the text for a path that names no route and is the id of `route`: what the path is,
- * and what to write in its place. `where` names the routing context that has the route. `rest` is `null` where the
- * whole path is the id. Where only its first segment is, `rest` is what follows that segment.
+ * Development only (AUR3401, AUR3413, AUR3414): what a URL of the browser is told in the place of what to write.
+ * Nobody wrote such a URL, and `LegacyUrlSyntax` reads it where an earlier version of the router wrote it. That is
+ * said as a condition: the same text can be a URL of the application as it is now, with a mistake in it. And it is
+ * said only where registering can open the URL (`startsWithRoute`).
+ */
+const legacyUrlAdvice = 'If an earlier version of the router wrote this URL, register LegacyUrlSyntax (an export of \'@aurelia/router\') along with RouterConfiguration to have URLs read in the legacy URL syntax.';
+
+/**
+ * Development only (AUR3401, AUR3414): whether `path`, which names no route, starts with a route as the legacy URL
+ * syntax reads it. `contexts` are the routing contexts that had the path unread (`WrittenPath.passed`).
  *
- * `toPath` writes a path among the routes of that context as it has to stand in the place of the path. `isFoundById`
- * says whether the id, written in that place where an id goes, is looked up among those routes, and `hasParams`
- * whether the path came with values (`ViewportInstruction._hasParams`).
+ * That is told without the grammar of the syntax, which only `LegacyUrlSyntax` brings into an application. The
+ * syntax reads the first segment of the path as its first route, up to a `+`, and without the name of a viewport
+ * and a list of values at its end. So the URL starts with a route where that text is a route id in one of the
+ * contexts, or matches a route path in the first of them: the others have handed the path on, and matched nothing.
+ * Where it does not, registering `LegacyUrlSyntax` would not open the URL.
+ */
+function startsWithRoute(contexts: readonly IRouteContext[], path: string): boolean {
+  const [first] = splitLegacySiblings(path.split(/[?#]/, 1)[0]);
+  const name = first.split('/', 1)[0].replace(/@[a-z\d-]+$/i, '').replace(/\([^()]*\)$/, '');
+  return name.length > 0 && contexts.some((ctx, i) => hasRouteWithId(ctx, name) || i === 0 && !namesNoRoute(ctx, name));
+}
+
+/**
+ * Development only: a spelling as a message gives it. `both` has the forms for a template and for code, and `code`
+ * the one for code alone.
+ */
+type Spelling = { readonly both: string; readonly code: string };
+
+/** Development only: a plain path as a message spells it, and with `values` a path that takes them from `params`. */
+function spellPath(path: string, values: string | null = null): Spelling {
+  return values === null
+    ? { both: pathSpellings(path), code: asSource(path) }
+    : { both: pathWithParamsSpellings(path, values), code: `{ path: ${asSource(path)}, params: ${values} }` };
+}
+
+/** Development only: a route id in `route` as a message spells it, with `values` in `params` where it has any. */
+function spellRoute(id: string, values: string | null = null): Spelling {
+  return { both: routeSpellings(id, values), code: values === null ? `{ route: ${asSource(id)} }` : `{ route: ${asSource(id)}, params: ${values} }` };
+}
+
+/**
+ * Development only (AUR3413): the text for `path`, which names no route and is the id of `route`, or starts with
+ * it: what the path is, and what to write in its place. `where` names the routing context that has the route.
+ * `rest` is `null` where the whole path is the id. Where only its first segment is, `rest` is what follows that
+ * segment.
  *
- * The route is named by its first path. A path that is written without values has that path without its optional
- * parameters. Where a parameter needs a value, both spellings take the values, and the id comes first: a path with
- * values is the less common thing to write.
+ * `toPath` writes a path among the routes of that context as it has to stand in the place of the path.
+ * `isFoundById` says whether the id, written in that place where an id goes, is looked up among those routes, and
+ * `isWholePath` whether `path` is all that its author wrote, and not what a route left of a longer path.
  *
- * `isUrl` says that the path comes from a URL that the browser supplied. Nobody wrote it, so there is nothing to
- * write in its place, and the text names what reads an id in a URL (`describeLegacyUrl`).
+ * The route is named by its first route path. Which spellings there are depends on whether that route path takes
+ * values (`requiredParameters`), and on the rest:
+ *
+ * - Without values, the path to the route is the route path without its optional parameters, with the rest after
+ * it. The id is a second spelling where there is no rest.
+ * - With values and without a rest, both spellings take the values from `params`, and the id comes first: a path
+ * with values is the less common thing to write.
+ * - With values and a rest that fits them (`fitRest`), the path has each value in the place of its parameter, and
+ * the id has the values in `params`.
+ * - With a rest that does not fit, the spellings are those without a rest, and the text says that they leave the
+ * rest out.
+ *
+ * Where the path has something of the legacy URL syntax as well (`legacy`), the warning for that has a spelling for
+ * the whole path, and this text only says what the path is.
+ *
+ * `isUrl` says that the path comes from a URL that the browser supplied. Nobody wrote it, so the text names the
+ * path to the route where one can be written, and what reads a route id in a URL: `LegacyUrlSyntax` opens such a
+ * URL only where the route takes no value.
  */
 function describeRouteWithId(
   route: RouteConfig | LazyRoute,
+  path: string,
   where: string,
   rest: string | null,
   toPath: (path: string) => string,
   isFoundById: boolean,
-  hasParams: boolean,
+  isWholePath: boolean,
   isUrl: boolean,
-): string {
+  legacy: LegacyDescription | null,
+): PathDescription {
   const id = route.id;
   const [routePath] = route.path;
-  const whatItIs = rest === null
-    ? `It is the route id of a route in '${where}', whose route path is '${routePath}'.`
-    : `Its first segment, '${id}', is the route id of a route in '${where}', whose route path is '${routePath}'.`;
-  if (isUrl) return `${whatItIs} ${describeLegacyUrl('In the legacy URL syntax, a route id can stand in the place of a path; a path is matched against route paths only.')}`;
+  const itIs = `the route id of a route in '${where}'`;
+  const whatItIs = `${rest === null ? `it is ${itIs}` : `its first segment, '${id}', is ${itIs}`}, and that route has the route path '${routePath}'`;
+  const gist = rest === null ? `'${path}' is ${itIs}` : `The first segment of '${path}', '${id}', is ${itIs}`;
 
-  const segments = routePath.split('/');
-  // The recognizer matches a path only with a value for the rest of a path (`*name`), as for a required parameter.
-  const takesValues = segments.some(x => x.startsWith('*') || x.startsWith(':') && !x.endsWith('?'));
-  const ownPath = takesValues ? routePath : segments.filter(x => !x.startsWith(':')).join('/');
-  const path = toPath(rest === null ? ownPath : ownPath.length > 0 ? `${ownPath}/${rest}` : rest);
+  const names = requiredParameters(routePath);
+  const takesValues = names.length > 0;
+  const fit = takesValues && rest !== null ? fitRest(routePath, rest) : null;
+  // The path to the route as a plain path, where there is one: for a route that takes values, the rest has them.
+  const plain = takesValues ? fit?.path ?? null : pathBelowRoute(routePath, rest);
 
-  const sentences = [whatItIs, 'A string is a path, and a path is matched against route paths only, never against route ids.'];
-  if (hasParams) sentences.push('A path names its parameters as segments, such as :id, and takes their values from params; what it has no segment for goes to the query.');
+  if (isUrl) {
+    const named = plain === null || legacy !== null ? '' : `; the path to that route is '${toPath(plain)}'`;
+    const advice = takesValues || legacy !== null ? '' : ` ${legacyUrlAdvice.slice(0, -1)}, in which a route id can take the place of a path.`;
+    return { text: `${whatItIs}${named}. ${fromTheUrl}${advice}`, gist: `${gist}${named}.${advice}` };
+  }
+  if (legacy !== null) {
+    return { text: `${whatItIs}.${legacy.hasSpelling ? ' The warning AUR3414, logged with this one, has a spelling for the whole path.' : ''}`, gist: `${gist}.` };
+  }
 
-  // The path stands in the place of a string, so it is given as one, where it takes no values.
-  const asPath = takesValues
-    ? `the path of that route in its place, with the values for its parameters in params: path: ${path}; params.bind: { ... } in a template, { path: '${path}', params: { ... } } in code.`
-    : `the path of that route in its place: load="${path}" in a template, '${path}' in code.`;
-  const asId = rest === null
-    ? `the route id where a route id goes: route: ${id}${takesValues ? '; params.bind: { ... }' : ''} in a template, { route: '${id}'${takesValues ? ', params: { ... }' : ''} } in code.`
-    : `the route id where a route id goes, with the rest of the path below it: { route: '${id}'${takesValues ? ', params: { ... }' : ''}, children: [{ path: '${rest}' }] }, which a template binds to load.`;
-  const spellings = !isFoundById ? [asPath] : takesValues ? [asId, asPath] : [asPath, asId];
-  sentences.push(`Write ${spellings.join(' Or write ')}`);
-  return sentences.join(' ');
+  const spellings: [sentence: string, code: string][] = [];
+  let leavesOut = '';
+  if (plain !== null) {
+    const asPath = spellPath(toPath(plain));
+    if (rest === null) {
+      spellings.push([`Write the path to that route (${asPath.both}).`, asPath.code]);
+      if (isFoundById) spellings.push([`Or use the route id in 'route' (${spellRoute(id).both}).`, spellRoute(id).code]);
+    } else if (fit === null) {
+      spellings.push([`Write the path to that route in place of '${id}' (${asPath.both}).`, asPath.code]);
+    } else {
+      spellings.push([`Write the path to that route with each value in place of its parameter (${asPath.both}).`, asPath.code]);
+      // A value with a slash is escaped where it is written from `params`: that would be another URL.
+      const asId = spellRoute(id, describeValue(fit.values));
+      if (isFoundById && !fit.hasSlash) spellings.push([`Or use the route id in 'route', with the values in 'params' (${asId.both}).`, asId.code]);
+    }
+  } else {
+    const values = placeholderValues(names);
+    const asPath = spellPath(toPath(routePath), values);
+    const asId = spellRoute(id, values);
+    if (isFoundById) {
+      spellings.push(
+        [`Use the route id in 'route', with the values in 'params' (${asId.both}).`, asId.code],
+        [`Or write the path to that route, with the values in 'params' (${asPath.both}).`, asPath.code],
+      );
+    } else {
+      spellings.push([`Write the path to that route, with the values in 'params' (${asPath.both}).`, asPath.code]);
+    }
+    if (rest !== null) leavesOut = ` ${isFoundById ? 'These spellings leave' : 'This spelling leaves'} out what follows '${id}' in the path.`;
+  }
+  return {
+    text: `${whatItIs}. ${spellings.map(([sentence]) => sentence).join(' ')}${leavesOut}`,
+    // The error quotes the path that names no route. Where that is what a route left of a longer path, a spelling
+    // for the whole path does not go in its place, and is left to the warning.
+    gist: `${gist}.${isWholePath ? ` In its place, write ${spellings.map(([, code]) => code).join(' or ')}.` : ''}`,
+  };
 }
 
 /**
- * Development only (AUR3414): the text for `path`, which names no route, where it looks like the legacy URL syntax:
- * what each part that looks like it means there, and what to write in its place. `null` where nothing looks like it.
- * `isUrl` says that the path comes from a URL that the browser supplied.
+ * Development only: the path that leads to a route which takes no values, by its route path `routePath`, and on
+ * with `rest`: the route path without its optional parameters, and the rest after it.
+ */
+function pathBelowRoute(routePath: string, rest: string | null): string {
+  const own = withoutOptionalParameters(routePath);
+  return rest === null ? own : own.length > 0 ? `${own}/${rest}` : rest;
+}
+
+/**
+ * Development only (AUR3413, AUR3414): how `rest`, what follows a route id in a path, fits the parameters of
+ * `routePath`, the route path of that route. Returns the route path with each value in the place of its parameter,
+ * and the values by the names of their parameters, as `params` takes them: without the escapes that a path has.
+ * `hasSlash` says that one of the values has a slash. `null` where the rest does not fit.
+ *
+ * The legacy URL syntax reads the segments after a route id as routes below that route. Whoever wrote them after
+ * the id of a route with parameters mostly meant the values. So the rest fits where each of its segments has a
+ * parameter in its place: the parameters are the last segments of the route path, each segment satisfies the
+ * constraint of its parameter, every parameter that needs a value has a segment, and no segment is left over,
+ * unless the last parameter takes the rest of a path (`*name`).
+ */
+function fitRest(routePath: string, rest: string): { path: string; values: Record<string, string>; hasSlash: boolean } | null {
+  const segments = routePath.split('/');
+  const first = segments.findIndex(x => x.startsWith(':') || x.startsWith('*'));
+  const given = rest.split('/');
+  if (first < 0 || given.includes('')) return null;
+
+  const path = segments.slice(0, first);
+  const values: Record<string, string> = {};
+  let hasSlash = false;
+  let next = 0;
+  try {
+    for (const segment of segments.slice(first)) {
+      if (segment.startsWith('*')) {
+        // The rest of a path needs a value, and takes every segment that is left.
+        if (next === given.length) return null;
+        const taken = given.slice(next);
+        next = given.length;
+        hasSlash = taken.length > 1;
+        path.push(...taken);
+        values[segment.slice(1)] = taken.map(decodeURIComponent).join('/');
+        continue;
+      }
+      // A parameter as the route recognizer reads it: its name, a constraint, and the mark of an optional one.
+      const parameter = /^:([^?\s{}]+)(?:\{\{(.+)\}\})?(\?)?$/.exec(segment);
+      if (parameter === null) return null;
+      const [, name, constraint, optional] = parameter;
+      if (next === given.length) {
+        if (optional === void 0) return null;
+        continue;
+      }
+      const value = given[next++];
+      if (constraint !== void 0 && !new RegExp(constraint).test(value)) return null;
+      path.push(value);
+      values[name] = decodeURIComponent(value);
+    }
+  } catch {
+    // A segment that does not decode is no value that `params` could have.
+    return null;
+  }
+  return next < given.length ? null : { path: path.join('/'), values, hasSlash };
+}
+
+/** Development only (AUR3414): what the warning says about a path, and whether it has a spelling for the whole path. */
+type LegacyDescription = PathDescription & { readonly hasSpelling: boolean };
+
+/**
+ * Development only (AUR3414): the text for `path`, which names no route in the context of `node`, where it looks
+ * like the legacy URL syntax. `null` where nothing looks like it. `written` says where the path was written, and
+ * `isUrl` that it comes from a URL that the browser supplied.
  *
  * That syntax gives a meaning to `+`, `@` and parentheses, and a path gives them none: they are text like any
  * other. A path that was written for an earlier version of the router can have them with that meaning, and names
  * no route for that reason alone. But the same characters are common in paths that mean them as text
  * ('wiki/Foo_(bar)', 'c++-guide', 'jane@acme.com'), and an application whose fallback shows a page for any path
  * navigates with such paths all the time. So the path is looked at for the three shapes that the syntax has these
- * characters in, and not for the characters. The grammar of the syntax is not asked: only `LegacyUrlSyntax` brings
- * it into an application.
+ * characters in, and not for the characters (`findLegacyShapes`). The grammar of the syntax is not asked: only
+ * `LegacyUrlSyntax` brings it into an application.
+ *
+ * The text has up to three parts. The first says what the syntax reads in the path, for each shape that the path
+ * has. The second is one spelling for the whole string as its author wrote it, which does what the syntax read
+ * (`spellLegacyString`); there is none where no instruction does that. The third says what a URL does with a
+ * spelling that has several routes or names a viewport: a string with such a shape was mostly written to get a URL
+ * that carries both.
+ *
+ * Nobody wrote a URL, so its text has the first part, and names what reads the syntax in a URL where registering
+ * that can open the URL (`startsWithRoute`).
  *
  * The query and the fragment are not looked at. A path can still have them, because a string in an array is not
  * split into the three.
  */
-function describeLegacySyntax(path: string, isUrl: boolean): string | null {
-  const text = path.split(/[?#]/, 1)[0];
+function describeLegacySyntax(node: RouteNode, written: WrittenPath, path: string, isUrl: boolean): LegacyDescription | null {
+  const shapes = findLegacyShapes(path.split(/[?#]/, 1)[0]);
+  if (shapes === null) return null;
+
+  // The whole string, which starts where its author wrote it. The path can be what the routes above left of it.
+  const string = String(written.vi.component.value).split(/[?#]/, 1)[0];
+  // A `+` separates routes only where the path has that shape: 'top+10@side' is one route.
+  const parts = shapes.hasSiblings ? splitLegacySiblings(string) : [string];
+
   // From the outside in: the routes of a path, then what belongs to one route.
-  const shapes = [describeLegacySiblings(text), describeLegacyViewport(text), describeLegacyParameters(text)]
-    .filter((shape): shape is LegacyShape => shape !== null);
-  if (shapes.length === 0) return null;
-  return isUrl
-    ? describeLegacyUrl(...shapes.map(([meaning]) => meaning))
-    : shapes.map(shape => shape.join(' ')).join(' ');
+  const clauses: string[] = [];
+  const quoted: string[] = [];
+  if (shapes.hasSiblings) {
+    clauses.push(`'+' separates the routes of sibling viewports (here ${andList(parts)})`);
+    quoted.push('+');
+  }
+  if (shapes.viewport !== null) {
+    clauses.push(`'@${shapes.viewport}' names the viewport of the route before it`);
+    quoted.push(`@${shapes.viewport}`);
+  }
+  if (shapes.values !== null) {
+    clauses.push(`'(${shapes.values})' holds the values for the parameters of the route before it`);
+    quoted.push(`(${shapes.values})`);
+  }
+  const reading = `in the legacy URL syntax, ${andList(clauses, false)}; in a path ${clauses.length > 1 ? 'they are' : 'it is'} ordinary text.`;
+  const gist = `'${path}' is written in the legacy URL syntax (it has ${andList(quoted)}).`;
+  if (isUrl) {
+    return { text: [reading, fromTheUrl, ...startsWithRoute(written.passed, path) ? [legacyUrlAdvice] : []].join(' '), gist, hasSpelling: false };
+  }
+
+  const spelling = spellLegacyString(node, written, string, parts, shapes.values !== null);
+  if (spelling === null) return { text: reading, gist, hasSpelling: false };
+
+  const sentences = [reading, spelling.sentence];
+  if (spelling.hasPlaceToFill) sentences.push('A value without a name goes in \'params\' under the name of its parameter.');
+  if (spelling.forUrl !== null) {
+    sentences.push(syntaxOf(node) !== null
+      ? 'LegacyUrlSyntax reads URLs; a string that is given to load or to a link is always a path.'
+      : `A URL carries ${spelling.forUrl === 'siblings' ? 'the routes of sibling viewports' : 'a viewport that is chosen for one navigation'} only when LegacyUrlSyntax (an export of '@aurelia/router') is registered along with RouterConfiguration.`);
+  }
+  // The error has the spelling only where it can be written as it is, in the place of the path that the error
+  // quotes: not with a condition, not with a place to fill in, and not for more than that path.
+  const isForTheError = spelling.code !== null && !spelling.hasCondition && !spelling.hasPlaceToFill && written.taken.length === 0;
+  return {
+    text: sentences.join(' '),
+    gist: isForTheError ? `${gist} In its place, write ${spelling.code}.` : gist,
+    hasSpelling: spelling.code !== null,
+  };
 }
 
-/** What one shape of the legacy URL syntax means there, and what to write in its place. */
-type LegacyShape = [meaning: string, spelling: string];
+/**
+ * Development only (AUR3414): the shapes of the legacy URL syntax that `text` has, each by the first of its kind,
+ * or `null` where it has none.
+ *
+ * - `reports+settings`: a `+` between two parts that each start with a letter, as the names of routes do.
+ * - `reports@side`: an `@` after text of the same segment, and before a name of letters, digits and hyphens that
+ * ends the segment. A name with a dot, as in 'jane@acme.com', is no name of a viewport.
+ * - `reports(year=2026)`: parentheses after text of the same segment that hold a list with a name and a value in
+ * it. Parentheses around text alone, as in 'wiki/Foo_(bar)', are no such list.
+ */
+function findLegacyShapes(text: string): { hasSiblings: boolean; viewport: string | null; values: string | null } | null {
+  const parts = splitLegacySiblings(text);
+  const hasSiblings = parts.some((part, i) => i > 0 && /^[a-z]/i.test(part) && /^[a-z]/i.test(parts[i - 1]));
+  let viewport: string | null = null;
+  for (const part of parts) {
+    viewport ??= /^.*?[^/@]@([a-z\d-]+)(?:\/.*)?$/i.exec(part)?.[1] ?? null;
+  }
+  const values = legacyValues.exec(text)?.[2] ?? null;
+  return hasSiblings || viewport !== null || values !== null ? { hasSiblings, viewport, values } : null;
+}
+
+/** A list of values in parentheses, as the legacy URL syntax has it after the text of a segment: `item(id=42)`. */
+const legacyValues = /([^/+()]+)\(([^()=]+=[^()]*)\)/;
 
 /**
  * Development only (AUR3414): the parts of `text` that the legacy URL syntax reads as the routes of sibling
@@ -1894,74 +2252,221 @@ function splitLegacySiblings(text: string): string[] {
 }
 
 /**
- * Development only (AUR3414), for `reports+settings`: a `+` between two parts that each start with a letter, as
- * the names of routes do. `null` where `text` has none.
+ * Development only (AUR3414): what one part of a string in the legacy URL syntax is as an instruction.
+ *
+ * - `route`: a route id in 'route', with the values of a list in 'params' and a viewport. `isFound` says whether a
+ * lookup finds a route by that route id; without it the text can only say "if".
+ * - `path`: a path, as a string, or as an object where it names a viewport. `routeId` is the route id that the path
+ * was written for in the place of, and `segment` the text that the name of the viewport stood after.
+ * - `configure`: the name of a viewport after a later segment. The syntax puts the route of that segment into a
+ * viewport of the component above it, and an object with a path names the viewport of its first route. Only the
+ * configuration of that route says the same.
+ * - `none`: no instruction does what the syntax reads.
  */
-function describeLegacySiblings(text: string): LegacyShape | null {
-  const parts = splitLegacySiblings(text);
-  if (!parts.some((part, i) => i > 0 && /^[a-z]/i.test(part) && /^[a-z]/i.test(parts[i - 1]))) return null;
+type LegacyPart =
+  | { readonly kind: 'route'; readonly id: string; readonly isFound: boolean; readonly values: string | null; readonly hasPlaceToFill: boolean; readonly viewport: string | null }
+  | { readonly kind: 'path'; readonly path: string; readonly viewport: string | null; readonly routeId: string | null; readonly segment: string }
+  | { readonly kind: 'configure'; readonly segment: string; readonly viewport: string }
+  | { readonly kind: 'none' };
 
-  const routes = parts.map(part => `'${part}'`).join(', ');
-  return [
-    `In the legacy URL syntax, '+' stands between the routes of sibling viewports; in a path it is ordinary text.`,
-    `Write those routes as the elements of an array: load.bind="[${routes}]" in a template, [${routes}] in code.`,
-  ];
+/**
+ * Development only (AUR3414): one spelling for `string`, a string in the legacy URL syntax, as its author wrote it,
+ * or `null` where there is none. `parts` are the routes that the syntax reads in it, and `hasValues` says that the
+ * string has a list of values.
+ *
+ * Several routes are an array with an instruction for each (`readLegacyPart`), and one route is its instruction.
+ * There is no spelling where one of the routes has no instruction. And an array stands for the whole call: a
+ * string that is one of several instructions, or below a route, has no place for it.
+ *
+ * `sentence` says what to write, `code` is the instruction for code where the sentence has one, and `forUrl` says
+ * what of the spelling a URL carries only with `LegacyUrlSyntax`. `hasCondition` says that the sentence starts with
+ * "if", and `hasPlaceToFill` that the instruction has dots where a value is to go.
+ */
+function spellLegacyString(node: RouteNode, written: WrittenPath, string: string, parts: readonly string[], hasValues: boolean): {
+  sentence: string;
+  code: string | null;
+  forUrl: 'siblings' | 'viewport' | null;
+  hasCondition: boolean;
+  hasPlaceToFill: boolean;
+} | null {
+  const isOnly = parts.length === 1;
+  const read = parts.map((part, i) => readLegacyPart(part, written, isOnly, i === 0));
+  const hasPlaceToFill = read.some(x => x.kind === 'route' && x.hasPlaceToFill);
+  const inTemplateAndCode = (code: string): string => `load.bind="${code}" in a template, ${code} in code`;
+
+  if (!isOnly) {
+    const codes = read.map(part => codeOfLegacyPart(part));
+    const isWholeCall = written.isOfCall && node.context.container.get(IRouter).currentTr.instructions.children.length === 1;
+    if (!isWholeCall || codes.includes(null)) return null;
+
+    const array = `[${codes.join(', ')}]`;
+    return {
+      sentence: `${written.taken.length === 0 ? 'Write the routes as an array' : `Write the whole path, '${string}', as an array`} (${inTemplateAndCode(array)}).`,
+      code: array,
+      forUrl: 'siblings',
+      hasCondition: false,
+      hasPlaceToFill,
+    };
+  }
+
+  const [only] = read;
+  const code = codeOfLegacyPart(only, true);
+  const orInTheInstruction = code === null ? '' : `; a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (${inTemplateAndCode(code)}).`;
+  switch (only.kind) {
+    case 'route': {
+      const forms = only.viewport === null ? spellRoute(only.id, only.values).both : inTemplateAndCode(code!);
+      if (only.values !== null) {
+        return {
+          sentence: only.isFound
+            ? `Use the route id in 'route', with the values in 'params'${only.viewport === null ? '' : ' and the viewport in \'viewport\''} (${forms}).`
+            : `If '${only.id}' is a route id, use it in 'route', with the values in 'params' (${forms}). Or write the path to the route, with each value in place of its parameter.`,
+          code,
+          forUrl: only.viewport === null ? null : 'viewport',
+          hasCondition: !only.isFound,
+          hasPlaceToFill,
+        };
+      }
+      // Without values and without a viewport, the part has nothing of the syntax.
+      if (only.viewport === null) return null;
+      return {
+        sentence: `Configure the viewport on the route with the route id '${only.id}' (viewport: '${only.viewport}'), and use the route id in 'route' (${spellRoute(only.id).both})${orInTheInstruction}`,
+        code,
+        forUrl: 'viewport',
+        hasCondition: false,
+        hasPlaceToFill,
+      };
+    }
+    case 'path':
+      if (only.viewport === null) return null;
+      return {
+        sentence: `${only.routeId !== null
+          ? `Configure the viewport on the route with the route id '${only.routeId}' (viewport: '${only.viewport}'), and write the path to that route (${spellPath(only.path).both})`
+          : `Configure the viewport on the route that '${only.segment}' opens (viewport: '${only.viewport}'), and write the path without '@${only.viewport}'`
+        }${orInTheInstruction}`,
+        code,
+        forUrl: 'viewport',
+        hasCondition: false,
+        hasPlaceToFill,
+      };
+    case 'configure':
+      // With values in the string as well, the configuration alone would not do what the syntax read.
+      return hasValues ? null : {
+        sentence: `Configure the viewport on the route that '${only.segment}' opens (viewport: '${only.viewport}'), and write the path without '@${only.viewport}'.`,
+        code: null,
+        forUrl: null,
+        hasCondition: false,
+        hasPlaceToFill,
+      };
+    case 'none':
+      return null;
+  }
 }
 
 /**
- * Development only (AUR3414), for `reports@side`: an `@` behind text of the same segment, and in front of a name
- * of letters, digits and hyphens that ends the segment. `null` where `text` has none: a name with a dot, as in
- * 'jane@acme.com', is no name of a viewport.
+ * Development only (AUR3414): the instruction that `part` is, as code writes it, or `null` where it has none. A
+ * route id that no lookup finds is an instruction only for one route by itself (`withUnknownRouteId`), where the
+ * text says the condition.
  */
-function describeLegacyViewport(text: string): LegacyShape | null {
-  for (const part of splitLegacySiblings(text)) {
-    const match = /^(.*?[^/@])@([a-z\d-]+)((?:\/.*)?)$/i.exec(part);
-    if (match === null) continue;
+function codeOfLegacyPart(part: LegacyPart, withUnknownRouteId: boolean = false): string | null {
+  switch (part.kind) {
+    case 'route':
+      return part.isFound || withUnknownRouteId
+        ? `{ route: ${asSource(part.id)}${part.values === null ? '' : `, params: ${part.values}`}${part.viewport === null ? '' : `, viewport: ${asSource(part.viewport)}`} }`
+        : null;
+    case 'path':
+      return part.viewport === null ? asSource(part.path) : `{ path: ${asSource(part.path)}, viewport: ${asSource(part.viewport)} }`;
+    default:
+      return null;
+  }
+}
 
-    const [, front, name, rest] = match;
-    const path = `${front}${rest}`;
-    return [
-      `In the legacy URL syntax, '@${name}' names the viewport for the route in front of it; in a path it is ordinary text.`,
-      `Write the path without it, and viewport: '${name}' in the configuration of that route. Or name the viewport next to the path, in an object: load.bind="{ path: '${path}', viewport: '${name}' }" in a template, { path: '${path}', viewport: '${name}' } in code.`,
-    ];
+/**
+ * Development only (AUR3414): the instruction for `part`, one of the routes that the legacy URL syntax reads in a
+ * string (`LegacyPart`). `written` says where the string was written, `isOnly` that the part is the whole string,
+ * and `isFirst` that it is the first part.
+ *
+ * The syntax reads the first segment of a part as a route id or as a path, `@name` after a segment as the viewport
+ * of the route of that segment, and a list in parentheses as the values for that route. An instruction can say that
+ * for the first segment only: an object has one 'viewport' and one 'params', which are those of its first route.
+ *
+ * The first part has what the author of the string wrote in front of it (`WrittenPath.prefix`), where its
+ * instruction is a path. A route id needs none: it is looked up from the routing context of the call upward.
+ */
+function readLegacyPart(part: string, written: WrittenPath, isOnly: boolean, isFirst: boolean): LegacyPart {
+  // A slash in a list of values is none of the path.
+  const outer = part.replace(/\([^()]*\)/g, list => '_'.repeat(list.length));
+  const firstSlash = outer.indexOf('/');
+  // Each name of a viewport, with the place of its `@`.
+  const names = Array.from(outer.matchAll(/[^/@]@([a-z\d-]+)(?=\/|$)/gi), match => ({ at: match.index + 1, name: match[1] }));
+  if (names.some(x => firstSlash >= 0 && x.at > firstSlash)) {
+    const [{ at, name }] = names;
+    return names.length === 1 ? { kind: 'configure', segment: part.slice(outer.lastIndexOf('/', at) + 1, at), viewport: name } : { kind: 'none' };
+  }
+
+  const prefix = isFirst ? written.prefix : '';
+  const list = /^([^/+()]+)\(([^()=]+=[^()]*)\)(?:@([a-z\d-]+))?$/i.exec(part);
+  if (list !== null) {
+    const [, id, values, viewport = null] = list;
+    // A value without a name is left out: only its place in the list says which parameter it is for.
+    const named = values.split(',').map(item => item.split(/=(.*)/s, 2)).filter(item => item.length === 2 && item[0].length > 0);
+    const hasPlaceToFill = named.length < values.split(',').length;
+    const text = describeValue(Object.fromEntries(named));
+    return {
+      kind: 'route',
+      id,
+      isFound: findWrittenRouteId(written, id, isOnly, isFirst) !== null,
+      values: !hasPlaceToFill ? text : named.length === 0 ? '{ ... }' : `${text.slice(0, -2)}, ... }`,
+      hasPlaceToFill,
+      viewport,
+    };
+  }
+  // A list of values after another segment, or in the middle of one.
+  if (legacyValues.test(part)) return { kind: 'none' };
+
+  // The first segment, the name of a viewport after it, and what follows.
+  const [named] = names;
+  const viewport = named?.name ?? null;
+  const end = named?.at ?? (firstSlash < 0 ? part.length : firstSlash);
+  const segment = part.slice(0, end);
+  const rest = part.slice(named === void 0 ? end : end + 1 + named.name.length).replace(/^\//, '');
+  const found = findWrittenRouteId(written, segment, isOnly, isFirst);
+  if (found === null) {
+    return { kind: 'path', path: `${prefix}${rest.length > 0 ? `${segment}/${rest}` : segment}`, viewport, routeId: null, segment };
+  }
+  if (rest.length === 0) return { kind: 'route', id: segment, isFound: true, values: null, hasPlaceToFill: false, viewport };
+
+  // The path that leads to the route with that route id, and on with the rest: as the warning for a route id in a
+  // path writes it, from the root for the first instruction of a call there. Among several routes it is a path of
+  // the routing context of the call.
+  const [routePath] = found.route.path;
+  const path = requiredParameters(routePath).length > 0 ? fitRest(routePath, rest)?.path ?? null : pathBelowRoute(routePath, rest);
+  if (path === null) return { kind: 'none' };
+  const isAbsolute = isOnly && written.isOfCall && written.isFirst && written.start.context.isRoot;
+  return { kind: 'path', path: isAbsolute ? `/${path}` : `${prefix}${'../'.repeat(found.level)}${path}`, viewport, routeId: segment, segment };
+}
+
+/**
+ * Development only (AUR3414): the route that `id` names where it is written in 'route' in the place of a part of a
+ * string, and how many routing contexts above the context of the call it is. `null` where a lookup finds no route
+ * by `id`, or finds one whose route id nobody wrote: that text is the first route path of its route, and a path.
+ *
+ * The lookup is the one of an instruction that names a route. For the first instruction of a call it starts where
+ * the call was given and goes on to the parents, and the first routing context that has a route for it answers.
+ * Any other instruction is looked up in the routing context of the call alone. A string with several routes
+ * becomes several instructions of one call, which share one routing context: a route of a parent would move all of
+ * them there, so only a route of that context counts (`inParents`).
+ */
+function findWrittenRouteId(written: WrittenPath, id: string, inParents: boolean, isFirstPart: boolean): { route: RouteConfig | LazyRoute; level: number } | null {
+  const start = written.start.context;
+  const isFirstOfCall = isFirstPart && written.isOfCall && written.isFirst;
+  if (isFirstOfCall && isAnsweredBelow(id, written.given, start)) return null;
+
+  let level = 0;
+  for (let ctx: IRouteContext | null = start; ctx !== null; ctx = isFirstOfCall && inParents ? ctx.parent : null, ++level) {
+    const route = ctx.routeConfigContext.childRoutes.find((x): x is RouteConfig | LazyRoute => !isPromise(x) && (x.id === id || x instanceof RouteConfig && x._idBeforeLoad === id));
+    if (route !== void 0) return route.id === id && route._idSource !== RouteIdSource.path ? { route, level } : null;
   }
   return null;
-}
-
-/**
- * Development only (AUR3414), for `reports(year=2026)`: parentheses behind text of the same segment that hold a
- * list with a name and a value in it. `null` where `text` has none: parentheses around text alone, as in
- * 'wiki/Foo_(bar)', are no such list.
- */
-function describeLegacyParameters(text: string): LegacyShape | null {
-  const match = /([^/+()]+)\(([^()=]+=[^()]*)\)/.exec(text);
-  if (match === null) return null;
-
-  const [, id, list] = match;
-  // A value without a name has its place in the list for a name, as the syntax reads it.
-  const params = list.split(',').map((item, i) => {
-    const equals = item.indexOf('=');
-    return equals < 0 ? `${i}: '${item}'` : `${item.slice(0, equals)}: '${item.slice(equals + 1)}'`;
-  }).join(', ');
-  return [
-    `In the legacy URL syntax, '(${list})' holds the values for the parameters of the route in front of it; in a path it is ordinary text.`,
-    `Where '${id}' is a route id, write it where a route id goes, with the values in params: route: ${id}; params.bind: { ${params} } in a template, { route: '${id}', params: { ${params} } } in code. Or write the path of that route, with each value in the place of its parameter.`,
-  ];
-}
-
-/**
- * Development only (AUR3401, AUR3413, AUR3414): what a path from a URL of the browser is told in the place of what
- * to write. Nobody wrote such a URL, and `LegacyUrlSyntax` reads it where an earlier version of the router wrote it.
- * That is said as a condition: the same text can be a URL of the application as it is now, with a mistake in it.
- */
-const legacyUrlAdvice = 'If this URL was written by an earlier version of the router, register LegacyUrlSyntax.';
-
-/**
- * Development only (AUR3413, AUR3414): the text for a path that comes from a URL of the browser, in the place of
- * what to write. `meanings` say what the legacy URL syntax reads in the path.
- */
-function describeLegacyUrl(...meanings: string[]): string {
-  return ['The path comes from the URL that the browser opened.', ...meanings, legacyUrlAdvice].join(' ');
 }
 
 /**

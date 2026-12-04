@@ -881,6 +881,651 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
           await stop();
         });
       });
+
+      // What the warning says, text by text: what the legacy URL syntax reads in the path, one spelling for the whole
+      // string as it was written, and what a URL does with that spelling. Each spelling is navigated with as well, and
+      // opens what an earlier version of the router opened for the string.
+      describe('what the warning says', function () {
+        const about = (path: string, at: string, what: string) => `AUR3414: The path '${path}' matches no route path in '${at}': ${what}`;
+        // The error of the navigation. Its hint has what the warning said of the path, and names the warning.
+        const unknown = (name: string, at: string, hint: string) =>
+          `AUR3401: Neither the route '${name}' matched any configured route at '${at}' nor a fallback is configured for the viewport 'default' - ${hint}`;
+        const seeWarning = 'The warning AUR3414, logged before this error, has the details.';
+        const fromTheUrl = 'The path comes from the URL that the browser opened.';
+        const registerLegacyUrlSyntax = `If an earlier version of the router wrote this URL, register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to have URLs read in the legacy URL syntax.`;
+        // What a URL does with a spelling that has several routes, or that names a viewport.
+        const urlOfSiblings = `A URL carries the routes of sibling viewports only when LegacyUrlSyntax (an export of '@aurelia/router') is registered along with RouterConfiguration.`;
+        const urlOfViewport = `A URL carries a viewport that is chosen for one navigation only when LegacyUrlSyntax (an export of '@aurelia/router') is registered along with RouterConfiguration.`;
+        const aStringIsAPath = 'LegacyUrlSyntax reads URLs; a string that is given to load or to a link is always a path.';
+
+        const sitePath = 'site-root';
+        const workspaceAt = 'site-root/workspace-layout';
+
+        type Asking = { readonly contextRouter: IContextRouter };
+
+        // A site with three viewports, of which 'side' and 'right' show nothing by themselves:
+        //
+        //     site-root           reports (id rep, with a page x) | notes | item/:id (id item) | welcome (id home)
+        //                         users/:id (id user) | tag/:name | top+10 | workspace
+        //       workspace-layout  items | reports           (a viewport without a name, and one named side)
+        //
+        // `itemId` leaves the route of the item without its route id. `viewports` configures a viewport on the route
+        // that it names: 'reports' and 'home' at the root, 'workspace reports' in the workspace. `links` and
+        // `workspaceLinks` are markup with links, and `fallback` gives the root a fallback.
+        function createSite({ fallback = false, links = '', workspaceLinks = '', itemId = true, viewports = {} }: {
+          fallback?: boolean;
+          links?: string;
+          workspaceLinks?: string;
+          itemId?: boolean;
+          viewports?: { reports?: string; home?: string; 'workspace reports'?: string };
+        } = {}) {
+          const configured = (viewportName: string | undefined) => viewportName === void 0 ? {} : { viewport: viewportName };
+
+          @customElement({ name: 'start-page', template: 'start' })
+          class Start { }
+          @customElement({ name: 'x-page', template: 'x' })
+          class X { }
+          @route({ routes: [{ path: 'x', component: X }] })
+          @customElement({ name: 'reports-layout', template: 'reports[<au-viewport></au-viewport>]' })
+          class Reports { }
+          @customElement({ name: 'notes-page', template: 'notes' })
+          class Notes { }
+          @customElement({ name: 'item-page', template: 'item ${id}' })
+          class Item {
+            public id: string = '';
+            public loading(params: Params): void { this.id = params.id!; }
+          }
+          @customElement({ name: 'welcome-page', template: 'welcome' })
+          class Welcome { }
+          @customElement({ name: 'user-page', template: 'user ${id}' })
+          class User {
+            public id: string = '';
+            public loading(params: Params): void { this.id = params.id!; }
+          }
+          @customElement({ name: 'tag-page', template: 'tag ${name}' })
+          class Tag {
+            public name: string = '';
+            public loading(params: Params): void { this.name = params.name!; }
+          }
+          @customElement({ name: 'chart-page', template: 'chart' })
+          class Chart { }
+          @customElement({ name: 'not-found', template: 'not found' })
+          class NotFound { }
+
+          @customElement({ name: 'items-page', template: 'items' })
+          class Items { }
+          @customElement({ name: 'figures-page', template: 'figures' })
+          class Figures { }
+          @route({
+            routes: [
+              { path: 'items', component: Items },
+              { path: 'reports', component: Figures, ...configured(viewports['workspace reports']) },
+            ],
+          })
+          @customElement({ name: 'workspace-layout', template: `${workspaceLinks}workspace[<au-viewport></au-viewport>|<au-viewport name="side" default.bind="null"></au-viewport>]` })
+          class Workspace {
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+          }
+
+          @route({
+            routes: [
+              { path: ['', 'start'], component: Start },
+              { id: 'rep', path: 'reports', component: Reports, ...configured(viewports.reports) },
+              { path: 'notes', component: Notes },
+              { ...(itemId ? { id: 'item' } : {}), path: 'item/:id', component: Item },
+              { id: 'home', path: 'welcome', component: Welcome, ...configured(viewports.home) },
+              { id: 'user', path: 'users/:id', component: User },
+              { path: 'tag/:name', component: Tag },
+              { path: 'top+10', component: Chart },
+              { path: 'workspace', component: Workspace },
+              { path: 'not-found', component: NotFound },
+            ],
+            ...(fallback ? { fallback: 'not-found' } : {}),
+          })
+          @customElement({
+            name: 'site-root',
+            template: `${links}main[<au-viewport name="main"></au-viewport>] side[<au-viewport name="side" default.bind="null"></au-viewport>] right[<au-viewport name="right" default.bind="null"></au-viewport>]`,
+          })
+          class Site { }
+
+          return Site;
+        }
+
+        type SiteApp = Awaited<ReturnType<typeof open>>;
+
+        /** The rendered page, as the user reads it. */
+        const pageOf = ({ host }: SiteApp) => (host.textContent ?? '').replace(/\s+/g, ' ').trim();
+        /** The two warnings about a path, of what the console has. */
+        const saidOf = ({ log }: SiteApp) => log.filter(line => /^AUR341[34]:/.test(line));
+
+        /**
+         * Navigates with each spelling from the start page, and says what the page shows then. A spelling is what a
+         * call is given, or a function that navigates in another way, such as a click on a link.
+         */
+        async function assertOpens(app: SiteApp, spellings: unknown[], shows: string): Promise<void> {
+          for (const spelling of spellings) {
+            assert.strictEqual(await app.router.load('/start'), true);
+            assert.strictEqual(pageOf(app), 'main[start] side[] right[]');
+            if (typeof spelling === 'function') await (spelling as () => unknown)();
+            else assert.strictEqual(await app.router.load(spelling as NavigationInstruction), true);
+            assert.strictEqual(pageOf(app), shows);
+          }
+        }
+
+        describe('for several routes', function () {
+          it('a + between two routes: the routes as an array, which a URL carries only with LegacyUrlSyntax', async function () {
+            const app = await open(createSite({ links: `<a load.bind="['reports', 'notes']"></a>` }));
+            const { au, router, click } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('reports+notes'))),
+              unknown('reports+notes', sitePath, `'reports+notes' is written in the legacy URL syntax (it has '+'). In its place, write ['reports', 'notes']. ${seeWarning}`),
+            );
+            assert.strictEqual(pageOf(app), 'main[start] side[] right[]');
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'reports+notes' matches no route path in 'site-root': in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'reports' and 'notes'); in a path it is ordinary text. Write the routes as an array (load.bind="['reports', 'notes']" in a template, ['reports', 'notes'] in code). A URL carries the routes of sibling viewports only when LegacyUrlSyntax (an export of '@aurelia/router') is registered along with RouterConfiguration.`,
+            ]);
+
+            await assertOpens(app, [['reports', 'notes'], () => click('a')], 'main[reports[]] side[notes] right[]');
+
+            await au.stop(true);
+          });
+
+          it('with LegacyUrlSyntax registered, the text says that a string is a path all the same, and the URL has both routes', async function () {
+            const app = await open(createSite({ fallback: true }), { registrations: [LegacyUrlSyntax] });
+            const { au, router, current } = app;
+
+            assert.strictEqual(await router.load('reports+notes'), true);
+            assert.strictEqual(await router.load('reports@side'), true);
+            assert.deepStrictEqual(saidOf(app), [
+              about('reports+notes', sitePath, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'reports' and 'notes'); in a path it is ordinary text. Write the routes as an array (load.bind="['reports', 'notes']" in a template, ['reports', 'notes'] in code). ${aStringIsAPath}`),
+              about('reports@side', sitePath, `in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. Configure the viewport on the route that 'reports' opens (viewport: 'side'), and write the path without '@side'; a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (load.bind="{ path: 'reports', viewport: 'side' }" in a template, { path: 'reports', viewport: 'side' } in code). ${aStringIsAPath}`),
+            ]);
+
+            await assertOpens(app, [['reports', 'notes']], 'main[reports[]] side[notes] right[]');
+            assert.strictEqual(current.url, urlOf('reports+notes'));
+            await assertOpens(app, [{ path: 'reports', viewport: 'side' }], 'main[start] side[reports[]] right[]');
+            assert.strictEqual(current.url, urlOf('reports@side'));
+
+            await au.stop(true);
+          });
+
+          it('every shape that the path has, and an array of an instruction for each route', async function () {
+            const instructions = `[{ route: 'item', params: { id: '42' }, viewport: 'side' }, { path: 'notes', viewport: 'main' }]`;
+            const app = await open(createSite({ links: `<a load.bind="${instructions}"></a>` }));
+            const { au, router, click } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('item(id=42)@side+notes@main'))),
+              unknown('item(id=42)@side+notes@main', sitePath, `'item(id=42)@side+notes@main' is written in the legacy URL syntax (it has '+', '@side', and '(id=42)'). In its place, write ${instructions}. ${seeWarning}`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'item(id=42)@side+notes@main' matches no route path in 'site-root': in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'item(id=42)@side' and 'notes@main'), '@side' names the viewport of the route before it, and '(id=42)' holds the values for the parameters of the route before it; in a path they are ordinary text. Write the routes as an array (load.bind="[{ route: 'item', params: { id: '42' }, viewport: 'side' }, { path: 'notes', viewport: 'main' }]" in a template, [{ route: 'item', params: { id: '42' }, viewport: 'side' }, { path: 'notes', viewport: 'main' }] in code). A URL carries the routes of sibling viewports only when LegacyUrlSyntax (an export of '@aurelia/router') is registered along with RouterConfiguration.`,
+            ]);
+
+            await assertOpens(
+              app,
+              [[{ route: 'item', params: { id: '42' }, viewport: 'side' }, { path: 'notes', viewport: 'main' }], () => click('a')],
+              'main[notes] side[item 42] right[]',
+            );
+
+            await au.stop(true);
+          });
+
+          it('no array where one of the routes has no instruction: values for a text that is no route id', async function () {
+            const app = await open(createSite({ itemId: false }));
+            const { au, router } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('item(id=42)@side+notes@main'))),
+              unknown('item(id=42)@side+notes@main', sitePath, `'item(id=42)@side+notes@main' is written in the legacy URL syntax (it has '+', '@side', and '(id=42)'). ${seeWarning}`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              about('item(id=42)@side+notes@main', sitePath, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'item(id=42)@side' and 'notes@main'), '@side' names the viewport of the route before it, and '(id=42)' holds the values for the parameters of the route before it; in a path they are ordinary text.`),
+            ]);
+
+            // Nor where what follows a route id does not fit the parameters of its route: no path leads there.
+            assert.match(await rejection(() => router.load('user/7/x+notes')), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app).slice(1), [
+              `AUR3413: The path 'user/7/x+notes' matches no route path in 'site-root': its first segment, 'user', is the route id of a route in 'site-root', and that route has the route path 'users/:id'.`,
+              about('user/7/x+notes', sitePath, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'user/7/x' and 'notes'); in a path it is ordinary text.`),
+            ]);
+
+            await au.stop(true);
+          });
+
+          it('a route id among the routes: the route id in route, and a plain path as a string', async function () {
+            const app = await open(createSite({ links: `<a load.bind="[{ route: 'home' }, 'notes']"></a>` }));
+            const { au, router, click } = app;
+
+            assert.match(await rejection(() => router.load('home+notes')), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app), [
+              about('home+notes', sitePath, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'home' and 'notes'); in a path it is ordinary text. Write the routes as an array (load.bind="[{ route: 'home' }, 'notes']" in a template, [{ route: 'home' }, 'notes'] in code). ${urlOfSiblings}`),
+            ]);
+
+            await assertOpens(app, [[{ route: 'home' }, 'notes'], () => click('a')], 'main[welcome] side[notes] right[]');
+
+            await au.stop(true);
+          });
+
+          it('a route id with a rest among the routes: the path to its route, and the other warning names this one for the spelling', async function () {
+            const app = await open(createSite({ links: `<a load.bind="['users/7', 'notes']"></a>` }));
+            const { au, router, click } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('user/7+notes'))),
+              unknown('user/7+notes', sitePath, `The first segment of 'user/7+notes', 'user', is the route id of a route in 'site-root'. 'user/7+notes' is written in the legacy URL syntax (it has '+'). In its place, write ['users/7', 'notes']. The warnings AUR3413 and AUR3414, logged before this error, have the details.`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3413: The path 'user/7+notes' matches no route path in 'site-root': its first segment, 'user', is the route id of a route in 'site-root', and that route has the route path 'users/:id'. The warning AUR3414, logged with this one, has a spelling for the whole path.`,
+              about('user/7+notes', sitePath, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'user/7' and 'notes'); in a path it is ordinary text. Write the routes as an array (load.bind="['users/7', 'notes']" in a template, ['users/7', 'notes'] in code). ${urlOfSiblings}`),
+            ]);
+
+            await assertOpens(app, [['users/7', 'notes'], () => click('a')], 'main[user 7] side[notes] right[]');
+
+            await au.stop(true);
+          });
+
+          it('a string of which a route above took a part: the whole path as an array', async function () {
+            const app = await open(createSite({ links: `<a load.bind="['workspace/items', 'notes']"></a>` }));
+            const { au, router, click } = app;
+
+            // The error quotes the part of the path that matches no route. The spelling is for the whole path, so the
+            // error leaves it to the warning.
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('workspace/items+notes'))),
+              unknown('items+notes', workspaceAt, `'items+notes' is written in the legacy URL syntax (it has '+'). ${seeWarning}`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'items+notes' matches no route path in 'site-root/workspace-layout': in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'workspace/items' and 'notes'); in a path it is ordinary text. Write the whole path, 'workspace/items+notes', as an array (load.bind="['workspace/items', 'notes']" in a template, ['workspace/items', 'notes'] in code). A URL carries the routes of sibling viewports only when LegacyUrlSyntax (an export of '@aurelia/router') is registered along with RouterConfiguration.`,
+            ]);
+
+            await assertOpens(app, [['workspace/items', 'notes'], () => click('a')], 'main[workspace[items|]] side[notes] right[]');
+
+            await au.stop(true);
+          });
+
+          it('the first route has what the author wrote in front of the string: a /, or the ../ of a component below the root', async function () {
+            const app = await open(createSite({
+              links: `<a id="root" load.bind="['/reports', 'notes']"></a>`,
+              workspaceLinks: `<a id="up" load.bind="['../reports', 'notes']"></a>`,
+            }));
+            const { au, router, vm, click } = app;
+
+            assert.match(await rejection(() => router.load('/reports+notes')), /^AUR3401:/);
+            assert.strictEqual(await router.load('workspace/items'), true);
+            assert.match(await rejection(() => vm<Asking>('workspace-layout').contextRouter.load('../reports+notes')), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app), [
+              about('reports+notes', sitePath, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'reports' and 'notes'); in a path it is ordinary text. Write the routes as an array (load.bind="['/reports', 'notes']" in a template, ['/reports', 'notes'] in code). ${urlOfSiblings}`),
+              about('reports+notes', sitePath, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'reports' and 'notes'); in a path it is ordinary text. Write the routes as an array (load.bind="['../reports', 'notes']" in a template, ['../reports', 'notes'] in code). ${urlOfSiblings}`),
+            ]);
+
+            const both = 'main[reports[]] side[notes] right[]';
+            await assertOpens(app, [['/reports', 'notes'], () => click('#root')], both);
+            // Written in the workspace, the second spelling starts at the root as the string did.
+            for (const navigate of [() => vm<Asking>('workspace-layout').contextRouter.load(['../reports', 'notes']), () => click('#up')]) {
+              assert.strictEqual(await router.load('/workspace/items'), true);
+              await navigate();
+              assert.strictEqual(pageOf(app), both);
+            }
+
+            await au.stop(true);
+          });
+
+          it('no array for a string that is one of several instructions of a call, where an array has no place', async function () {
+            const app = await open(createSite());
+            const { au, router } = app;
+
+            assert.match(await rejection(() => router.load(['notes', 'reports+welcome'])), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app), [
+              about('reports+welcome', sitePath, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'reports' and 'welcome'); in a path it is ordinary text.`),
+            ]);
+
+            // The routes that the text names, as instructions of the call.
+            assert.strictEqual(await router.load(['notes', 'reports', 'welcome']), true);
+            assert.strictEqual(pageOf(app), 'main[notes] side[reports[]] right[welcome]');
+
+            await au.stop(true);
+          });
+        });
+
+        describe('for the viewport of a route', function () {
+          it('a viewport behind a path: configure it on the route, or name it in the instruction', async function () {
+            const instruction = `{ path: 'reports', viewport: 'side' }`;
+            const app = await open(createSite({ links: `<a load.bind="${instruction}"></a>` }));
+            const { au, router, click } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('reports@side'))),
+              unknown('reports@side', sitePath, `'reports@side' is written in the legacy URL syntax (it has '@side'). In its place, write ${instruction}. ${seeWarning}`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'reports@side' matches no route path in 'site-root': in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. Configure the viewport on the route that 'reports' opens (viewport: 'side'), and write the path without '@side'; a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (load.bind="{ path: 'reports', viewport: 'side' }" in a template, { path: 'reports', viewport: 'side' } in code). A URL carries a viewport that is chosen for one navigation only when LegacyUrlSyntax (an export of '@aurelia/router') is registered along with RouterConfiguration.`,
+            ]);
+
+            const inTheSideViewport = 'main[start] side[reports[]] right[]';
+            await assertOpens(app, [{ path: 'reports', viewport: 'side' }, () => click('a')], inTheSideViewport);
+            await au.stop(true);
+
+            // With the viewport configured on the route, the path without the name leads there, and so does a URL.
+            const configured = await open(createSite({ viewports: { reports: 'side' } }));
+            await assertOpens(configured, ['reports'], inTheSideViewport);
+            assert.strictEqual(configured.current.url, urlOf('reports'));
+            await configured.au.stop(true);
+            const reopened = await open(createSite({ viewports: { reports: 'side' } }), { url: browserUrl('reports') });
+            assert.strictEqual(pageOf(reopened), inTheSideViewport);
+            assert.deepStrictEqual(reopened.log, []);
+            await reopened.au.stop(true);
+          });
+
+          it('a viewport behind the first segment of a longer path: the path without the name, and the viewport in the instruction', async function () {
+            const app = await open(createSite({ links: `<a load.bind="{ path: 'reports/x', viewport: 'side' }"></a>` }));
+            const { au, router, click } = app;
+
+            assert.match(await rejection(() => router.load('reports@side/x')), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app), [
+              about('reports@side/x', sitePath, `in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. Configure the viewport on the route that 'reports' opens (viewport: 'side'), and write the path without '@side'; a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (load.bind="{ path: 'reports/x', viewport: 'side' }" in a template, { path: 'reports/x', viewport: 'side' } in code). ${urlOfViewport}`),
+            ]);
+
+            await assertOpens(app, [{ path: 'reports/x', viewport: 'side' }, () => click('a')], 'main[start] side[reports[x]] right[]');
+            await au.stop(true);
+
+            const configured = await open(createSite({ viewports: { reports: 'side' } }));
+            await assertOpens(configured, ['reports/x'], 'main[start] side[reports[x]] right[]');
+            await configured.au.stop(true);
+          });
+
+          it('a viewport behind a later segment: only the configuration of its route says that, so the text names that route', async function () {
+            const app = await open(createSite());
+            const { au, router } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('workspace/reports@side'))),
+              unknown('reports@side', workspaceAt, `'reports@side' is written in the legacy URL syntax (it has '@side'). ${seeWarning}`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'reports@side' matches no route path in 'site-root/workspace-layout': in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. Configure the viewport on the route that 'reports' opens (viewport: 'side'), and write the path without '@side'.`,
+            ]);
+            await au.stop(true);
+
+            // With that configuration, the path without the name shows the route in the side viewport of the workspace.
+            const configured = await open(createSite({ viewports: { 'workspace reports': 'side' } }));
+            await assertOpens(configured, ['workspace/reports'], 'main[workspace[|figures]] side[] right[]');
+            assert.deepStrictEqual(configured.log, []);
+            await configured.au.stop(true);
+          });
+
+          it('a viewport behind a route id: configure it on that route and use the route id in route, or name it in the instruction', async function () {
+            const instruction = `{ route: 'home', viewport: 'right' }`;
+            const app = await open(createSite({ links: `<a load.bind="${instruction}"></a>` }));
+            const { au, router, click } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('home@right'))),
+              unknown('home@right', sitePath, `'home@right' is written in the legacy URL syntax (it has '@right'). In its place, write ${instruction}. ${seeWarning}`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'home@right' matches no route path in 'site-root': in the legacy URL syntax, '@right' names the viewport of the route before it; in a path it is ordinary text. Configure the viewport on the route with the route id 'home' (viewport: 'right'), and use the route id in 'route' (load="route: home" in a template, { route: 'home' } in code); a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (load.bind="{ route: 'home', viewport: 'right' }" in a template, { route: 'home', viewport: 'right' } in code). A URL carries a viewport that is chosen for one navigation only when LegacyUrlSyntax (an export of '@aurelia/router') is registered along with RouterConfiguration.`,
+            ]);
+
+            const inTheRightViewport = 'main[start] side[] right[welcome]';
+            await assertOpens(app, [{ route: 'home', viewport: 'right' }, () => click('a')], inTheRightViewport);
+            await au.stop(true);
+
+            const configured = await open(createSite({ viewports: { home: 'right' }, links: '<a load="route: home"></a>' }));
+            await assertOpens(configured, [{ route: 'home' }, () => configured.click('a')], inTheRightViewport);
+            assert.strictEqual(configured.current.url, urlOf('welcome'));
+            await configured.au.stop(true);
+            const reopened = await open(createSite({ viewports: { home: 'right' } }), { url: browserUrl('welcome') });
+            assert.strictEqual(pageOf(reopened), inTheRightViewport);
+            await reopened.au.stop(true);
+          });
+
+          it('a viewport behind a route id that has a rest: the path to its route, with the viewport configured or in the instruction', async function () {
+            const app = await open(createSite({ links: `<a load.bind="{ path: '/reports/x', viewport: 'side' }"></a>` }));
+            const { au, router, click } = app;
+
+            assert.match(await rejection(() => router.load('rep@side/x')), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app), [
+              about('rep@side/x', sitePath, `in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. Configure the viewport on the route with the route id 'rep' (viewport: 'side'), and write the path to that route (load="/reports/x" in a template, '/reports/x' in code); a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (load.bind="{ path: '/reports/x', viewport: 'side' }" in a template, { path: '/reports/x', viewport: 'side' } in code). ${urlOfViewport}`),
+            ]);
+
+            await assertOpens(app, [{ path: '/reports/x', viewport: 'side' }, () => click('a')], 'main[start] side[reports[x]] right[]');
+            await au.stop(true);
+
+            const configured = await open(createSite({ viewports: { reports: 'side' } }));
+            await assertOpens(configured, ['/reports/x'], 'main[start] side[reports[x]] right[]');
+            await configured.au.stop(true);
+          });
+
+          it('a viewport behind a later segment of a path that starts with a route id: each warning has its part', async function () {
+            const app = await open(createSite());
+            const { au, router } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('rep/x@side'))),
+              unknown('rep/x@side', sitePath, `The first segment of 'rep/x@side', 'rep', is the route id of a route in 'site-root'. 'rep/x@side' is written in the legacy URL syntax (it has '@side'). The warnings AUR3413 and AUR3414, logged before this error, have the details.`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3413: The path 'rep/x@side' matches no route path in 'site-root': its first segment, 'rep', is the route id of a route in 'site-root', and that route has the route path 'reports'.`,
+              about('rep/x@side', sitePath, `in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. Configure the viewport on the route that 'x' opens (viewport: 'side'), and write the path without '@side'.`),
+            ]);
+
+            // The path without the name is told what to write for its route id.
+            assert.match(await rejection(() => router.load('rep/x')), /^AUR3401:/);
+            assert.strictEqual(
+              saidOf(app)[2],
+              `AUR3413: The path 'rep/x' matches no route path in 'site-root': its first segment, 'rep', is the route id of a route in 'site-root', and that route has the route path 'reports'. Write the path to that route in place of 'rep' (load="/reports/x" in a template, '/reports/x' in code).`,
+            );
+            await assertOpens(app, ['/reports/x'], 'main[reports[x]] side[] right[]');
+
+            await au.stop(true);
+          });
+
+          it('a + that the text does not take for a separator of routes stays in the path that the instruction has', async function () {
+            const app = await open(createSite());
+            const { au, router } = app;
+
+            // What follows the + starts with a digit, as no name of a route does.
+            assert.match(await rejection(() => router.load('top+10@side')), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app), [
+              about('top+10@side', sitePath, `in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. Configure the viewport on the route that 'top+10' opens (viewport: 'side'), and write the path without '@side'; a URL then leads into that viewport as well. Or, to choose the viewport for one navigation, name it in the instruction (load.bind="{ path: 'top+10', viewport: 'side' }" in a template, { path: 'top+10', viewport: 'side' } in code). ${urlOfViewport}`),
+            ]);
+
+            await assertOpens(app, [{ path: 'top+10', viewport: 'side' }], 'main[start] side[chart] right[]');
+
+            await au.stop(true);
+          });
+        });
+
+        describe('for the values of a route', function () {
+          it('values behind a route id: the route id in route, with the values in params', async function () {
+            const app = await open(createSite({ links: `<a load="route: item; params.bind: { id: '42' }"></a>` }));
+            const { au, router, click } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('item(id=42)'))),
+              unknown('item(id=42)', sitePath, `'item(id=42)' is written in the legacy URL syntax (it has '(id=42)'). In its place, write { route: 'item', params: { id: '42' } }. ${seeWarning}`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'item(id=42)' matches no route path in 'site-root': in the legacy URL syntax, '(id=42)' holds the values for the parameters of the route before it; in a path it is ordinary text. Use the route id in 'route', with the values in 'params' (load="route: item; params.bind: { id: '42' }" in a template, { route: 'item', params: { id: '42' } } in code).`,
+            ]);
+
+            await assertOpens(app, [{ route: 'item', params: { id: '42' } }, () => click('a')], 'main[item 42] side[] right[]');
+
+            await au.stop(true);
+          });
+
+          it('values and a viewport behind a route id: one instruction with all three', async function () {
+            const instruction = `{ route: 'item', params: { id: '42' }, viewport: 'side' }`;
+            const app = await open(createSite({ links: `<a load.bind="${instruction}"></a>` }));
+            const { au, router, click } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('item(id=42)@side'))),
+              unknown('item(id=42)@side', sitePath, `'item(id=42)@side' is written in the legacy URL syntax (it has '@side' and '(id=42)'). In its place, write ${instruction}. ${seeWarning}`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'item(id=42)@side' matches no route path in 'site-root': in the legacy URL syntax, '@side' names the viewport of the route before it and '(id=42)' holds the values for the parameters of the route before it; in a path they are ordinary text. Use the route id in 'route', with the values in 'params' and the viewport in 'viewport' (load.bind="{ route: 'item', params: { id: '42' }, viewport: 'side' }" in a template, { route: 'item', params: { id: '42' }, viewport: 'side' } in code). A URL carries a viewport that is chosen for one navigation only when LegacyUrlSyntax (an export of '@aurelia/router') is registered along with RouterConfiguration.`,
+            ]);
+
+            await assertOpens(app, [{ route: 'item', params: { id: '42' }, viewport: 'side' }, () => click('a')], 'main[start] side[item 42] right[]');
+
+            await au.stop(true);
+          });
+
+          it('a value without a name is left out of the params, and the text says where it goes', async function () {
+            const app = await open(createSite());
+            const { au, router, current } = app;
+
+            // The spelling has a place to fill in, so the error does not give it as what to write.
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('item(42,sort=asc)'))),
+              unknown('item(42,sort=asc)', sitePath, `'item(42,sort=asc)' is written in the legacy URL syntax (it has '(42,sort=asc)'). ${seeWarning}`),
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'item(42,sort=asc)' matches no route path in 'site-root': in the legacy URL syntax, '(42,sort=asc)' holds the values for the parameters of the route before it; in a path it is ordinary text. Use the route id in 'route', with the values in 'params' (load="route: item; params.bind: { sort: 'asc', ... }" in a template, { route: 'item', params: { sort: 'asc', ... } } in code). A value without a name goes in 'params' under the name of its parameter.`,
+            ]);
+
+            await assertOpens(app, [{ route: 'item', params: { sort: 'asc', id: '42' } }], 'main[item 42] side[] right[]');
+            assert.strictEqual(current.url, urlOf('item/42?sort=asc'));
+
+            await au.stop(true);
+          });
+
+          it('values behind a text that is no route id: the text says the condition, and how a path has the values', async function () {
+            const app = await open(createSite());
+            const { au, router } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('tag(name=x)'))),
+              unknown('tag(name=x)', sitePath, `'tag(name=x)' is written in the legacy URL syntax (it has '(name=x)'). ${seeWarning}`),
+            );
+            assert.match(await rejection(() => router.load('tag(name=x)@side')), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app), [
+              about('tag(name=x)', sitePath, `in the legacy URL syntax, '(name=x)' holds the values for the parameters of the route before it; in a path it is ordinary text. If 'tag' is a route id, use it in 'route', with the values in 'params' (load="route: tag; params.bind: { name: 'x' }" in a template, { route: 'tag', params: { name: 'x' } } in code). Or write the path to the route, with each value in place of its parameter.`),
+              about('tag(name=x)@side', sitePath, `in the legacy URL syntax, '@side' names the viewport of the route before it and '(name=x)' holds the values for the parameters of the route before it; in a path they are ordinary text. If 'tag' is a route id, use it in 'route', with the values in 'params' (load.bind="{ route: 'tag', params: { name: 'x' }, viewport: 'side' }" in a template, { route: 'tag', params: { name: 'x' }, viewport: 'side' } in code). Or write the path to the route, with each value in place of its parameter. ${urlOfViewport}`),
+            ]);
+
+            // 'tag' is no route id here, so the path with the value in the place of its parameter is the spelling.
+            assert.match(await rejection(() => router.load({ route: 'tag', params: { name: 'x' } })), /^AUR3405:/);
+            await assertOpens(app, ['tag/x'], 'main[tag x] side[] right[]');
+
+            await au.stop(true);
+          });
+
+          it('a route id of a parent is found for one route, and not among several, which would all move to the parent with it', async function () {
+            const app = await open(createSite());
+            const { au, router, vm } = app;
+            assert.strictEqual(await router.load('workspace/items'), true);
+
+            const workspace = () => vm<Asking>('workspace-layout').contextRouter;
+            assert.match(await rejection(() => workspace().load('item(id=42)')), /^AUR3401:/);
+            assert.match(await rejection(() => workspace().load('item(id=42)+items')), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app), [
+              about('item(id=42)', workspaceAt, `in the legacy URL syntax, '(id=42)' holds the values for the parameters of the route before it; in a path it is ordinary text. Use the route id in 'route', with the values in 'params' (load="route: item; params.bind: { id: '42' }" in a template, { route: 'item', params: { id: '42' } } in code).`),
+              about('item(id=42)+items', workspaceAt, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'item(id=42)' and 'items') and '(id=42)' holds the values for the parameters of the route before it; in a path they are ordinary text.`),
+            ]);
+
+            // From the workspace, the route id is looked up in the parents, and opens the route of the root.
+            assert.strictEqual(await workspace().load({ route: 'item', params: { id: '42' } }), true);
+            assert.strictEqual(pageOf(app), 'main[item 42] side[] right[]');
+
+            await au.stop(true);
+          });
+
+          it('values in the middle of a longer path: no instruction has them there, and the text gives none', async function () {
+            const app = await open(createSite());
+            const { au, router } = app;
+
+            assert.match(await rejection(() => router.load('a/item(id=1)/b')), /^AUR3401:/);
+            assert.match(await rejection(() => router.load('workspace/reports@side+notes')), /^AUR3401:/);
+            assert.deepStrictEqual(saidOf(app), [
+              about('a/item(id=1)/b', sitePath, `in the legacy URL syntax, '(id=1)' holds the values for the parameters of the route before it; in a path it is ordinary text.`),
+              // Neither is there an array where one of several routes names a viewport behind a later segment.
+              about('reports@side+notes', workspaceAt, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'workspace/reports@side' and 'notes') and '@side' names the viewport of the route before it; in a path they are ordinary text.`),
+            ]);
+
+            await au.stop(true);
+          });
+        });
+
+        describe('for a URL from the browser', function () {
+          it('what the legacy URL syntax reads in the URL, where the path comes from, and LegacyUrlSyntax where the URL starts with a route', async function () {
+            const { au, host, browseTo, log } = await open(createSite({ fallback: true }));
+
+            for (const path of ['reports@side', 'item(id=42)@side+notes@main', 'nowhere@main']) {
+              await browseTo(browserUrl(path));
+              assert.strictEqual(host.textContent!.includes('not found'), true, path);
+            }
+            assert.deepStrictEqual(log, [
+              `AUR3414: The path 'reports@side' matches no route path in 'site-root': in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. The path comes from the URL that the browser opened. If an earlier version of the router wrote this URL, register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to have URLs read in the legacy URL syntax.`,
+              about('item(id=42)@side+notes@main', sitePath, `in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'item(id=42)@side' and 'notes@main'), '@side' names the viewport of the route before it, and '(id=42)' holds the values for the parameters of the route before it; in a path they are ordinary text. ${fromTheUrl} ${registerLegacyUrlSyntax}`),
+              // No route has the route path or the route id 'nowhere': registering would not open this URL.
+              about('nowhere@main', sitePath, `in the legacy URL syntax, '@main' names the viewport of the route before it; in a path it is ordinary text. ${fromTheUrl}`),
+            ]);
+
+            await au.stop(true);
+          });
+
+          it('where no fallback answers, the error names LegacyUrlSyntax only for a URL that starts with a route', async function () {
+            const failure = async (path: string) => firstLine(await rejection(async () => (await start(createSite(), { url: browserUrl(path) })).started));
+
+            assert.strictEqual(
+              await failure('item(id=42)'),
+              unknown('item(id=42)', sitePath, `did you forget to add 'item(id=42)' to the routes list of the route decorator of 'site-root'? ${registerLegacyUrlSyntax}`),
+            );
+            assert.strictEqual(
+              await failure('reports@side'),
+              unknown('reports@side', sitePath, `did you forget to add 'reports@side' to the routes list of the route decorator of 'site-root'? ${registerLegacyUrlSyntax}`),
+            );
+            assert.strictEqual(
+              await failure('nowhere@main'),
+              unknown('nowhere@main', sitePath, `did you forget to add 'nowhere@main' to the routes list of the route decorator of 'site-root'?`),
+            );
+
+            // Registered, it reads the first two URLs.
+            for (const [path, shows] of [['item(id=42)', 'main[item 42] side[] right[]'], ['reports@side', 'main[start] side[reports[]] right[]']]) {
+              const app = await open(createSite(), { url: browserUrl(path), registrations: [LegacyUrlSyntax] });
+              assert.strictEqual(pageOf(app), shows, path);
+              await app.au.stop(true);
+            }
+          });
+
+          it('in an application whose root shows a layout by the empty route path, a URL starts with a route where the layout has that route', async function () {
+            @customElement({ name: 'reports-page', template: 'reports' })
+            class Reports { }
+            @route({ routes: [{ path: 'reports', component: Reports }] })
+            @customElement({ name: 'shell-layout', template: 'shell <au-viewport></au-viewport>' })
+            class Shell { }
+            @route({ routes: [{ path: '', component: Shell }] })
+            @customElement({ name: 'site-root', template: '<au-viewport></au-viewport>' })
+            class Site { }
+            const failure = async (path: string) => firstLine(await rejection(async () => (await start(Site, { url: browserUrl(path) })).started));
+            const shellAt = 'site-root/shell-layout';
+
+            assert.strictEqual(
+              await failure('reports@side'),
+              unknown('reports@side', shellAt, `did you forget to add 'reports@side' to the routes list of the route decorator of 'shell-layout'? ${registerLegacyUrlSyntax}`),
+            );
+            // The route with the empty route path takes nothing of a path, and is no route that the URL starts with.
+            assert.strictEqual(
+              await failure('nowhere@main'),
+              unknown('nowhere@main', shellAt, `did you forget to add 'nowhere@main' to the routes list of the route decorator of 'shell-layout'?`),
+            );
+          });
+
+          it('the error does not name LegacyUrlSyntax where its hint names a route of an ancestor, which the URL does not lead to', async function () {
+            const { started } = await start(createSite(), { url: browserUrl('workspace/tag/x@side') });
+
+            // The root has a route that takes the rest of the URL as it is, with its @ in the value.
+            assert.strictEqual(
+              firstLine(await rejection(() => started)),
+              `AUR3401: Neither the route 'tag/x@side' matched any configured route at '${workspaceAt}' nor a fallback is configured for the viewport 'default' - 'tag/x@side' matches a route in the routes list of 'site-root'; its absolute path is '/tag/x@side'.`,
+            );
+          });
+        });
+      });
     });
   }
 });

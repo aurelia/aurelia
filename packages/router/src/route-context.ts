@@ -1287,6 +1287,12 @@ export class RouteContext {
     }
 
     let context: IRouteContext | null = (options?.context ?? this) as IRouteContext | null;
+    // Development only: the context that the instructions are given for, and
+    // what stands in front of the path of each of them. Both are gone from the
+    // instructions once a prefix has selected a context, so the instructions
+    // get a note of them (`ViewportInstructionTree._prefixes`).
+    const givenContext = context;
+    const prefixes: string[] = [];
     // Preserve the router's existing single-context behavior for an instruction
     // array. At most one run of parent prefixes traverses from that shared
     // context; after the tree has been rebased, later parent prefixes are
@@ -1295,9 +1301,9 @@ export class RouteContext {
     // separate multi-viewport semantics decision.
     let hasRebasedContext = false;
     // Development only: the path whose run of parent prefixes is the one that
-    // traverses, as it was written. The run is taken off the path, so the
-    // instructions get a note of it (`ViewportInstructionTree._parentPrefixedPath`).
+    // traverses, as it was written, and what the run leaves of it.
     let parentPrefixedPath = null as string | null;
+    let parentPrefixedRest = '';
     // The first instruction of an array selects the shared context. Where it
     // names a route or a component, that is the context in which the route is
     // found, which is only known downstream: a path behind it has nothing to
@@ -1323,12 +1329,12 @@ export class RouteContext {
       resolveLazyRoutes,
       isCall,
     );
-    if (__DEV__ && parentPrefixedPath !== null) {
+    if (__DEV__) {
       // The instructions can still be on their way: a route that they name may
       // have to be waited for.
-      const written = parentPrefixedPath;
+      const written = { context: givenContext!, prefixes, followedPath: parentPrefixedPath, followedRest: parentPrefixedRest };
       return onResolve(instructions, tree => {
-        tree._parentPrefixedPath = written;
+        tree._prefixes = written;
         return tree;
       });
     }
@@ -1343,9 +1349,9 @@ export class RouteContext {
         // object has under `route` or `component` is the id of a route or a
         // component. Its text is looked up as it stands and is never a path,
         // with a prefix or without one.
-        return isPathInstruction(instr)
-          ? { ...instr, path: normalizeInstruction.call(this, instr.path, true) as string }
-          : instr;
+        if (isPathInstruction(instr)) return { ...instr, path: normalizeInstruction.call(this, instr.path, true) as string };
+        if (__DEV__) prefixes.push('');
+        return instr;
       }
 
       // Scalar strings may contain the configured deployment base. When that
@@ -1362,6 +1368,7 @@ export class RouteContext {
         if (hadRootPrefixBeforeBaseRemoval || /^(?:\/|\.\.(?:\/|$))/.test($instruction)) {
           throw createPathPlaceError(instr, 'after-route');
         }
+        if (__DEV__) prefixes.push('');
         return $instruction;
       }
 
@@ -1379,6 +1386,7 @@ export class RouteContext {
         if ($instruction.startsWith('/')) {
           $instruction = $instruction.slice(1);
         }
+        if (__DEV__) prefixes.push('/');
       } else {
         if (context == null) logAndThrow(new Error(getMessage(Events.rcNoContextStringComponent)), this._logger);
         let rest: string = $instruction.startsWith('./') ? $instruction.slice(2) : $instruction;
@@ -1395,6 +1403,7 @@ export class RouteContext {
         // A prefix run traverses as a whole, or not at all once this shared
         // tree has been rebased, so decide that before the run rebases it.
         const traverse = !hasRebasedContext;
+        let levels = 0;
         while (rest.startsWith('..') && (
           rest[2] === '/'
           || rest.length === 2
@@ -1407,11 +1416,16 @@ export class RouteContext {
           && !(this._router.options.useUrlFragmentHash && rest.includes('#'))
         )) {
           rest = rest.slice(rest[2] === '/' ? 3 : 2);
+          ++levels;
           if (traverse) {
             context = context.parent ?? context;
             if (__DEV__) parentPrefixedPath = instr;
           }
           hasRebasedContext = true;
+        }
+        if (__DEV__) {
+          prefixes.push('../'.repeat(levels));
+          if (traverse && levels > 0) parentPrefixedRest = rest;
         }
         $instruction = rest;
       }

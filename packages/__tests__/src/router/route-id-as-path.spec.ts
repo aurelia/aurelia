@@ -1828,6 +1828,594 @@ describe('router/route-id-as-path.spec.ts', function () {
           await au.stop(true);
         });
       });
+
+      // What the warning says, text by text, and what the error of the navigation says after it. Each spelling that a
+      // text gives is navigated with as well: the form for code in a call, and the form for a template as a link.
+      describe('what the warning says', function () {
+        const about = (path: string, at: string, what: string) => `AUR3413: The path '${path}' matches no route path in '${at}': ${what}`;
+        // The error of the navigation. Its hint has what the warning said of the path, and names the warning.
+        const unknown = (name: string, at: string, hint: string) =>
+          `AUR3401: Neither the route '${name}' matched any configured route at '${at}' nor a fallback is configured for the viewport 'default' - ${hint} The warning AUR3413, logged before this error, has the details.`;
+        const fromTheUrl = 'The path comes from the URL that the browser opened.';
+        const registerLegacyUrlSyntax = `If an earlier version of the router wrote this URL, register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to have URLs read in the legacy URL syntax`;
+
+        const accountPath = 'shop-root/account-layout';
+
+        type Asking = { readonly router: IRouter; readonly contextRouter: IContextRouter };
+
+        // A shop. The route id of a page is another text than its route path, and the account has pages of its own:
+        //
+        //     shop-root          welcome (id home, with a page details) | users/:id (id user) | docs/*rest (id doc)
+        //                        list/:page? (id list-id) | orders/:no, digits only (id order)
+        //                        posts/:year?/:slug (id post) | about (id about) | account
+        //       account-layout   profile | settings (id prefs) | invoices/:no (id invoice) | billing
+        //
+        // The billing page has no routes. `links`, `accountLinks` and `billingLinks` are markup with links for one of
+        // the components, and `fallback` gives the root a fallback.
+        function createShop({ fallback = false, links = '', accountLinks = '', billingLinks = '' }: {
+          fallback?: boolean;
+          links?: string;
+          accountLinks?: string;
+          billingLinks?: string;
+        } = {}) {
+          @customElement({ name: 'start-page', template: 'start' })
+          class Start { }
+          @customElement({ name: 'details-page', template: 'details' })
+          class Details { }
+          @route({ routes: [{ path: 'details', component: Details }] })
+          @customElement({ name: 'welcome-page', template: 'welcome <au-viewport></au-viewport>' })
+          class Welcome { }
+          @customElement({ name: 'user-page', template: 'user ${id}' })
+          class User {
+            public id: string = '';
+            public loading(params: Params): void { this.id = params.id!; }
+          }
+          @customElement({ name: 'doc-page', template: 'doc ${rest}' })
+          class Doc {
+            public rest: string = '';
+            public loading(params: Params): void { this.rest = params.rest!; }
+          }
+          @customElement({ name: 'list-page', template: 'list ${page}' })
+          class List {
+            public page: string = '';
+            public loading(params: Params): void { this.page = params.page ?? ''; }
+          }
+          @customElement({ name: 'order-page', template: 'order ${no}' })
+          class Order {
+            public no: string = '';
+            public loading(params: Params): void { this.no = params.no!; }
+          }
+          @customElement({ name: 'post-page', template: 'post ${year} ${slug}' })
+          class Post {
+            public year: string = '';
+            public slug: string = '';
+            public loading(params: Params): void {
+              this.year = params.year ?? '';
+              this.slug = params.slug!;
+            }
+          }
+          @customElement({ name: 'about-page', template: 'about' })
+          class About { }
+          @customElement({ name: 'not-found', template: 'not found' })
+          class NotFound { }
+
+          @customElement({ name: 'profile-page', template: 'profile' })
+          class Profile { }
+          @customElement({ name: 'settings-page', template: 'settings' })
+          class Settings { }
+          @customElement({ name: 'invoice-page', template: 'invoice ${no}' })
+          class Invoice {
+            public no: string = '';
+            public loading(params: Params): void { this.no = params.no!; }
+          }
+          @customElement({ name: 'billing-page', template: `billing${billingLinks}` })
+          class Billing {
+            public readonly router: IRouter = resolve(IRouter);
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+          }
+          @route({
+            routes: [
+              { path: 'profile', component: Profile },
+              { id: 'prefs', path: 'settings', component: Settings },
+              { id: 'invoice', path: 'invoices/:no', component: Invoice },
+              { path: 'billing', component: Billing },
+            ],
+          })
+          @customElement({ name: 'account-layout', template: `account${accountLinks} <au-viewport></au-viewport>` })
+          class Account {
+            public readonly router: IRouter = resolve(IRouter);
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+          }
+
+          @route({
+            routes: [
+              { path: ['', 'start'], component: Start },
+              { id: 'home', path: 'welcome', component: Welcome },
+              { id: 'user', path: 'users/:id', component: User },
+              { id: 'doc', path: 'docs/*rest', component: Doc },
+              { id: 'list-id', path: 'list/:page?', component: List },
+              { id: 'order', path: 'orders/:no{{^\\d+$}}', component: Order },
+              { id: 'post', path: 'posts/:year?/:slug', component: Post },
+              { id: 'about', path: 'about', component: About },
+              { path: 'account', component: Account },
+              { path: 'not-found', component: NotFound },
+            ],
+            ...(fallback ? { fallback: 'not-found' } : {}),
+          })
+          @customElement({ name: 'shop-root', template: `${links}<au-viewport></au-viewport>` })
+          class Shop { }
+
+          return Shop;
+        }
+
+        type ShopApp = Awaited<ReturnType<typeof open>>;
+
+        /**
+         * Navigates with each spelling from the about page, and says what the page shows then. A spelling is a call,
+         * or the id of a link that has the spelling in its template.
+         */
+        async function assertOpens(app: ShopApp, spellings: (string | Record<string, unknown> | (() => unknown))[], shows: string): Promise<void> {
+          for (const spelling of spellings) {
+            assert.strictEqual(await app.router.load('/about'), true);
+            if (typeof spelling === 'function') await spelling();
+            else assert.strictEqual(await app.router.load(spelling as NavigationInstruction), true);
+            assert.html.textContent(app.host, shows);
+          }
+        }
+
+        const userAlone = `Use the route id in 'route', with the values in 'params' (load="route: user; params.bind: { id: ... }" in a template, { route: 'user', params: { id: ... } } in code). Or write the path to that route, with the values in 'params' (load="path: /users/:id; params.bind: { id: ... }" in a template, { path: '/users/:id', params: { id: ... } } in code).`;
+
+        it('a path that is a route id: the path to that route, or the route id in route', async function () {
+          const app = await open(createShop({ links: '<a id="path" load="/welcome"></a><a id="id" load="route: home"></a>' }));
+          const { au, host, router, click, log } = app;
+
+          assert.strictEqual(
+            firstLine(await rejection(() => router.load('home'))),
+            unknown('home', 'shop-root', `'home' is the route id of a route in 'shop-root'. In its place, write '/welcome' or { route: 'home' }.`),
+          );
+          assert.html.textContent(host, 'start');
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'home' matches no route path in 'shop-root': it is the route id of a route in 'shop-root', and that route has the route path 'welcome'. Write the path to that route (load="/welcome" in a template, '/welcome' in code). Or use the route id in 'route' (load="route: home" in a template, { route: 'home' } in code).`,
+          ]);
+
+          await assertOpens(app, ['/welcome', { route: 'home' }, () => click('#path'), () => click('#id')], 'welcome');
+          assert.strictEqual(log.length, 1, 'nothing is said about a spelling of the warning');
+
+          await au.stop(true);
+        });
+
+        it('a route id whose route takes values: the route id first, and each spelling with the values in params', async function () {
+          const app = await open(createShop({
+            links: `<a id="id" load="route: user; params.bind: { id: '7' }"></a><a id="path" load="path: /users/:id; params.bind: { id: '8' }"></a>`,
+          }));
+          const { au, host, router, click, log } = app;
+
+          assert.strictEqual(
+            firstLine(await rejection(() => router.load('user'))),
+            unknown('user', 'shop-root', `'user' is the route id of a route in 'shop-root'. In its place, write { route: 'user', params: { id: ... } } or { path: '/users/:id', params: { id: ... } }.`),
+          );
+          assert.deepStrictEqual(log, [
+            about('user', 'shop-root', `it is the route id of a route in 'shop-root', and that route has the route path 'users/:id'. ${userAlone}`),
+          ]);
+
+          // The spellings, with a value where the text has its dots.
+          await assertOpens(app, [{ route: 'user', params: { id: '5' } }], 'user 5');
+          await assertOpens(app, [{ path: '/users/:id', params: { id: '6' } }], 'user 6');
+          await assertOpens(app, [() => click('#id')], 'user 7');
+          await assertOpens(app, [() => click('#path')], 'user 8');
+          assert.html.textContent(host, 'user 8');
+          assert.strictEqual(log.length, 1);
+
+          await au.stop(true);
+        });
+
+        it('a route id and a rest, for a route that takes no value: the path to that route in place of the route id', async function () {
+          const app = await open(createShop({ links: '<a load="/welcome/details"></a>' }));
+          const { au, router, click, log } = app;
+
+          assert.strictEqual(
+            firstLine(await rejection(() => router.load('home/details'))),
+            unknown('home/details', 'shop-root', `The first segment of 'home/details', 'home', is the route id of a route in 'shop-root'. In its place, write '/welcome/details'.`),
+          );
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'home/details' matches no route path in 'shop-root': its first segment, 'home', is the route id of a route in 'shop-root', and that route has the route path 'welcome'. Write the path to that route in place of 'home' (load="/welcome/details" in a template, '/welcome/details' in code).`,
+          ]);
+
+          await assertOpens(app, ['/welcome/details', () => click('a')], 'welcome details');
+
+          await au.stop(true);
+        });
+
+        it('a route id and a rest that fits the parameters of its route: the path with each value in its place, or the route id with the values', async function () {
+          const app = await open(createShop({ links: `<a id="path" load="/users/7"></a><a id="id" load="route: user; params.bind: { id: '7' }"></a>` }));
+          const { au, router, click, log } = app;
+
+          assert.strictEqual(
+            firstLine(await rejection(() => router.load('user/7'))),
+            unknown('user/7', 'shop-root', `The first segment of 'user/7', 'user', is the route id of a route in 'shop-root'. In its place, write '/users/7' or { route: 'user', params: { id: '7' } }.`),
+          );
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'user/7' matches no route path in 'shop-root': its first segment, 'user', is the route id of a route in 'shop-root', and that route has the route path 'users/:id'. Write the path to that route with each value in place of its parameter (load="/users/7" in a template, '/users/7' in code). Or use the route id in 'route', with the values in 'params' (load="route: user; params.bind: { id: '7' }" in a template, { route: 'user', params: { id: '7' } } in code).`,
+          ]);
+
+          await assertOpens(app, ['/users/7', { route: 'user', params: { id: '7' } }, () => click('#path'), () => click('#id')], 'user 7');
+
+          await au.stop(true);
+        });
+
+        it('a route id and a rest that does not fit the parameters of its route: the spellings for the route id alone, which leave the rest out', async function () {
+          const app = await open(createShop());
+          const { au, router, log } = app;
+
+          assert.strictEqual(
+            firstLine(await rejection(() => router.load('user/7/x'))),
+            unknown('user/7/x', 'shop-root', `The first segment of 'user/7/x', 'user', is the route id of a route in 'shop-root'. In its place, write { route: 'user', params: { id: ... } } or { path: '/users/:id', params: { id: ... } }.`),
+          );
+          assert.deepStrictEqual(log, [
+            about('user/7/x', 'shop-root', `its first segment, 'user', is the route id of a route in 'shop-root', and that route has the route path 'users/:id'. ${userAlone} These spellings leave out what follows 'user' in the path.`),
+          ]);
+
+          await assertOpens(app, [{ route: 'user', params: { id: '7' } }, { path: '/users/:id', params: { id: '7' } }], 'user 7');
+
+          await au.stop(true);
+        });
+
+        it('a rest that the rest of a route path takes with a slash in it: the path alone, because a value from params is written with its slash escaped', async function () {
+          const app = await open(createShop({ links: `<a id="long" load="/docs/a/b"></a><a id="path" load="/docs/a"></a><a id="id" load="route: doc; params.bind: { rest: 'a' }"></a>` }));
+          const { au, router, click, log, current } = app;
+
+          assert.match(await rejection(() => router.load('doc/a/b')), /^AUR3401:/);
+          assert.match(await rejection(() => router.load('doc/a')), /^AUR3401:/);
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'doc/a/b' matches no route path in 'shop-root': its first segment, 'doc', is the route id of a route in 'shop-root', and that route has the route path 'docs/*rest'. Write the path to that route with each value in place of its parameter (load="/docs/a/b" in a template, '/docs/a/b' in code).`,
+            // One segment is a value that params writes as it is.
+            `AUR3413: The path 'doc/a' matches no route path in 'shop-root': its first segment, 'doc', is the route id of a route in 'shop-root', and that route has the route path 'docs/*rest'. Write the path to that route with each value in place of its parameter (load="/docs/a" in a template, '/docs/a' in code). Or use the route id in 'route', with the values in 'params' (load="route: doc; params.bind: { rest: 'a' }" in a template, { route: 'doc', params: { rest: 'a' } } in code).`,
+          ]);
+
+          await assertOpens(app, ['/docs/a/b', () => click('#long')], 'doc a/b');
+          await assertOpens(app, ['/docs/a', { route: 'doc', params: { rest: 'a' } }, () => click('#path'), () => click('#id')], 'doc a');
+          // What keeps the route id out of the first text: from params, the slash of a value is escaped.
+          assert.strictEqual(await router.load({ route: 'doc', params: { rest: 'a/b' } }), true);
+          assert.strictEqual(current.url, urlOf('docs/a%2Fb'));
+
+          await au.stop(true);
+        });
+
+        it('a route id whose route has an optional parameter takes no value: the path without the parameter, and the rest behind it', async function () {
+          const app = await open(createShop({ links: '<a id="rest" load="/list/2"></a><a id="path" load="/list"></a><a id="id" load="route: list-id"></a>' }));
+          const { au, router, click, log } = app;
+
+          assert.match(await rejection(() => router.load('list-id/2')), /^AUR3401:/);
+          assert.match(await rejection(() => router.load('list-id')), /^AUR3401:/);
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'list-id/2' matches no route path in 'shop-root': its first segment, 'list-id', is the route id of a route in 'shop-root', and that route has the route path 'list/:page?'. Write the path to that route in place of 'list-id' (load="/list/2" in a template, '/list/2' in code).`,
+            `AUR3413: The path 'list-id' matches no route path in 'shop-root': it is the route id of a route in 'shop-root', and that route has the route path 'list/:page?'. Write the path to that route (load="/list" in a template, '/list' in code). Or use the route id in 'route' (load="route: list-id" in a template, { route: 'list-id' } in code).`,
+          ]);
+
+          await assertOpens(app, ['/list/2', () => click('#rest')], 'list 2');
+          await assertOpens(app, ['/list', { route: 'list-id' }, () => click('#path'), () => click('#id')], 'list');
+
+          await au.stop(true);
+        });
+
+        it('a rest fits only where it satisfies the constraint of its parameter, and a route path with a constraint is written for code as source writes it', async function () {
+          const app = await open(createShop({
+            links: `<a id="filled" load="/orders/7"></a><a id="id" load="route: order; params.bind: { no: '7' }"></a><a id="path" load="path: /orders/:no{{^\\d+$}}; params.bind: { no: '8' }"></a>`,
+          }));
+          const { au, router, click, log } = app;
+
+          assert.match(await rejection(() => router.load('order/7')), /^AUR3401:/);
+          assert.match(await rejection(() => router.load('order/seven')), /^AUR3401:/);
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'order/7' matches no route path in 'shop-root': its first segment, 'order', is the route id of a route in 'shop-root', and that route has the route path 'orders/:no{{^\\d+$}}'. Write the path to that route with each value in place of its parameter (load="/orders/7" in a template, '/orders/7' in code). Or use the route id in 'route', with the values in 'params' (load="route: order; params.bind: { no: '7' }" in a template, { route: 'order', params: { no: '7' } } in code).`,
+            // 'seven' is no value for the parameter. In code the backslash of the constraint is doubled, as source has it.
+            `AUR3413: The path 'order/seven' matches no route path in 'shop-root': its first segment, 'order', is the route id of a route in 'shop-root', and that route has the route path 'orders/:no{{^\\d+$}}'. Use the route id in 'route', with the values in 'params' (load="route: order; params.bind: { no: ... }" in a template, { route: 'order', params: { no: ... } } in code). Or write the path to that route, with the values in 'params' (load="path: /orders/:no{{^\\d+$}}; params.bind: { no: ... }" in a template, { path: '/orders/:no{{^\\\\d+$}}', params: { no: ... } } in code). These spellings leave out what follows 'order' in the path.`,
+          ]);
+
+          await assertOpens(app, ['/orders/7', { route: 'order', params: { no: '7' } }, () => click('#filled'), () => click('#id')], 'order 7');
+          await assertOpens(app, [{ path: '/orders/:no{{^\\d+$}}', params: { no: '8' } }, () => click('#path')], 'order 8');
+
+          await au.stop(true);
+        });
+
+        it('a rest fits only where every parameter that needs a value gets one in its place, and a value is given to params as it reads without its escapes', async function () {
+          const app = await open(createShop());
+          const { au, router, log, current } = app;
+
+          for (const path of ['post/2024/intro', 'post/intro', 'user/a%20b']) {
+            assert.match(await rejection(() => router.load(path)), /^AUR3401:/, path);
+          }
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'post/2024/intro' matches no route path in 'shop-root': its first segment, 'post', is the route id of a route in 'shop-root', and that route has the route path 'posts/:year?/:slug'. Write the path to that route with each value in place of its parameter (load="/posts/2024/intro" in a template, '/posts/2024/intro' in code). Or use the route id in 'route', with the values in 'params' (load="route: post; params.bind: { year: '2024', slug: 'intro' }" in a template, { route: 'post', params: { year: '2024', slug: 'intro' } } in code).`,
+            // The one segment stands in the place of the optional parameter, and the parameter behind it needs a value.
+            `AUR3413: The path 'post/intro' matches no route path in 'shop-root': its first segment, 'post', is the route id of a route in 'shop-root', and that route has the route path 'posts/:year?/:slug'. Use the route id in 'route', with the values in 'params' (load="route: post; params.bind: { slug: ... }" in a template, { route: 'post', params: { slug: ... } } in code). Or write the path to that route, with the values in 'params' (load="path: /posts/:year?/:slug; params.bind: { slug: ... }" in a template, { path: '/posts/:year?/:slug', params: { slug: ... } } in code). These spellings leave out what follows 'post' in the path.`,
+            `AUR3413: The path 'user/a%20b' matches no route path in 'shop-root': its first segment, 'user', is the route id of a route in 'shop-root', and that route has the route path 'users/:id'. Write the path to that route with each value in place of its parameter (load="/users/a%20b" in a template, '/users/a%20b' in code). Or use the route id in 'route', with the values in 'params' (load="route: user; params.bind: { id: 'a b' }" in a template, { route: 'user', params: { id: 'a b' } } in code).`,
+          ]);
+
+          await assertOpens(app, ['/posts/2024/intro', { route: 'post', params: { year: '2024', slug: 'intro' } }], 'post 2024 intro');
+          await assertOpens(app, [{ route: 'post', params: { slug: 'intro' } }, { path: '/posts/:year?/:slug', params: { slug: 'intro' } }], 'post intro');
+          // Both spellings for the user write the same URL.
+          for (const spelling of ['/users/a%20b', { route: 'user', params: { id: 'a b' } }]) {
+            await assertOpens(app, [spelling], 'user a b');
+            assert.strictEqual(current.url, urlOf('users/a%20b'));
+          }
+
+          await au.stop(true);
+        });
+
+        it('a spelling that is a path has the ../ that the author of the path wrote: a link two levels below the root', async function () {
+          const app = await open(createShop({
+            billingLinks: '<a id="written" load="../home"></a><a id="path" load="../../welcome"></a><a id="id" load="route: home"></a>',
+          }));
+          const { au, host, router, vm, click, log } = app;
+          const openBilling = async () => {
+            assert.strictEqual(await router.load('/account/billing'), true);
+            return vm<Asking>('billing-page');
+          };
+          await openBilling();
+          assert.deepStrictEqual(log, [], 'when the links are bound: the account, where ../home starts, has no route with that route id');
+
+          // The path of the link starts at the account, one level up, and the route with the route id is one more up.
+          await click('#written');
+          assert.html.textContent(host, 'account billing');
+          const expected = `AUR3413: The path 'home' matches no route path in 'shop-root/account-layout': it is the route id of a route in 'shop-root', and that route has the route path 'welcome'. Write the path to that route (load="../../welcome" in a template, '../../welcome' in code). Or use the route id in 'route' (load="route: home" in a template, { route: 'home' } in code).`;
+          assert.deepStrictEqual(log, [expected]);
+
+          // The same call from the page gets the same text, whether the path is a string or the path of an object.
+          for (const instruction of ['../home', { path: '../home' }]) {
+            assert.strictEqual(
+              firstLine(await rejection(() => vm<Asking>('billing-page').contextRouter.load(instruction))),
+              unknown('home', accountPath, `'home' is the route id of a route in 'shop-root'. In its place, write '../../welcome' or { route: 'home' }.`),
+            );
+          }
+          assert.deepStrictEqual(log, [expected, expected, expected]);
+
+          const spellings: ((billing: Asking) => unknown)[] = [
+            billing => billing.contextRouter.load('../../welcome'),
+            billing => billing.contextRouter.load({ route: 'home' }),
+            () => click('#path'),
+            () => click('#id'),
+          ];
+          for (const navigate of spellings) {
+            await navigate(await openBilling());
+            assert.html.textContent(host, 'welcome');
+          }
+          assert.strictEqual(log.length, 3);
+
+          await au.stop(true);
+        });
+
+        it('a spelling that is a path has that ../ for a link and for a generated path as well, and a path from the root has none', async function () {
+          const app = await open(createShop({ billingLinks: '<a id="written" load="../prefs"></a><a id="path" load="../settings"></a><a id="id" load="route: prefs"></a>' }));
+          const { au, host, router, vm, click, log } = app;
+          assert.strictEqual(await router.load('/account/billing'), true);
+
+          // The account, where the path of the link starts, has the route with that route id.
+          const prefs = `AUR3413: The path 'prefs' matches no route path in 'shop-root/account-layout': it is the route id of a route in 'shop-root/account-layout', and that route has the route path 'settings'. Write the path to that route (load="../settings" in a template, '../settings' in code). Or use the route id in 'route' (load="route: prefs" in a template, { route: 'prefs' } in code).`;
+          assert.deepStrictEqual(log, [prefs], 'when the link is bound');
+          assert.strictEqual(await vm<Asking>('billing-page').contextRouter.generatePath('../prefs'), 'prefs');
+          assert.deepStrictEqual(log, [prefs], 'once for a text');
+
+          for (const id of ['path', 'id']) {
+            assert.strictEqual(await router.load('/account/billing'), true);
+            await click(`#${id}`);
+            assert.html.textContent(host, 'account settings');
+          }
+
+          // A path that its author starts at the root is spelled from the root, wherever it was written.
+          assert.strictEqual(await router.load('/account/billing'), true);
+          log.length = 0;
+          assert.match(await rejection(() => vm<Asking>('billing-page').contextRouter.load('/home')), /^AUR3401:/);
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'home' matches no route path in 'shop-root': it is the route id of a route in 'shop-root', and that route has the route path 'welcome'. Write the path to that route (load="/welcome" in a template, '/welcome' in code). Or use the route id in 'route' (load="route: home" in a template, { route: 'home' } in code).`,
+          ]);
+
+          await au.stop(true);
+        });
+
+        it('a route id that a lookup from the place of the path does not find: the path alone, for each kind of route and rest', async function () {
+          const app = await open(createShop({ links: `<a id="plain" load="/account/settings"></a><a id="values" load="path: /account/invoices/:no; params.bind: { no: '5' }"></a><a id="filled" load="/account/invoices/7"></a>` }));
+          const { au, router, click, log } = app;
+
+          // The route ids are those of routes of the account, and the path was written for the root. The error quotes
+          // the part of the path that matches no route: a spelling for the whole path is left to the warning.
+          assert.strictEqual(
+            firstLine(await rejection(() => router.load('account/prefs'))),
+            unknown('prefs', accountPath, `'prefs' is the route id of a route in 'shop-root/account-layout'.`),
+          );
+          for (const path of ['account/invoice', 'account/invoice/7', 'account/invoice/7/x']) {
+            assert.match(await rejection(() => router.load(path)), /^AUR3401:/, path);
+          }
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'prefs' matches no route path in 'shop-root/account-layout': it is the route id of a route in 'shop-root/account-layout', and that route has the route path 'settings'. Write the path to that route (load="/account/settings" in a template, '/account/settings' in code).`,
+            `AUR3413: The path 'invoice' matches no route path in 'shop-root/account-layout': it is the route id of a route in 'shop-root/account-layout', and that route has the route path 'invoices/:no'. Write the path to that route, with the values in 'params' (load="path: /account/invoices/:no; params.bind: { no: ... }" in a template, { path: '/account/invoices/:no', params: { no: ... } } in code).`,
+            `AUR3413: The path 'invoice/7' matches no route path in 'shop-root/account-layout': its first segment, 'invoice', is the route id of a route in 'shop-root/account-layout', and that route has the route path 'invoices/:no'. Write the path to that route with each value in place of its parameter (load="/account/invoices/7" in a template, '/account/invoices/7' in code).`,
+            `AUR3413: The path 'invoice/7/x' matches no route path in 'shop-root/account-layout': its first segment, 'invoice', is the route id of a route in 'shop-root/account-layout', and that route has the route path 'invoices/:no'. Write the path to that route, with the values in 'params' (load="path: /account/invoices/:no; params.bind: { no: ... }" in a template, { path: '/account/invoices/:no', params: { no: ... } } in code). This spelling leaves out what follows 'invoice' in the path.`,
+          ]);
+          // The route id, written at the root, names no route there.
+          assert.match(await rejection(() => router.load({ route: 'prefs' })), /^AUR3405:/);
+
+          await assertOpens(app, ['/account/settings', () => click('#plain')], 'account settings');
+          await assertOpens(app, [{ path: '/account/invoices/:no', params: { no: '5' } }, () => click('#values')], 'account invoice 5');
+          await assertOpens(app, ['/account/invoices/7', () => click('#filled')], 'account invoice 7');
+
+          await au.stop(true);
+        });
+
+        it('a route id that a routing context between the author and the route has as well: the path alone, because the route id would name the nearer route', async function () {
+          @customElement({ name: 'welcome-page', template: 'welcome' })
+          class Welcome { }
+          @customElement({ name: 'local-page', template: 'local' })
+          class Local { }
+          @customElement({ name: 'detail-page', template: 'detail<a load="../../home"></a>' })
+          class Detail {
+            public readonly router: IRouter = resolve(IRouter);
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+          }
+          // The area has a route with the route id of a route of the root.
+          @route({ routes: [{ path: 'detail', component: Detail }, { id: 'home', path: 'own-home', component: Local }] })
+          @customElement({ name: 'area-layout', template: 'area <au-viewport></au-viewport>' })
+          class Area { }
+          @route({ routes: [{ id: 'home', path: 'welcome', component: Welcome }, { path: 'area', component: Area }] })
+          @customElement({ name: 'shop-root', template: '<au-viewport></au-viewport>' })
+          class Shop { }
+
+          const { au, host, router, vm, log } = await open(Shop);
+          assert.strictEqual(await router.load('area/detail'), true);
+
+          // The path of the page starts at the root, two levels up, where 'home' is a route id. The link of the page is
+          // told so when it is bound, and the call when it navigates.
+          const expected = `AUR3413: The path 'home' matches no route path in 'shop-root': it is the route id of a route in 'shop-root', and that route has the route path 'welcome'. Write the path to that route (load="/welcome" in a template, '/welcome' in code).`;
+          assert.deepStrictEqual(log, [expected], 'when the link is bound');
+          assert.match(await rejection(() => vm<Asking>('detail-page').contextRouter.load('../../home')), /^AUR3401:/);
+          assert.deepStrictEqual(log, [expected, expected]);
+
+          // From the page, the route id names the route of the area, and the path leads to the route of the root.
+          assert.strictEqual(await vm<Asking>('detail-page').contextRouter.load({ route: 'home' }), true);
+          assert.html.textContent(host, 'area local');
+          assert.strictEqual(await router.load('area/detail'), true);
+          assert.strictEqual(await vm<Asking>('detail-page').contextRouter.load('/welcome'), true);
+          assert.html.textContent(host, 'welcome');
+
+          await au.stop(true);
+        });
+
+        it('AUR3413 is not written for a route id that is a route path of its own route: from a component below, the error names the path with ../', async function () {
+          const app = await open(createShop());
+          const { au, host, router, vm, log } = app;
+          assert.strictEqual(await router.load('account/profile'), true);
+
+          // 'about' is the route id and the route path of one route of the root.
+          assert.strictEqual(
+            firstLine(await rejection(() => vm<Asking>('account-layout').contextRouter.load('about'))),
+            `AUR3401: Neither the route 'about' matched any configured route at '${accountPath}' nor a fallback is configured for the viewport 'default' - 'about' matches a route in the routes list of 'shop-root'; from 'account-layout' that route is '../about'.`,
+          );
+          assert.html.textContent(host, 'account profile');
+          assert.deepStrictEqual(log, []);
+
+          assert.strictEqual(await vm<Asking>('account-layout').contextRouter.load('../about'), true);
+          assert.html.textContent(host, 'about');
+
+          // Where a fallback answers, the router names that route in a warning of its own, and writes no other.
+          const withFallback = await open(createShop({ fallback: true }));
+          assert.strictEqual(await withFallback.router.load('account/profile'), true);
+          assert.strictEqual(await withFallback.vm<Asking>('account-layout').contextRouter.load('about'), true);
+          assert.html.textContent(withFallback.host, 'account not found');
+          assert.deepStrictEqual(withFallback.log.map(line => line.slice(0, 8)), ['AUR3410:']);
+
+          await withFallback.au.stop(true);
+          await au.stop(true);
+        });
+
+        it('a path that comes with params is told what the path alone is told, once for a link or a generated path', async function () {
+          const { au, host, router, log, current } = await open(createShop({ fallback: true, links: `<a load="path: user; params.bind: { id: 7 }"></a>` }));
+          const expected = about('user', 'shop-root', `it is the route id of a route in 'shop-root', and that route has the route path 'users/:id'. ${userAlone}`);
+          assert.deepStrictEqual(log, [expected], 'when the link is bound');
+
+          assert.strictEqual(await router.generatePath('user'), urlOf('user'));
+          assert.strictEqual(await router.generatePath({ path: 'user', params: { id: '7' } }), urlOf('user?id=7'));
+          assert.deepStrictEqual(log, [expected], 'the text is the same with and without params');
+
+          // A navigation is told each time.
+          assert.strictEqual(await router.load({ path: 'user', params: { id: '7' } }), true);
+          assert.html.textContent(host, 'not found');
+          assert.strictEqual(current.url, urlOf('user?id=7'));
+          assert.deepStrictEqual(log, [expected, expected]);
+
+          await au.stop(true);
+        });
+
+        it('where the path is written in the legacy URL syntax as well, the text says what the path is, and the other warning has what to write', async function () {
+          const { au, host, router, log } = await open(createShop());
+
+          // The legacy URL syntax reads a viewport of the welcome page in this path, which no single instruction names.
+          assert.strictEqual(
+            firstLine(await rejection(() => router.load('home/details@side'))),
+            `AUR3401: Neither the route 'home/details@side' matched any configured route at 'shop-root' nor a fallback is configured for the viewport 'default' - The first segment of 'home/details@side', 'home', is the route id of a route in 'shop-root'. 'home/details@side' is written in the legacy URL syntax (it has '@side'). The warnings AUR3413 and AUR3414, logged before this error, have the details.`,
+          );
+          assert.html.textContent(host, 'start');
+          assert.deepStrictEqual(log, [
+            `AUR3413: The path 'home/details@side' matches no route path in 'shop-root': its first segment, 'home', is the route id of a route in 'shop-root', and that route has the route path 'welcome'.`,
+            `AUR3414: The path 'home/details@side' matches no route path in 'shop-root': in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. Configure the viewport on the route that 'details' opens (viewport: 'side'), and write the path without '@side'.`,
+          ]);
+
+          await au.stop(true);
+        });
+
+        describe('for a URL from the browser', function () {
+          it('a URL that is a route id: the path to that route, where the path comes from, and what reads a route id in a URL', async function () {
+            const { au, host, log } = await open(createShop({ fallback: true }), { url: browserUrl('home') });
+
+            assert.html.textContent(host, 'not found');
+            assert.deepStrictEqual(log, [
+              `AUR3413: The path 'home' matches no route path in 'shop-root': it is the route id of a route in 'shop-root', and that route has the route path 'welcome'; the path to that route is '/welcome'. The path comes from the URL that the browser opened. If an earlier version of the router wrote this URL, register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to have URLs read in the legacy URL syntax, in which a route id can take the place of a path.`,
+            ]);
+            await au.stop(true);
+
+            // The path that the text names opens the page as a URL, and so does the URL itself with LegacyUrlSyntax.
+            const byPath = await open(createShop({ fallback: true }), { url: browserUrl('welcome') });
+            assert.html.textContent(byPath.host, 'welcome');
+            await byPath.au.stop(true);
+            const registered = await open(createShop({ fallback: true }), { url: browserUrl('home'), registrations: [LegacyUrlSyntax] });
+            assert.html.textContent(registered.host, 'welcome');
+            assert.deepStrictEqual(registered.log, []);
+            await registered.au.stop(true);
+          });
+
+          it('the path to the route is named where it can be written, and LegacyUrlSyntax only for a route that takes no value', async function () {
+            const { au, host, browseTo, log } = await open(createShop({ fallback: true }));
+
+            for (const path of ['user', 'home/details', 'user/7', 'user/7/x']) {
+              await browseTo(browserUrl(path));
+              assert.html.textContent(host, 'not found', path);
+            }
+            assert.deepStrictEqual(log, [
+              about('user', 'shop-root', `it is the route id of a route in 'shop-root', and that route has the route path 'users/:id'. ${fromTheUrl}`),
+              about('home/details', 'shop-root', `its first segment, 'home', is the route id of a route in 'shop-root', and that route has the route path 'welcome'; the path to that route is '/welcome/details'. ${fromTheUrl} ${registerLegacyUrlSyntax}, in which a route id can take the place of a path.`),
+              about('user/7', 'shop-root', `its first segment, 'user', is the route id of a route in 'shop-root', and that route has the route path 'users/:id'; the path to that route is '/users/7'. ${fromTheUrl}`),
+              about('user/7/x', 'shop-root', `its first segment, 'user', is the route id of a route in 'shop-root', and that route has the route path 'users/:id'. ${fromTheUrl}`),
+            ]);
+
+            // Each path that a text names opens its page as a URL.
+            await browseTo(browserUrl('welcome/details'));
+            assert.html.textContent(host, 'welcome details');
+            await browseTo(browserUrl('users/7'));
+            assert.html.textContent(host, 'user 7');
+
+            await au.stop(true);
+          });
+
+          it('where no fallback answers, the error has what the warning said: the path to the route, and what reads a route id in a URL', async function () {
+            const { started, log } = await start(createShop(), { url: browserUrl('home') });
+
+            assert.strictEqual(
+              firstLine(await rejection(() => started)),
+              unknown('home', 'shop-root', `'home' is the route id of a route in 'shop-root'; the path to that route is '/welcome'. ${registerLegacyUrlSyntax}, in which a route id can take the place of a path.`),
+            );
+            assert.strictEqual(log.length, 1);
+            assert.strictEqual(log[0].startsWith(about('home', 'shop-root', 'it is the route id of a route')), true, log[0]);
+
+            // A route that takes values: the error has what the path is, and nothing to register.
+            const user = await start(createShop(), { url: browserUrl('user') });
+            assert.strictEqual(
+              firstLine(await rejection(() => user.started)),
+              unknown('user', 'shop-root', `'user' is the route id of a route in 'shop-root'.`),
+            );
+          });
+
+          it('where the URL is written in the legacy URL syntax as well, the text says what the path is, and the other warning names LegacyUrlSyntax', async function () {
+            const { au, host, log } = await open(createShop({ fallback: true }), { url: browserUrl('home/details@side') });
+
+            assert.html.textContent(host, 'not found');
+            assert.deepStrictEqual(log, [
+              about('home/details@side', 'shop-root', `its first segment, 'home', is the route id of a route in 'shop-root', and that route has the route path 'welcome'. ${fromTheUrl}`),
+              `AUR3414: The path 'home/details@side' matches no route path in 'shop-root': in the legacy URL syntax, '@side' names the viewport of the route before it; in a path it is ordinary text. ${fromTheUrl} ${registerLegacyUrlSyntax}.`,
+            ]);
+
+            await au.stop(true);
+          });
+        });
+      });
     });
   }
 });

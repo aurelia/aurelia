@@ -388,10 +388,12 @@ const eventMessageMap: Record<Events, string> = {
   // this value: createInvalidInstructionError (validation.ts) has a reason for each case. A production build prints
   // a token for the reason and then the value.
   [Events.instrInvalid]: 'Invalid instruction %s: %s. An instruction is a path (a string), a component (a class, a custom element view model, or a custom element definition, whole or partial), or an instruction object: { route, params?, viewport?, children? } or { path, params?, viewport? }. In the first object, \'route\' takes a route id (a string) or a component, and \'component\' is another key for \'route\'.',
-  // The last %s is the hint. explainUnknownRoute (route-tree.ts) writes it: which hint is true depends on the routes of
-  // the ancestors, and on whether a warning has said before what the path is. For a URL that may be written in the
-  // legacy URL syntax, the hint ends with a sentence that names LegacyUrlSyntax. A production build, which has no
-  // hint, has that name as one more parameter behind its five (createFallbackNode).
+  // The path, the routing context in which it matches no route path, the viewport, and the hint. describeUnknownRoute
+  // (route-tree.ts) writes the hint: how a route of an ancestor that the path matches is reached, or what a warning
+  // has said the path is and what to write in its place, or else the question about the routes list. For a URL that
+  // starts with a route as the legacy URL syntax reads it, the question is followed by a sentence that names
+  // LegacyUrlSyntax. A production build, which has no hint, has that name as one more parameter after its five, for
+  // every URL that has a character of that syntax (createFallbackNode).
   [Events.instrNoFallback]: 'Neither the route \'%s\' matched any configured route at \'%s\' nor a fallback is configured for the viewport \'%s\' - %s',
   [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route or registered component name at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
@@ -419,12 +421,18 @@ const eventMessageMap: Record<Events, string> = {
   // The %s says what the link has, and what to write instead. LoadCustomAttribute (resources/load.ts) writes it, in a
   // development build only. A production build prints a token for the case, and the value where the case has one.
   [Events.instrInvalidLinkRoute]: 'The load attribute of a link has %s',
-  // The last %s says which route has the id, and what to write instead. describeRouteWithId (route-tree.ts) writes it:
-  // both spellings depend on the route, and on where the path was written.
-  [Events.instrRouteIdAsPath]: 'The path \'%s\' matches no route path in \'%s\'. %s',
-  // The last %s says what the path has of the legacy URL syntax, and what to write instead. describeLegacySyntax
-  // (route-tree.ts) writes it: that depends on the shapes that the path has, and on whether somebody wrote the path.
-  [Events.instrLegacySyntaxInPath]: 'The path \'%s\' matches no route path in \'%s\'. %s',
+  // The path, and the routing context in which it matches no route path. The last %s says what the path is, the route
+  // id of which route, and what to write in its place. describeRouteWithId (route-tree.ts) writes it: the spellings
+  // depend on the route, on what follows the route id in the path, and on where the path was written. For a URL,
+  // which nobody wrote, it names the path to the route and what reads a route id in a URL.
+  [Events.instrRouteIdAsPath]: 'The path \'%s\' matches no route path in \'%s\': %s',
+  // The path, and the routing context in which it matches no route path. The last %s says what the legacy URL syntax
+  // reads in the path, gives one spelling for the whole string as it was written, and says what a URL does with
+  // that spelling. describeLegacySyntax (route-tree.ts) writes it: that depends on the shapes that the path has, on
+  // the route ids of the application, and on whether somebody wrote the path. This warning and the one for a route
+  // id in a path start alike, with the path and where it matches no route path: warnOfOtherReadings remembers by
+  // that start which paths somebody was told about.
+  [Events.instrLegacySyntaxInPath]: 'The path \'%s\' matches no route path in \'%s\': %s',
   [Events.instrParentPrefixAtRoot]: 'The \'..\' at the start of the path \'%s\' has no effect. It leads to the parent of the routing context that the path starts at, and the application root has no parent. The path started at the application root, as it does for IRouter without a context option. resolve(IContextRouter), or the context option, starts it at a component. Code that has no component writes the path from the root.',
   // The route id, the route path of the route that the lookup found, and the routing context of that route. The last
   // %s says which route has the text as its route path where the lookup started, and how each of the two routes is

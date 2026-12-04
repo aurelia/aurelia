@@ -364,8 +364,13 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
       // The path to that route is the run as it was written, and the first route path of the route. From the
       // root, every prefix that selects a routing context leads to the root.
       const thePath = (use: string): string => usePath(use, route.path[0], path => start.isRoot ? `/${path}` : `${prefix}${path}`);
+      // The route id is written with the 'params' of the instruction, because the spelling takes the place of the
+      // whole instruction. An instruction without 'params' gets a place for each value that the route path needs:
+      // without them, the route id names a route that cannot be opened.
+      const needed = requiredParameters(route.path[0]);
+      const values = own ?? (needed.length > 0 ? placeholderValues(needed) : null);
       const theRouteId = (use: string): string =>
-        `${use} the route id alone (${spell('route', name, null)})${isFirst ? `; the lookup continues to the routes of the parents on its own, and finds '${name}' in '${searched[level]._friendlyPath}'` : ''}.`;
+        `${use} the route id alone (${spell('route', name, values)})${isFirst ? `; the lookup continues to the routes of the parents on its own, and finds '${name}' in '${searched[level]._friendlyPath}'` : ''}.`;
       // With values the route id comes first: it takes them as they are.
       sentences.push(...(own !== null ? [theRouteId('Use'), thePath('Or use')] : [thePath('Use'), theRouteId('Or use')]));
     } else {

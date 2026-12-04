@@ -4,7 +4,7 @@ import { isCustomElementViewModel, type PartialCustomElementDefinition } from '@
 import type { IChildRouteConfig, IRedirectRouteConfig, Routeable } from './options';
 import type { IExtendedViewportInstruction, IViewportInstruction, NavigationInstruction, Params, RouteableComponent } from './instructions';
 import { NavigationStrategy } from './instructions';
-import { tryStringify } from './util';
+import { describeValue, tryStringify } from './util';
 import { Events, getMessage } from './events';
 import { InstructionError } from './router';
 
@@ -90,7 +90,7 @@ export function isPathInstruction(value: NavigationInstruction | IViewportInstru
 export function getInstructionTarget(instruction: IViewportInstruction): string | RouteableComponent {
   const { route, component, path } = instruction;
   if ((route == null) === (component == null) || path != null) {
-    throw new InstructionError(getMessage(Events.instrInvalid, tryStringify(instruction)));
+    throw new InstructionError(getMessage(Events.instrInvalid, describeValue(instruction)));
   }
   return (route ?? component)!;
 }

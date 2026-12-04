@@ -11,7 +11,7 @@ import { IRouteContext } from '../route-context';
 import { IViewportInstruction, NavigationInstruction, Params } from '../instructions';
 import { IRouterEvents } from '../router-events';
 import { ILocationManager } from '../location-manager';
-import { bmFromView, bmToView, tryStringify } from '../util';
+import { bmFromView, bmToView, describeValue } from '../util';
 import { IContextRouter } from '../context-router';
 import { Events, getMessage } from '../events';
 import { RouteTargetError } from '../router';
@@ -170,9 +170,9 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
     const mistake = path != null
       ? 'both a path and a route'
       : isArray(route)
-        ? `an array under 'route': ${tryStringify(route)}`
+        ? `an array under 'route': ${describeValue(route)}`
         : isPartialViewportInstruction(route as IViewportInstruction) || isPathInstruction(route as IViewportInstruction)
-          ? `an instruction object under 'route': ${tryStringify(route)}`
+          ? `an instruction object under 'route': ${describeValue(route)}`
           : null;
     if (mistake !== null) throw new RouteTargetError(getMessage(Events.instrInvalidLinkRoute, mistake));
 

@@ -1,7 +1,7 @@
-import { isArray } from '@aurelia/kernel';
+import { type Constructable, isArray } from '@aurelia/kernel';
 import { Params } from './instructions';
 import type { RouteNode } from './route-tree';
-import { BindingMode } from '@aurelia/runtime-html';
+import { BindingMode, CustomElement } from '@aurelia/runtime-html';
 
 export type UnwrapPromise<T> = T extends Promise<infer R> ? R : T;
 
@@ -91,6 +91,166 @@ export function tryStringify(value: unknown): string {
   } catch {
     return Object.prototype.toString.call(value);
   }
+}
+
+/**
+ * How a message quotes a value that an application wrote, such as an instruction object: on one line, the way source
+ * would write it. JSON drops what tells most about such a value: a class, a function, a key without a value.
+ *
+ * - a string stands in single quotes, with a backslash, a single quote and a line break escaped;
+ * - a number, a boolean, `null`, `undefined`, a symbol and a bigint are what `String` makes of them;
+ * - a class is its name, or `(class)` without one, and any other function is `(function)`;
+ * - a promise is `(promise)`, an array `[a, b]`, and a plain object `{ key: value }`;
+ * - any other object is `(an instance of Name)`, by the name of its constructor.
+ *
+ * A function that is no class gets no name: an arrow function in an object has the name of its key, which would
+ * read as `{ route: route }`.
+ *
+ * Four levels of objects and arrays are written, the value itself being the first, and what is below them is
+ * `{...}` or `[...]`. A text of more than 300 characters is cut. Nothing is thrown: where a key cannot be read, its
+ * value is `(unreadable)`.
+ *
+ * @internal
+ */
+export function describeValue(value: unknown): string {
+  let text: string;
+  try {
+    text = describe(value, 1);
+  } catch {
+    text = '(unreadable)';
+  }
+  return text.length > 300 ? `${text.slice(0, 296)} ...` : text;
+}
+
+function describe(value: unknown, level: number): string {
+  switch (typeof value) {
+    case 'string': return quote(value);
+    case 'function': return isClass(value) ? value.name || '(class)' : '(function)';
+    case 'object': break;
+    // A symbol has no implicit text, and a bigint is written without the mark of its literal.
+    default: return String(value);
+  }
+  if (value === null) return 'null';
+  if (value instanceof Promise) return '(promise)';
+  if (isArray(value)) {
+    return level > 4 ? '[...]' : `[${Array.from(value, item => describe(item, level + 1)).join(', ')}]`;
+  }
+  if (!isPlainObject(value)) {
+    const name = (value.constructor as { name?: unknown } | undefined)?.name;
+    return `(an instance of ${typeof name === 'string' && name.length > 0 ? name : '(class)'})`;
+  }
+  if (level > 4) return '{...}';
+  const entries = Object.keys(value).map(key => {
+    let text: string;
+    try {
+      text = describe(value[key], level + 1);
+    } catch {
+      text = '(unreadable)';
+    }
+    return `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : quote(key)}: ${text}`;
+  });
+  return entries.length === 0 ? '{}' : `{ ${entries.join(', ')} }`;
+}
+
+/** A text as source writes it, in single quotes. */
+function quote(text: string): string {
+  return `'${text.replace(/[\\'\n\r]/g, char => char === '\n' ? '\\n' : char === '\r' ? '\\r' : `\\${char}`)}'`;
+}
+
+/**
+ * Whether a function is a class: its own source says so, or it is the type of a custom element, which a build for
+ * older browsers writes as a plain function.
+ */
+function isClass(value: object): boolean {
+  return CustomElement.isType(value as Constructable) || /^class\b/.test(Function.prototype.toString.call(value));
+}
+
+/**
+ * Whether `value` is an object as a literal creates it: its prototype is that of every object, or it has none.
+ *
+ * @internal
+ */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * The items as a sentence lists them: 'a'; 'a' and 'b'; 'a', 'b', and 'c'. Each item stands in single quotes
+ * unless `quoted` is `false`.
+ *
+ * @internal
+ */
+export function andList(items: readonly string[], quoted: boolean = true): string {
+  return joinList(items, 'and', quoted);
+}
+
+/**
+ * `andList` with "or", for what a sentence denies: no key 'a' or 'b'.
+ *
+ * @internal
+ */
+export function orList(items: readonly string[], quoted: boolean = true): string {
+  return joinList(items, 'or', quoted);
+}
+
+function joinList(items: readonly string[], word: string, quoted: boolean): string {
+  const texts = quoted ? items.map(item => `'${item}'`) : items;
+  const last = texts.length - 1;
+  return last < 2 ? texts.join(` ${word} `) : `${texts.slice(0, last).join(', ')}, ${word} ${texts[last]}`;
+}
+
+/**
+ * The names of the parameters of a route path that need a value: `:name` without the `?` of an optional parameter,
+ * and `*name`. A name ends before a constraint (`{{...}}`), so it is `id` for `:id{{^\d+$}}`.
+ *
+ * A route path takes values where it has such a parameter. `list/:page?` takes none.
+ *
+ * @internal
+ */
+export function requiredParameters(routePath: string): string[] {
+  const names: string[] = [];
+  for (const segment of routePath.split('/')) {
+    if (segment.startsWith('*')) {
+      names.push(segment.slice(1));
+    } else if (segment.startsWith(':') && !segment.endsWith('?')) {
+      names.push(/^:([^?\s{}]+)/.exec(segment)?.[1] ?? segment.slice(1));
+    }
+  }
+  return names;
+}
+
+/**
+ * How a message writes the values for parameters where it does not know them: an object with a key for each of the
+ * `names`, and dots where the developer puts a value, such as `{ id: ... }`. Without a name it is `{}`.
+ *
+ * @internal
+ */
+export function placeholderValues(names: readonly string[]): string {
+  return names.length === 0
+    ? '{}'
+    : `{ ${names.map(name => `${/^[A-Za-z_$][\w$]*$/.test(name) ? name : quote(name)}: ...`).join(', ')} }`;
+}
+
+/**
+ * How a message writes a route path as a path where its parameters have no value: without the segments of its
+ * optional parameters, which leave no segment behind then (`list` for `list/:page?`).
+ *
+ * @internal
+ */
+export function withoutOptionalParameters(routePath: string): string {
+  return routePath.split('/').filter(segment => !(segment.startsWith(':') && segment.endsWith('?'))).join('/');
+}
+
+/**
+ * How a message writes a plain path for a template and for code, behind the sentence that says what to do with it.
+ * It has no parentheses and no period of its own: the sentence around it gives both.
+ *
+ * @internal
+ */
+export function pathSpellings(path: string): string {
+  return `load="${path}" in a template, '${path}' in code`;
 }
 
 export function ensureArrayOfStrings(value: string | string[]): string[] {

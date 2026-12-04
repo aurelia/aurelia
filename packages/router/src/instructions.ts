@@ -24,7 +24,7 @@ import { RouteType } from './route';
 import { type $RecognizedRoute, fillPath, IRouteContext, RouteContext, TargetRole, warnOfRouteOfParent } from './route-context';
 import { expectType, getInstructionTarget, isPartialCustomElementDefinition, isPartialViewportInstruction, isPathInstruction, shallowEquals } from './validation';
 import { INavigationOptions, NavigationOptions, type RouterOptions } from './options';
-import { mergeURLSearchParams, tryStringify } from './util';
+import { describeValue, mergeURLSearchParams } from './util';
 import { Events, getMessage } from './events';
 import { State } from './viewport-agent';
 import { IUrlParser } from './url-parser';
@@ -472,7 +472,7 @@ export function warnOfKeysNotRead(instruction: NavigationInstruction | readonly 
     // With `useUrlFragmentHash` the text behind a `#` is the route, so no path ends with a fragment there.
     if (has('hash') || has('fragment')) sentences.push(`A fragment is the fragment option of a call${context.options.useUrlFragmentHash ? '' : ', or the end of a path: \'faq#top\''}.`);
     const logger = context.container.get(ILogger).scopeTo('ViewportInstructionTree');
-    const message = getMessage(Events.instrKeysNotRead, tryStringify(instruction), keys.map(key => `'${key}'`).join(', '), sentences.join(' '));
+    const message = getMessage(Events.instrKeysNotRead, describeValue(instruction), keys.map(key => `'${key}'`).join(', '), sentences.join(' '));
     if (isCall) logger.warn(message);
     else warnOnce(context.container.get(IRouter), logger, message);
   }
@@ -963,7 +963,7 @@ export class TypedNavigationInstruction<TInstruction extends NavigationInstructi
       return new TypedNavigationInstruction(NavigationInstructionType.CustomElementDefinition, definition);
     }
 
-    throw new InstructionError(getMessage(Events.instrInvalid, tryStringify(instruction)));
+    throw new InstructionError(getMessage(Events.instrInvalid, describeValue(instruction)));
   }
 
   public equals(this: ITypedNavigationInstruction_T, other: ITypedNavigationInstruction_T): boolean {

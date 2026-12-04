@@ -71,7 +71,7 @@ import {
   warnOnce,
 } from './router';
 import { IRouterEvents } from './router-events';
-import { ensureArrayOfStrings, ensureString, mergeQueryParams, tryStringify } from './util';
+import { describeValue, ensureArrayOfStrings, ensureString, mergeQueryParams } from './util';
 import { getInstructionTarget, isPartialChildRouteConfig, isPartialCustomElementDefinition, isPartialViewportInstruction, isPathInstruction } from './validation';
 import { ViewportAgent, type ViewportRequest } from './viewport-agent';
 import { Events, debug, error, getMessage, logAndThrow, trace, warn } from './events';
@@ -1113,7 +1113,7 @@ export class RouteContext {
       // object, in front of what an instruction is in general.
       if ((object?.viewport?.length ?? 0) > 0) {
         const reason = __DEV__ ? ' (a path that is only a query or only a fragment keeps the page that is shown as a whole, so its object names no viewport)' : '';
-        throw new InstructionError(getMessage(Events.instrInvalid, `${tryStringify(object)}${reason}`));
+        throw new InstructionError(getMessage(Events.instrInvalid, `${describeValue(object)}${reason}`));
       }
       // In an array the path is read as any path is. That gives what it says
       // about the query and the fragment, together with what the caller adds

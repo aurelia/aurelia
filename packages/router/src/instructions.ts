@@ -1012,10 +1012,12 @@ export class TypedNavigationInstruction<TInstruction extends NavigationInstructi
       return new TypedNavigationInstruction(NavigationInstructionType.CustomElementDefinition, definition);
     }
 
-    // An object that is none of the things that an instruction can be. Where it has a path, nothing read it as
-    // one: only a call or a link reads an object with a path.
+    // An object that is none of the things that an instruction can be. An array is such an object where it is in
+    // the place of one instruction, as an element of an array or as a child: only what a call or a link is given
+    // can be an array, of instructions. And where the object has a path, nothing read it as one: only a call or a
+    // link reads an object with a path.
     const path: unknown = instruction.path;
-    throw createInvalidInstructionError(instruction, typeof path === 'string' ? 'path-not-read' : path != null ? 'path-type' : 'neither');
+    throw createInvalidInstructionError(instruction, instruction instanceof Array ? 'array' : typeof path === 'string' ? 'path-not-read' : path != null ? 'path-type' : 'neither');
   }
 
   public equals(this: ITypedNavigationInstruction_T, other: ITypedNavigationInstruction_T): boolean {

@@ -82,8 +82,8 @@ export function isPathInstruction(value: NavigationInstruction | IViewportInstru
  * variable leaves behind that was not set.
  *
  * An object that has both names says two things, and one that has neither says nothing. A `path` next to one of them
- * is what a route configuration has, which is no instruction, and an object with a path is neither a route id nor a
- * component. Each of these is an error that says which of them it is, and none is guessed at.
+ * is what a route configuration has, which is no instruction, and neither an object with a path nor an array is a
+ * route id or a component. Each of these is an error that says which of them it is, and none is guessed at.
  *
  * An object with a path and neither name is an instruction of its own, which names no route (`isPathInstruction`).
  * It gets here only where nothing can read it as that: it has `children`, its path is no string, or it was not
@@ -104,6 +104,7 @@ export function getInstructionTarget(instruction: IViewportInstruction): string 
   const key = route != null ? 'route' : 'component';
   if (path != null) throw createInvalidInstructionError(instruction, 'path-and-route', key);
   if (isPathInstruction(target)) throw createInvalidInstructionError(instruction, 'path-in-route', key);
+  if (target instanceof Array) throw createInvalidInstructionError(instruction, 'array-in-route', key);
   return target;
 }
 
@@ -113,8 +114,8 @@ export function getInstructionTarget(instruction: IViewportInstruction): string 
  * @internal
  */
 export type InvalidInstructionFault =
-  | 'both' | 'path-and-route' | 'path-in-route' | 'path-children' | 'path-not-read' | 'path-type' | 'neither'
-  | 'query-viewport' | 'strategy';
+  | 'both' | 'path-and-route' | 'path-in-route' | 'array-in-route' | 'path-children' | 'path-not-read' | 'path-type'
+  | 'neither' | 'array' | 'query-viewport' | 'strategy';
 
 /**
  * The error for a value that is no instruction (AUR3400). Its message quotes `value` as it was written, and says
@@ -132,10 +133,12 @@ export function createInvalidInstructionError(value: unknown, fault: InvalidInst
     case 'both': reason = 'it has both \'route\' and \'component\''; break;
     case 'path-and-route': reason = `it has 'path' along with '${key}'`; break;
     case 'path-in-route': reason = `it has an object with a path in '${key}', where a route id or a component goes`; break;
+    case 'array-in-route': reason = `it has an array in '${key}', where a route id or a component goes`; break;
     case 'path-children': reason = 'it has \'children\' along with \'path\', and \'children\' goes only with \'route\''; break;
     case 'path-not-read': reason = 'an object with a path is an instruction only where it is passed to a call or a link, by itself, in an array, or in \'children\''; break;
     case 'path-type': reason = 'its \'path\' is not a string'; break;
     case 'neither': reason = 'it has no value in any of \'route\', \'component\', and \'path\''; break;
+    case 'array': reason = 'it is an array'; break;
     case 'query-viewport': reason = 'a query-only or fragment-only path keeps the page that is shown, so an object with one cannot name a viewport'; break;
     case 'strategy': reason = 'a navigation strategy is not an instruction; it goes in the \'component\' of a route configuration'; break;
   }

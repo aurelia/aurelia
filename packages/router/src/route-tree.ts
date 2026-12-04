@@ -2411,8 +2411,16 @@ function codeOfLegacyPart(part: LegacyPart, withUnknownRouteId: boolean = false)
  *
  * The first part has what the author of the string wrote in front of it (`WrittenPath.prefix`), where its
  * instruction is a path. A route id needs none: it is looked up from the routing context of the call upward.
+ *
+ * A part that is empty has no instruction, and neither has one whose first segment is empty, `.` or `..`. An empty
+ * string in an array opens the empty route path, and `..` at the start of an instruction sets the routing context
+ * of the whole call: neither is what the syntax reads in the string.
  */
 function readLegacyPart(part: string, written: WrittenPath, isOnly: boolean, isFirst: boolean): LegacyPart {
+  // The first segment is what the part has before its first `/`, `@` or `(`.
+  const [first] = part.split(/[/@(]/, 1);
+  if (first === '' || first === '.' || first === '..') return { kind: 'none' };
+
   // A slash in a list of values is none of the path.
   const outer = part.replace(/\([^()]*\)/g, list => '_'.repeat(list.length));
   const firstSlash = outer.indexOf('/');

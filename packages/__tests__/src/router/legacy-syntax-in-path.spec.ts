@@ -1479,6 +1479,76 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
           });
         });
 
+        // A part that is empty, or whose first segment is empty, '.' or '..', is no instruction. An empty string in
+        // an array opens the empty route path, and '..' at the start of an instruction sets the routing context of
+        // the whole call. So a string with such a part has no spelling: the text says what the legacy URL syntax
+        // reads in it, and the error of the navigation has nothing to write in its place.
+        describe('for a part that is empty, or starts with a dot segment', function () {
+          it('an empty part after the last +: what the legacy URL syntax reads in the string, and no spelling', async function () {
+            const app = await open(createSite());
+            const { au, router } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('a+b+'))),
+              `AUR3401: Neither the route 'a+b+' matched any configured route at 'site-root' nor a fallback is configured for the viewport 'default' - 'a+b+' is written in the legacy URL syntax (it has '+'). The warning AUR3414, logged before this error, has the details.`,
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path 'a+b+' matches no route path in 'site-root': in the legacy URL syntax, '+' separates the routes of sibling viewports (here 'a', 'b', and ''); in a path it is ordinary text.`,
+            ]);
+            assert.strictEqual(pageOf(app), 'main[start] side[] right[]');
+
+            await au.stop(true);
+          });
+
+          it('the name of a viewport after a segment that is ..: what the legacy URL syntax reads in the string, and no spelling', async function () {
+            const app = await open(createSite());
+            const { au, router } = app;
+
+            assert.strictEqual(
+              firstLine(await rejection(() => router.load('..@x'))),
+              `AUR3401: Neither the route '..@x' matched any configured route at 'site-root' nor a fallback is configured for the viewport 'default' - '..@x' is written in the legacy URL syntax (it has '@x'). The warning AUR3414, logged before this error, has the details.`,
+            );
+            assert.deepStrictEqual(saidOf(app), [
+              `AUR3414: The path '..@x' matches no route path in 'site-root': in the legacy URL syntax, '@x' names the viewport of the route before it; in a path it is ordinary text.`,
+            ]);
+            assert.strictEqual(pageOf(app), 'main[start] side[] right[]');
+
+            await au.stop(true);
+          });
+
+          for (const [string, reads, has] of [
+            ['reports+notes+', '\'+\' separates the routes of sibling viewports (here \'reports\', \'notes\', and \'\')', '\'+\''],
+            ['+reports+notes', '\'+\' separates the routes of sibling viewports (here \'\', \'reports\', and \'notes\')', '\'+\''],
+            ['reports+notes+../welcome', '\'+\' separates the routes of sibling viewports (here \'reports\', \'notes\', and \'../welcome\')', '\'+\''],
+            ['reports+notes+./welcome', '\'+\' separates the routes of sibling viewports (here \'reports\', \'notes\', and \'./welcome\')', '\'+\''],
+            ['.@side', '\'@side\' names the viewport of the route before it', '\'@side\''],
+          ]) {
+            it(`no spelling for '${string}'`, async function () {
+              const app = await open(createSite());
+              const { au, router } = app;
+
+              assert.strictEqual(
+                firstLine(await rejection(() => router.load(string))),
+                unknown(string, sitePath, `'${string}' is written in the legacy URL syntax (it has ${has}). ${seeWarning}`),
+              );
+              assert.deepStrictEqual(saidOf(app), [about(string, sitePath, `in the legacy URL syntax, ${reads}; in a path it is ordinary text.`)]);
+
+              await au.stop(true);
+            });
+          }
+
+          it('an array with the empty part would open the empty route path next to the routes that the string names', async function () {
+            const app = await open(createSite());
+            const { au, router } = app;
+
+            // The start page has the empty route path, and takes the third viewport.
+            assert.strictEqual(await router.load(['reports', 'notes', '']), true);
+            assert.strictEqual(pageOf(app), 'main[reports[]] side[notes] right[start]');
+
+            await au.stop(true);
+          });
+        });
+
         describe('for a URL from the browser', function () {
           it('what the legacy URL syntax reads in the URL, where the path comes from, and LegacyUrlSyntax where the URL starts with a route', async function () {
             const { au, host, browseTo, log } = await open(createSite({ fallback: true }));

@@ -155,17 +155,17 @@ describe('router/legacy-url-syntax.spec.ts', function () {
   // AUR3407, as it reads where the syntax is registered: what is on screen and not in the address, one line for each
   // viewport.
   const notCarried = (address: string, ...viewports: string[]) =>
-    `AUR3407: The address '${address}' does not carry everything that is on screen. LegacyUrlSyntax writes the routes of sibling viewports into the address, but only where opening the address leads back to them. What it leaves out is not there after a reload, in a bookmark or on Back:${viewports.map(viewport => `\n- ${viewport}`).join('')}`;
+    `AUR3407: The URL '${address}' does not carry everything that is on screen. LegacyUrlSyntax writes the routes of sibling viewports into the URL, but only where opening the URL leads back to them. What it leaves out is not there after a reload, in a bookmark or on Back:${viewports.map(viewport => `\n- ${viewport}`).join('')}`;
   const shownByAnEmptyPath = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': its route is shown by an empty path, so no address can name it, and opening the address fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': its route is shown by an empty path, so no URL can name it, and opening the URL fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.`;
   const belowAnEmptyPath = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': it is below a route with the empty path, where an address has room for one route, also with LegacyUrlSyntax. Give that route a path that has text.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': it is below a route with the empty path, where a URL has room for one route, also with LegacyUrlSyntax. Give that route a path that has text.`;
   const withoutANameOfItsOwn = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': the address cannot name its viewport: the viewport has no name, or an earlier viewport has the same one. Give the viewport a name of its own.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': the URL cannot name its viewport: the viewport has no name, or an earlier viewport has the same one. Give the viewport a name of its own.`;
   const keptByRouteConfiguration = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': configure viewport: '${viewport}' on the route of that component. Its path then leads into this viewport, so the address can carry it.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': configure viewport: '${viewport}' on the route of that component. Its path then leads into this viewport, so the URL can carry it.`;
   const onAPageWithAFallback = (viewport: string, at: string, component: string, unknown: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': a fallback is shown for '${unknown}', which names no route. An address with such a part is read as a plain path, also with LegacyUrlSyntax, so it has room for one route for each level of nested viewports. Give '${unknown}' a route to keep this viewport in the address.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': a fallback is shown for '${unknown}', which names no route. A URL with such a part is read as a plain path, also with LegacyUrlSyntax, so it has room for one route for each level of nested viewports. Give '${unknown}' a route to keep this viewport in the URL.`;
 
   @customElement({ name: 'home-page', template: 'home' })
   class Home { }

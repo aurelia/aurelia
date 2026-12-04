@@ -409,6 +409,21 @@ describe('router/unknown-route-hint.spec.ts', function () {
           await au.stop(true);
         });
 
+        it('AUR3401 names the absolute path of a route of an ancestor for the page that a longer path leads into', async function () {
+          const { au, host, location, router } = await startAtItems(useHash);
+
+          // written against the root: 'settings' is addressed as a child of the items page, and '../' is not the answer
+          const message = await rejection(() => router.load('workspace/items/settings'));
+
+          assert.strictEqual(firstLine(message), notFound('settings', itemsPath) + routeOfAncestorAt('settings', 'workspace-layout', '/workspace/settings'));
+          assertStillAtItems(host, location);
+
+          assert.strictEqual(await router.load(absolutePathIn(message)!), true);
+          assert.html.textContent(host, 'workspace settings');
+
+          await au.stop(true);
+        });
+
         it('AUR3401 names the absolute path of the nearest ancestor that has the route, and a parameter route in between is not that route', async function () {
           const { au, host, location, router } = await startAtItems(useHash);
 
@@ -734,6 +749,42 @@ describe('router/unknown-route-hint.spec.ts', function () {
             });
           }
 
+          it('AUR3401 names the absolute path of a route of the root when the router loads eagerly', async function () {
+            @customElement({ name: 'items-page', template: 'items' })
+            class Items {
+              public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            }
+            @customElement({ name: 'reports-page', template: 'reports' })
+            class Reports { }
+            @route({ routes: [{ path: 'items', component: Items }] })
+            @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
+            class Workspace { }
+            @route({
+              routes: [
+                { path: 'reports', component: Reports },
+                { path: 'workspace', component: Workspace },
+              ],
+            })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class App { }
+
+            // With eager loading all components share one route table. The hint asks it without leaving an answer behind,
+            // and names the absolute path, which is true wherever the page stands.
+            const { au, host, router } = await start(App, true, false, useHash);
+            assert.strictEqual(await router.load('workspace/items'), true);
+            const items = CustomElement.for<Items>(host.querySelector('items-page')!).viewModel;
+
+            const message = await rejection(() => items.contextRouter.load('reports'));
+
+            assert.strictEqual(firstLine(message), notFound('reports', itemsPath) + routeOfAncestorAt('reports', 'app-root', '/reports'));
+            assert.html.textContent(host, 'workspace items');
+
+            assert.strictEqual(await items.contextRouter.load(absolutePathIn(message)!), true);
+            assert.html.textContent(host, 'reports');
+
+            await au.stop(true);
+          });
+
           it('AUR3401 asks about the routes list of the page for a route of a component that is no ancestor of the page', async function () {
             const { au, host, location, items } = await startAtItemsEagerly(true);
 
@@ -990,51 +1041,6 @@ describe('router/unknown-route-hint.spec.ts', function () {
       const message = await rejection(() => items.contextRouter.load('50%'));
 
       assert.strictEqual(firstLine(message), notFound('50%', itemsPath) + addToRoutesList('50%', 'items-page'));
-      assertStillAtItems(host, location);
-
-      await au.stop(true);
-    });
-
-    it('AUR3401 asks about the routes list of the page when the router loads eagerly', async function () {
-      @customElement({ name: 'items-page', template: 'items' })
-      class Items {
-        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
-      }
-      @customElement({ name: 'reports-page', template: 'reports' })
-      class Reports { }
-      @route({ routes: [{ path: 'items', component: Items }] })
-      @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
-      class Workspace { }
-      @route({
-        routes: [
-          { path: 'reports', component: Reports },
-          { path: 'workspace', component: Workspace },
-        ],
-      })
-      @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
-      class App { }
-
-      // With eager loading all components share one route table. A path that is looked up in it is remembered for
-      // later navigations, so the routes of the ancestors are not searched for the sake of a message.
-      const { au, host, router } = await start(App, true);
-      assert.strictEqual(await router.load('workspace/items'), true);
-      const items = CustomElement.for<Items>(host.querySelector('items-page')!).viewModel;
-
-      const message = await rejection(() => items.contextRouter.load('reports'));
-
-      assert.strictEqual(firstLine(message), notFound('reports', itemsPath) + addToRoutesList('reports', 'items-page'));
-      assert.html.textContent(host, 'workspace items');
-
-      await au.stop(true);
-    });
-
-    it('AUR3401 asks about the routes list of the page that a longer path leads into', async function () {
-      const { au, host, location, router } = await startAtItems();
-
-      // written against the root: 'settings' is addressed as a child of the items page, and '../' is not the answer
-      const message = await rejection(() => router.load('workspace/items/settings'));
-
-      assert.strictEqual(firstLine(message), notFound('settings', itemsPath) + addToRoutesList('settings', 'items-page'));
       assertStillAtItems(host, location);
 
       await au.stop(true);

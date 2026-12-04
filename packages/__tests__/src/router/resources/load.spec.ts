@@ -1940,7 +1940,7 @@ describe('router/resources/load.spec.ts', function () {
           app.root.params = { no: '..' };
           await app.settled();
           assertHref(app.link('#bound'), null, 'a value that cannot be written');
-          assertLogged(app.errors, ['AUR3166', 'The value \'..\' for the parameter \'no\' of the path \'orders/:no\' cannot stand in an address']);
+          assertLogged(app.errors, ['AUR3166', 'The value \'..\' for the parameter \'no\' of the path \'orders/:no\' cannot stand in a URL']);
         });
 
         it('params that is bound counts while it has no value yet: the parameters of the path wait for it', async function () {

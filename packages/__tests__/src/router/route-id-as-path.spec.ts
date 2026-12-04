@@ -666,19 +666,6 @@ describe('router/route-id-as-path.spec.ts', function () {
           await au.stop(true);
         });
 
-        it('a URL that the browser opens the application with, and one that it goes to', async function () {
-          const { au, host, browseTo, log } = await open(createSite({ fallback: true }), { url: browserUrl('home') });
-          assert.html.textContent(host, 'not found');
-
-          await browseTo(browserUrl('about'));
-          assert.html.textContent(host, 'about');
-          await browseTo(browserUrl('user'));
-          assert.html.textContent(host, 'not found');
-          assert.deepStrictEqual(log, []);
-
-          await au.stop(true);
-        });
-
         it('a URL where LegacyUrlSyntax is registered, which reads a route id in a URL and finds no value for its parameter', async function () {
           const { au, host, router, log } = await open(createSite({ fallback: true }), { url: browserUrl('user'), registrations: [LegacyUrlSyntax] });
           assert.html.textContent(host, 'not found');
@@ -1474,8 +1461,11 @@ describe('router/route-id-as-path.spec.ts', function () {
           arrive({ default: Home });
           await started;
 
-          // The link by load looks its path up when the routes are there, and 'home' is a route path by then.
+          // When the module is there, 'home' is the route id of one route and the route path of another, which is said
+          // once for the table. The link by load looks its path up when the routes are there, and 'home' is a route path
+          // by then.
           assert.deepStrictEqual(log, [
+            `AUR3180: 'home' is the route id of the route with the route path 'welcome' in 'app-root', and a route path of another route there. A string is a path, and a path is matched against route paths only, never against route ids: as a string, this text opens the other route. It opens the route with the route id only where a route id goes: route: home in a template, { route: 'home' } in code. If such a string was written for an earlier version of the router, it was written for the route with the route id. Give that route another route id, and each text names one route.`,
             warning('about-id', 'app-root', isIdOf('app-root', 'about'), aStringIsAPath, write(thePath('/about'), theId('about-id'))),
           ]);
           assert.strictEqual(await router.load('home'), true);
@@ -1733,6 +1723,23 @@ describe('router/route-id-as-path.spec.ts', function () {
             `AUR3414: The path '${path}' matches no route path in 'app-root'. ${fromTheUrl} In the legacy URL syntax, '@side' names the viewport for the route in front of it; in a path it is ordinary text. ${registerLegacyUrlSyntax}`,
           ]);
           await withFallback.au.stop(true);
+        });
+
+        it('AUR3413 is written for the URL that the browser opens the application with, and for one that it goes to', async function () {
+          const { au, host, browseTo, log } = await open(createSite({ fallback: true }), { url: browserUrl('home') });
+          assert.html.textContent(host, 'not found');
+
+          await browseTo(browserUrl('about'));
+          assert.html.textContent(host, 'about');
+          await browseTo(browserUrl('user'));
+          assert.html.textContent(host, 'not found');
+          // A URL names no values for parameters, so the warning for 'user' says no more than the one for 'home'.
+          assert.deepStrictEqual(log, [
+            homeFromTheUrl,
+            warning('user', 'app-root', isIdOf('app-root', 'users/:id'), fromTheUrl, aRouteIdInAUrl, registerLegacyUrlSyntax),
+          ]);
+
+          await au.stop(true);
         });
 
         it('AUR3413 is not written for a URL that the browser goes back to where the application wrote its path, and was told what to write', async function () {

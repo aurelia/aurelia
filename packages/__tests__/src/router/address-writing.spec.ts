@@ -116,18 +116,18 @@ describe('router/address-writing.spec.ts', function () {
 
   // AUR3407: what is on screen and not in the address, one line for each viewport.
   const notCarried = (address: string, ...viewports: string[]) =>
-    `AUR3407: The address '${address}' does not carry everything that is on screen. An address is a plain path: it has one route for each level of nested viewports and no viewport names. What it leaves out is not there after a reload, in a bookmark or on Back:${viewports.map(viewport => `\n- ${viewport}`).join('')}`;
+    `AUR3407: The URL '${address}' does not carry everything that is on screen. A URL is a plain path: it has one route for each level of nested viewports and no viewport names. What it leaves out is not there after a reload, in a bookmark or on Back:${viewports.map(viewport => `\n- ${viewport}`).join('')}`;
   const keptByRouteConfiguration = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': configure viewport: '${viewport}' on the route of that component. Its path then leads into this viewport, so the address can carry it.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': configure viewport: '${viewport}' on the route of that component. Its path then leads into this viewport, so the URL can carry it.`;
   const keptByLegacySyntaxOnly = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': a plain path cannot carry it. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into the address.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': a plain path cannot carry it. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into the URL.`;
   const keptByAPathWithText = (viewport: string, at: string, component: string) =>
-    `viewport '${viewport}' of '${at}', showing '${component}': its route is shown by an empty path, so no address can name it, and opening the address fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.`;
+    `viewport '${viewport}' of '${at}', showing '${component}': its route is shown by an empty path, so no URL can name it, and opening the URL fills the viewport from its default instead. Give the route a path that has text, and navigate to it by that path.`;
 
   // AUR3411: what a link or a generated path was asked for and cannot say.
   const leavesOut = (path: string, what: string) => `AUR3411: The path '${path}' leaves out ${what}`;
   const furtherTargets = (...targets: string[]) =>
-    `${targets.map(target => `'${target}'`).join(', ')}: a path has one route for each level of nested viewports, so of several instructions for one level it takes the first that has text. A link still loads all of them on a click; its href, like a path from generatePath, opens the first only. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into addresses.`;
+    `${targets.map(target => `'${target}'`).join(', ')}: a path has one route for each level of nested viewports, so of several instructions for one level it takes the first that has text. A link still loads all of them on a click; its href, like a path from generatePath, opens the first only. Register LegacyUrlSyntax next to RouterConfiguration to write sibling viewports into URLs.`;
 
   @customElement({ name: 'home-page', template: 'home' })
   class Home { }

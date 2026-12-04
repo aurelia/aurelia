@@ -1328,7 +1328,7 @@ describe('router/route-identity.spec.ts', function () {
 
             const err = await rejection(() => app.router.load({ route: 'items/:id', params: { id: value } }));
 
-            assertError(err, 'AUR3166', 'for the route \'items/:id\'', `The value '${value}' for the parameter 'id' of the path 'items/:id' cannot stand in an address`);
+            assertError(err, 'AUR3166', 'for the route \'items/:id\'', `The value '${value}' for the parameter 'id' of the path 'items/:id' cannot stand in a URL`);
             assertNothingHappened(app, 'home', '');
           });
         }
@@ -2506,11 +2506,11 @@ describe('router/route-identity.spec.ts', function () {
               app.navigations.length = 0;
 
               const err = await rejection(() => app.router.load({ path: 'items/:id', params: { id: value } }));
-              assertError(err, 'AUR3166', 'for the path \'items/:id\'', `The value '${value}' for the parameter 'id' of the path 'items/:id' cannot stand in an address`);
+              assertError(err, 'AUR3166', 'for the path \'items/:id\'', `The value '${value}' for the parameter 'id' of the path 'items/:id' cannot stand in a URL`);
 
               // In front of a path it selects no context either.
               const errInFront = await rejection(() => app.router.load({ path: ':up/items/7', params: { up: value } }));
-              assertError(errInFront, 'AUR3166', `The value '${value}' for the parameter 'up' of the path ':up/items/7' cannot stand in an address`);
+              assertError(errInFront, 'AUR3166', `The value '${value}' for the parameter 'up' of the path ':up/items/7' cannot stand in a URL`);
               assertNothingHappened(app, 'home', '');
             });
           }

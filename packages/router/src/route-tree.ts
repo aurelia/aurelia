@@ -1393,20 +1393,30 @@ function createNodeFromGeneratedInstruction(
 
 /**
  * For the messages of a development build: the nearest ancestor of `ctx` in which `path` names a route, as
- * [name of the component of that ancestor, the path that its route matched, the spelling that reaches it from `ctx`].
+ * [name of the component of that ancestor, the path that its route matched, the spelling that reaches it, name of the
+ * component that the spelling is counted from].
  *
  * A page that links to a sibling by its bare name is the most common case: the name is looked up among the child
  * routes of the page, but the route is configured one level up and is reached with '../'. `path` is the name with the
  * rest of its chain ('detail/42'), as the caller recognized it, so that a route with parameters is found too.
+ *
+ * The spelling is for whoever wrote the call, so it is counted from the component that the call was given for
+ * (`ViewportInstructionTree._prefixes`), with one '../' for each level up to the ancestor. While a call is read
+ * where it was given, that is the component of `ctx`. But a call is moved up as a whole before its paths are read,
+ * by a path that starts with '../' and by a first instruction that names a route of a parent, and `ctx` is then a
+ * parent of where the call was given. From a team layout, '../about' is read in the users layout above it. Where
+ * the root has a route for it, the spelling from the team layout is '../../about': counted from the users layout,
+ * it would be the path that was written. The component is returned with the spelling, so that a message names the
+ * one that its path is counted from.
  */
 function findRouteOfAncestor(
   ctx: IRouteContext,
   path: string,
   authoredVi: ViewportInstruction | null,
-): [ancestor: string, path: string, spelling: string] | null {
-  // - Only an instruction of the navigation itself qualifies. It was resolved against this very context, so one
-  //   '../' per level is true for it. The rest of a longer path and the default of a viewport are resolved here
-  //   too, and '../' written there does not lead to a parent of this context.
+): [ancestor: string, path: string, spelling: string, from: string] | null {
+  // - Only an instruction of the navigation itself qualifies. It is read in this very context, and its call says
+  //   where it was given, so the levels up to an ancestor can be counted for it. The rest of a longer path and the
+  //   default of a viewport are resolved here too, and '../' written there does not lead to a parent of this context.
   // - Not with eager loading. Explaining must leave nothing behind, and there all contexts share one recognizer:
   //   asked like this it answers for the root, and asked relative to an ancestor it memoizes under the combined
   //   path, which a later navigation that splits the same path differently reads back. Without eager loading an
@@ -1416,11 +1426,20 @@ function findRouteOfAncestor(
   // - The search must not replace what it explains. An ancestor can throw where this context did not, because a
   //   parameter route decodes what it matches and a name such as '50%' does not decode.
   try {
-    if (authoredVi !== null && !ctx.options.useEagerLoading && ctx.container.get(IRouter).currentTr.instructions.children.includes(authoredVi)) {
-      for (let ancestor = ctx.parent, up = '../'; ancestor !== null; ancestor = ancestor.parent, up += '../') {
+    const instructions = ctx.container.get(IRouter).currentTr.instructions;
+    if (authoredVi !== null && !ctx.options.useEagerLoading && instructions.children.includes(authoredVi)) {
+      // The routing context that the call was given for, and one '../' for each level from there up to `ctx`.
+      // Instructions that the router created itself, as for what a guard returned, have no note of it: they are
+      // counted from `ctx`, and so is a call that was not given for `ctx` or below it.
+      const given = instructions._prefixes?.context ?? ctx;
+      let moved = '';
+      let reached: IRouteContext | null = given;
+      for (; reached !== null && reached !== ctx; reached = reached.parent) moved += '../';
+      const [from, toCtx] = reached === ctx ? [given, moved] : [ctx, ''];
+      for (let ancestor = ctx.parent, up = `${toCtx}../`; ancestor !== null; ancestor = ancestor.parent, up += '../') {
         const rr = ancestor.routeConfigContext.recognize(path)?.[0];
         if (rr !== void 0 && /^[^:*/]/.test(rr.route.endpoint.route.path)) {
-          return [ancestor.routeConfigContext.component.name, rr.route.path, `${up}${rr.route.path}`];
+          return [ancestor.routeConfigContext.component.name, rr.route.path, `${up}${rr.route.path}`, from.routeConfigContext.component.name];
         }
       }
     }
@@ -1598,7 +1617,7 @@ function explainUnknownRoute(
   // Not in a page without child routes: it has no viewport to show a fallback in, so the fallback that its route
   // configuration has, mostly inherited from the root, fails there on the missing viewport (AUR3174) or as an
   // unknown element (AUR3552), and "the fallback is shown" would be untrue.
-  if (found !== null && !ctx._isLeaf) log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, at, found[0], component, found[2], inACallOfItsOwn(found[2])));
+  if (found !== null && !ctx._isLeaf) log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, at, found[0], found[3], found[2], inACallOfItsOwn(found[2])));
 }
 
 /**
@@ -1606,10 +1625,11 @@ function explainUnknownRoute(
  * `null` where nothing is known about the path. It is the first of these that applies:
  *
  * - The usual mistake is a path that names a route of an ancestor, so the hint says how that route is reached: by
- * a path that starts with '../' (`found`, from `findRouteOfAncestor`), or else by its absolute path
- * (`findAbsolutePathOfRoute`). After or below a route of the same call a path takes no prefix, neither '../' nor
- * '/' (AUR3408): the spelling with '../' is no answer there, and the absolute path only in a call of its own.
- * `inACallOfItsOwn` adds the same for a call with several instructions.
+ * a path that starts with '../', and from which component that path is counted (`found`, from
+ * `findRouteOfAncestor`), or else by its absolute path (`findAbsolutePathOfRoute`). After or below a route of the
+ * same call a path takes no prefix, neither '../' nor '/' (AUR3408): the spelling with '../' is no answer there,
+ * and the absolute path only in a call of its own. `inACallOfItsOwn` adds the same for a call with several
+ * instructions.
  * - Where a warning has said what the path is (`said`), the hint has what each warning gave to say here, and names
  * the warnings: an error is read in places that a warning does not reach.
  */
@@ -1628,7 +1648,7 @@ function describeUnknownRoute(
   const takesNoPrefix = isPath && isBehindOrBelowRoute(authoredVi, node);
   const relative = takesNoPrefix ? null : found;
   if (relative !== null) {
-    return `'${relative[1]}' matches a route in the routes list of '${relative[0]}'; from '${ctx.routeConfigContext.component.name}' that route is '${relative[2]}'.${inACallOfItsOwn(relative[2])}`;
+    return `'${relative[1]}' matches a route in the routes list of '${relative[0]}'; from '${relative[3]}' that route is '${relative[2]}'.${inACallOfItsOwn(relative[2])}`;
   }
   const absolute = isPath ? findAbsolutePathOfRoute(ctx, path) : null;
   if (absolute !== null) {
@@ -2570,9 +2590,10 @@ function pathLeadsBackTo(node: RouteNode): boolean {
  * where its author put it. And so has a path that came with `params`: its author wrote the parameter, and gave it
  * the value.
  *
- * The warning says how each of the two routes is opened. The route of the parent is the path with '../', which
- * needs a call of its own where the call has several instructions: a prefix moves all of them. This route is kept
- * by the path with its values in `params`, which also says that this route is meant, so nothing is written for it.
+ * The warning says how each of the two routes is opened. The route of the parent is the path with '../', counted
+ * from the component that the call was given for (`findRouteOfAncestor`). It needs a call of its own where the call
+ * has several instructions: a prefix moves all of them. This route is kept by the path with its values in `params`,
+ * which also says that this route is meant, so nothing is written for it.
  * No such path is given where it would not open what the path opened: a value with a slash is escaped where it is
  * written from `params`, and a rest of the path that went on below the route has no place in it. The warning is
  * written once for a text (`warnOnce`), so such a path can stay as it is.
@@ -2619,7 +2640,7 @@ function warnOfParameterRouteTakingName(
     `${valueOrValues} of its parameter${valueOrValues === 'values' ? 's' : ''}`,
     path,
     found[0],
-    ctx.routeConfigContext.component.name,
+    found[3],
     found[2],
     howToOpen,
   ));

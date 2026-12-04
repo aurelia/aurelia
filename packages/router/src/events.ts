@@ -423,8 +423,8 @@ const eventMessageMap: Record<Events, string> = {
   [Events.instrParameterRouteTakesName]: '\'%s\' opens the route with the route path \'%s\' in \'%s\': that route takes it as the %s. \'%s\' also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.%s',
   // The path, the routing context in which it matches no route path, the component whose routes list has the route
   // that it matches, the component that the path was written for, and the path with '../' that leads to that route.
-  // The last %s is empty, or says that this path needs a call of its own: explainUnknownRoute (route-tree.ts) adds
-  // it for a call with several instructions.
+  // The last %s is empty, or says that this path needs a call of its own, and why: explainUnknownRoute
+  // (route-tree.ts) adds it for a call with several instructions.
   [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matches no route path in \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.%s',
   // The last %s says what is left out, and what to do. describeUnwritten (instructions.ts) writes it: it is a
   // different thing for several instructions and for values that no route path has taken.

@@ -1618,7 +1618,14 @@ function explainUnknownRoute(
   // Not in a page without child routes: it has no viewport to show a fallback in, so the fallback that its route
   // configuration has, mostly inherited from the root, fails there on the missing viewport (AUR3174) or as an
   // unknown element (AUR3552), and "the fallback is shown" would be untrue.
-  if (found !== null && !ctx._isLeaf) log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, at, found[0], found[3], found[2], inACallOfItsOwn(found[2])));
+  if (found !== null && !ctx._isLeaf) {
+    // After an instruction that names a route or a component, the path with '../' needs a call of its own for
+    // another reason than in a call of paths: a path takes no prefix there at all (AUR3408).
+    const ownCall = isBehindOrBelowRoute(authoredVi, node)
+      ? ` After a route or a component in the same call, a path cannot start with '/' or '../', so navigate to '${found[2]}' in a call of its own.`
+      : inACallOfItsOwn(found[2]);
+    log.warn(getMessage(Events.instrFallbackForRouteOfAncestor, name, at, found[0], found[3], found[2], ownCall));
+  }
 }
 
 /**
@@ -2600,8 +2607,9 @@ function pathLeadsBackTo(node: RouteNode): boolean {
  *
  * The warning says how each of the two routes is opened. The route of the parent is the path with '../', counted
  * from the component that the call was given for (`findRouteOfAncestor`). It needs a call of its own where the call
- * has several instructions: a prefix moves all of them. This route is kept by the path with its values in `params`,
- * which also says that this route is meant, so nothing is written for it.
+ * has several instructions: a prefix moves all of them, and after an instruction that names a route or a component
+ * a path takes no prefix at all. This route is kept by the path with its values in `params`, which also says that
+ * this route is meant, so nothing is written for it.
  * No such path is given where it would not open what the path opened: a value with a slash is escaped where it is
  * written from `params`, and a rest of the path that went on below the route has no place in it. The warning is
  * written once for a text (`warnOnce`), so such a path can stay as it is.
@@ -2631,7 +2639,11 @@ function warnOfParameterRouteTakingName(
 
   let howToOpen = '';
   if (instructions.children.length > 1) {
-    howToOpen += ` To open that route instead, navigate to '${found[2]}' in a call of its own: in a call with several instructions, a '../' or '/' at the start of one of them sets the routing context for all of them.`;
+    // In a call of paths, a prefix moves every instruction. After an instruction that names a route or a component,
+    // a path takes no prefix at all (AUR3408).
+    howToOpen += ` To open that route instead, navigate to '${found[2]}' in a call of its own: ${isBehindOrBelowRoute(originalVi, node)
+      ? 'after a route or a component in the same call, a path cannot start with \'/\' or \'../\'.'
+      : 'in a call with several instructions, a \'../\' or \'/\' at the start of one of them sets the routing context for all of them.'}`;
   }
   if (rest.length === 0 && !Object.values(values).some(value => value.includes('/'))) {
     // The path with its values in `params` takes the place of the path, so it starts where that one did.

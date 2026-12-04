@@ -1916,7 +1916,9 @@ describe('router/unknown-route-hint.spec.ts', function () {
         ...(fallback ? { fallback: 'missing' } : {}),
       })
       @customElement({ name: 'workspace-layout', template: 'workspace [<au-viewport></au-viewport>] [<au-viewport name="side" default.bind="null"></au-viewport>]' })
-      class Workspace { }
+      class Workspace {
+        public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+      }
 
       @route({ routes: [{ path: 'settings', component: Settings }, { path: 'workspace', component: Workspace }] })
       @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
@@ -1997,6 +1999,10 @@ describe('router/unknown-route-hint.spec.ts', function () {
 
     const aboutAfterTheList = `AUR3409: 'about' opens the route with the route path ':id' in 'app/users-layout': that route takes it as the value of its parameter. 'about' also matches a route in the routes list of 'app'; from 'team-layout' that route is '../../about'. To open that route instead, navigate to '../../about' in a call of its own: in a call with several instructions, a '../' or '/' at the start of one of them sets the routing context for all of them. To keep opening the route with the route path ':id' without this warning, write the path with the value in 'params' (load="path: :id; params.bind: { id: 'about' }" in a template, { path: ':id', params: { id: 'about' } } in code).`;
 
+    // After an instruction that names a route or a component, the path needs a call of its own for another reason:
+    // a path cannot have a prefix there.
+    const aboutAfterARouteOfTheParent = `AUR3409: 'about' opens the route with the route path ':id' in 'app/users-layout': that route takes it as the value of its parameter. 'about' also matches a route in the routes list of 'app'; from 'team-layout' that route is '../../about'. To open that route instead, navigate to '../../about' in a call of its own: after a route or a component in the same call, a path cannot start with '/' or '../'. To keep opening the route with the route path ':id' without this warning, write the path with the value in 'params' (load="path: :id; params.bind: { id: 'about' }" in a template, { path: ':id', params: { id: 'about' } } in code).`;
+
     it('AUR3409 for a later path of a call whose first path was written with ../: the same path, for a call of its own', async function () {
       const app = await open(createPeople().App, 'users/team');
       const { au, router, log } = app;
@@ -2031,11 +2037,68 @@ describe('router/unknown-route-hint.spec.ts', function () {
       assert.strictEqual(await app.vm('team-layout').contextRouter.load([{ route: List }, 'about'], { historyStrategy: 'none' }), true);
       assert.strictEqual(imports.list, 1);
       assert.strictEqual(app.page, 'users [list] [user about]');
-      assert.deepStrictEqual(log, [aboutAfterTheList]);
+      assert.deepStrictEqual(log, [aboutAfterARouteOfTheParent]);
 
       assert.strictEqual(await router.load('users/team'), true);
       assert.strictEqual(await app.vm('team-layout').contextRouter.load('../../about'), true);
       assert.strictEqual(app.page, 'about');
+
+      await au.stop(true);
+    });
+
+    // AUR3408, for a path that is written with a prefix after an instruction that names a route or a component.
+    const prefixAfterARoute = (path: string) =>
+      `AUR3408: The path '${path}' comes after a route or a component in the same call, so it cannot start with '/' or '../': the instructions of one call share one routing context, the one in which the first of them is found. Navigate to that path in a call of its own.`;
+
+    it('AUR3409 for a path after a route id of the same call: the path with ../ needs a call of its own, because a path cannot have a prefix there', async function () {
+      const app = await open(createPeople().App, 'users/team');
+      const { au, log } = app;
+
+      // The users layout has the list itself, so both instructions are read where the call was given.
+      assert.strictEqual(await app.vm('users-layout').contextRouter.load([{ route: 'list' }, 'about'], { historyStrategy: 'none' }), true);
+      assert.strictEqual(app.page, 'users [list] [user about]');
+      assert.deepStrictEqual(log, [
+        `AUR3409: 'about' opens the route with the route path ':id' in 'app/users-layout': that route takes it as the value of its parameter. 'about' also matches a route in the routes list of 'app'; from 'users-layout' that route is '../about'. To open that route instead, navigate to '../about' in a call of its own: after a route or a component in the same call, a path cannot start with '/' or '../'. To keep opening the route with the route path ':id' without this warning, write the path with the value in 'params' (load="path: :id; params.bind: { id: 'about' }" in a template, { path: ':id', params: { id: 'about' } } in code).`,
+      ]);
+
+      // Written into the same call, that path is an error, for the reason that the warning gives.
+      assert.strictEqual(
+        firstLine(await rejection(() => app.vm('users-layout').contextRouter.load([{ route: 'list' }, '../about']))),
+        prefixAfterARoute('../about'),
+      );
+      assert.strictEqual(app.page, 'users [list] [user about]');
+
+      // In a call of its own, it opens the route of the root.
+      assert.strictEqual(await app.vm('users-layout').contextRouter.load('../about'), true);
+      assert.strictEqual(app.page, 'about');
+
+      await au.stop(true);
+    });
+
+    it('AUR3409 for a path after a route id that is found in a parent: the same reason, and the path is counted from the component that made the call', async function () {
+      const app = await open(createPeople().App, 'users/team');
+      const { au, router, log } = app;
+
+      // The team layout has no route with that route id. The lookup finds it in the users layout, one level up,
+      // and both instructions are read there.
+      assert.strictEqual(await app.vm('team-layout').contextRouter.load([{ route: 'list' }, 'about'], { historyStrategy: 'none' }), true);
+      assert.strictEqual(app.page, 'users [list] [user about]');
+      assert.deepStrictEqual(log, [aboutAfterARouteOfTheParent]);
+
+      assert.strictEqual(await router.load('users/team'), true);
+      assert.strictEqual(
+        firstLine(await rejection(() => app.vm('team-layout').contextRouter.load([{ route: 'list' }, '../../about']))),
+        prefixAfterARoute('../../about'),
+      );
+      // In a call of its own, from the team layout, that path opens the route of the root.
+      assert.strictEqual(await app.vm('team-layout').contextRouter.load('../../about'), true);
+      assert.strictEqual(app.page, 'about');
+
+      // The path with the value in params takes the place of the string in the same call.
+      assert.strictEqual(await router.load('users/team'), true);
+      assert.strictEqual(await app.vm('team-layout').contextRouter.load([{ route: 'list' }, { path: ':id', params: { id: 'about' } }], { historyStrategy: 'none' }), true);
+      assert.strictEqual(app.page, 'users [list] [user about]');
+      assert.strictEqual(log.length, 1);
 
       await au.stop(true);
     });
@@ -2102,6 +2165,55 @@ describe('router/unknown-route-hint.spec.ts', function () {
       assert.deepStrictEqual(log, [
         `${settingsWhereTheFallbackIsShown} In a call with several instructions, a '../' or '/' at the start of one of them sets the routing context for all of them, so navigate to '../../settings' in a call of its own.`,
       ]);
+
+      await au.stop(true);
+    });
+
+    it('AUR3410 for a path after a route id of the same call: the path with ../ needs a call of its own, because a path cannot have a prefix there', async function () {
+      const app = await open(createWorkspace(true), 'workspace/board');
+      const { au, log } = app;
+
+      // The workspace has the items itself, so both instructions are read where the call was given.
+      assert.strictEqual(await app.vm('workspace-layout').contextRouter.load([{ route: 'items' }, 'settings'], { historyStrategy: 'none' }), true);
+      assert.strictEqual(app.page, 'workspace [items] [missing]');
+      assert.deepStrictEqual(log, [
+        `AUR3410: 'settings' matches no route path in 'app-root/workspace-layout', so the fallback is shown. It matches a route in the routes list of 'app-root'; from 'workspace-layout' that route is '../settings'. After a route or a component in the same call, a path cannot start with '/' or '../', so navigate to '../settings' in a call of its own.`,
+      ]);
+
+      // Written into the same call, that path is an error, for the reason that the warning gives.
+      assert.strictEqual(
+        firstLine(await rejection(() => app.vm('workspace-layout').contextRouter.load([{ route: 'items' }, '../settings']))),
+        prefixAfterARoute('../settings'),
+      );
+      assert.strictEqual(app.page, 'workspace [items] [missing]');
+
+      // In a call of its own, it opens the route of the root.
+      assert.strictEqual(await app.vm('workspace-layout').contextRouter.load('../settings'), true);
+      assert.strictEqual(app.page, 'settings');
+
+      await au.stop(true);
+    });
+
+    it('AUR3410 for a path after a route id that is found in a parent: the same reason, and the path is counted from the component that made the call', async function () {
+      const app = await open(createWorkspace(true), 'workspace/board');
+      const { au, router, log } = app;
+
+      // The board has no route with that route id. The lookup finds it in the workspace, one level up, and both
+      // instructions are read there.
+      assert.strictEqual(await app.vm('board-layout').contextRouter.load([{ route: 'items' }, 'settings'], { historyStrategy: 'none' }), true);
+      assert.strictEqual(app.page, 'workspace [items] [missing]');
+      assert.deepStrictEqual(log, [
+        `${settingsWhereTheFallbackIsShown} After a route or a component in the same call, a path cannot start with '/' or '../', so navigate to '../../settings' in a call of its own.`,
+      ]);
+
+      assert.strictEqual(await router.load('workspace/board'), true);
+      assert.strictEqual(
+        firstLine(await rejection(() => app.vm('board-layout').contextRouter.load([{ route: 'items' }, '../../settings']))),
+        prefixAfterARoute('../../settings'),
+      );
+      // In a call of its own, from the board, that path opens the route of the root.
+      assert.strictEqual(await app.vm('board-layout').contextRouter.load('../../settings'), true);
+      assert.strictEqual(app.page, 'settings');
 
       await au.stop(true);
     });

@@ -137,8 +137,13 @@ describe('router/route-identity.spec.ts', function () {
   const shownHasIt = (chain: string, id: string) =>
     `'${chain}', which is shown now, has a route with the route id '${id}', but the lookup started at the application root. To start it at a component, use resolve(IContextRouter) in that component, or pass the component as the 'context' option.`;
   const startedAtRoot = 'but the lookup started at the application root';
-  // A sentence that the error no longer has: the spellings show how a route of another branch is reached.
-  const otherBranch = 'A route of another branch is reached by a path, or through the route above it';
+  // How the last sentence of the error starts where the error has nothing else to say about the first instruction
+  // of a call: the route may be one of another part of the application, which the lookup does not reach.
+  const otherBranch = 'A route elsewhere in the application is reached by a path, or through the route above it';
+  /** That sentence for the route id `id`, and for a component (`null`), which a template cannot name. */
+  const reachedElsewhere = (id: string | null) => id === null
+    ? `${otherBranch} ({ route: ..., children: [{ route: ... }] } in code).`
+    : `${otherBranch} (load.bind="{ route: ..., children: [{ route: '${id}' }] }" in a template, { route: ..., children: [{ route: '${id}' }] } in code).`;
   const usePath = (path: string) => `Use a path (load="${path}" in a template, '${path}' in code).`;
   /** A route path of a route that was searched; `routeId` is the route id of that route where somebody wrote one. */
   const isPathOfRoute = (id: string, routeId: string | null, component: string, path: string) =>
@@ -822,8 +827,9 @@ describe('router/route-identity.spec.ts', function () {
 
           // From the root, the pages of the users layout are another branch.
           const err = await rejection(() => app.router.load({ route: 'members' }));
-          // No routing context of the page that is shown has the route: the error ends with what was searched.
-          assertText(err, `${noRouteWithId('members')} ${searched(atRoot)}`);
+          // No routing context of the page that is shown has the route: after what was searched, the error says how
+          // a route of another part of the application is reached.
+          assertText(err, `${noRouteWithId('members')} ${searched(atRoot)} ${reachedElsewhere('members')}`);
           assertNothingHappened(app, 'about', 'about-us');
 
           assert.strictEqual(await app.router.load({ route: 'users', children: [{ route: 'members' }] }), true);
@@ -835,7 +841,7 @@ describe('router/route-identity.spec.ts', function () {
 
           const err = await rejection(() => app.members.contextRouter.load({ route: 'nowhere' }));
 
-          assertText(err, `${noRouteWithId('nowhere')} ${searched(atMembers, atUsers, atRoot)}`);
+          assertText(err, `${noRouteWithId('nowhere')} ${searched(atMembers, atUsers, atRoot)} ${reachedElsewhere('nowhere')}`);
           assertNothingHappened(app, 'users members', 'users/members');
         });
 
@@ -1009,7 +1015,7 @@ describe('router/route-identity.spec.ts', function () {
 
             const err = await rejection(() => app.members.contextRouter.load({ route: Contact }));
 
-            assertText(err, `${noRouteWithComponent('contact-page')} ${searched(atMembers, atUsers, atRoot)}`);
+            assertText(err, `${noRouteWithComponent('contact-page')} ${searched(atMembers, atUsers, atRoot)} ${reachedElsewhere(null)}`);
             assertNothingHappened(app, 'users members', 'users/members');
           });
 
@@ -3375,29 +3381,33 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(app.page, 'welcome []');
           });
 
-          it('a component: the routes that were searched, and nothing to write in its place', async function () {
+          it('a component: the routes that were searched, and how a route elsewhere in the application is reached', async function () {
             const app = await open(createSite());
 
             const err = await rejection(() => app.router.load({ route: Contact }));
-            assert.strictEqual(textOf(err), `AUR3405: No route has the component 'contact-page'. ${searchedSite}`);
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the component 'contact-page'. ${searchedSite} A route elsewhere in the application is reached by a path, or through the route above it ({ route: ..., children: [{ route: ... }] } in code).`,
+            );
           });
 
-          it('a text that is none of these: the routes that were searched, and nothing more', async function () {
+          it('a text that is none of these: the routes that were searched, and how a route elsewhere in the application is reached', async function () {
             const app = await openArea();
+            const elsewhere = 'A route elsewhere in the application is reached by a path, or through the route above it (load.bind="{ route: ..., children: [{ route: \'nowhere\' }] }" in a template, { route: ..., children: [{ route: \'nowhere\' }] } in code).';
 
             assert.strictEqual(
               textOf(await rejection(() => app.router.load({ route: 'nowhere' }))),
-              `AUR3405: No route has the route id 'nowhere'. ${searchedSite}`,
+              `AUR3405: No route has the route id 'nowhere'. ${searchedSite} ${elsewhere}`,
             );
             assert.strictEqual(
               textOf(await rejection(() => app.area.contextRouter.load({ route: 'nowhere' }))),
-              `AUR3405: No route has the route id 'nowhere'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}.`,
+              `AUR3405: No route has the route id 'nowhere'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. ${elsewhere}`,
             );
             // A page without child routes is listed as that.
             const detail = app.component<object>('detail-page');
             assert.strictEqual(
               textOf(await rejection(() => app.router.load({ route: 'nowhere' }, { context: detail }))),
-              `AUR3405: No route has the route id 'nowhere'. Searched, nearest first: 'site-root/area-layout/detail-page' (no routes), ${areaRoutes}, ${siteRoutes}.`,
+              `AUR3405: No route has the route id 'nowhere'. Searched, nearest first: 'site-root/area-layout/detail-page' (no routes), ${areaRoutes}, ${siteRoutes}. ${elsewhere}`,
             );
           });
         });
@@ -4716,11 +4726,20 @@ describe('router/route-identity.spec.ts', function () {
           it('is not said where no routing context that is shown has such a route: a route id that no route has, and a layout that is not shown', async function () {
             const app = await openArea();
 
-            assert.strictEqual(textOf(await rejection(() => app.router.load({ route: 'nowhere' }))), `AUR3405: No route has the route id 'nowhere'. ${searchedSite}`);
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: 'nowhere' }))),
+              `AUR3405: No route has the route id 'nowhere'. ${searchedSite} A route elsewhere in the application is reached by a path, or through the route above it (load.bind="{ route: ..., children: [{ route: 'nowhere' }] }" in a template, { route: ..., children: [{ route: 'nowhere' }] } in code).`,
+            );
 
-            // The area is not shown any more, so nothing says that it has the route.
+            // The area is not shown any more, so nothing says that it has the route. What the error says of a route
+            // elsewhere in the application holds for it: with the area as the route above, the object opens the page.
             assert.strictEqual(await app.router.load('welcome'), true);
-            assert.strictEqual(textOf(await rejection(() => app.router.load({ route: 'inner' }))), `AUR3405: No route has the route id 'inner'. ${searchedSite}`);
+            assert.strictEqual(
+              textOf(await rejection(() => app.router.load({ route: 'inner' }))),
+              `AUR3405: No route has the route id 'inner'. ${searchedSite} A route elsewhere in the application is reached by a path, or through the route above it (load.bind="{ route: ..., children: [{ route: 'inner' }] }" in a template, { route: ..., children: [{ route: 'inner' }] } in code).`,
+            );
+            assert.strictEqual(await app.router.load({ route: 'area', children: [{ route: 'inner' }] }), true);
+            assert.strictEqual(app.page, 'area inner []');
           });
 
           it('is not said to a component whose lookup started below the root, nor of a later instruction or a child', async function () {
@@ -4733,6 +4752,137 @@ describe('router/route-identity.spec.ts', function () {
 
             const later = await rejection(() => app.router.load(['start', { route: 'inner' }]));
             assert.strictEqual(textOf(later), `AUR3405: No route has the route id 'inner'. ${searchedSite} ${sharedRoutingContext}`);
+          });
+        });
+
+        // A route id, or a component, can be the one of a route that the lookup does not reach: the lookup goes
+        // from the component that asks up to the root, and the route is below another route. Where the error has
+        // nothing else to say about the first instruction of a call, it ends with how such a route is reached.
+        describe('AUR3405, for a route elsewhere in the application', function () {
+          @customElement({ name: 'board-page', template: 'board' })
+          class Board { }
+
+          @customElement({ name: 'list-page', template: 'list' })
+          class List { }
+
+          @customElement({ name: 'invoice-page', template: 'invoice' })
+          class Invoice { }
+
+          // An application with two branches. The invoice is a route of the about layout. The calls are made in the
+          // shell, and neither the shell nor the root has a route with that route id, or for that component:
+          //
+          //     app          shell | about
+          //       shell      board | list
+          //       about      inv (route id invoice)
+          //
+          // `shellLinks` is markup of the shell.
+          function createBranches(shellLinks: string = '') {
+            @route({ routes: [{ path: 'board', component: Board }, { path: 'list', component: List }] })
+            @customElement({ name: 'shell', template: `shell ${shellLinks}[<au-viewport></au-viewport>]` })
+            class Shell extends Asking { }
+
+            @route({ routes: [{ id: 'invoice', path: 'inv', component: Invoice }] })
+            @customElement({ name: 'about', template: 'about [<au-viewport></au-viewport>]' })
+            class AboutLayout { }
+
+            @route({ routes: [{ path: 'shell', component: Shell }, { path: 'about', component: AboutLayout }] })
+            @customElement({ name: 'app', template: '<au-viewport></au-viewport>' })
+            class Root { }
+
+            return Root;
+          }
+
+          const searchedFromShell = 'Searched, nearest first: \'app/shell\' (route ids: \'board\', \'list\'), \'app\' (route ids: \'shell\', \'about\').';
+          const searchedShell = 'Searched: \'app/shell\' (route ids: \'board\', \'list\').';
+
+          /** Opens the application at the board of its shell, and returns a way to the shell with it. */
+          async function openShell(shellLinks: string = '') {
+            const app = await open(createBranches(shellLinks), { at: 'shell/board' });
+            assert.strictEqual(app.page, 'shell [board]');
+            return Object.assign(app, { shell: () => app.component<Asking>('shell') });
+          }
+
+          it('a route id that only a route elsewhere has: how such a route is reached, and each form opens the route once the route above it is filled in', async function () {
+            const app = await openShell('<a load.bind="{ route: \'about\', children: [{ route: \'invoice\' }] }"></a>');
+
+            const err = await rejection(() => app.shell().contextRouter.load({ route: 'invoice' }));
+            assert.strictEqual(
+              textOf(err),
+              'AUR3405: No route has the route id \'invoice\'. Searched, nearest first: \'app/shell\' (route ids: \'board\', \'list\'), \'app\' (route ids: \'shell\', \'about\'). A route elsewhere in the application is reached by a path, or through the route above it (load.bind="{ route: ..., children: [{ route: \'invoice\' }] }" in a template, { route: ..., children: [{ route: \'invoice\' }] } in code).',
+            );
+            assert.strictEqual(app.page, 'shell [board]');
+
+            // The route above the invoice is the about layout. With its route id where the text has its dots, the
+            // object opens the invoice, from the shell in code and in the link of the shell.
+            assert.strictEqual(await app.shell().contextRouter.load({ route: 'about', children: [{ route: 'invoice' }] }), true);
+            assert.strictEqual(app.page, 'about [invoice]');
+            assert.strictEqual(app.tab.href, address('about/inv'));
+            assert.strictEqual(await app.router.load('shell/board'), true);
+            await click(app, 'a');
+            assert.strictEqual(app.page, 'about [invoice]');
+            assert.strictEqual(app.tab.href, address('about/inv'));
+
+            // And a path reaches it: from the shell, one level up and then down the other branch.
+            assert.strictEqual(await app.router.load('shell/board'), true);
+            assert.strictEqual(await app.shell().contextRouter.load('../about/inv'), true);
+            assert.strictEqual(app.page, 'about [invoice]');
+          });
+
+          it('a component that only a route elsewhere has: the same sentence, with the form for code alone', async function () {
+            const app = await openShell();
+
+            const err = await rejection(() => app.shell().contextRouter.load({ route: Invoice }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the component 'invoice-page'. ${searchedFromShell} A route elsewhere in the application is reached by a path, or through the route above it ({ route: ..., children: [{ route: ... }] } in code).`,
+            );
+
+            // With the route above it and the component where the text has its dots, the object opens the invoice.
+            assert.strictEqual(await app.shell().contextRouter.load({ route: 'about', children: [{ route: Invoice }] }), true);
+            assert.strictEqual(app.page, 'about [invoice]');
+            assert.strictEqual(app.tab.href, address('about/inv'));
+          });
+
+          it('is not written for a later instruction of a call, nor for a child: each has a sentence of its own', async function () {
+            const app = await openShell();
+
+            const later = await rejection(() => app.shell().contextRouter.load([{ route: 'board' }, { route: 'invoice' }]));
+            assert.strictEqual(textOf(later), `AUR3405: No route has the route id 'invoice'. ${searchedShell} ${sharedRoutingContext}`);
+
+            const child = await rejection(() => app.router.load({ route: 'shell', children: [{ route: 'invoice' }] }));
+            assert.strictEqual(textOf(child), `AUR3405: No route has the route id 'invoice'. ${searchedShell} ${amongRoutesOfParent}`);
+          });
+
+          it('is not written where the error says what the text is, nor where it names a routing context that is shown and has the route', async function () {
+            const app = await openArea();
+
+            // What the error says in the place of that sentence, for each thing that a text can be.
+            const says: [instruction: NavigationInstruction, what: string][] = [
+              [{ route: 'welcome' }, '\'welcome\' is a route path of the route with the route id \'home\' in \'site-root\', not a route id.'],
+              [{ route: 'users' }, '\'users\' is the start of the route path \'users/:id\' of a route in \'site-root\', and that route has no route id of its own.'],
+              [{ route: 'area/detail' }, '\'area/detail\' looks like a path, and \'route\' takes a route id or a component.'],
+              [{ route: 'inner' }, '\'site-root/area-layout\', which is shown now, has a route with the route id \'inner\', but the lookup started at the application root.'],
+            ];
+            for (const [instruction, what] of says) {
+              const text = textOf(await rejection(() => app.router.load(instruction)));
+              assert.strictEqual(text.includes(what), true, text);
+              assert.strictEqual(text.includes(otherBranch), false, text);
+            }
+
+            // And for a route id that the component of a route which is not loaded yet can declare.
+            @route({
+              routes: [
+                { path: 'welcome', component: Welcome },
+                // stand-in for `component: () => import('./start-page')`
+                { path: 'start', component: (() => Promise.resolve({ default: Start })) as unknown as RouteType },
+              ],
+            })
+            @customElement({ name: 'lazy-root', template: '<au-viewport></au-viewport>' })
+            class LazyRoot { }
+            const lazy = await open(LazyRoot);
+            const text = textOf(await rejection(() => lazy.router.load({ route: 'summary' })));
+            assert.strictEqual(text.includes('A route id that the component of a route declares is known only once that component is loaded.'), true, text);
+            assert.strictEqual(text.includes(otherBranch), false, text);
           });
         });
 

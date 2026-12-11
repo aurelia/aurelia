@@ -587,6 +587,9 @@ function knownRoutesOf(context: IRouteConfigContext): (RouteConfig | LazyRoute)[
  * route next to a component. So the last sentence names a routing context of the page that is shown which has such
  * a route, where there is one, and says how a lookup starts at a component.
  *
+ * Where none of this has anything to say about the first instruction of a call, the last sentence says how a route
+ * is reached that the lookup does not get to: by a path, or through the route above it.
+ *
  * @internal
  */
 export function describeUnknownTarget(instruction: ViewportInstruction, target: string | CustomElementDefinition, searched: readonly IRouteConfigContext[], role: TargetRole, router: IRouter | null): string {
@@ -606,6 +609,16 @@ export function describeUnknownTarget(instruction: ViewportInstruction, target: 
     if (shown !== null) {
       sentences.push(`'${shown._friendlyPath}', which is shown now, has a route ${isId ? `with the route id '${target}'` : `for the component '${target.name}'`}, but the lookup started at the application root. To start it at a component, use resolve(IContextRouter) in that component, or pass the component as the 'context' option.`);
     }
+  }
+
+  // The error has nothing to say of the first instruction of a call but which routes were searched. Its route can
+  // still be there, in a part of the application that the lookup does not reach: the lookup goes from the routing
+  // context of the call up to the root, and never down into another route. So the last sentence says how such a
+  // route is reached. The route above it is for the developer to fill in. So is a component, which has no text to
+  // print, and which a template cannot name.
+  if (role === TargetRole.first && sentences.length === 1) {
+    const through = `{ route: ..., children: [{ route: ${isId ? asSource(target) : '...'} }] }`;
+    sentences.push(`A route elsewhere in the application is reached by a path, or through the route above it (${isId ? objectSpellings(through) : `${through} in code`}).`);
   }
   return sentences.join(' ');
 }

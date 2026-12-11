@@ -51,22 +51,32 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
    */
   public path: unknown;
   /**
-   * Where the link goes, as a route: the id of the route, or its component. The route is looked up as it is for an
+   * Where the link goes, as a route: its route id, or its component. The route is looked up as it is for an
    * instruction object that has the same value under `route`.
    *
+   * `<a load="route: orders">`
+   *
    * A run of `./` and `../` before a route id (`'../users'`) is still read: it says at which routing context the
-   * lookup starts. It is deprecated; write the route id alone.
+   * lookup starts. It is deprecated; write the route id alone. A development build warns about it.
    */
   public route: unknown;
   /**
-   * The values for the parameters of the path of the `route`, or for the parameters that the `path` names. What that
-   * path does not take goes to the query.
+   * The values for the parameters of the route path of the `route`, or for the parameters that the `path` names. What
+   * that path does not take goes to the query.
+   *
+   * `<a load="route: order; params.bind: { orderId: order.id }">`
    *
    * While a parameter that the path requires has no value, the link has no href, and a click on it opens nothing. The
-   * value can come later, with another value of `params`, so the link says nothing about it in the meantime.
+   * value can come later, with another value of `params`, so a link that has a `params` says nothing about it in the
+   * meantime.
    */
   public params?: Params = unbound;
   public attribute: string = 'href';
+  /**
+   * Whether what the link leads to is shown (`IRouter.isActive` says what is compared). Bind it to read the state:
+   * `active.bind: isOrdersActive`. Where the router is configured with an `activeClass`, the element also has that
+   * class while the link is active.
+   */
   public active: boolean = false;
 
   /**
@@ -150,7 +160,7 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
   /**
    * What this link says to navigate to, as the router takes it: its path or its route, with the parameters.
    *
-   * A link has one of the two. `route` names one route, by the id of that route or by its component, and whatever
+   * A link has one of the two. `route` names one route, by its route id or by its component, and whatever
    * else can be navigated to belongs to `path`. A path next to a route, and an instruction object or an array in the
    * place of a route, is a mistake of the page, as a route that is not there is one, and is reported in the same way
    * (`LinkState._report`).

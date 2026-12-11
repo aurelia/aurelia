@@ -386,7 +386,7 @@ export class SegmentExpression {
   /** @internal */
   public _toInstructions(open: number, close: number): ViewportInstruction[] {
     return [
-      // A segment of this syntax is the id of a route or a path, as it always was. The instruction keeps the lookup
+      // A segment of this syntax is a route id or a path, as earlier versions read it. The instruction keeps the lookup
       // by both, for itself and for what the matched route leaves of it.
       ViewportInstruction._create({
         component: this.component.name,

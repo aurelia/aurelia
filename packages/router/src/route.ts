@@ -24,9 +24,9 @@ const conventionIdConfigs = new WeakSet<RouteConfig>();
 
 _START_CONST_ENUM();
 /**
- * Where the id of a route comes from.
+ * Where a route id comes from.
  *
- * A route is looked up by its id (`RouteConfigContext._findById`), and the source of an id decides between two
+ * A route is looked up by its route id (`RouteConfigContext._findById`), and the source of an id decides between two
  * routes of one parent that have the same one. An id that is written names one route: on two routes it is a mistake,
  * which whoever asks for that id is told. Only the routes of one component that all have the id which the component
  * declares share it, as one route with several paths. An id that nobody wrote stands back behind one that is written.
@@ -34,11 +34,11 @@ _START_CONST_ENUM();
  * @internal
  */
 export const enum RouteIdSource {
-  /** Nobody wrote an id. The route has its first path as its id. */
+  /** Nobody wrote a route id. The route has its first route path as its route id. */
   path,
-  /** The component of the route declares the id: with `@route({ id })`, or as a static `id`. */
+  /** The component of the route declares the route id: with `@route({ id })`, or as a static `id`. */
   component,
-  /** The id is written on the route itself, where a parent configures its `routes`. */
+  /** The route id is written on the route itself, where a parent configures its `routes`. */
   route,
 }
 _END_CONST_ENUM();
@@ -62,15 +62,15 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
    * later than the routes that were matched together with it. That is so for a component which is a module to import,
    * given as a promise or by a factory. It is also so for a navigation strategy: it picks its component when the
    * route is matched, and can pick such a module.
-   * An address in the legacy syntax has to allow for it (`finalizeChildren` in route-tree.ts).
+   * A URL in the legacy URL syntax has to allow for it (`finalizeChildren` in route-tree.ts).
    *
    * @internal
    */
   public readonly _isLoadedOnDemand: boolean;
   /** @internal */ private readonly _component: Routeable | NavigationStrategy;
   /**
-   * The id under which a route that is loaded on demand was known before its component arrived, where the component
-   * then declared another one. The route keeps answering to both, so that what named it before still finds it.
+   * The route id under which a route that is loaded on demand was known before its component arrived, where the
+   * component then declared another one. The route keeps answering to both, so that what named it before still finds it.
    *
    * @internal
    */

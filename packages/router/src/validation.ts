@@ -63,8 +63,8 @@ export function isPartialViewportInstruction(value: RouteableComponent | IViewpo
 }
 
 /**
- * Whether `value` is an instruction object that holds a path: `{ path, params?, viewport? }`. Such an object is an
- * address, like a string, and names no route: it has neither `route` nor `component`, and nothing below it. As for
+ * Whether `value` is an instruction object that holds a path: `{ path, params?, viewport? }`. Such an object is a
+ * path, like a string, and names no route: it has neither `route` nor `component`, and nothing below it. As for
  * those names, one without a value counts as not written.
  *
  * An object that has a path next to one of them is no such object, and no other instruction either: it is told so
@@ -79,7 +79,7 @@ export function isPathInstruction(value: NavigationInstruction | IViewportInstru
 }
 
 /**
- * What an instruction object names: the id of a route or a component. It stands under `route`, or under
+ * What an instruction object names: a route id or a component. It stands under `route`, or under
  * `component`, which is another name for `route`. A name without a value counts as not written: that is what a
  * variable leaves behind that was not set.
  *

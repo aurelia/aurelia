@@ -12,7 +12,18 @@ export const ICurrentRoute = /*@__PURE__*/ DI.createInterface<ICurrentRoute>('IC
 export interface ICurrentRoute extends CurrentRoute { }
 
 export class CurrentRoute {
+  /**
+   * The path of the page that the last successful navigation led to, as the router writes it in the URL, without a
+   * leading slash, the query and the fragment, such as `users/7`. It names no viewport, and of the routes of sibling
+   * viewports it has the one that the URL carries. With `LegacyUrlSyntax` it is written in the legacy URL syntax,
+   * which carries the routes of sibling viewports as well, such as `users/8+reports`, and names a viewport where the
+   * URL would not lead to it without the name.
+   */
   public readonly path: string = '';
+  /**
+   * `path` with the query and the fragment of that page, such as `users/7?tab=b#notes`. In hash mode it starts with
+   * `/#/`.
+   */
   public readonly url: string = '';
   public readonly title: string = '';
   public readonly query: URLSearchParams = new URLSearchParams();

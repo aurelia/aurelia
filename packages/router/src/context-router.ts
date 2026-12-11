@@ -25,15 +25,21 @@ export class ContextRouter {
   /**
    * Loads the provided path.
    *
+   * A string is a path, and never a route id. It starts at the routes of the component that this router belongs
+   * to: a name that is not among them is not looked up among the parents, as a route id is. A `../` before it
+   * starts one level up, and a `/` at the root. Where the path names no route and no fallback answers, the returned
+   * promise rejects (AUR3401).
+   *
    * A path that is only a query (`?page=2`) or only a fragment (`#top`) names no route. It keeps the page that is
    * shown, wherever in it the component of this router is, and replaces the query of that page, or its fragment.
-   * In hash mode the text behind a `#` is the route, so only a query is written like this there.
+   * The components that are shown stay, and none of their hooks runs. In hash mode the text behind a `#` is the
+   * route, so only a query is written like this there.
    *
    * Examples:
    *
    * ```ts
    * // Load the path 'product-detail/37', which starts at the routes of the current component.
-   * router.load('product-detail/37', { context: this });
+   * router.load('product-detail/37');
    * // Keep the page that is shown, and replace its query.
    * router.load('?page=2');
    * ```
@@ -89,12 +95,12 @@ export class ContextRouter {
    */
   public load(componentInstance: IRouteViewModel, options?: INavigationOptions): Promise<boolean>;
   /**
-   * Loads the route that the provided ViewportInstruction names: by the id of the route, or by its component in any
+   * Loads the route that the provided ViewportInstruction names: by its route id, or by its component in any
    * of the ways as described in the other method overloads. `component` is another name for `route`.
    *
    * The route is looked up among the routes of the component that this router belongs to, then among those of each
-   * parent, nearest first, and the navigation happens where it is found. An id or a component that names no route is
-   * an error: the returned promise rejects, and no navigation starts.
+   * parent, nearest first, and the navigation happens where it is found. A route id or a component that names no route
+   * is an error: the returned promise rejects, and no navigation starts.
    *
    * A ViewportInstruction can hold a path in the place of `route`. Such a path is read exactly like a path that is
    * passed as a string, and the object gives it a viewport to go to, and with `params` the values for the parameters
@@ -120,8 +126,19 @@ export class ContextRouter {
   /**
    * Generate a path from the provided instructions.
    *
+   * The path is relative to the routing context in which the instructions are resolved: that of the component of
+   * this router, or the one that a prefix of a path selects, or the one in which a route is found.
+   *
+   * Examples:
+   *
+   * ```ts
+   * // 'product-detail/37', which starts at the routes of the current component.
+   * router.generatePath({ route: 'product-detail', params: { id: '37' } });
+   * // 'product-detail/37?sort=name': what no parameter of the route takes goes into the query.
+   * router.generatePath({ route: 'product-detail', params: { id: '37', sort: 'name' } });
+   * ```
+   *
    * @param instructionOrInstructions - The navigation instruction(s) to generate the path for.
-   * @param context - The context to use for relative navigation. If not provided, the root context is used.
    */
   public generatePath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): string | Promise<string> {
     return this._router.generatePath(instructionOrInstructions, this._context);
@@ -137,6 +154,14 @@ export class ContextRouter {
    * Whether what the instructions lead to is shown now, asked from the component that this router belongs to: a
    * path starts at the routes of that component, and a route is looked up from there. `IRouter.isActive` says what
    * is compared.
+   *
+   * Examples:
+   *
+   * ```ts
+   * // Whether what the path 'product-detail/37' leads to, from the routes of the current component, is shown.
+   * router.isActive('product-detail/37');
+   * router.isActive({ route: 'product-detail', params: { id: '37' } });
+   * ```
    */
   public isActive(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): boolean {
     return this._router.isActive(instructionOrInstructions, this._context);

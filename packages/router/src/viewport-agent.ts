@@ -144,8 +144,9 @@ export class ViewportAgent {
   }
 
   /**
-   * Whether `req` is a request that this viewport takes: one for its name, or for no viewport in particular, and for
-   * a component that it is used by. That says nothing about whether the viewport is free to take it now (`_handles`).
+   * Whether `req` is a request that this viewport takes: one for its name, or for no viewport in particular, and,
+   * where the viewport has `used-by`, for a component that it names. That says nothing about whether the viewport
+   * is free to take it now (`_handles`).
    *
    * @internal
    */

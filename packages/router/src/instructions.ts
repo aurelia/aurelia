@@ -38,8 +38,8 @@ export const defaultViewportName = 'default';
 export type RouteContextLike = IRouteContext | ICustomElementViewModel | ICustomElementController | HTMLElement;
 
 /**
- * Either a `RouteableComponent`, a string (name) that can be resolved to one or a ViewportInstruction:
- * - `string`: a string representing the component name. Must be resolveable via DI from the context of the component relative to which the navigation occurs (specified in the `dependencies` array, `<import>`ed in the view, declared as an inline template, or registered globally)
+ * What can be navigated to: a path, a `RouteableComponent` or a ViewportInstruction:
+ * - `string`: a path, read as `IRouter.load` reads one. It is matched against route paths, and is never a route id or the name of a component.
  * - `IViewportInstruction`: a viewport instruction object.
  * - `RouteableComponent`: see `RouteableComponent`.
  *
@@ -66,17 +66,20 @@ export type IRecognizedRouteInstruction = IExtendedViewportInstruction & { reado
 /**
  * What to navigate to, as an object. It has one of two shapes:
  *
- * - `{ route, params?, viewport?, children? }` names a route, by its id or by its component.
+ * - `{ route, params?, viewport?, children? }` names a route, by its route id or by its component.
  * - `{ path, params?, viewport? }` holds a path.
+ *
+ * An instruction names a route when it has a route id or a component in `route` or `component`, as against one
+ * that has a path.
  *
  * `component` is another name for `route`. So an object has exactly one of `route`, `component` and `path`. The type
  * does not say that: an object with none of them, or with more than one, is an error where it is used (AUR3400).
  */
 export interface IViewportInstruction {
   /**
-   * The route to load, named by its id or by its component.
+   * The route to load, named by its route id or by its component.
    *
-   * - `string`: the id of a route. That is the `id` that is written on the route or that its component declares; a route without one has its first path as its id.
+   * - `string`: a route id. That is the `id` that is written on the route or that its component declares; a route without one has its first route path as its route id.
    * - `RouteType`: a custom element class with optional static properties that specify routing-specific attributes.
    * - `PartialCustomElementDefinition`: either a complete `CustomElementDefinition` or a partial definition (e.g. an object literal with at least the `name` property)
    * - `IRouteViewModel`: an existing component instance.
@@ -84,10 +87,10 @@ export interface IViewportInstruction {
    *
    * The route is looked up among the routes of the component that asks, then among those of each parent, nearest first,
    * and the navigation happens where it is found. What stands here is never read as a path, and no `fallback` answers
-   * for it: an id or a component that names no route is an error. A path is given as a string, or under `path`.
+   * for it: a route id or a component that names no route is an error. A path is given as a string, or under `path`.
    *
    * A run of `./` and `../` before a route id (`'../users'`) is still read: it says at which routing context the
-   * lookup starts. It is deprecated; write the route id alone.
+   * lookup starts. It is deprecated; write the route id alone. A development build warns about it.
    */
   readonly route?: string | RouteableComponent;
   /**
@@ -98,10 +101,11 @@ export interface IViewportInstruction {
    * A path to load, in the place of `route`: `{ path, params?, viewport? }`.
    *
    * The path is read exactly like a path that is given as a string: it starts at the routes of the component that
-   * asks unless a prefix (`/`, `../`) says otherwise, and can have a query and a fragment. As an object it can name
+   * asks unless a prefix (`/`, `../`) says otherwise, and can have a query and a fragment. A name that is not among
+   * those routes is not looked up among the parents. As an object it can name
    * the viewport to go to, and it can stand in an array next to other instructions.
    *
-   * With `params`, each segment of the path that is written like a parameter of the path of a route (`:name`,
+   * With `params`, each segment of the path that is written like a parameter of a route path (`:name`,
    * `:name?`, `*name`) is replaced by the value of that name, escaped. A required parameter without a value is an
    * error, and what the path does not take of `params` goes to the query. Without `params` the path is taken as it
    * is written.
@@ -117,13 +121,15 @@ export interface IViewportInstruction {
   /**
    * The parameters to pass into the component, or the values for the parameters that a `path` names.
    *
-   * Note that this is only important till a {@link $RecognizedRoute | recognized route} is created from the `component`.
-   * After the recognized route is created, the 'recognized' parameters are included in that, and that's what is used when invoking the hook functions.
-   * Thus, when creating a viewport-instruction directly with a recognized route, the parameters can be ignored.
+   * A value goes to the parameter of the same name in the route path, or in the `path` (`:name`, `:name?`, `*name`),
+   * and the hooks of the component get it with the parameters of their route. A value that no parameter takes goes
+   * to the query.
    */
   readonly params?: Params | null;
   /**
-   * The child routes to load underneath the context of this instruction's component.
+   * The instructions for what is shown below this one, in the viewports of its component. A child that names a
+   * route, by its route id or by its component, is looked up among the routes of that component and nowhere else.
+   * A string child is a route id; a path below the route is a child with `path`.
    */
   readonly children?: readonly NavigationInstruction[];
   /**
@@ -137,7 +143,7 @@ _START_CONST_ENUM();
 /**
  * How the text of a `ViewportInstruction` is resolved when its route node is created.
  *
- * The same text used to mean different things depending on the container it arrived in (a string, an array, an
+ * The same text means different things depending on the container it arrives in (a string, an array, an
  * object, a URL). The kind is decided once, where the instruction is created, and travels with the instruction and
  * with everything that is derived from it.
  *
@@ -146,26 +152,26 @@ _START_CONST_ENUM();
 export const enum InstructionKind {
   /**
    * An object (`{ route }` or `{ component }`), a component type, definition or instance, and the `children` of such
-   * an object. It names a route by its id or by its component, and is looked up as that and nothing else: its text
+   * an object. It names a route by its route id or by its component, and is looked up as that and nothing else: its text
    * is never matched against a path, and no fallback answers for it.
    */
   route,
   /**
    * A string, and an object that holds a path (`{ path }`), also among the `children` of an object that names a
-   * route. It is an address, so it is matched against the configured paths only and never against route ids.
+   * route. It is a path, so it is matched against the configured paths only and never against route ids.
    * What the matched route leaves of it is a path too.
    */
   path,
   /**
    * Text that keeps the lookup by route id and by path, because configurations rely on it.
-   * In use for what the matched route leaves of a viewport's `default`, and for the segments of the instruction
-   * syntax, which `LegacyUrlSyntax` reads from an address.
+   * In use for what the matched route leaves of a viewport's `default`, and for the segments of the legacy URL
+   * syntax, which `LegacyUrlSyntax` reads from a URL.
    */
   configuration,
   /**
    * The instruction that the router creates from a viewport's `default`. It resolves like `configuration`.
    * It is a kind of its own so that a component that merely fills a default can be told apart from one that was
-   * navigated to, which the address needs to know. Only the instruction can carry that from one transition to the
+   * navigated to, which the URL needs to know. Only the instruction can carry that from one transition to the
    * next: a navigation that is rolled back rebuilds the route tree from instructions.
    */
   viewportDefault,
@@ -173,7 +179,7 @@ export const enum InstructionKind {
 _END_CONST_ENUM();
 
 /**
- * Reads the path of an instruction object (`{ path, params?, viewport? }`) as the address that it is, and returns
+ * Reads the path of an instruction object (`{ path, params?, viewport? }`) as a path, like a scalar string, and returns
  * what is left of it for the instruction: the path, with the values for its parameters in it. `below` says that the
  * object stands below one that names a route, where a path starts at the routes of that route. `index` is the place
  * of the object in its call, or of the instruction that it is below: the error for a path that cannot start where
@@ -206,7 +212,7 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
   ) { }
 
   public static create(instruction: NavigationInstruction | IExtendedViewportInstruction): ViewportInstruction {
-    // A bare string is an address. Every other form names a route or a component.
+    // A bare string is a path. Every other form names a route or a component.
     return ViewportInstruction._create(instruction, typeof instruction === 'string' ? InstructionKind.path : InstructionKind.route);
   }
 
@@ -214,7 +220,7 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
   public static _create(instruction: NavigationInstruction | IExtendedViewportInstruction, kind: InstructionKind, readPath?: PathReader, below: boolean = false, index: number = 0): ViewportInstruction {
     if (instruction instanceof ViewportInstruction) return instruction as ViewportInstruction; // eslint is being really weird here
 
-    // An object that holds a path is an address, like a string, also where it stands below an object that names a
+    // An object that holds a path is read as a path, like a string, also where it stands below an object that names a
     // route. Only whoever creates the instructions of a call can read it (`readPath`): a part of what its path says,
     // such as a query, is said about the navigation as a whole. Anywhere else such an object is no instruction.
     if (readPath !== void 0 && isPathInstruction(instruction)) {
@@ -225,7 +231,7 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
 
     if (isPartialViewportInstruction(instruction)) {
       const component = TypedNavigationInstruction.create(getInstructionTarget(instruction));
-      // A child is resolved like its parent. In particular, a string under an object is not an address.
+      // A child is resolved like its parent. In particular, a string under an object is not a path.
       const children = instruction.children?.map(child => ViewportInstruction._create(child, kind, readPath, true, index)) ?? [];
 
       return new ViewportInstruction(
@@ -312,8 +318,8 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
    * An instruction that the router handed out, as those of a finished navigation are, has the route that it was
    * resolved to, and that is a route of the context in which that navigation found it. A new call resolves the
    * instruction again, from its own context and as what the instruction is. So the copy has no route. Text that is
-   * a path stays that path. What named a route names it again: by the id of that route, with the parameters that
-   * its path took.
+   * a path stays that path. What named a route names it again: by its route id, with the parameters that its
+   * route path took.
    *
    * @internal
    */
@@ -340,7 +346,7 @@ export class ViewportInstruction<TComponent extends ITypedNavigationInstruction_
    * is below it. An instruction has the names of viewports at most, not the viewports themselves, so of several
    * children it writes the first that has text.
    *
-   * This is not always the address of the navigation that an instruction was taken from. The address is written
+   * This is not always the URL of the navigation that an instruction was taken from. The URL is written
    * for the whole tree of that navigation (`ViewportInstructionTree.toPath` and `toUrl`), where the viewports are
    * known, and of several children it can carry another one than the first.
    */
@@ -416,9 +422,9 @@ export class ViewportInstructionTree {
   public _entryState?: ManagedState;
 
   /**
-   * The path of the address, for the instructions that a navigation ended with. It is written once, when their
+   * The path of the URL, for the instructions that a navigation ended with. It is written once, when their
    * route tree is finalized (`RouteTree._finalizeInstructions`): which of several siblings a plain path carries
-   * depends on the viewports that show them, and so does where the legacy syntax has to name a viewport. The
+   * depends on the viewports that show them, and so does where the legacy URL syntax has to name a viewport. The
    * viewports are known there and then only.
    * The path stays with this tree, and the instructions hold nothing of what was decided for it. So an instruction
    * that an application passes on to another navigation, a link or a path generation is written there as authored.
@@ -428,10 +434,11 @@ export class ViewportInstructionTree {
   public _path?: string;
 
   /**
-   * The plain reading of an address, on the instructions that `LegacyUrlSyntax` read from the same address.
-   * The two belong together. An address means what the legacy syntax makes of it only where that resolves to routes
+   * The plain reading of a URL: the instructions that reading the URL as a plain path gives, kept on the
+   * instructions that `LegacyUrlSyntax` read from the same URL.
+   * The two belong together. A URL means what the legacy URL syntax makes of it only where that resolves to routes
    * and viewports; where it does not, the router navigates to the plain reading (`Router._readPlainly`). And what
-   * is compared with the text of an address is the plain reading, which has that text.
+   * is compared with the text of a URL is the plain reading, which has that text.
    *
    * @internal
    */
@@ -440,7 +447,7 @@ export class ViewportInstructionTree {
   /**
    * Set on the instructions of a string that is only a query (`?page=2`) or only a fragment (`#top`), as its author
    * wrote it (`RouteContext.createViewportInstructions`). Such a string names no route. It stands for the page that
-   * is shown when it is navigated to, whichever component asks, with a part of the address of that page replaced:
+   * is shown when it is navigated to, whichever component asks, with a part of the URL of that page replaced:
    * `replacesQuery` says whether that is the query, and the fragment with it, or the fragment alone.
    *
    * So these instructions have no children, and nothing writes to them: a link hands the same ones to every click.
@@ -449,21 +456,21 @@ export class ViewportInstructionTree {
    * lead to that page, whatever is shown when they are loaded.
    *
    * `hasHistoryStrategy` says whether the caller chose the history strategy of the options. Where it did not, a
-   * navigation that leaves the address as it is adds no entry to the history.
+   * navigation that leaves the URL as it is adds no entry to the history.
    *
    * @internal
    */
   public _keepsPage?: { readonly replacesQuery: boolean; readonly hasHistoryStrategy: boolean };
 
   /**
-   * Whether these instructions are a reading of an address that the browser supplied: at startup, and when the
+   * Whether these instructions are a reading of a URL that the browser supplied: at startup, and when the
    * browser went to another entry of its history. `Router._enqueueAddress` sets it on the plain reading of the
-   * address and on what the legacy syntax made of it, so the instructions of the navigation have it whichever
+   * URL and on what the legacy URL syntax made of it, so the instructions of the navigation have it whichever
    * reading it runs with.
    *
-   * The mark says where the instructions came from, for whoever has to tell an address from what an application
-   * wrote. It is not what keeps an address from being read as a string that keeps the page (`_keepsPage`): an
-   * address is never created as such a string. `/?page=1` at an application that is deployed at `/` is the start
+   * The mark says where the instructions came from, for whoever has to tell a URL from what an application
+   * wrote. It is not what keeps a URL from being read as a string that keeps the page (`_keepsPage`): a
+   * URL is never created as such a string. `/?page=1` at an application that is deployed at `/` is the start
    * page with that query.
    *
    * @internal
@@ -544,12 +551,13 @@ export class ViewportInstructionTree {
     }
     const hasContext = context != null;
 
-    // What the paths that are read as addresses say about the navigation as a whole: whether it starts at the
+    // What the paths that `readAddress` reads say about the navigation as a whole: whether it starts at the
     // root, and its query and its fragment. A scalar string is such a path, and so is the path of every object that
     // holds one.
     const address = { isAbsolute: false, query: new URLSearchParams(), fragment: null as string | null };
     /**
-     * Reads a path as the address that it is, and returns what is left of it for its instruction. `below` says
+     * Reads a path as a scalar string is read (its query and fragment taken off, a leading `/` and its dot segments
+     * resolved), and returns what is left of it for its instruction. `below` says
      * that the path stands below a route of the same call, and `isLater` that it is not the first instruction of
      * that call.
      */
@@ -565,7 +573,7 @@ export class ViewportInstructionTree {
       if (isAbsolute && below) throw createPathPlaceError(text, 'below-route');
       if (isAbsolute) path = path.slice(1);
       if (path.includes('.')) {
-        // Remove `.` and `..` segments here, by text, as a browser does for the path of an address (but not for a
+        // Remove `.` and `..` segments here, by text, as a browser does for the path of a URL (but not for a
         // hash). Left in, a `..` is only met after the segments in front of it have become route nodes, and moving
         // up from there tears down the branch that is being built (AUR3352).
         // A `..` with nothing in front of it is dropped at the application root, where nothing is above. In any
@@ -754,7 +762,7 @@ export class ViewportInstructionTree {
   public _toPath(parents: readonly ViewportInstruction[], isRefresh: boolean = false): string {
     let path = this._path;
     if (path === void 0) {
-      // Instructions without a route context were not created by a router: there is no legacy syntax to ask for,
+      // Instructions without a route context were not created by a router: there is no legacy URL syntax to ask for,
       // and no logger to reach.
       const ctx = this.options.context instanceof RouteContext ? this.options.context : null;
       const syntax = ctx?.options._legacyUrlSyntax ?? null;
@@ -769,17 +777,16 @@ export class ViewportInstructionTree {
         const unwritten = describeUnwritten(this.children, syntax !== null, path);
         if (unwritten !== null) warnOnce(ctx.container.get(IRouter), ctx.container.get(ILogger).scopeTo('ViewportInstructionTree'), getMessage(Events.instrInstructionsNotInPath, path, unwritten));
       }
-      // The legacy syntax has written the routes of the parents as well. They and the instructions are one
+      // The legacy URL syntax has written the routes of the parents as well. They and the instructions are one
       // expression there: behind a route, several instructions stand in parentheses.
       if (syntax !== null) return path;
     }
-    // Without parents the path stands by itself.
     if (parents.length === 0) return path;
 
-    // Of a parent, the path of its route alone is written, as the address has it. The text of its instruction can
+    // Of a parent, the path of its route alone is written, as the URL has it. The text of its instruction can
     // have more: with `useEagerLoading` a path is recognized as a whole, and the instruction of its first route
     // keeps all of it.
-    // A slash stands between two parts that have text, as in an address. A route with the empty path has none, and
+    // A slash stands between two parts that have text, as in a URL. A route with the empty path has none, and
     // neither have instructions that lead to the route of the last parent itself.
     return [...parents.map(x => x.toUrlComponent(false)), path].filter(part => part.length > 0).join('/');
   }

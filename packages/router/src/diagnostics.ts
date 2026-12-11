@@ -93,7 +93,7 @@ export function findUnusedKeys(params: Params, missing: readonly string[], paths
  * A string is a path, and a path is matched against route paths only. So such a text names two routes: as a string
  * the route that has it as a route path, and where a route id goes the route that has it as its route id. An
  * earlier version of the router read a route id in a string first, so a string that was written for it opens
- * another page now, and nothing fails. Nothing can say that where the string is used, because a path that names a
+ * another page, and nothing fails. Nothing can say that where the string is used, because a path that names a
  * route is as it should be. So it is said of the routes, once, when all of them are known.
  *
  * The routes of one component that share the route id which the component declares are one route with several
@@ -258,9 +258,11 @@ function findRouteOfAncestor(
  * the context of `node`. `authoredVi` is the instruction that has the path, as it was passed in, and `viewport` the
  * viewport that it asks for.
  *
- * A path that is written as something else than a path, the id of a route or the legacy URL syntax, gets a warning
- * that says so, with or without a fallback (`warnOfOtherReadings`): the navigation ends as it does for any path
- * that names no route, and only the warning tells what the path is.
+ * A path that is written as something else than a path, the route id of a route or the legacy URL syntax, gets a warning
+ * that says so, with or without a fallback, in the cases that `warnOfOtherReadings` names: the navigation ends as it
+ * does for any path
+ * that names no route, and only the warning tells what the path is. A URL that has a character of the legacy URL
+ * syntax gets no such warning where no fallback answers for it: the error says of it what there is to say.
  *
  * Without a fallback that is the error of the unknown route, which is thrown here with a hint
  * (`describeUnknownRoute`). With a fallback nothing fails, and a warning names the route of an ancestor that the
@@ -388,7 +390,10 @@ type WrittenPath = {
   readonly isFirst: boolean;
   /** What the author of the path wrote before it: `/`, a run of `../`, or nothing. */
   readonly prefix: string;
-  /** The routing context that the call was given for: the lookup of a route id in its first instruction starts there. */
+  /**
+   * The routing context in which the lookup of a route id in the place of this instruction starts: for the first
+   * instruction of the call, the one that the call was given for, and else the routing context of `start`.
+   */
   readonly given: IRouteContext;
 };
 
@@ -443,7 +448,7 @@ function hasRouteWithId(ctx: IRouteContext, id: string): boolean {
 
 /**
  * Whether `path` names no route among the routes of `ctx`, as a navigation tells it
- * (`createNodeFromStringInstruction`): the routes have nothing for the path, or only the route with the empty path,
+ * (`createNodeFromStringInstruction`): the routes have nothing for the path, or only the route with the empty route path,
  * which takes nothing of it and has no routes that could. A path that a route takes names that route, also where it
  * is a parameter route.
  *
@@ -486,7 +491,7 @@ function startsWithRoute(contexts: readonly IRouteContext[], path: string): bool
 
 /**
  * Whether `vi`, an instruction for a child of `node`, stands behind or below a route in the call of the navigation
- * that is running: it belongs to a target behind the first one, where the first names a route by its id or by its
+ * that is running: it belongs to a target behind the first one, where the first names a route by its route id or by its
  * component, or to what stands below a target that names a route.
  */
 function isBehindOrBelowRoute(vi: ViewportInstruction, node: RouteNode): boolean {
@@ -672,7 +677,6 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
   // a path takes for one from its 'params' (`fillPath`): an empty string is none.
   const hasValueForOptional = (routePath: string): boolean =>
     optionalParameterNames(routePath).some(name => String(instruction.params?.[name] ?? '').length > 0);
-  // The viewport that the instruction names, where it names one.
   const viewport = typeof instruction.viewport === 'string' && instruction.viewport.length > 0 ? instruction.viewport : null;
   /**
    * The forms of one spelling: `text` as a path, or as a route id in 'route', with `values` in 'params' where it
@@ -1104,7 +1108,7 @@ export function warnOfParameterRouteTakingName(
 /**
  * Development only (AUR3411): what the path that was written for these instructions leaves out of them, and what
  * to do about it, or `null` when it leaves out nothing. `legacy` says who wrote the path: `writeOne`, or the legacy
- * syntax, which writes every instruction. `path` is the whole path that was written.
+ * URL syntax, which writes every instruction. `path` is the whole path that was written.
  *
  * This is about instructions that someone asked a path for: a link for its href, an application for a generated
  * path. What the URL of a navigation leaves out is on screen, and the router reports that once for the
@@ -1127,7 +1131,7 @@ export function describeUnwritten(instructions: readonly ViewportInstruction[], 
       }
     }
     // An instruction that was resolved to a route has its parameters in the path and in the query already. And the
-    // legacy syntax writes the parameters back that it read itself (the `configuration` kind), as a parameter list.
+    // legacy URL syntax writes the parameters back that it read itself (the `configuration` kind), as a parameter list.
     const hasValues = instruction.recognizedRoute === null && instruction.params !== null && !(legacy && instruction._kind === InstructionKind.configuration)
       && Object.keys(instruction.params).length > 0;
     if (hasValues) {
@@ -1139,7 +1143,7 @@ export function describeUnwritten(instructions: readonly ViewportInstruction[], 
       return `the values ${describeValue(instruction.params)} for '${name}': the routes among which '${name}' is looked up are not known when the href is written. A click on the link still navigates with the values; its href does not have them. To have them in the href, write a path with each value in place of its parameter.`;
     }
     const below = describeUnwritten(instruction.children, legacy, path);
-    // A plain path has nothing of the instructions behind this one. The legacy syntax has them, so look at them too.
+    // A plain path has nothing of the instructions behind this one. The legacy URL syntax has them, so look at them too.
     if (!legacy || below !== null) return below;
   }
   return null;
@@ -1342,8 +1346,8 @@ export function warnOfRouteIdPaths(instructions: ViewportInstructionTree): void 
 }
 
 /**
- * The route of `routes` that has `id` as an id which is written: on the route, or by its component. A route whose
- * id is its first path, because nobody wrote one, is known by that path and not by an id.
+ * The route of `routes` that has `id` as a route id which is written: on the route, or by its component. A route whose
+ * route id is its first route path, because nobody wrote one, is known by that route path and not by a route id.
  */
 function findRouteWithId(routes: IRouteConfigContext, id: string): RouteConfig | LazyRoute | undefined {
   return routes.childRoutes.find((x): x is RouteConfig | LazyRoute => !isPromise(x) && x._idSource !== RouteIdSource.path && x.id === id);

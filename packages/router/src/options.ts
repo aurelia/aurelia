@@ -15,16 +15,16 @@ function valueOrFuncToValue<T extends string>(instructions: ViewportInstructionT
 }
 
 /**
- * The syntax in which earlier versions of the router wrote addresses: `+` between the routes of sibling viewports,
- * `@name` for the viewport of a route, a parameter list in parentheses, and the id of a route where a path has a
+ * The syntax in which earlier versions of the router wrote URLs: `+` between the routes of sibling viewports,
+ * `@name` for the viewport of a route, a parameter list in parentheses, and a route id where a path has a
  * segment. An application gets it by registering `LegacyUrlSyntax`.
  *
  * @internal
  */
 export interface ILegacyUrlSyntax {
   /**
-   * Reads the address that `plain` is the plain reading of. Returns `null` when the syntax has nothing to say about
-   * the address: its path is empty, or it is no expression of the syntax.
+   * Reads the URL that `plain` is the plain reading of. Returns `null` when the syntax has nothing to say about
+   * the URL: its path is empty, or it is no expression of the syntax.
    */
   _read(plain: ViewportInstructionTree): ViewportInstructionTree | null;
   /**
@@ -59,7 +59,7 @@ export class RouterOptions {
   /** @internal */
   public readonly _urlParser: IUrlParser;
   /**
-   * The legacy syntax for addresses, where the application registered `LegacyUrlSyntax`. The router looks it up
+   * The legacy URL syntax, where the application registered `LegacyUrlSyntax`. The router looks it up
    * once, when it is created, and keeps it with its options.
    *
    * @internal
@@ -175,7 +175,7 @@ export class NavigationOptions implements INavigationOptions {
      */
     public readonly queryParams: Params | null,
     /**
-     * Specify the hash fragment for the new URL.
+     * Specify the hash fragment for the new URL, without the `#`.
      */
     public readonly fragment: string,
     /**

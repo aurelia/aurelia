@@ -1243,7 +1243,7 @@ describe('router/address-writing.spec.ts', function () {
           assert.strictEqual(app.page, 'left[reports] right[notes]');
           assert.deepStrictEqual(app.navigations, ['api']);
 
-          // An entry with another address is followed, as it always was.
+          // An entry with another URL is followed.
           app.tab.visit(address('about'));
           await app.settled();
           assert.strictEqual(app.page, 'left[about] right[]');

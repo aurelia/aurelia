@@ -1675,7 +1675,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           const app = await open(Panes, { useHash });
           // An object names a route by its id, and 'items/7' is the id of no route. So no path is generated: there is
           // no route to give the tab to, and the text is never read as a path in the place of an id. The error says how
-          // the text is written as a path with its params, and no longer explains how a path takes its parameters.
+          // the text is written as a path with its params. It does not explain how a path takes its parameters.
           await assert.rejects(
             async () => app.router.generatePath([{ component: 'items/7', params: { tab: 'notes' } }, 'notes']),
             (err: Error) => err.message.startsWith('AUR3405: No route has the route id \'items/7\'.')
@@ -1773,7 +1773,7 @@ describe('router/legacy-url-syntax.spec.ts', function () {
           assert.strictEqual(app.page, 'left[reports] right[notes]');
           assert.deepStrictEqual(app.navigations, ['api', 'api']);
 
-          // An entry with another address is followed, as it always was.
+          // An entry with another URL is followed.
           app.tab.visit(address('notes@right'));
           await app.settled();
           assert.strictEqual(app.page, 'left[] right[notes]');

@@ -178,7 +178,7 @@ function isEagerInstruction(val: NavigationInstruction | EagerInstruction): val 
 
 /**
  * Checks what a path is to be generated for. A string is a path already, and so is an object that holds one.
- * Anything else names a route, and a path is generated from the routes that are configured: by an id, or by a
+ * Anything else names a route, and a path is generated from the routes that are configured: by a route id, or by a
  * component that is at hand. A module that is still to be imported, and a navigation strategy, are neither.
  *
  * @internal
@@ -221,8 +221,9 @@ function createUnknownTargetError(instruction: ViewportInstruction, target: stri
  * one for each `../`. Returns `null` for any other text: one without such a run, one with more than one segment
  * after the run, which is a path, and a run before `.` or `..`, which is a prefix and nothing else.
  *
- * That form is deprecated. An earlier version of the router took the run for the routing context in which the route
- * id is looked up, so the first instruction of a call is still read like that (`RouteContext._locateRoute`).
+ * That form is deprecated. It comes from an earlier version of the router, in which the run chose the routing
+ * context of the lookup. The first instruction of a call is still read with it: the lookup starts at the routing
+ * context that the run leads to, and goes on to the parents from there (`RouteContext._locateRoute`).
  */
 function readRouteIdWithPrefix(text: string): { id: string; up: number } | null {
   const match = /^((?:\.{1,2}\/)+)([^/]+)$/.exec(text);
@@ -283,9 +284,9 @@ function writeParameter(param: Parameter, value: string | undefined, path: strin
 
 // A segment of a path that names a parameter, as the route recognizer reads the path of a route: `:name`, which can
 // have a constraint (`{{...}}`) and then the mark of an optional parameter (`?`) behind it, or `*name` for the rest
-// of a path. Here the path is that of an address, which can go on with a query or a fragment. So the segment ends at
-// a `/`, a `?` or a `#`, and a `?` is the mark of the parameter only where the segment ends behind it: any other `?`
-// starts the query.
+// of a path. Here the path is one that is navigated with, which can go on with a query or a fragment. So the segment
+// ends at a `/`, a `?` or a `#`, and a `?` is the mark of the parameter only where the segment ends behind it: any
+// other `?` starts the query.
 /** @internal */
 export const pathParameter = /(^|\/)(?::([^/?#\s{}]+)(?:\{\{([^/]+?)\}\})?(\?)?|\*([^/?#\s{}]+))(?=[/?#]|$)/g;
 
@@ -317,13 +318,13 @@ function createUnwritablePathError(target: string, { reasons, missing, unvalued 
  * `path` that names a parameter is replaced by the value of that name. Returns the path as the instruction holds
  * it, and what `params` has beyond those values, which goes to the query.
  *
- * `readAsAddress` reads a path as the address that it is: its dot segments, its query and its fragment. It is called
+ * `readAsAddress` reads a path as one that is navigated with: its dot segments, its query and its fragment. It is called
  * in between. The parameters are taken out of the path before, because the `?` of an optional parameter starts no
  * query, and a constraint can hold any character. Their values come in afterwards, so that no character of a value
- * is read as a part of the address: a value never changes what the path means.
+ * is read as a part of the path: a value never changes what the path means.
  *
  * Where the application registered `LegacyUrlSyntax`, `syntax` spells the values the way it reads them back, as the
- * address has them for a route that was looked up. So the path has one text wherever it is written.
+ * URL has them for a route that was looked up. So the path has one text wherever it is written.
  *
  * A parameter that has to have a value and has none, and a value that cannot be written, is an error (AUR3166).
  *
@@ -823,7 +824,7 @@ export class RouteContext {
           ctx = ctx.parent!;
         }
         // The path of the instructions stands behind the paths of those routes, as it does for a link. The legacy
-        // syntax writes all of them as one expression: behind a route, several instructions stand in parentheses.
+        // URL syntax writes all of them as one expression: behind a route, several instructions stand in parentheses.
         return options._urlParser.stringify(vit._toPath(parents), vit.queryParams, vit.fragment, true);
       }
     );
@@ -833,7 +834,7 @@ export class RouteContext {
    * Generates a path that is relative to the this context.
    *
    * Where the instructions are resolved in another context, the path is relative to that one: for a path that
-   * starts with `../` or `/` the context that the prefix selects, and for the id of a route or a component that
+   * starts with `../` or `/` the context that the prefix selects, and for a route id or a component that
    * a parent has, the context of that parent. A string that is only a query or only a fragment gives the path of
    * the page that is shown, from the root, with that query or fragment.
    */
@@ -868,7 +869,7 @@ export class RouteContext {
    *
    * Only a path has a prefix: a string, and the path of an object that holds
    * one (`{ path }`), which is read like the string. Any other instruction
-   * names a route by its id or by its component, and is handed on as it
+   * names a route by its route id or by its component, and is handed on as it
    * stands: its route is looked up downstream, from the selected context
    * upward, and the context in which it is found becomes the context of the
    * tree.
@@ -889,7 +890,7 @@ export class RouteContext {
    * context of the instructions and no further: a target that may only be
    * found by waiting is best given to `load` itself. A route that is found and
    * cannot be shown is an error with or without waiting: its path does not
-   * take the parameters (AUR3166), or its id is written for a second route
+   * take the parameters (AUR3166), or its route id is written for a second route
    * (AUR3406).
    * `traverseChildren` is for a path that is generated: the children of an
    * instruction are looked up as well where the component above them has to be
@@ -908,13 +909,14 @@ export class RouteContext {
 
     // Whether a string is only a query or only a fragment, and so keeps the
     // page that is shown (`ViewportInstructionTree._keepsPage`), is told from
-    // the string as its author wrote it. So it is told here, before the
+    // the string as its author wrote it. (`warnOfParentPrefix` in diagnostics.ts
+    // tells the same of what follows a prefix, for its message.) So it is told here, before the
     // deployment base and the prefixes are taken off: `/?page=2`, `./?page=2`
     // and `../?page=2` name the route of a context, with a query. It is told of
     // one string by itself, and of the path of one object by itself: in an
     // array, each is the path that it reads as. And in hash mode the text
     // behind the first `#` of a string is the route, so a string with a `#` is
-    // read there as it always was, wherever the `#` stands.
+    // read there as any other string is, wherever the `#` stands.
     const alone = isArray(instructionOrInstructions) ? null : instructionOrInstructions;
     const object = isPathInstruction(alone) ? alone : null;
     const path = typeof alone === 'string' ? alone : object?.path ?? '';
@@ -1011,7 +1013,7 @@ export class RouteContext {
       if (typeof instr !== 'string') {
         // The path of an object is read like a string, wherever the object
         // stands, and the object that was passed in stays as it is. What an
-        // object has under `route` or `component` is the id of a route or a
+        // object has under `route` or `component` is a route id or a
         // component. Its text is never a path, with a prefix or without one:
         // it is handed on as it stands and looked up downstream, where a
         // prefix before a route id is still read (`_locateRoute`).
@@ -1061,7 +1063,7 @@ export class RouteContext {
         // final `..` (also what path normalization leaves of the string `../`)
         // reaches the route tree as a component, after the viewport of the
         // current page was scheduled for a no-op update. The tree can only
-        // cancel that update: the address moves to the parent while the page
+        // cancel that update: the URL moves to the parent while the page
         // stays rendered and its unload hooks are skipped.
         // Consume every leading parent prefix even after traversal reaches
         // root. Leaking an excess `../` into the serialized URL would make
@@ -1111,14 +1113,15 @@ export class RouteContext {
   }
 
   /**
-   * Looks up the route that `instruction` names by its id or by its component: among the routes of this context,
+   * Looks up the route that `instruction` names by its route id or by its component: among the routes of this context,
    * then among those of each parent, nearest first. Returns the context in which the route is found, with the
    * instruction for its path (`RouteConfigContext._generateInstruction`). That context is where the navigation
    * happens, so everything above it stays as it is.
    *
-   * A component is first looked for among the routes that are known, on the whole way up. Only when none of them
-   * has it are the routes loaded that are loaded on demand, one context at a time and again nearest first: nothing
-   * is imported for a component that a route in plain sight has.
+   * A component is looked for in two passes. The first goes the whole way up and looks at the routes that are known.
+   * Only when none of them has the component does a second pass start at this context again and go up, and that one
+   * loads the routes that are loaded on demand as it goes: nothing is imported for a component that a route in
+   * plain sight has.
    *
    * A text that names no route as it is written can be a route id with a prefix before it, a run of `./` and `../`
    * (`readRouteIdWithPrefix`). That form is deprecated, and still read: the route id is looked up in the same way,
@@ -1141,7 +1144,10 @@ export class RouteContext {
       // Whether a search has ended early: at a context that still resolves its routes, for a caller that cannot wait.
       let endedEarly = false;
       // Looks up `named` from `ctx` upward: what the instruction names, or the route id that its text has after a
-      // prefix.
+      // prefix. A search that finds nothing goes on to the root. The messages count on that: the error below lists
+      // every context from this one to the root as searched, and what a development build says about a route id
+      // (`describeUnknownTarget`, `warnOfRouteIdWithPrefix` and `warnOfRouteOfParent` in diagnostics.ts) says that the
+      // lookup continues to the parents.
       const search = (ctx: IRouteContext | null, named: string | CustomElementDefinition, load: boolean): MaybePromise<LocatedRoute | null> => {
         if (ctx === null) return null;
         const routes = ctx.routeConfigContext;
@@ -1182,7 +1188,7 @@ export class RouteContext {
   }
 
   /**
-   * Looks up the route that `instruction` names by its id or by its component among the routes of this context
+   * Looks up the route that `instruction` names by its route id or by its component among the routes of this context
    * alone (`RouteConfigContext._resolveInstruction`). That is where everything is looked up that is not the first
    * target of a call.
    *
@@ -1649,7 +1655,7 @@ export class RouteConfigContext {
   }
 
   /**
-   * What `instruction`, which names a route or a component, is looked up by: the id of a route, or the definition
+   * What `instruction`, which names a route or a component, is looked up by: a route id, or the definition
    * of the component. A component that is a module to import gives its definition when the module has arrived.
    *
    * @internal
@@ -1669,10 +1675,10 @@ export class RouteConfigContext {
   }
 
   /**
-   * Looks up the route that `instruction` names by its id or by its component among the routes of this context, and
-   * nowhere else, and creates the instruction for the path of that route (`_generateInstruction`). This is the lookup
-   * for everything but the first target of a call, which `RouteContext._locateRoute` looks up further: `role` says
-   * what `instruction` is in its call.
+   * Looks up the route that `instruction` names by its route id or by its component among the routes of this context,
+   * and nowhere else, and creates the instruction for the path of that route (`_generateInstruction`). This is the
+   * lookup for everything but the first target of a call, which `RouteContext._locateRoute` looks up further: `role`
+   * says what `instruction` is in its call.
    *
    * With `resolveLazyRoutes` the caller can wait: routes that are still being resolved are waited for, a component
    * that no known route has is looked for behind the routes that are loaded on demand, and a route that is not found
@@ -1697,7 +1703,7 @@ export class RouteConfigContext {
   }
 
   /**
-   * Creates the instruction for the route that `target` names among the routes of this context: the id of a route,
+   * Creates the instruction for the route that `target` names among the routes of this context: a route id,
    * or the definition of the component of one. `instruction` is what named the route: it has the parameters for the
    * path, and what is to be loaded below the route. Returns `null` when this context has no such route.
    *
@@ -1725,10 +1731,10 @@ export class RouteConfigContext {
 
   /**
    * The paths of the route that `target` names among the routes of this context, or `null` when none of them is
-   * that route. `target` is the id of a route, or the definition of the component of one.
+   * that route. `target` is a route id, or the definition of the component of one.
    *
    * With `load`, a component that no known route has is looked for behind the routes that are loaded on demand,
-   * which loads all of them. An id needs no loading: a route has it from its configuration.
+   * which loads all of them. A route id needs no loading: a route has it from its configuration.
    *
    * @internal
    */
@@ -1754,10 +1760,11 @@ export class RouteConfigContext {
   /**
    * The routes of this context that `id` names.
    *
-   * An id that is written wins over the same text as the first path of another route. Written on two routes it
-   * names neither (AUR3406), with one exception: the routes of one component that all have the id which that
-   * component declares are one route with several paths, as the component would be with several paths of its own.
-   * A route that was loaded on demand also answers to the id that it had before (`RouteConfig._idBeforeLoad`).
+   * A route id that is written wins over the same text as the first route path of another route. Written on two
+   * routes it names neither (AUR3406), with one exception: the routes of one component that all have the route id
+   * which that component declares are one route with several paths, as the component would be with several paths of
+   * its own. A route that was loaded on demand also answers to the route id that it had before
+   * (`RouteConfig._idBeforeLoad`), where no route has that route id written.
    *
    * @internal
    */
@@ -1778,8 +1785,9 @@ export class RouteConfigContext {
 
   /**
    * With `useEagerLoading`, the path under which the routes of this context are registered with the recognizer,
-   * which all contexts share then: `parentRoutePath` where the caller knows it, and else the first path of the
-   * route of this context. `null` without `useEagerLoading`.
+   * which all contexts share then: `parentRoutePath` where the caller knows it, and else the first route path of the
+   * route of this context that is not empty (`''` at the root, `null` where there is none). `null` without
+   * `useEagerLoading`.
    *
    * @internal
    */
@@ -1789,15 +1797,17 @@ export class RouteConfigContext {
   }
 
   /**
-   * Looks up what a string of a configuration names among the routes of this context, where that string can be the
-   * id of a route: what the `default` of a viewport names, and a segment of the legacy syntax. Returns the
-   * instruction for the path of the route, or `null` when the context has no route with that id. Unlike what an
+   * Looks up what a string of a configuration names among the routes of this context, where that string can be a
+   * route id: what the `default` of a viewport names, and a segment of the legacy URL syntax. Returns the
+   * instruction for the path of the route, or `null` when the context has no route with that route id. Unlike what an
    * application names a route by (`_generateInstruction`), such a string can be a path as well: it is `null` too
    * when no path of the route takes the parameters, and the caller goes on to read the string as a path.
    *
    * The `default` of a viewport can also be a component. Its route is looked up likewise, and with
    * `resolveLazyRoutes` behind the routes that are loaded on demand. A component has no other reading, so for it
-   * a route that is missing, or that does not take the parameters, is an error (AUR3166).
+   * a route that is missing, or that does not take the parameters, is an error (AUR3166). The exception is a
+   * call without `resolveLazyRoutes` for a component that no known route has, where this context has routes that are
+   * loaded on demand: one of them can still have it, and the answer is `null`.
    *
    * @internal
    */
@@ -1914,7 +1924,8 @@ export class RouteConfigContext {
    * The instructions for the children of `instruction`, with the parameters that their paths do not take.
    * `instruction` names the route of `endpoint` in this context, and its children are looked up among the routes of
    * that route and nowhere else: not among the routes of this context, and not above it. A child that names none of
-   * those routes is an error (`_resolveInstruction`). Their own children follow in the same way.
+   * those routes is an error where the caller can wait (`resolveLazyRoutes`), and else stays as it is, for the
+   * navigation to look up (`_resolveInstruction`). Their own children follow in the same way.
    *
    * The routes of a route are those of its component, so they are only known with the component. For a path that
    * is generated (`traverseChildren`), a component that is loaded on demand is loaded for this. Anything else looks

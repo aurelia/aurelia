@@ -4146,8 +4146,8 @@ describe('router/resources/load.spec.ts', function () {
   /**
    * A link is active while what it leads to is shown. A path is compared with the pages level by level: at each level
    * it names a route of the component that is shown there, and the page below has to be that route, with those
-   * parameter values. The paths of one route are one route. A link to a route by its id is compared as it always was,
-   * by the path that is written for the id. A link to a query or to a fragment alone leads to the page that is shown,
+   * parameter values. The paths of one route are one route. A link to a route by its route id is compared
+   * by the path that is written for the route id. A link to a query or to a fragment alone leads to the page that is shown,
    * and is active while that page has that query, or that fragment.
    */
   describe('the active state of a link', function () {
@@ -4404,8 +4404,8 @@ describe('router/resources/load.spec.ts', function () {
           assert.deepStrictEqual(app.active, ['home', 'notes']);
         });
 
-        // A link by the id of a route is compared as it was before paths were compared level by level: by the path
-        // that is written for its id and its parameters, as one text. These tests say what that gives.
+        // A link by the route id of a route is not compared level by level. It is compared by the path that is
+        // written for its route id and its parameters, as one text. These tests say what that gives.
         it('a link by the id of a route with two paths is active while the page was opened by the first of them', async function () {
           const app = await open({ root: '<a id="start" load="route: start"></a>' });
           assert.strictEqual(app.link('#start').getAttribute('href'), address(''));

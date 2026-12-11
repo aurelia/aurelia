@@ -16,8 +16,8 @@ function escapeSyntax(text: string): string {
 
 /**
  * Writes `path`, a path whose parameters have their values, with those values as the syntax reads them back.
- * `pattern` is the path with the names of its parameters where `path` has the values: the path of a route as it is
- * configured, or the path of an instruction object that names its parameters (`ILegacyUrlSyntax._writePath`).
+ * `pattern` is the path with the names of its parameters where `path` has the values: a route path, or the path of an
+ * instruction object that names its parameters (`ILegacyUrlSyntax._writePath`).
  */
 function writePath(pattern: string, path: string): string {
   // In such a path, what is not fixed text is the value of a parameter, and such a value can have any character:
@@ -25,9 +25,9 @@ function writePath(pattern: string, path: string): string {
   // path is as it was typed. Percent-encoded, it is read back as the same value.
   // Fixed text has to stay as the route has it: percent-encoded, it would no longer match the route. So a path
   // that has one of these characters in its fixed text is written as it stands, values included. For the syntax
-  // such a path is no expression, or an expression of something else. The address is opened as the plain path that
+  // such a path is no expression, or an expression of something else. The URL is opened as the plain path that
   // it is unless that something else is there: where the application also has the routes and viewports that the
-  // syntax reads in the path, those are opened, and the address does not lead back to the route.
+  // syntax reads in the path, those are opened, and the URL does not lead back to the route.
   return pattern.split('/').some(segment => !/^[:*]/.test(segment) && escapeSyntax(segment) !== segment)
     ? path
     : escapeSyntax(path);
@@ -42,7 +42,7 @@ function writeRoute(instruction: ViewportInstruction, resolved: boolean): string
   if (route === void 0) {
     const text = instruction.component.toUrlComponent();
     // Text that was looked up and found no route is text that a fallback answers for. The syntax must read nothing
-    // into it when the address is opened, such as a route and its viewport into 'reports@right', so that the same
+    // into it when the URL is opened, such as a route and its viewport into 'reports@right', so that the same
     // fallback answers again. Percent-encoded, it names nothing for the syntax either, and is read as a plain path.
     // Text that was not looked up stays as its author gave it: it can be the path of a route, and the fixed text
     // of a route must not change.
@@ -104,7 +104,7 @@ function writeSiblings(instructions: readonly ViewportInstruction[], resolved: b
 // exports on. The router works without the grammar, and only an application that registers the syntax needs it.
 const legacyUrlSyntax: ILegacyUrlSyntax = {
   _read(plain: ViewportInstructionTree): ViewportInstructionTree | null {
-    // The plain reading has the path of the address in its one instruction: without the deployment base, the query
+    // The plain reading has the path of the URL in its one instruction: without the deployment base, the query
     // and the fragment, and with its dot segments resolved. The syntax is read from that path.
     const path = plain.children[0].component.value as string;
     // An empty path has nothing that the syntax could read differently.
@@ -115,7 +115,7 @@ const legacyUrlSyntax: ILegacyUrlSyntax = {
       expression = RouteExpression.parse(pathUrlParser.parse(path));
     } catch {
       // No expression of the syntax: a character that the syntax reserves stands where it means nothing, or an escape
-      // does not decode. The address is the plain path that it reads as.
+      // does not decode. The URL is the plain path that it reads as.
       return null;
     }
 
@@ -147,8 +147,8 @@ const legacyUrlSyntax: ILegacyUrlSyntax = {
 };
 
 /**
- * Reads and writes addresses in the syntax of earlier versions of the router: `+` between the routes of sibling
- * viewports, `@name` for the viewport of a route, a parameter list in parentheses, and the id of a route where a
+ * Reads and writes URLs in the syntax of earlier versions of the router: `+` between the routes of sibling
+ * viewports, `@name` for the viewport of a route, a parameter list in parentheses, and a route id where a
  * path has a segment.
  *
  * Register it next to `RouterConfiguration`:
@@ -157,14 +157,14 @@ const legacyUrlSyntax: ILegacyUrlSyntax = {
  * Aurelia.register(RouterConfiguration, LegacyUrlSyntax).app(MyApp).start();
  * ```
  *
- * An address that comes from the browser, at startup and on Back and Forward, is then read with this syntax first,
+ * A URL that comes from the browser, at startup and on Back and Forward, is then read with this syntax first,
  * also where the same text is a plain path of the application. It is read as a plain path when it is no expression
  * of the syntax, or when it names a route or a viewport that is not there.
  *
- * The address that the router writes then has the routes of sibling viewports, and not only one route for each level
- * of nested viewports, so that opening it shows them again. A viewport is named where the address would not lead to
- * it without the name. A route whose viewport the address cannot lead back to is left out, and a development build
- * says so (AUR3407). An address in the syntax that the browser brings is replaced by the address that the router
+ * The URL that the router writes then has the routes of sibling viewports, and not only one route for each level
+ * of nested viewports, so that opening it shows them again. A viewport is named where the URL would not lead to
+ * it without the name. A route whose viewport the URL cannot lead back to is left out, and a development build
+ * says so (AUR3407). A URL in the syntax that the browser brings is replaced by the URL that the router
  * writes for the page. Links and generated paths have every route that they are asked for.
  *
  * A string that the application writes, for `load` or in a link, is a plain path with or without this registration.

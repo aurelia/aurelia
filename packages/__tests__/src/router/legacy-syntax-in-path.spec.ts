@@ -861,7 +861,7 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             'AUR3401:about@main:app-root:default:about@main:app-root:LegacyUrlSyntax',
           );
 
-          // Without the characters, and with LegacyUrlSyntax registered, the error is as it always was.
+          // Without the characters, and with LegacyUrlSyntax registered, the error does not name LegacyUrlSyntax.
           for (const [path, registrations] of [['nowhere', []], ['nowhere@main', [LegacyUrlSyntax]]] as [string, IRegistry[]][]) {
             const { failure: plain } = await opened(createSite(), path, registrations);
             inEitherBuild(plain, notFound(path, 'app-root') + addToRoutesList(path, 'app-root'), `AUR3401:${path}:app-root:default:${path}:app-root`);

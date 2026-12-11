@@ -259,8 +259,8 @@ export class ComponentAgent<T extends IRouteViewModel = IRouteViewModel> {
    * instead, as instructions that start at the root.
    *
    * A string among them is a path from the root, and so is the path of an object that holds one. What names a route,
-   * by its id or by its component, is looked up among the routes of the root here, before the navigation takes the
-   * result. That can take a while, for a component behind a route that is loaded on demand. And a route that is not
+   * by its route id or by its component, is looked up among the routes of the root here, before the navigation takes
+   * the result. That can take a while, for a component behind a route that is loaded on demand. And a route that is not
    * there fails the navigation that is running, as an unknown path fails one (AUR3405): no other navigation is
    * started only to find that out.
    *
@@ -274,9 +274,9 @@ export class ComponentAgent<T extends IRouteViewModel = IRouteViewModel> {
       tr.guardsResult = false;
       done();
     } else {
-      // What the hook asks for is no part of the address that the navigation started with. So while its route is
-      // looked up, a route that is not there fails the navigation, also where `LegacyUrlSyntax` read the address:
-      // there such a route is otherwise the reason to read the address in another way (`Transition._onUnresolved`).
+      // What the hook asks for is no part of the URL that the navigation started with. So while its route is
+      // looked up, a route that is not there fails the navigation, also where `LegacyUrlSyntax` read the URL:
+      // there such a route is otherwise the reason to read the URL in another way (`Transition._onUnresolved`).
       const onUnresolved = tr._onUnresolved;
       tr._onUnresolved = null;
       tr._run(() => {

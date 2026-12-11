@@ -87,13 +87,20 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
     }
   }
 
+  /**
+   * Returns a promise where the target of the value has to be waited for: routes of the routing context are still
+   * being resolved, or a route is loaded to find a component. It resolves when the lookup has ended, with the href
+   * written or the link left without one (what is wrong with the target is logged: `LinkState._report`). Where the
+   * value has not changed in the meantime, it rejects with what else fails, such as a module that does not load
+   * (`LinkState._update`).
+   */
   public binding(): void | Promise<void> {
     if (!this._isInitialized) {
       this._isInitialized = true;
       this._isEnabled = this._isEnabled && refs.get(this._el, CustomAttribute.getDefinition(LoadCustomAttribute).key) === null;
     }
     this._state._bind();
-    // A route that has to be waited for keeps the page that has the link waiting, as it does for a `load` link: the
+    // A route that has to be waited for holds back the page that has the link, as it does for a `load` link: the
     // page is shown with the href of its link.
     const pending = this._update(this.value);
     this._el.addEventListener('click', this);
@@ -124,8 +131,8 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
     const treatAsExternal = typeof newValue === 'string' && newValue.charCodeAt(0) === 35 /* # */ && !/^(?:A|a|AREA)$|-/.test(this._el.nodeName)
       || this._resolveIsExternal(newValue);
     this._treatAsExternal = treatAsExternal;
-    // A string is a path. Anything else names a route, as it does for a `load` link, and is looked up in the same
-    // way: that can wait for routes that are still being resolved, and load a route to find a component. Without a
+    // A string is a path. Anything else is taken as it is, as a value bound to `load` (`load.bind`) is, and is looked
+    // up in the same way: that can wait for routes that are still being resolved, and load a route to find a component. Without a
     // value there is nothing to look up, and the link has no href.
     if (newValue == null || !treatAsExternal) return this._state._update(newValue != null);
     // A value that leads out of the application is written as it stands, and the router has nothing more to do

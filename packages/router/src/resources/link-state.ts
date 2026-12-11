@@ -102,8 +102,8 @@ export class LinkState {
    * mistake of the page, and no reason to fail the page (`_report`). Whatever else fails while the route is looked
    * up, such as a module that does not load, is thrown on: to the lifecycle that binds the link, or to `_change`.
    *
-   * A path cannot be wrong in that way: the link has its href whether the path names a route or not. A development
-   * build warns here where the path is the id of a route and no path (`warnOfRouteIdPaths`). That is said for the
+   * A path cannot be wrong in that way: the link has its href whether a route matches the path or not. A development
+   * build warns here where the path is a route id and matches no route path (`warnOfRouteIdPaths`). That is said for the
    * value that the link got, and not again when the link is brought up to date after a navigation.
    */
   public _update(hasTarget: boolean): void | Promise<void> {
@@ -240,7 +240,7 @@ export class LinkState {
    *
    * A link that has instructions writes them again. They stay the ones that they are, so nothing is looked up for
    * this and nothing is loaded. What stands in front of their path is read from the pages above the link, which can
-   * show other parameters by now, and a link to a query or to a fragment alone gets the address of the page that is
+   * show other parameters by now, and a link to a query or to a fragment alone gets the URL of the page that is
    * shown now.
    *
    * A link that has none, because it named a route by an id that no route had, looks that id up again among the
@@ -343,11 +343,11 @@ export class LinkState {
     this._instructions = instructions;
     const link = this._link;
     const router = link._ctxRouter;
-    // A link to a query or to a fragment alone has the address of the page that is shown now, with that query or
+    // A link to a query or to a fragment alone has the URL of the page that is shown now, with that query or
     // fragment: that is where a click on it leads.
     // The instructions write the path, and the location manager owns the deployment base. In hash mode the path
     // starts at the application root (`/#/...`) and still has no base. With both, a click that the browser follows
-    // by itself leads to the same address as one that the router takes.
+    // by itself leads to the same URL as one that the router takes.
     const url = instructions === null
       ? null
       : this._locationMgr.addBaseHref(router._withPage(instructions)._toUrl(false, router._options._urlParser, true, isRefresh));
@@ -370,7 +370,7 @@ export class LinkState {
 }
 
 /**
- * Whether `target` is text and nothing else: ids of routes and paths, by themselves or in the objects and arrays
+ * Whether `target` is text and nothing else: route ids and paths, by themselves or in the objects and arrays
  * that an application writes its targets with. Instructions are created from such a target without calling anything.
  * A function in the place of a component is called for that, and is mostly what imports a module.
  */

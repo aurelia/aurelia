@@ -391,7 +391,7 @@ const eventMessageMap: Record<Events, string> = {
   // this value: describeInvalidInstruction (diagnostics.ts) has a reason for each case. A production build prints
   // a token for the reason and then the value.
   [Events.instrInvalid]: 'Invalid instruction %s: %s. An instruction is a path (a string), a component (a class, a custom element view model, or a custom element definition, whole or partial), or an instruction object: { route, params?, viewport?, children? } or { path, params?, viewport? }. In the first object, \'route\' takes a route id (a string) or a component, and \'component\' is another key for \'route\'.',
-  // The path, the routing context in which it matches no route path, the viewport, and the hint. describeUnknownRoute
+  // The path, the routing context in which it matches no route path, the viewport, and the hint. explainUnknownRoute
   // (diagnostics.ts) writes the hint: how a route of an ancestor that the path matches is reached, or what a warning
   // has said the path is and what to write in its place, or else the question about the routes list. For a URL that
   // starts with a route as the legacy URL syntax reads it, the question is followed by a sentence that names
@@ -425,7 +425,8 @@ const eventMessageMap: Record<Events, string> = {
   // The path, the routing context in which it matches no route path, the component whose routes list has the route
   // that it matches, the component that the path was written for, and the path with '../' that leads to that route.
   // The last %s is empty, or says that this path needs a call of its own, and why: explainUnknownRoute
-  // (diagnostics.ts) adds it for a call with several instructions.
+  // (diagnostics.ts) adds it for a call with several instructions, and for a path after or below a route or a
+  // component in its call.
   [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matches no route path in \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.%s',
   // The last %s says what is left out, and what to do. describeUnwritten (diagnostics.ts) writes it: it is a
   // different thing for several instructions and for values that no route path has taken.

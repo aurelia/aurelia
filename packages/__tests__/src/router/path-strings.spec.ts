@@ -304,7 +304,7 @@ describe('router/path-strings.spec.ts', function () {
       }
 
       describe('a parameter value arrives as it was written', function () {
-        // One character at a time: those of the removed syntax and the two that mark a parameter in a configured path.
+        // One character at a time: those of the legacy URL syntax and the two that mark a parameter in a route path.
         // Then percent-encoded text, a space, and text outside ASCII.
         for (const [written, received] of [
           ...Array.from('+@()!,;\'~&=:*', character => [`x${character}y`, `x${character}y`]),
@@ -408,7 +408,7 @@ describe('router/path-strings.spec.ts', function () {
           const base = options.base;
           const key = 'x@y+z';
 
-          it('a parameter value with removed syntax reaches the component from router.load, and again with Back', async function () {
+          it('a parameter value with characters of the legacy URL syntax reaches the component from router.load, and again with Back', async function () {
             const { host, tab, router, navigated } = await start(options);
 
             assert.strictEqual(await router.load(`items/${key}`), true);
@@ -1124,7 +1124,7 @@ describe('router/path-strings.spec.ts', function () {
             assert.deepStrictEqual(marked(host), [true, true, false]);
           });
 
-          it('is as active when the page is opened from its address as it was before', async function () {
+          it('is as active when the page is opened from its URL as after a navigation to it', async function () {
             const settingsViewports = `${linksTo('./', 'privacy', 'account')}<au-viewport default="privacy"></au-viewport>`;
             const { host, tab } = await start({ at: 'settings/privacy', settingsViewports });
             assert.html.textContent(host, 'settings privacy');

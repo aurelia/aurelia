@@ -40,8 +40,8 @@ export class InstructionError extends Error { }
 
 /**
  * The error of an instruction that names no route which can be shown: no route is there for it, more than one route
- * has its id, or the path of its route does not take its parameters. A link raises it as well for what its `route`
- * property cannot take (`LoadCustomAttribute._getTarget`).
+ * has its route id, or the route path of its route does not take its parameters. A link raises it as well for what
+ * its `route` property cannot take (`LoadCustomAttribute._getTarget`).
  *
  * Such an instruction is well formed and leads nowhere, so it is not active either: `Router.isActive` answers
  * `false` for an error of this class, and throws any other error of an instruction.
@@ -74,9 +74,9 @@ export interface IMissingValues {
    */
   readonly hasParams: boolean;
   /**
-   * Development only: the parameters to give a value. They are those of the first path that was tried which require
-   * one and have none, each once. A path is written from the first path of a route, so these are the values that
-   * are missing for it. Where the instruction has a `params`, a parameter that has a key there is left out: its
+   * Development only: the parameters to give a value. They are those of the first route path that was tried which
+   * require one and have none, each once. A path is written from the first route path of a route, so these are the values
+   * that are missing for it. Where the instruction has a `params`, a parameter that has a key there is left out: its
    * value is only not there yet.
    */
   readonly missing: readonly string[];
@@ -103,20 +103,21 @@ export class Transition {
   public get erredWithUnknownRoute(): boolean { return this._erredWithUnknownRoute; }
 
   /**
-   * Set by the router while the instructions are what `LegacyUrlSyntax` read from an address. Such a reading is an
+   * Set by the router while the instructions are what `LegacyUrlSyntax` read from a URL. Such a reading is an
    * attempt: when it names a route or a viewport that is not there, the navigation does not fail, and the router
-   * goes on with the plain reading of the address (`Router._readPlainly`).
+   * goes on with the plain reading of the URL (`Router._readPlainly`).
    *
    * It is switched off while the route of what a `canLoad` hook asks for is looked up: a route that is missing for
-   * the hook is not missing from the address (`ComponentAgent._takeGuardResult`).
+   * the hook is not missing from the URL (`ComponentAgent._takeGuardResult`).
    *
    * @internal
    */
   public _onUnresolved: ((err: unknown) => void) | null = null;
 
   /**
-   * Whether this navigation keeps the page that is shown: it was asked for a string that is only a query or only a
-   * fragment, and runs with the instructions of the page (`Router._start`). Those hold all of the page, so the whole
+   * Whether this navigation keeps the page that is shown. A navigation keeps the page when it was asked for a string
+   * that is only a query or only a fragment: every component that is shown stays, and only the query and the fragment
+   * can change. It runs with the instructions of the page (`Router._start`). Those hold all of the page, so the whole
    * route tree is built from them before a component is asked anything (`updateNode`).
    *
    * This is said of the navigation, and not of its instructions: an application gets those with the events of the
@@ -337,7 +338,7 @@ export class Router {
   public readonly options: Readonly<RouterOptions> = resolve(IRouterOptions);
 
   public constructor() {
-    // The legacy syntax for addresses is there only where the application registered it.
+    // The legacy URL syntax is there only where the application registered it.
     (this.options as Writable<RouterOptions>)._legacyUrlSyntax = resolve(optional(ILegacyUrlSyntax)) ?? null;
     this._instructions = ViewportInstructionTree.create('', this.options, null, null, null);
     this._container.registerResolver(Router, Registration.instance(Router, this));
@@ -398,10 +399,10 @@ export class Router {
 
     if (!this._navigated && performInitialNavigation) {
       const options = { historyStrategy: this.options.historyStrategy !== 'none' ? 'replace' : 'none' } as const;
-      // Where the previous reading stays in charge, the address is read the way `load` reads a path. It is handed
+      // Where _createUrlInstructions gives none, the URL is read the way `load` reads a path. It is handed
       // over as the path of an object in a list for that. Such a path is read like a string by itself, with one
-      // difference: a string by itself that has nothing but a query keeps the page that is shown
-      // (`RouteContext.createViewportInstructions`), and an address is the page that it names. In hash mode
+      // difference: a string by itself that has nothing but a query, or nothing but a fragment, keeps the page that
+      // is shown (`RouteContext.createViewportInstructions`), and a URL is the page that it names. In hash mode
       // `#?page=1` is the start page with that query.
       const instructions = this._createUrlInstructions(this._locationMgr._getRoutePath?.(), options)
         ?? this.createViewportInstructions([{ path: this._locationMgr.getPath() }], options, null);
@@ -450,7 +451,7 @@ export class Router {
    *
    * Returns `null` when the previous reading must stay in charge: a location manager that does not supply the
    * application path, an application that replaced the URL parser and with it the format of its addresses, and
-   * hash mode, which keeps reading the address the way `load` reads a string.
+   * hash mode, which keeps reading the URL the way `load` reads a string.
    *
    * @internal
    */
@@ -459,7 +460,7 @@ export class Router {
     if (path === void 0 || routerOptions.useUrlFragmentHash || routerOptions._urlParser !== pathUrlParser) return null;
     // Extra leading slashes used to disappear on the way through `load` (`/app//items` opened `items`).
     // Drop them here, so that such an address keeps opening.
-    // The address is read like any other string: as a plain application path, at the root.
+    // The URL is read like any other string: as a plain application path, at the root.
     return ViewportInstructionTree.create(
       path.replace(/^\/+/, ''),
       routerOptions,
@@ -470,22 +471,22 @@ export class Router {
   }
 
   /**
-   * Navigates to an address that the browser supplied: at startup, and when the browser went to another entry of
-   * its history. `instructions` are the plain reading of the address, and are marked as that here.
+   * Navigates to a URL that the browser supplied: at startup, and when the browser went to another entry of
+   * its history. `instructions` are the plain reading of the URL, and are marked as that here.
    *
-   * That is the only reading, unless the application registered `LegacyUrlSyntax`. With it the address is read with
-   * the legacy syntax first, also where the plain reading would resolve: an address of an earlier version can be a
+   * That is the only reading, unless the application registered `LegacyUrlSyntax`. With it the URL is read with
+   * the legacy URL syntax first, also where the plain reading would resolve: a URL of an earlier version can be a
    * plain path as well (`/items/7@main` is the item `7@main`), so asking the plain reading first would open the
    * wrong page without an error. The legacy reading is an attempt. When it names a route or a viewport that is not
    * there, the router navigates to the plain reading instead, on the same promise (`_readPlainly`).
    *
    * What an application writes does not come this way: its strings are plain paths, with or without the legacy
-   * syntax.
+   * URL syntax.
    *
    * @internal
    */
   private _enqueueAddress(instructions: ViewportInstructionTree, trigger: RoutingTrigger, state: ManagedState | null): boolean | Promise<boolean> {
-    // Whichever reading the navigation runs with says that it came from an address.
+    // Whichever reading the navigation runs with says that it came from a URL.
     const read = this.options._legacyUrlSyntax?._read(instructions) ?? instructions;
     read._isAddress = instructions._isAddress = true;
     return this._enqueue(read, trigger, state, null);
@@ -494,9 +495,20 @@ export class Router {
   /**
    * Loads the provided path.
    *
+   * A string is a path, and never a route id. It is matched against the route paths of the root component, or of
+   * the component that is given as `context`, and of the components that those routes load. A name that is not
+   * among those routes is not looked up among the parents. A `../` before it starts one level up; without a
+   * `context` this router starts at the root, which has no level above it, so the `../` has no effect there, and a
+   * development build says so. Where the path names no route and no fallback answers, the returned promise rejects
+   * (AUR3401).
+   *
+   * The URL gets the query and the fragment of the path and of the options. Those of the page that is left are not
+   * kept.
+   *
    * A path that is only a query (`?page=2`) or only a fragment (`#top`) names no route. It keeps the page that is
-   * shown, whichever context it is given with, and replaces the query of that page, or its fragment. In hash mode
-   * the text behind a `#` is the route, so only a query is written like this there.
+   * shown, whichever context it is given with, and replaces the query of that page, or its fragment. The components
+   * that are shown stay, and none of their hooks runs. In hash mode the text behind a `#` is the route, so only a
+   * query is written like this there.
    *
    * Examples:
    *
@@ -558,12 +570,12 @@ export class Router {
    */
   public load(componentInstance: IRouteViewModel, options?: INavigationOptions): Promise<boolean>;
   /**
-   * Loads the route that the provided ViewportInstruction names: by the id of the route, or by its component in any
+   * Loads the route that the provided ViewportInstruction names: by its route id, or by its component in any
    * of the ways as described in the other method overloads. `component` is another name for `route`.
    *
    * The route is looked up among the routes of the context of the call, then among those of each parent, nearest
    * first, and the navigation happens where it is found. For the application-level router that context is the root,
-   * unless the `context` option names another one. An id or a component that names no route is an error: the
+   * unless the `context` option names another one. A route id or a component that names no route is an error: the
    * returned promise rejects, and no navigation starts.
    *
    * A ViewportInstruction can hold a path in the place of `route`. Such a path is read exactly like a path that is
@@ -620,8 +632,8 @@ export class Router {
    *
    * A path is compared with the pages level by level. It starts at the routes of `context`, or where its prefix
    * says (`../`, `/`), and at each level it names a route of the component that is shown there: the page below has
-   * to be that route, with the same values for its parameters. Whichever path of a route opened its page, it is the
-   * same route. The path is active when a page is shown for all of its text, whatever that page shows in viewports
+   * to be that route, with the same values for its parameters. Whichever route path of a route opened its page, it is
+   * the same route. The path is active when a page is shown for all of its text, whatever that page shows in viewports
    * of its own, and its query and its fragment are not compared. A path that names no route is not active, also
    * while a `fallback` shows a page for it, and neither is a path that redirects.
    *
@@ -633,11 +645,21 @@ export class Router {
    * A path that is only a query (`?page=2`) is active while the page that is shown has that query and no other, in
    * any order, and one that is only a fragment (`#top`) while the page has that fragment.
    *
-   * What names a route by its id or by its component is compared by the path that is written for it. Several
+   * What names a route by its route id or by its component is compared by the path that is written for it. Several
    * instructions are for several viewports, and are compared with the pages of the viewports in their order.
    *
    * The answer is there at once: nothing is loaded for it and nothing is waited for, so a route that cannot be told
    * yet is not active.
+   *
+   * Examples:
+   *
+   * ```ts
+   * // In the root component, which has the route path 'product-detail/:id' with the route id 'product-detail',
+   * // while it shows 'product-detail/37'.
+   * router.isActive('product-detail/37', this); // true
+   * router.isActive({ route: 'product-detail', params: { id: '37' } }, this); // true
+   * router.isActive('product-detail/38', this); // false
+   * ```
    *
    * @param instructionOrInstructions - What to ask for, in any form that `load` takes.
    * @param context - Where the instructions start: a routing context, or what `load` takes as its `context` option.
@@ -752,10 +774,23 @@ export class Router {
    * Generate a path from the provided instructions.
    *
    * A string is a path, as it is for `load`, and so is an object that holds one (`{ path }`). Anything else names a
-   * route, by its id or by its component, which is looked up as `load` looks it up. The path is relative to the
+   * route, by its route id or by its component, which is looked up as `load` looks it up. The path is relative to the
    * context in which the instructions are resolved: the given one, or the one that a prefix of the path selects, or
    * the one in which the route is found. A string that is only a query or only a fragment gives the path of the page
    * that is shown, from the root, with that query or fragment.
+   *
+   * A path from the root has no slash before it, and no origin. In hash mode it has `/#/` before it.
+   *
+   * Examples:
+   *
+   * ```ts
+   * // The root component has the route path 'product-detail/:id' with the route id 'product-detail'.
+   * router.generatePath({ route: 'product-detail', params: { id: '37' } }); // 'product-detail/37'
+   * // A value that no parameter takes goes into the query: 'product-detail/37?tab=specs'.
+   * router.generatePath({ route: 'product-detail', params: { id: '37', tab: 'specs' } });
+   * // While the page that is shown is 'product-detail/37'.
+   * router.generatePath('?page=2'); // 'product-detail/37?page=2'
+   * ```
    *
    * @param instructionOrInstructions - The navigation instruction(s) to generate the path for.
    * @param context - The context to use for relative navigation. If not provided, the root context is used.
@@ -778,8 +813,11 @@ export class Router {
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null): ViewportInstructionTree;
   public createViewportInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[], options: INavigationOptions | null, parentRoutePath: string | null, traverseChildren: boolean, resolveLazyRoutes?: boolean): ViewportInstructionTree | Promise<ViewportInstructionTree>;
   /**
-   * With `isCall`, which says that the instructions are created for a call of `load`. A development build tells a
-   * call each time what it tells any other asker once (`warnOfKeysNotRead`).
+   * Gives the instructions for `instructionOrInstructions`, created in the routing context of the `context` option, or
+   * at the root, and navigates nowhere; `RouteContext.createViewportInstructions` says what each argument does.
+   * Instructions that are given as a `ViewportInstructionTree` are given back as they are. Pass `isCall` where the
+   * instructions are created for a call of `load`: a development build then warns each time of a key of an instruction
+   * object that the router does not read, where it warns any other caller once (`warnOfKeysNotRead`).
    *
    * @internal
    */
@@ -804,26 +842,26 @@ export class Router {
    * write to the history, from Back to a duplicate of the entry, or from an entry that the browser or the
    * application put on top of the page.
    *
-   * The event is compared with the address that the navigation wrote. The instructions of the navigation will not
-   * do for that: an event knows the address only, and the address can have less than what was navigated to and is
-   * on screen, such as the first of two sibling viewports. Followed as a request, such an address would remove what
+   * The event is compared with the URL that the navigation wrote. The instructions of the navigation will not
+   * do for that: an event knows the URL only, and the URL can have less than what was navigated to and is
+   * on screen, such as the first of two sibling viewports. Followed as a request, such a URL would remove what
    * it does not carry.
    *
-   * There is no written address to compare with when the navigation did not end: a guard refused it, or it is still
+   * There is no written URL to compare with when the navigation did not end: a guard refused it, or it is still
    * running. Then the event is compared with the instructions that the navigation was asked for.
    *
    * The same comparison is made for an event that carries the router state of another history entry than the entry
    * of the navigation (`ViewportInstructionTree._entryState`): the user went Back or Forward to it. That entry can
-   * have the same address and have shown something else, so the address says nothing about it. The two entries are
-   * duplicates only when the navigation was asked for exactly what the address says.
+   * have the same URL and have shown something else, so the URL says nothing about it. The two entries are
+   * duplicates only when the navigation was asked for exactly what the URL says.
    *
    * The query and the fragment have to be the same as well. The exception is an entry without router state outside
    * hash mode: the browser (a link to an element of the page) or the application (`history.pushState`) wrote it,
    * and it stays with its owner. A hash-mode event never carries router state (`hashchange` has none), so every
    * changed query or fragment in the hash is followed.
    *
-   * Where `LegacyUrlSyntax` read the instructions of the event or of the navigation from an address, the plain
-   * reading of that address stands for them: it has the text of the address, which is what an event repeats.
+   * Where `LegacyUrlSyntax` read the instructions of the event or of the navigation from a URL, the plain
+   * reading of that URL stands for them: it has the text of the URL, which is what an event repeats.
    *
    * @internal
    */
@@ -836,9 +874,9 @@ export class Router {
     const byAddress = ended && !isOtherEntry;
     const reference = byAddress ? written : lastTr.instructions._plain ?? lastTr.instructions;
     const useHash = this.options.useUrlFragmentHash;
-    // A browser percent-encodes some characters of an address that it is given, such as a space and every character
+    // A browser percent-encodes some characters of a URL that it is given, such as a space and every character
     // outside ASCII, so an event can spell the path that the router wrote in another way. Two paths that are not
-    // the same text are compared as the browser spells them where they stand in an address: in its path, or in its
+    // the same text are compared as the browser spells them where they stand in a URL: in its path, or in its
     // fragment in hash mode.
     const asReported = (path: string): string => {
       const url = new URL(`http://localhost/${useHash ? '#' : ''}${path}`);
@@ -925,7 +963,7 @@ export class Router {
     });
     if (__DEV__) nextTr._restoresPage = restoresPage;
 
-    // What the legacy syntax read from an address is an attempt, with the plain reading of the address behind it.
+    // What the legacy URL syntax read from a URL is an attempt, with the plain reading of the URL behind it.
     const plain = instructions._plain;
     if (plain !== void 0) nextTr._onUnresolved = err => { this._readPlainly(nextTr, plain, err); };
 
@@ -978,7 +1016,7 @@ export class Router {
   }
 
   /**
-   * Goes on with the plain reading of an address, after what the legacy syntax read from that address (the
+   * Goes on with the plain reading of a URL, after what the legacy URL syntax read from that URL (the
    * instructions of `tr`) named a route or a viewport that is not there.
    *
    * The plain reading takes the place of those instructions the way the instructions of a guard take the place of a
@@ -1022,6 +1060,10 @@ export class Router {
    * last navigation ended with, down to the last viewport, with the path that was written for them. Its query is
    * replaced, and its fragment with it, or its fragment alone. Nothing of the page is looked up again. Before a
    * navigation has ended, the page is the start page.
+   *
+   * That no hook runs for such a navigation is not decided here. Every route of the page is the route that is
+   * shown, with the same parameters, and for that the transition plan is `none` (`RouteConfig._getTransitionPlan`).
+   * A `transitionPlan` option of the call takes its place.
    *
    * The options are those of `instructions`, which are those of the caller, and never those of the navigation that
    * showed the page. They are a new object, because the page starts at the root, whichever component asks.
@@ -1067,8 +1109,8 @@ export class Router {
     if (instructions !== asked) {
       const page = this._instructions;
       const options = instructions.options;
-      // A navigation that leaves the address as it is adds no entry to the history, or every click on a link to
-      // `#` would add one. Where it would have pushed an entry, it replaces the one that is there. The address is
+      // A navigation that leaves the URL as it is adds no entry to the history, or every click on a link to
+      // `#` would add one. Where it would have pushed an entry, it replaces the one that is there. The URL is
       // taken to be the one of the page: the query and the fragment that the last navigation ended with. A caller
       // that chose the history strategy gets that strategy.
       const repeatsAddress = instructions.queryParams.toString() === page.queryParams.toString()
@@ -1402,8 +1444,8 @@ export class Router {
 }
 
 /**
- * Whether `instruction`, or an instruction below it, names a route by its id or by its component and has no route:
- * where it was created, the route could not be told from what was known (`RouteContext._locateRoute`).
+ * Whether `instruction`, or an instruction below it, names a route by its route id or by its component and has no
+ * route: where it was created, the route could not be told from what was known (`RouteContext._locateRoute`).
  *
  * What is below a route whose component a navigation strategy picks does not count. Its routes are those of the
  * component that the strategy picks while a navigation matches the route, so nothing could look it up

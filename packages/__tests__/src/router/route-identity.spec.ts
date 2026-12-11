@@ -1405,6 +1405,18 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(app.page, 'lazy about');
             assert.strictEqual(app.tab.href, address('lazy/in?tab=notes'));
           });
+
+          it('a path is not generated for a child below a route whose routes come from its instance: until the page is there, it has no routes', async function () {
+            const { Root } = createLateApp();
+            const app = await open(Root);
+
+            const err = await failure(() => app.router.generatePath({ component: 'hooked', children: [{ component: 'inner', params: { tab: 'notes' } }] }));
+
+            assertText(err, `${noRouteWithId('inner')} ${searched(routesOf('app-root/hooked-page', []))} ${childrenOnly}`);
+            assert.deepStrictEqual(app.log, []);
+            // A path is written as it is given, so it does not need the routes of the page.
+            assert.strictEqual(await app.router.generatePath('hooked/in?tab=notes'), rooted('hooked/in?tab=notes'));
+          });
         });
       });
 

@@ -1,5 +1,5 @@
 import { LogLevel, LoggerConfiguration, Registration, resolve } from '@aurelia/kernel';
-import { IContextRouter, INavigationOptions, IRouter, IRouterEvents, NavigationInstruction, Params, route, RouterConfiguration, RouteType } from '@aurelia/router';
+import { FallbackFunction, IContextRouter, INavigationOptions, IRouter, IRouterEvents, ITypedNavigationInstruction_string, NavigationInstruction, Params, route, RouterConfiguration, RouteType } from '@aurelia/router';
 import { Aurelia, CustomElement, customElement, IHistory, ILocation, IWindow } from '@aurelia/runtime-html';
 import { assert, TestContext } from '@aurelia/testing';
 
@@ -99,7 +99,7 @@ describe('router/path-strings.spec.ts', function () {
     /** The viewport markup of the settings page. */
     settingsViewports?: string;
     /** The `fallback` of the root component. */
-    fallback?: string;
+    fallback?: string | FallbackFunction;
     /** What the `canLoad` hook of the settings page returns instead of `true`. */
     settingsCanLoad?: string;
   }
@@ -578,6 +578,28 @@ describe('router/path-strings.spec.ts', function () {
             assert.strictEqual(tab.href, address('nowhere/at/all'));
           });
         }
+
+        it('a fallback function gets an unknown path of several segments as one path, without children, also below a route', async function () {
+          @customElement({ name: 'lost-page', template: 'lost' })
+          class Lost { }
+          const asked: [path: string, children: number][] = [];
+          const { host, router, settingsRouter } = await start({
+            fallback: instruction => {
+              asked.push([(instruction.component as ITypedNavigationInstruction_string).value, instruction.children?.length ?? 0]);
+              return Lost;
+            },
+          });
+
+          assert.strictEqual(await router.load('nowhere/at/all'), true);
+          assert.html.textContent(host, 'lost');
+
+          // The settings page inherits the fallback of the root.
+          assert.strictEqual(await router.load('settings'), true);
+          assert.strictEqual(await settingsRouter().load('nowhere/account'), true);
+          assert.html.textContent(host, 'settings lost');
+
+          assert.deepStrictEqual(asked, [['nowhere/at/all', 0], ['nowhere/account', 0]]);
+        });
 
         it('an unknown address gets the fallback and stays as it is, also when Back returns to it', async function () {
           const { host, tab, router, navigated } = await start({ at: 'nowhere/at/all', fallback: 'missing' });
@@ -1151,6 +1173,18 @@ describe('router/path-strings.spec.ts', function () {
 
           assert.strictEqual(await router.load('reports'), true);
           assert.deepStrictEqual(marked(host), [false, false, true]);
+        });
+
+        it('a path is active while the URL spells it in another case, or with a character percent-encoded: the route is the same', async function () {
+          const settings = await start({ at: 'Settings/Account', links: linksTo('settings/account', 'settings/privacy') });
+          assert.html.textContent(settings.host, 'settings account');
+          assert.deepStrictEqual(marked(settings.host), [true, false]);
+          assert.strictEqual(settings.router.isActive('settings/account', settings.router.routeTree.root.context), true);
+
+          const item = await start({ at: 'items/a%20b', links: linksTo('items/a b', 'items/a') });
+          assert.html.textContent(item.host, 'detail [a b]');
+          assert.deepStrictEqual(marked(item.host), [true, false]);
+          assert.strictEqual(item.router.isActive('items/a b', item.router.routeTree.root.context), true);
         });
 
         it('a path with a value that cannot be decoded is not active, and nothing is thrown for it', async function () {

@@ -160,6 +160,23 @@ describe('router/page-sibling-navigation.spec.ts', function () {
         await au.stop(true);
       });
 
+      // The page has no routes of its own, so a name without ../ names none: it is not the route that shows the page.
+      it('isActive in a page without child routes answers false for the name of the page itself, which is a route of its layout; with ../ it answers true', async function () {
+        const { au, router, vm } = await $start();
+        await router.load('projects/overview');
+
+        const overview = vm<ProjectsOverview>('projects-overview');
+        assert.deepStrictEqual(
+          [overview.contextRouter.isActive('overview'), overview.contextRouter.isActive('./overview'), overview.contextRouter.isActive(['overview'])],
+          [false, false, false],
+        );
+        assert.strictEqual(overview.router.isActive('overview', overview), false, 'IRouter.isActive with the page as its context');
+        assert.strictEqual(overview.contextRouter.isActive('../overview'), true);
+        assert.strictEqual(overview.router.isActive('../overview', overview), true);
+
+        await au.stop(true);
+      });
+
       // A path that starts with ../ leads to a route next to the component that it starts at, or further up. The
       // application-level router starts at the root unless it is given a context, and nothing is above the root: there
       // the ../ has no effect, and the call fails or opens another page. A development build says so.

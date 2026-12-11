@@ -431,6 +431,31 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
             await au.stop(true);
           });
 
+          it('AUR3414 is not written for routes in parentheses behind a route: the route matches, and the rest is one path in its routing context', async function () {
+            @customElement({ name: 'profile-page', template: 'profile' })
+            class Profile { }
+            @customElement({ name: 'help-page', template: 'help' })
+            class Help { }
+            @route({ routes: [{ path: 'profile', component: Profile }, { path: 'help', component: Help }] })
+            @customElement({ name: 'panels-layout', template: 'panels <au-viewport></au-viewport> <au-viewport name="aside" default.bind="null"></au-viewport>' })
+            class Panels { }
+
+            const { au, host, router, log } = await open(createSite({ fallback, routes: [{ path: 'panels', component: Panels }] }));
+            const rest = '(profile+help@aside)';
+
+            if (fallback) {
+              // The layout inherits the fallback of the root, and shows its page.
+              assert.strictEqual(await router.load(`panels/${rest}`), true);
+              assert.html.textContent(host, 'panels not found');
+            } else {
+              assert.strictEqual(firstLine(await rejection(() => router.load(`panels/${rest}`))), notFound(rest, 'app-root/panels-layout') + addToRoutesList(rest, 'panels-layout'));
+              assert.html.textContent(host, 'start');
+            }
+            assert.deepStrictEqual(log, []);
+
+            await au.stop(true);
+          });
+
           it('AUR3414 is not written for a string in an array whose query has a +: the path in front of the query is looked at', async function () {
             const { au, host, router, log } = await open(createSite({ fallback }));
 
@@ -566,6 +591,22 @@ describe('router/legacy-syntax-in-path.spec.ts', function () {
           assert.deepStrictEqual(log, []);
 
           await au.stop(true);
+        });
+
+        it('the question whether two routes with a + between them are shown: the string names no route, also while both are shown and with LegacyUrlSyntax registered', async function () {
+          for (const registrations of [[], [LegacyUrlSyntax]] as IRegistry[][]) {
+            const { au, host, router, root, log, errors } = await open(createSite(), { registrations });
+
+            assert.strictEqual(await router.load(['about', 'settings']), true);
+            assert.html.textContent(host, 'about settings');
+            // Without LegacyUrlSyntax the navigation itself says that the URL leaves out the settings.
+            log.length = 0;
+            assert.strictEqual(router.isActive(['about', 'settings'], root), true, 'the routes as an array');
+            assert.strictEqual(router.isActive('about+settings', root), false, 'the routes in one string');
+            assert.deepStrictEqual([log, errors], [[], []]);
+
+            await au.stop(true);
+          }
         });
 
         it('a redirect to such a text: AUR3402 says that the redirect names no route', async function () {

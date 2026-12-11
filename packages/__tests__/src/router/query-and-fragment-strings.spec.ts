@@ -836,6 +836,22 @@ describe('router/query-and-fragment-strings.spec.ts', function () {
           assert.strictEqual(app.tab.length, entries + 2, 'a new entry where the call asks for one');
         });
 
+        it('compares a navigation with the one before it, also where that one wrote nothing: the same query again replaces the entry of the URL that is shown', async function () {
+          const app = await startAtMembers();
+          const entries = app.tab.length;
+          assert.strictEqual(await app.router.load('?page=2'), true);
+
+          assert.strictEqual(await app.router.load('?page=3', { historyStrategy: 'none' }), true);
+          assertKept(app, '?page=2');
+
+          assert.strictEqual(await app.router.load('?page=3'), true);
+          assertKept(app, '?page=3');
+          assert.strictEqual(app.tab.length, entries + 1, 'the entry of ?page=2 is replaced');
+
+          await app.navigated(() => app.tab.back());
+          assert.strictEqual(app.tab.href, address('users/members'), 'Back leads past ?page=2');
+        });
+
         it('leads back through the queries, and the page stays', async function () {
           const app = await startAtMembers();
           assert.strictEqual(await app.router.load('?page=2'), true);

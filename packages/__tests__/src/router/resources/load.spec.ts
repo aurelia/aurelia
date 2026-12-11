@@ -4654,6 +4654,46 @@ describe('router/resources/load.spec.ts', function () {
           assert.deepStrictEqual(app.errors, []);
         });
 
+        it('isActive in the hooks of a page that a navigation brings with a page below it, the path to the page below is active from the hooks of that page on', async function () {
+          /** What isActive answered for the two paths in each hook, in the order of the hooks. */
+          const answers: string[] = [];
+          let ask: (hook: string) => void = () => { /* set when the application has started */ };
+
+          abstract class Asking implements IRouteViewModel {
+            protected abstract readonly name: string;
+            public canLoad(): boolean { ask(`${this.name}.canLoad`); return true; }
+            public loading(): void { ask(`${this.name}.loading`); }
+          }
+
+          @customElement({ name: 'details-page', template: 'details' })
+          class Details extends Asking { protected readonly name = 'details'; }
+
+          @route({ routes: [{ path: 'details', component: Details }] })
+          @customElement({ name: 'members-page', template: 'members <au-viewport></au-viewport>' })
+          class Members extends Asking { protected readonly name = 'members'; }
+
+          @customElement({ name: 'home-page', template: 'home' })
+          class Home { }
+
+          @route({ routes: [{ path: '', component: Home }, { path: 'members', component: Members }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          const app = await startWith(Root);
+          const isActive = () => [app.router.isActive('members', app.context), app.router.isActive('members/details', app.context)];
+          ask = hook => { answers.push(`${hook}: ${isActive().join(' ')}`); };
+
+          assert.strictEqual(await app.router.load('members/details'), true);
+          assert.strictEqual(app.page, 'members details');
+          assert.deepStrictEqual(answers, [
+            'members.canLoad: true false',
+            'members.loading: true false',
+            'details.canLoad: true true',
+            'details.loading: true true',
+          ]);
+          assert.deepStrictEqual(isActive(), [true, true], 'after the navigation');
+        });
+
         // The route recognizer of a component keeps every path that a navigation asks it for, for as long as its
         // routes stay the same. A page can have a link for each row of a list, to paths that are never navigated to.
         describe('what a path names', function () {

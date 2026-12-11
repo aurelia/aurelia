@@ -1415,6 +1415,35 @@ describe('router/legacy-url-syntax.spec.ts', function () {
             await reopen(PanesWithFallback, app, useHash);
           });
 
+          it('hands a fallback function the whole text of a string, and the percent-encoded text of the URL when that URL is opened again', async function () {
+            const asked: string[] = [];
+            @route({
+              routes: [
+                { path: 'reports', component: Reports },
+                { path: 'notes', component: Notes },
+                { path: 'not-found', component: NotFound },
+              ],
+              fallback(instruction: IViewportInstruction): string {
+                asked.push((instruction.component as ITypedNavigationInstruction_string).value);
+                return 'not-found';
+              },
+            })
+            @customElement({ name: 'app-root', template: twoViewports })
+            class Root { }
+
+            const app = await open(Root, { useHash });
+            // A string is a path: '@right' names no viewport, and the fallback shows in the first one.
+            assert.strictEqual(await app.router.load('reports@right'), true);
+            assert.strictEqual(app.page, 'left[not found] right[]');
+            assert.deepStrictEqual(asked, ['reports@right']);
+            assert.strictEqual(app.tab.href, address('reports%40right'), 'URL');
+
+            asked.length = 0;
+            const reopened = await open(Root, { useHash, address: app.tab.href });
+            assert.strictEqual(reopened.page, 'left[not found] right[]', 'reopened page');
+            assert.deepStrictEqual(asked, ['reports%40right'], 'what the function gets for the reopened URL');
+          });
+
           it('is a plain path as a whole where the fallback answered below a route', async function () {
             @route({ routes: [{ path: 'not-found', component: NotFound }], fallback: 'not-found' })
             @customElement({ name: 'work-space', template: 'workspace[<au-viewport></au-viewport>]' })

@@ -617,7 +617,9 @@ export function describeUnknownTarget(instruction: ViewportInstruction, target: 
  * - a route path of a route, where the route id of that route is another text;
  * - the start of the first route path of a route that has no route id of its own, so that its route id is that
  * whole route path, parameters included;
- * - a text that looks like a path: it has a prefix that selects a routing context, or several segments;
+ * - a text that looks like a path: it has a prefix that selects a routing context, or several segments. One name
+ * after such a prefix can be the route id of a route, where the prefix leads or in a routing context that the
+ * prefix leads above, or the start of a route path as in the case before this one;
  * - none of these, while a route that was searched is not loaded yet: its component can declare the route id.
  *
  * A spelling is one that works where the instruction is. The first instruction of a call can be a path with a
@@ -633,8 +635,9 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
   const start = searched[0];
   const isFirst = role === TargetRole.first;
   // The nearest route for which `test` holds, and how many routing contexts above the start of the search it is.
-  const find = (test: (route: RouteConfig | LazyRoute) => boolean): [route: RouteConfig | LazyRoute, level: number] | null => {
-    for (let level = 0; level < searched.length; ++level) {
+  // With `from`, the routing contexts below that level are left out.
+  const find = (test: (route: RouteConfig | LazyRoute) => boolean, from: number = 0): [route: RouteConfig | LazyRoute, level: number] | null => {
+    for (let level = from; level < searched.length; ++level) {
       const route = knownRoutesOf(searched[level]).find(test);
       if (route !== void 0) return [route, level];
     }
@@ -736,7 +739,18 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
     // its place.
     const [, prefix, name] = /^((?:\.{1,2}\/)+)([^/]+)$/.exec(id) ?? ['', '', null];
     const up = prefix.split('../').length - 1;
-    const byId = name === null ? null : find(x => x.id === name || x instanceof RouteConfig && x._idBeforeLoad === name);
+    const hasName = (x: RouteConfig | LazyRoute): boolean => x.id === name || x instanceof RouteConfig && x._idBeforeLoad === name;
+    const byId = name === null ? null : find(hasName);
+    // The routing context that the run selects, as its level among those that were searched: one level up for each
+    // `../`, and the root where the run leads above it. A later instruction and a child are looked up in one
+    // routing context, whatever the run. It is -1 where the run leads above the routing contexts that were
+    // searched and the last of them is not the root, as for a first instruction that is looked up in one routing
+    // context while the navigation runs: the routes up there are not at hand.
+    const top = searched.length - 1;
+    const selected = !isFirst ? 0 : up <= top ? up : searched[top].isRoot ? top : -1;
+    // Whether a lookup of the name that starts there, as the run asks, finds no route with it as its route id.
+    const isNoRouteIdThere = name !== null && selected >= 0 && find(hasName, selected) === null;
+    const byStart = isNoRouteIdThere ? find(x => x._idSource === RouteIdSource.path && staticStartOf(x.path[0]) === name, selected) : null;
     if (name !== null && byId !== null && (byId[1] === up || byId[1] < up && searched[byId[1]].isRoot)) {
       const [route, level] = byId;
       // The path to that route is the run as it was written, and the first route path of the route. From the
@@ -746,6 +760,29 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
         `${use} the route id alone (${spell('route', name, paramsFor(route.path[0]))})${isFirst ? `; the lookup continues to the routes of the parents on its own, and finds '${name}' in '${searched[level]._friendlyPath}'` : ''}.`;
       // With values the route id comes first: it takes them as they are.
       sentences.push(...(own !== null ? [theRouteId('Use'), thePath('Or use')] : [thePath('Use'), theRouteId('Or use')]));
+    } else if (name !== null && byId !== null && isNoRouteIdThere) {
+      // The name is the route id of a route in a routing context that the run leads above: `../mine` in the
+      // component whose own route has the route id `mine`. As a path, the text would read the name as a route path
+      // up there. Without the run, the lookup starts where the call is made, and finds the route.
+      const [route, level] = byId;
+      sentences.push(`The route with the route id '${name}' is in '${searched[level]._friendlyPath}', and the prefix leads above it. Use the route id alone (${spell('route', name, paramsFor(route.path[0]))}).`);
+    } else if (name !== null && byStart !== null) {
+      // The name is the start of the route path of a route that has no route id of its own, as in the case before
+      // this one for a text without a run: `../bar` for the route path `bar/:id`. No route id is proposed for the
+      // route here: with one, the text would be a route id with a prefix before it, which is not how a route id
+      // is written.
+      const [{ path: [routePath] }, level] = byStart;
+      // The path to that route is the run as it was written, one more `../` for each level from the routing
+      // context that the run selects up to the route, and the route path. A path follows `../` only in one run at
+      // its start, after at most one `./`. Where that text would have a `../` after another `./`, as `././../`
+      // has, the run is written as that many `../` alone.
+      const levels = level - selected;
+      const written = `${prefix}${'../'.repeat(levels)}`;
+      const run = /^(?:\.\/)?(?:\.\.\/)*(?:\.\/)*$/.test(written) ? written : '../'.repeat(up + levels);
+      sentences.push(
+        `'${name}' is the start of the route path '${routePath}' of a route in '${searched[level]._friendlyPath}'.`,
+        usePath('Use', routePath, path => start.isRoot ? `/${path}` : `${run}${path}`),
+      );
     } else {
       // The text is the path. A later instruction and a child take it without its prefix, and so does the root,
       // where every such prefix leads to the root.

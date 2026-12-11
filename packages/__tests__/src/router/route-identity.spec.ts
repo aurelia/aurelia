@@ -4123,6 +4123,475 @@ describe('router/route-identity.spec.ts', function () {
           });
         });
 
+        // A text in 'route' can have a prefix that selects a routing context, a run of ./ and ../, before one name.
+        // Where a route has that name as its route id as the prefix leads to it, the error gives the path to that
+        // route and the route id alone. The name can be two other things, and the error says which: the start of the
+        // route path of a route that has no route id of its own, or the route id of a route that the prefix leads
+        // above.
+        describe('AUR3405, for a prefix before a name that is no route id where the prefix leads', function () {
+          @customElement({ name: 'bar-page', template: 'bar ${id}' })
+          class Bar {
+            public id: string = '';
+            public loading(params: Params): void { this.id = params.id!; }
+          }
+
+          @customElement({ name: 'log-page', template: 'log ${day}' })
+          class Log {
+            public day: string = '';
+            public loading(params: Params): void { this.day = params.day!; }
+          }
+
+          @customElement({ name: 'tabs-page', template: 'tabs ${tab}' })
+          class Tabs {
+            public tab: string = '';
+            public loading(params: Params): void { this.tab = params.tab ?? 'all'; }
+          }
+
+          @customElement({ name: 'list-page', template: 'list' })
+          class List { }
+
+          @customElement({ name: 'own-page', template: 'own' })
+          class Own { }
+
+          @customElement({ name: 'entry-page', template: 'entry ${no}' })
+          class Entry {
+            public no: string = '';
+            public loading(params: Params): void { this.no = params.no!; }
+          }
+
+          interface IShellOptions {
+            /** Markup of the root component. */
+            links?: string;
+            /** Markup of the shell. */
+            shellLinks?: string;
+            /** Markup of the desk page. */
+            deskLinks?: string;
+            /** Whether the desk page has a route with the route id bar. */
+            deskHasBar?: boolean;
+          }
+
+          // An application in which three routes have a parameter in their route path and no route id of their own,
+          // so that the route id of each is its whole route path:
+          //
+          //     app            shell | logs/:day
+          //       shell        desk | list | bar/:id | tabs/:tab?      (a viewport without a name, and one named side)
+          //         desk-page  own (route id mine) | entries/:no (route id entry)
+          function createShell({ links = '', shellLinks = '', deskLinks = '', deskHasBar = false }: IShellOptions = {}) {
+            @route({
+              routes: [
+                { id: 'mine', path: 'own', component: Own },
+                { id: 'entry', path: 'entries/:no', component: Entry },
+                ...(deskHasBar ? [{ id: 'bar', path: 'own-bar', component: Own }] : []),
+              ],
+            })
+            @customElement({ name: 'desk-page', template: `desk ${deskLinks}(<au-viewport></au-viewport>)` })
+            class Desk extends Asking { }
+
+            @route({
+              routes: [
+                { path: 'desk', component: Desk },
+                { path: 'list', component: List },
+                { path: 'bar/:id', component: Bar },
+                { path: 'tabs/:tab?', component: Tabs },
+              ],
+            })
+            @customElement({ name: 'shell', template: `shell ${shellLinks}[<au-viewport></au-viewport>] [<au-viewport name="side" default.bind="null"></au-viewport>]` })
+            class Shell extends Asking { }
+
+            @route({ routes: [{ path: 'shell', component: Shell }, { path: 'logs/:day', component: Log }] })
+            @customElement({ name: 'app', template: `${links}<au-viewport></au-viewport>` })
+            class Root { }
+
+            return Root;
+          }
+
+          const deskRoutes = '\'app/shell/desk-page\' (route ids: \'mine\', \'entry\')';
+          const shellRoutes = '\'app/shell\' (route ids: \'desk\', \'list\', \'bar/:id\', \'tabs/:tab?\')';
+          const appRoutes = '\'app\' (route ids: \'shell\', \'logs/:day\')';
+          const searchedFromDesk = `Searched, nearest first: ${deskRoutes}, ${shellRoutes}, ${appRoutes}.`;
+          const looksLikeAPath = (text: string) => `'${text}' looks like a path, and 'route' takes a route id or a component.`;
+          const isStartOfBar = '\'bar\' is the start of the route path \'bar/:id\' of a route in \'app/shell\'.';
+
+          /** Opens the application at its desk page, two levels below the root. */
+          async function openDesk(options: IShellOptions = {}) {
+            const app = await open(createShell(options), { at: 'shell/desk' });
+            assert.strictEqual(app.page, 'shell [desk ()] []');
+            return Object.assign(app, {
+              /** The desk page that is shown now. */
+              desk: () => app.component<Asking>('desk-page'),
+              /** Shows the desk page again. */
+              async backToDesk(): Promise<void> {
+                assert.strictEqual(await app.router.load('shell/desk'), true);
+                assert.strictEqual(app.page, 'shell [desk ()] []');
+              },
+            });
+          }
+
+          it('../ before the start of a route path of the parent: the path to that route path, with the params of the instruction as its values', async function () {
+            const app = await openDesk({ deskLinks: '<a load="path: ../bar/:id; params.bind: { id: \'1\' }"></a>' });
+
+            const err = await rejection(() => app.desk().contextRouter.load({ route: '../bar', params: { id: '1' } }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id '../bar'. ${searchedFromDesk} ${looksLikeAPath('../bar')} ${isStartOfBar} Use a path with the values in 'params' (load="path: ../bar/:id; params.bind: { id: '1' }" in a template, { path: '../bar/:id', params: { id: '1' } } in code).`,
+            );
+
+            // From the desk page, the object and the link each open the page of that route with the value.
+            assert.strictEqual(await app.desk().contextRouter.load({ path: '../bar/:id', params: { id: '1' } }), true);
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            assert.strictEqual(app.tab.href, address('shell/bar/1'));
+            await app.backToDesk();
+            await click(app, 'a');
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            assert.strictEqual(app.tab.href, address('shell/bar/1'));
+
+            // The name alone is no path to that route: its route path has the parameter as a segment.
+            await app.backToDesk();
+            const nameAsPath = await rejection(() => app.desk().contextRouter.load({ path: '../bar', params: { id: '1' } }));
+            assertError(nameAsPath, 'AUR3401', 'Neither the route \'bar\' matched any configured route at \'app/shell\'');
+          });
+
+          it('../ before the start of a route path of the parent, in an instruction without params: the path with a place for each value', async function () {
+            const app = await openDesk({ deskLinks: '<a load="path: ../bar/:id; params.bind: { id: \'5\' }"></a>' });
+
+            const err = await rejection(() => app.desk().contextRouter.load({ route: '../bar' }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id '../bar'. ${searchedFromDesk} ${looksLikeAPath('../bar')} ${isStartOfBar} Use a path with the values in 'params' (load="path: ../bar/:id; params.bind: { id: ... }" in a template, { path: '../bar/:id', params: { id: ... } } in code).`,
+            );
+
+            // The object and the link, each with a value where the text has its dots.
+            assert.strictEqual(await app.desk().contextRouter.load({ path: '../bar/:id', params: { id: '5' } }), true);
+            assert.strictEqual(app.page, 'shell [bar 5] []');
+            await app.backToDesk();
+            await click(app, 'a');
+            assert.strictEqual(app.page, 'shell [bar 5] []');
+            assert.strictEqual(app.tab.href, address('shell/bar/5'));
+          });
+
+          it('../ before the start of a route path of the parent, in an instruction that names a viewport: the path as an object with the values before the viewport', async function () {
+            const app = await openDesk({ deskLinks: '<a load.bind="{ path: \'../bar/:id\', params: { id: \'1\' }, viewport: \'side\' }"></a>' });
+
+            const err = await rejection(() => app.desk().contextRouter.load({ route: '../bar', params: { id: '1' }, viewport: 'side' }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id '../bar'. ${searchedFromDesk} ${looksLikeAPath('../bar')} ${isStartOfBar} Use a path with the values in 'params' (load.bind="{ path: '../bar/:id', params: { id: '1' }, viewport: 'side' }" in a template, { path: '../bar/:id', params: { id: '1' }, viewport: 'side' } in code).`,
+            );
+
+            // From the desk page, the object and the link each open the page in the side viewport of the shell.
+            assert.strictEqual(await app.desk().contextRouter.load({ path: '../bar/:id', params: { id: '1' }, viewport: 'side' }), true);
+            assert.strictEqual(app.page, 'shell [] [bar 1]');
+            await app.backToDesk();
+            await click(app, 'a');
+            assert.strictEqual(app.page, 'shell [] [bar 1]');
+
+            // Without the viewport, the same path opens the page in the first viewport.
+            await app.backToDesk();
+            assert.strictEqual(await app.desk().contextRouter.load({ path: '../bar/:id', params: { id: '1' } }), true);
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+          });
+
+          it('a prefix before the start of a route path, in a call at the application root: the path from the root', async function () {
+            const app = await open(createShell({ links: '<a load="path: /logs/:day; params.bind: { day: \'7\' }"></a>' }));
+
+            // At the root, every prefix that selects a routing context leads to the root.
+            for (const text of ['./logs', '../logs', '../../logs']) {
+              const err = await rejection(() => app.router.load({ route: text, params: { day: '7' } }));
+              assert.strictEqual(
+                textOf(err),
+                `AUR3405: No route has the route id '${text}'. Searched: ${appRoutes}. ${looksLikeAPath(text)} 'logs' is the start of the route path 'logs/:day' of a route in 'app'. Use a path with the values in 'params' (load="path: /logs/:day; params.bind: { day: '7' }" in a template, { path: '/logs/:day', params: { day: '7' } } in code).`,
+              );
+            }
+
+            assert.strictEqual(await app.router.load({ path: '/logs/:day', params: { day: '7' } }), true);
+            assert.strictEqual(app.page, 'log 7');
+            assert.strictEqual(app.tab.href, address('logs/7'));
+            assert.strictEqual(await app.router.load('shell/list'), true);
+            await click(app, 'a');
+            assert.strictEqual(app.page, 'log 7');
+            assert.strictEqual(app.tab.href, address('logs/7'));
+          });
+
+          it('a prefix before the start of a route path of a route above the routing context that the prefix selects: one more ../ for each level up to that route', async function () {
+            const app = await openDesk({
+              deskLinks: '<a id="logs" load="path: ../../logs/:day; params.bind: { day: \'7\' }"></a><a id="bar" load="path: ./../bar/:id; params.bind: { id: \'1\' }"></a>',
+            });
+
+            // ../ selects the shell, and the route is a route of the root, one level above the shell.
+            const aboveTheShell = await rejection(() => app.desk().contextRouter.load({ route: '../logs', params: { day: '7' } }));
+            assert.strictEqual(
+              textOf(aboveTheShell),
+              `AUR3405: No route has the route id '../logs'. ${searchedFromDesk} ${looksLikeAPath('../logs')} 'logs' is the start of the route path 'logs/:day' of a route in 'app'. Use a path with the values in 'params' (load="path: ../../logs/:day; params.bind: { day: '7' }" in a template, { path: '../../logs/:day', params: { day: '7' } } in code).`,
+            );
+            assert.strictEqual(await app.desk().contextRouter.load({ path: '../../logs/:day', params: { day: '7' } }), true);
+            assert.strictEqual(app.page, 'log 7');
+            await app.backToDesk();
+            await click(app, '#logs');
+            assert.strictEqual(app.page, 'log 7');
+            assert.strictEqual(app.tab.href, address('logs/7'));
+
+            // ./ selects the desk page itself, and the route is a route of the shell, one level above it.
+            await app.backToDesk();
+            const aboveTheDesk = await rejection(() => app.desk().contextRouter.load({ route: './bar', params: { id: '1' } }));
+            assert.strictEqual(
+              textOf(aboveTheDesk),
+              `AUR3405: No route has the route id './bar'. ${searchedFromDesk} ${looksLikeAPath('./bar')} ${isStartOfBar} Use a path with the values in 'params' (load="path: ./../bar/:id; params.bind: { id: '1' }" in a template, { path: './../bar/:id', params: { id: '1' } } in code).`,
+            );
+            assert.strictEqual(await app.desk().contextRouter.load({ path: './../bar/:id', params: { id: '1' } }), true);
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            await app.backToDesk();
+            await click(app, '#bar');
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            assert.strictEqual(app.tab.href, address('shell/bar/1'));
+          });
+
+          it('a prefix in which ./ comes after another part of it: the path has the prefix as it was written where a path follows that, and else as many ../ as it has', async function () {
+            const app = await openDesk({
+              deskLinks: '<a id="written" load="path: .././bar/:id; params.bind: { id: \'1\' }"></a><a id="plain" load="path: ../bar/:id; params.bind: { id: \'1\' }"></a>',
+            });
+
+            // A path follows ../ in one run at its start, after at most one ./, so it follows this prefix as it is.
+            const followed = await rejection(() => app.desk().contextRouter.load({ route: '.././bar', params: { id: '1' } }));
+            assert.strictEqual(
+              textOf(followed),
+              `AUR3405: No route has the route id '.././bar'. ${searchedFromDesk} ${looksLikeAPath('.././bar')} ${isStartOfBar} Use a path with the values in 'params' (load="path: .././bar/:id; params.bind: { id: '1' }" in a template, { path: '.././bar/:id', params: { id: '1' } } in code).`,
+            );
+            assert.strictEqual(await app.desk().contextRouter.load({ path: '.././bar/:id', params: { id: '1' } }), true);
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            await app.backToDesk();
+            await click(app, '#written');
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+
+            // This prefix selects the desk page, and the route is one level up. With one more ../ after it, a path
+            // would have that ../ after the second ./, where it is an error.
+            await app.backToDesk();
+            const notFollowed = await rejection(() => app.desk().contextRouter.load({ route: '././bar', params: { id: '1' } }));
+            assert.strictEqual(
+              textOf(notFollowed),
+              `AUR3405: No route has the route id '././bar'. ${searchedFromDesk} ${looksLikeAPath('././bar')} ${isStartOfBar} Use a path with the values in 'params' (load="path: ../bar/:id; params.bind: { id: '1' }" in a template, { path: '../bar/:id', params: { id: '1' } } in code).`,
+            );
+            assert.strictEqual(await app.desk().contextRouter.load({ path: '../bar/:id', params: { id: '1' } }), true);
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            await app.backToDesk();
+            await click(app, '#plain');
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            await app.backToDesk();
+            const withTheRun = await rejection(() => app.desk().contextRouter.load({ path: '././../bar/:id', params: { id: '1' } }));
+            assertError(withTheRun, 'AUR3408', 'The path \'./../bar/:id\', which starts at \'app/shell/desk-page\', goes above its own start');
+          });
+
+          it('./ before the start of a route path, from the layout that has the route: the path with the prefix as it was written', async function () {
+            const app = await openDesk({ shellLinks: '<a load="path: ./bar/:id; params.bind: { id: \'1\' }"></a>' });
+            const shell = () => app.component<Asking>('shell');
+
+            const err = await rejection(() => shell().contextRouter.load({ route: './bar', params: { id: '1' } }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id './bar'. Searched, nearest first: ${shellRoutes}, ${appRoutes}. ${looksLikeAPath('./bar')} ${isStartOfBar} Use a path with the values in 'params' (load="path: ./bar/:id; params.bind: { id: '1' }" in a template, { path: './bar/:id', params: { id: '1' } } in code).`,
+            );
+
+            assert.strictEqual(await shell().contextRouter.load({ path: './bar/:id', params: { id: '1' } }), true);
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            await app.backToDesk();
+            await click(app, 'a');
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            assert.strictEqual(app.tab.href, address('shell/bar/1'));
+          });
+
+          it('a child with a prefix before the start of a route path: the route path as a path with the values, whatever the prefix', async function () {
+            const app = await open(createShell());
+
+            // A child is looked up among the routes of its parent route, and a path in its place has no prefix.
+            for (const text of ['./bar', '../bar']) {
+              const err = await rejection(() => app.router.load({ route: 'shell', children: [{ route: text, params: { id: '1' } }] }));
+              assert.strictEqual(
+                textOf(err),
+                `AUR3405: No route has the route id '${text}'. Searched: ${shellRoutes}. ${amongRoutesOfParent} ${looksLikeAPath(text)} ${isStartOfBar} Use a path with the values in 'params' in place of this instruction ({ path: 'bar/:id', params: { id: '1' } } in code).`,
+              );
+            }
+            // Without params, the object has a place for the value.
+            const withoutParams = await rejection(() => app.router.load({ route: 'shell', children: [{ route: './bar' }] }));
+            assert.strictEqual(
+              textOf(withoutParams),
+              `AUR3405: No route has the route id './bar'. Searched: ${shellRoutes}. ${amongRoutesOfParent} ${looksLikeAPath('./bar')} ${isStartOfBar} Use a path with the values in 'params' in place of this instruction ({ path: 'bar/:id', params: { id: ... } } in code).`,
+            );
+
+            assert.strictEqual(await app.router.load({ route: 'shell', children: [{ path: 'bar/:id', params: { id: '1' } }] }), true);
+            assert.strictEqual(app.page, 'shell [bar 1] []');
+            assert.strictEqual(app.tab.href, address('shell/bar/1'));
+          });
+
+          it('a later instruction with a prefix before the start of a route path: the route path as a path with the values, whatever the prefix', async function () {
+            const app = await openDesk();
+            const shell = () => app.component<Asking>('shell');
+
+            // The list is a route of the shell, so both instructions are looked up among the routes of the shell.
+            for (const text of ['./bar', '../bar']) {
+              const err = await rejection(() => shell().contextRouter.load(['list', { route: text, params: { id: '1' } }]));
+              assert.strictEqual(
+                textOf(err),
+                `AUR3405: No route has the route id '${text}'. Searched: ${shellRoutes}. ${sharedRoutingContext} ${looksLikeAPath(text)} ${isStartOfBar} Use a path with the values in 'params' in place of this instruction ({ path: 'bar/:id', params: { id: '1' } } in code).`,
+              );
+            }
+            // With a viewport, the object has it after the values.
+            const withViewport = await rejection(() => shell().contextRouter.load(['list', { route: './bar', params: { id: '1' }, viewport: 'side' }]));
+            assert.strictEqual(
+              textOf(withViewport),
+              `AUR3405: No route has the route id './bar'. Searched: ${shellRoutes}. ${sharedRoutingContext} ${looksLikeAPath('./bar')} ${isStartOfBar} Use a path with the values in 'params' in place of this instruction ({ path: 'bar/:id', params: { id: '1' }, viewport: 'side' } in code).`,
+            );
+
+            for (const second of [{ path: 'bar/:id', params: { id: '1' } }, { path: 'bar/:id', params: { id: '1' }, viewport: 'side' }]) {
+              await app.backToDesk();
+              assert.strictEqual(await shell().contextRouter.load(['list', second]), true);
+              assert.strictEqual(app.page, 'shell [list] [bar 1]');
+            }
+          });
+
+          it('a prefix before the start of a route path whose only parameter is optional: the path without the parameter, and with it where the params have a value for it', async function () {
+            const app = await openDesk({
+              deskLinks: '<a id="plain" load="../tabs"></a><a id="value" load="path: ../tabs/:tab?; params.bind: { tab: \'open\' }"></a><a id="query" load="path: ../tabs; params.bind: { sort: \'asc\' }"></a>',
+            });
+            const isStartOfTabs = `AUR3405: No route has the route id '../tabs'. ${searchedFromDesk} ${looksLikeAPath('../tabs')} 'tabs' is the start of the route path 'tabs/:tab?' of a route in 'app/shell'.`;
+
+            // Without params, the path is written without the parameter: it has no value to take.
+            assert.strictEqual(
+              textOf(await rejection(() => app.desk().contextRouter.load({ route: '../tabs' }))),
+              `${isStartOfTabs} Use a path (load="../tabs" in a template, '../tabs' in code).`,
+            );
+            // With a value for the parameter, the path is the route path as it is, so that the parameter takes it.
+            assert.strictEqual(
+              textOf(await rejection(() => app.desk().contextRouter.load({ route: '../tabs', params: { tab: 'open' } }))),
+              `${isStartOfTabs} Use a path with its 'params' (load="path: ../tabs/:tab?; params.bind: { tab: 'open' }" in a template, { path: '../tabs/:tab?', params: { tab: 'open' } } in code).`,
+            );
+            // With params that have no value for the parameter, the path is written without it.
+            assert.strictEqual(
+              textOf(await rejection(() => app.desk().contextRouter.load({ route: '../tabs', params: { sort: 'asc' } }))),
+              `${isStartOfTabs} Use a path with its 'params' (load="path: ../tabs; params.bind: { sort: 'asc' }" in a template, { path: '../tabs', params: { sort: 'asc' } } in code).`,
+            );
+
+            // From the desk page, each spelling opens the page: without a value, with the value as the parameter,
+            // and with the other value in the query.
+            const spellings: [navigate: () => unknown, page: string, path: string][] = [
+              [() => app.desk().contextRouter.load('../tabs'), 'shell [tabs all] []', 'shell/tabs'],
+              [() => click(app, '#plain'), 'shell [tabs all] []', 'shell/tabs'],
+              [() => app.desk().contextRouter.load({ path: '../tabs/:tab?', params: { tab: 'open' } }), 'shell [tabs open] []', 'shell/tabs/open'],
+              [() => click(app, '#value'), 'shell [tabs open] []', 'shell/tabs/open'],
+              [() => app.desk().contextRouter.load({ path: '../tabs', params: { sort: 'asc' } }), 'shell [tabs all] []', 'shell/tabs?sort=asc'],
+              [() => click(app, '#query'), 'shell [tabs all] []', 'shell/tabs?sort=asc'],
+            ];
+            for (const [navigate, page, path] of spellings) {
+              await app.backToDesk();
+              await navigate();
+              assert.strictEqual(app.page, page);
+              assert.strictEqual(app.tab.href, address(path));
+            }
+
+            // Written without the parameter, the path would send the value for it into the query.
+            await app.backToDesk();
+            assert.strictEqual(await app.desk().contextRouter.load({ path: '../tabs', params: { tab: 'open' } }), true);
+            assert.strictEqual(app.page, 'shell [tabs all] []');
+            assert.strictEqual(app.tab.href, address('shell/tabs?tab=open'));
+          });
+
+          it('a prefix that leads above the routing context whose route has the route id: the route id alone', async function () {
+            const app = await openDesk({ deskLinks: '<a load="route: mine"></a>' });
+
+            // The desk page has the route itself. Each of these prefixes starts the lookup above the desk page.
+            for (const text of ['../mine', '../../mine', '../../../mine']) {
+              const err = await rejection(() => app.desk().contextRouter.load({ route: text }));
+              assert.strictEqual(
+                textOf(err),
+                `AUR3405: No route has the route id '${text}'. ${searchedFromDesk} ${looksLikeAPath(text)} The route with the route id 'mine' is in 'app/shell/desk-page', and the prefix leads above it. Use the route id alone (load="route: mine" in a template, { route: 'mine' } in code).`,
+              );
+            }
+
+            // From the desk page, the route id alone opens the route, in code and in a link.
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'mine' }), true);
+            assert.strictEqual(app.page, 'shell [desk (own)] []');
+            assert.strictEqual(app.tab.href, address('shell/desk/own'));
+            await app.backToDesk();
+            await click(app, 'a');
+            assert.strictEqual(app.page, 'shell [desk (own)] []');
+            assert.strictEqual(app.tab.href, address('shell/desk/own'));
+
+            // The text itself is no path to that route: one level up, no route path is that name.
+            await app.backToDesk();
+            const textAsPath = await rejection(() => app.desk().contextRouter.load('../mine'));
+            assertError(textAsPath, 'AUR3401', 'Neither the route \'mine\' matched any configured route at \'app/shell\'');
+          });
+
+          it('a prefix that leads above the routing context whose route has the route id: the route id alone has the params and the viewport of the instruction, or a place for each value that its route path needs', async function () {
+            const app = await openDesk({
+              deskLinks: '<a id="query" load="route: mine; params.bind: { tab: \'x\' }"></a><a id="value" load="route: entry; params.bind: { no: \'4\' }"></a><a id="side" load.bind="{ route: \'list\', viewport: \'side\' }"></a>',
+            });
+            const isAboveTheDesk = (text: string, id: string) =>
+              `AUR3405: No route has the route id '${text}'. ${searchedFromDesk} ${looksLikeAPath(text)} The route with the route id '${id}' is in 'app/shell/desk-page', and the prefix leads above it.`;
+
+            // Params that no parameter of the route path takes: they go into the query.
+            assert.strictEqual(
+              textOf(await rejection(() => app.desk().contextRouter.load({ route: '../mine', params: { tab: 'x' } }))),
+              `${isAboveTheDesk('../mine', 'mine')} Use the route id alone (load="route: mine; params.bind: { tab: 'x' }" in a template, { route: 'mine', params: { tab: 'x' } } in code).`,
+            );
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'mine', params: { tab: 'x' } }), true);
+            assert.strictEqual(app.page, 'shell [desk (own)] []');
+            assert.strictEqual(app.tab.href, address('shell/desk/own?tab=x'));
+            await app.backToDesk();
+            await click(app, '#query');
+            assert.strictEqual(app.tab.href, address('shell/desk/own?tab=x'));
+
+            // A route path that takes a value: the params of the instruction, or a place for the value.
+            await app.backToDesk();
+            assert.strictEqual(
+              textOf(await rejection(() => app.desk().contextRouter.load({ route: '../entry', params: { no: '4' } }))),
+              `${isAboveTheDesk('../entry', 'entry')} Use the route id alone (load="route: entry; params.bind: { no: '4' }" in a template, { route: 'entry', params: { no: '4' } } in code).`,
+            );
+            assert.strictEqual(
+              textOf(await rejection(() => app.desk().contextRouter.load({ route: '../entry' }))),
+              `${isAboveTheDesk('../entry', 'entry')} Use the route id alone (load="route: entry; params.bind: { no: ... }" in a template, { route: 'entry', params: { no: ... } } in code).`,
+            );
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'entry', params: { no: '4' } }), true);
+            assert.strictEqual(app.page, 'shell [desk (entry 4)] []');
+            await app.backToDesk();
+            await click(app, '#value');
+            assert.strictEqual(app.page, 'shell [desk (entry 4)] []');
+            assert.strictEqual(app.tab.href, address('shell/desk/entries/4'));
+
+            // A viewport: the route id as an object with it. The list is a route of the shell, and ../../ leads
+            // from the desk page to the root, above the shell.
+            await app.backToDesk();
+            assert.strictEqual(
+              textOf(await rejection(() => app.desk().contextRouter.load({ route: '../../list', viewport: 'side' }))),
+              `AUR3405: No route has the route id '../../list'. ${searchedFromDesk} ${looksLikeAPath('../../list')} The route with the route id 'list' is in 'app/shell', and the prefix leads above it. Use the route id alone (load.bind="{ route: 'list', viewport: 'side' }" in a template, { route: 'list', viewport: 'side' } in code).`,
+            );
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'list', viewport: 'side' }), true);
+            assert.strictEqual(app.page, 'shell [] [list]');
+            await app.backToDesk();
+            await click(app, '#side');
+            assert.strictEqual(app.page, 'shell [] [list]');
+          });
+
+          it('a prefix before a name that is both: the route id that the prefix leads above is what the error names', async function () {
+            const app = await openDesk({ deskHasBar: true, deskLinks: '<a load="route: bar; params.bind: { id: \'1\' }"></a>' });
+
+            // The shell has the route path bar/:id, and the desk page has a route with the route id bar.
+            const err = await rejection(() => app.desk().contextRouter.load({ route: '../bar', params: { id: '1' } }));
+            assert.strictEqual(
+              textOf(err),
+              `AUR3405: No route has the route id '../bar'. Searched, nearest first: 'app/shell/desk-page' (route ids: 'mine', 'entry', 'bar'), ${shellRoutes}, ${appRoutes}. ${looksLikeAPath('../bar')} The route with the route id 'bar' is in 'app/shell/desk-page', and the prefix leads above it. Use the route id alone (load="route: bar; params.bind: { id: '1' }" in a template, { route: 'bar', params: { id: '1' } } in code).`,
+            );
+
+            // From the desk page, the route id alone opens that route, in code and in a link: no parameter of its
+            // route path takes the value, so the value goes into the query.
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'bar', params: { id: '1' } }), true);
+            assert.strictEqual(app.page, 'shell [desk (own)] []');
+            assert.strictEqual(app.tab.href, address('shell/desk/own-bar?id=1'));
+            await app.backToDesk();
+            await click(app, 'a');
+            assert.strictEqual(app.page, 'shell [desk (own)] []');
+            assert.strictEqual(app.tab.href, address('shell/desk/own-bar?id=1'));
+          });
+        });
+
         describe('AUR3405, for a route that is not loaded yet', function () {
           @route({ id: 'summary' })
           @customElement({ name: 'reports-page', template: 'reports' })

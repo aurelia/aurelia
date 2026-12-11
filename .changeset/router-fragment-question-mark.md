@@ -2,4 +2,4 @@
 "@aurelia/router": patch
 ---
 
-Fix addresses whose fragment contains `?`, such as `/items/#notes?expanded`, failing with AUR3500 in history mode.
+Fix URLs such as `/items/#notes?expanded`, where a fragment that contains `?` follows a `/`, failing in history mode with AUR3500 (a parse error). The route now opens, with the fragment `notes?expanded`.

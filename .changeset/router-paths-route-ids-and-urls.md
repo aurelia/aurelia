@@ -14,7 +14,7 @@ In development builds, the router logs the form to write in most of these cases.
 Also fixed:
 
 - Mark a link active when it points at any route path of its route, at a path with a parameter value such as `load="items/7"`, or at `load="/"` or `load="./"`. Such links were not marked active
-- Update the `href` of a link after every navigation, where it could go stale on a page that stayed, and write it without `.` and `..` segments
+- Update the `href` of a link after every navigation that completes, where it could go stale on a page that stayed, and write it without `.` and `..` segments
 - Leave out the `href` of a link whose `route` matches no route id, or whose parameter has no value yet, where it had one that led nowhere
 - Keep the page that is open for a string that is only a query or only a fragment, such as `load="?page=2"`
 - Keep the whole URL when the `fallback` page is shown, where it was cut after the first segment that matched no route

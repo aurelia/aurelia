@@ -678,7 +678,7 @@ A route that has no `id` is known by its first route path. In the first example 
 finds the route `about`. For `path: ['', 'home']` the first route path is the empty one, so `{ route: 'home' }`
 finds nothing: give such a route an `id`, or navigate to it by its path. The empty route path of the root is the
 path `/`: `<a load="/">` leads there from any component. A route that has several route paths and
-an `id` gets its URL from its first route path: `{ route: 'product', params: { id: '7' } }` opens `/product/7` for
+an `id` gets its URL from the route path that takes most of the values, and from the first of those: `{ route: 'product', params: { id: '7' } }` opens `/product/7` for
 `{ id: 'product', path: ['product/:id', 'item/:id'], component: Product }`.
 
 #### One route id for one route

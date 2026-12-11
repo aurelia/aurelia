@@ -9,7 +9,7 @@
 - **URLs are plain paths.** With a named viewport, `/about@main` is now `/about`, and a navigation into two viewports no longer writes `/reports@left+notes@right`. A URL in the old form is read as a path, so `/items/42@main` opens the item `42@main`. Register `LegacyUrlSyntax`, an export of `@aurelia/router`, next to `RouterConfiguration` to read such URLs as before and to keep sibling viewports in the URL.
 - **`+`, `@` and `(...)` in a string are ordinary text.** Write `router.load(['items', { path: 'details', viewport: 'side' }])` for `router.load('items+details@side')`, and `{ route: 'users', params: { id: '42' } }` for `users(id=42)`.
 
-In development builds, the router logs the form to write in most of these cases. Some log nothing: the URL `/items/42@main` opens a page in every build, and where a `fallback` is configured, a production build shows the `fallback` page for a string that no longer matches. The migration guide has searches that find these.
+In development builds, the router logs the form to write in most of these cases. Some log nothing: the URL `/items/42@main` opens a page in every build; where a `fallback` is configured, a production build shows the `fallback` page for a string that no longer matches; and with `{ id: 'products', path: ['', 'products'] }`, the string `products` keeps `/products` in the URL, where the URL became `/`. The migration guide has searches that find these.
 
 Also fixed:
 

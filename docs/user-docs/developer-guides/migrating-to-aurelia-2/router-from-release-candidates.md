@@ -248,6 +248,7 @@ Server logs and analytics show whether such URLs are still requested. Look for p
 | `router.load('users(id=42)')` | `router.load({ route: 'users', params: { id: '42' } })` |
 | `load="details@side"` | `viewport: 'side'` on the route and `load="details"`, or `load.bind="{ path: 'details', viewport: 'side' }"` |
 | `load="items+details"` | `load.bind="['items', 'details']"` |
+| `router.load('items+details@side')` | `router.load(['items', { path: 'details', viewport: 'side' }])` |
 | `router.load('c1@vp2+c2@vp1')` | `router.load([{ path: 'c1', viewport: 'vp2' }, { path: 'c2', viewport: 'vp1' }])` |
 | `router.load('p/(c+s@aside)')` | `router.load({ route: 'p', children: [{ route: 'c' }, { route: 's', viewport: 'aside' }] })` |
 

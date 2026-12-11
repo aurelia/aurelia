@@ -362,6 +362,7 @@ The router therefore finds the `details` route among the routes of the root comp
 A path can be used for this link as well.
 A relative path starts at the component that owns it, never at the current URL. Here that is `Products`, and the `details` route is one level up, among the routes of the root component.
 Write `load="../details/${item.id}"`, where `../` moves up to the routes of the root component, or the absolute path `load="/details/${item.id}"`.
+Because `Products` has no child routes and no `<au-viewport>`, a path in it that starts with a name is resolved from the root component, the component that hosts `Products`, so `load="details/${item.id}"` opens the same details; when `Products` gets child routes of its own, that path is looked up among them.
 Refer to [Path syntax](./route-expression-syntax.md) for the rules.
 {% endhint %}
 

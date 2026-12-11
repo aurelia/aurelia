@@ -83,7 +83,7 @@ RouterConfiguration.customize({
 <!-- load also takes a route id, in route, with the values of its parameters in params -->
 <a load="route: user; params.bind: { id: userId }">User Profile</a>
 ```
-A path that starts with `/` starts at the root of your application, wherever you write it. Every other path is relative. A relative path starts at the component that owns it, never at the current URL. The links above are in the template of the root component.
+A path that starts with `/` starts at the root of your application, wherever you write it. Every other path is relative. A relative path starts at the component that owns it, never at the current URL. In a page, a routed component that has no child routes and no `<au-viewport>`, a path that starts with a name, such as `invoice` or `./invoice`, starts at the component that hosts the page. The links above are in the template of the root component.
 
 The **route id** is a name for the route that does not appear in the URL. You navigate to a route by its route id with `route`, and give the values for the parameters of its route path in `params`.
 
@@ -635,7 +635,7 @@ export class MyComponent {
 [Bypassing href →](./navigating.md#bypassing-the-href-custom-attribute)
 
 ### Navigation isn't working from nested components
-**Problem**: Links to sibling routes not working. A sibling route is not a child route of the component that owns the link.
+**Problem**: Links to sibling routes not working. A sibling route is not a child route of the component that owns the link. In a page, a routed component that has no child routes and no `<au-viewport>`, a bare name is looked up among the routes of the component that hosts the page and reaches the route next to the page; in a component that has child routes, it is looked up among them.
 
 **Solution**: Use `../` prefix for parent context. When a development build reports AUR3401 for such a link, the message names the path with `../` that leads to the route.
 ```html

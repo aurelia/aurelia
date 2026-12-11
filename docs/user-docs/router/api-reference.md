@@ -109,7 +109,7 @@ The router of a component. A path that you give it starts at the component that 
 
 The root component and every component that a route loads are one level each. A relative path is read from the level of the component that owns it:
 
-- A name, such as `items` or `./items`, is looked up among the child routes of that component.
+- A name, such as `items` or `./items`, is looked up among the child routes of that component. In a page, a routed component that has no child routes and no `<au-viewport>`, it is looked up among the routes of the component that hosts the page, as `../items` is.
 - Each `../` at the start goes up one level before the lookup begins. A level counts once, however many segments its route has in the URL: `orders/:orderId` is one level, and so is a layout whose route path is empty. At the root, a further `../` changes nothing.
 
 A custom element that no route loads, such as a menu that a layout uses in its template, owns nothing. Its links, and an `IContextRouter` that it injects, belong to the routed component that it sits in, or to the root component when there is none.
@@ -586,6 +586,8 @@ Every other path is relative. A relative path starts at the component that owns 
 | A call on `IContextRouter` | The component that injected it |
 | A call that passes the `context` [navigation option](./navigating.md#using-navigation-options) | The component that you pass |
 | A call on `IRouter` without `context` | The root component, so `router.load('reports')` is the same as `router.load('/reports')` |
+
+In a page, a routed component that has no child routes and no `<au-viewport>`, a path that starts with a name, with or without `./` before it, is looked up among the routes of the component that hosts the page: `reports` written in the page means what `../reports` means. The empty path, `.` and `./` still mean the page itself.
 
 A string that starts with `?` names no route. It keeps the page that is open and replaces its query.
 
@@ -1241,7 +1243,7 @@ class LoadCustomAttribute {
 }
 ```
 
-The plain value of `load` is a path, and means what the same path means in `href`: it starts at the routed component whose template has the link, or at the root with `/`. When the default property is bound, it also takes an instruction object, a component, or an array (one instruction per viewport).
+The plain value of `load` is a path, and means what the same path means in `href`: it starts at the routed component whose template has the link, or at the root with `/`. In a page, a routed component that has no child routes and no `<au-viewport>`, a path that starts with a name starts at the component that hosts the page. When the default property is bound, it also takes an instruction object, a component, or an array (one instruction per viewport).
 
 `route` names a route by its route id or by its component, and takes the values for its parameters from `params`. It is looked up as the `route` of an `IViewportInstruction` is. A path in `route`, an object or an array in `route`, and a link with both a path and `route` are errors ([AUR3405](../developer-guides/error-messages/router/aur3405.md), [AUR3412](../developer-guides/error-messages/router/aur3412.md)).
 

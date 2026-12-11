@@ -178,6 +178,8 @@ RouterConfiguration.customize({
 | A call that passes the `context` [navigation option](./navigating.md#using-navigation-options) | The component that you pass |
 | A call on `IRouter` without `context` | The root component, so `router.load('reports')` is the same as `router.load('/reports')` |
 
+In a page, a routed component that has no child routes and no `<au-viewport>`, a path that starts with a name, such as `invoice` or `./invoice`, starts at the component that hosts the page. See [Bare names in a page without child routes](./route-expression-syntax.md#bare-names-in-a-page-without-child-routes).
+
 Each `../` at the start goes up one level before the lookup begins. At the root, a further `../` changes nothing. In a development build, a path that starts with `../` and is passed to `IRouter` without a `context` option logs the warning [AUR3415](../developer-guides/error-messages/router/aur3415.md), which names `IContextRouter` and the `context` option.
 
 **Fix**: In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
@@ -202,9 +204,9 @@ export class StepNavigator {
 
 **Symptom**: `<a load="billing">` in the template of `Settings` opens `billing`, one of its child routes. A page of `Settings`, such as `Profile`, needs a link or a call that opens the same route.
 
-**Why it happens**: A relative path starts at the component that owns it, never at the current URL. The link in `Profile` belongs to `Profile`, and `billing` is a route of `Settings`, one level above the page. Each `../` at the start goes up one level before the lookup begins.
+**Why it happens**: A relative path starts at the component that owns it, never at the current URL. The link in `Profile` belongs to `Profile`, and `billing` is a route of `Settings`, one level above the page. `Profile` is a page: it has no child routes and no `<au-viewport>`. In a page, a path that starts with a name is looked up among the routes of the component that hosts the page, here `Settings`, so `billing` in `Profile` means what `../billing` means. A name that `Settings` has no route for is reported for `Settings` ([AUR3401](../developer-guides/error-messages/router/aur3401.md)), or answered by its `fallback`. Each `../` at the start goes up one level before the lookup begins.
 
-**Fix**: Write `../billing` to name the route next to the page, or write a path from the root.
+**Fix**: Write `billing` or `../billing` to name the route next to the page, or write a path from the root. When `Profile` gets child routes of its own, `billing` is looked up among them, and `../billing` and the path from the root keep their meaning.
 
 ```typescript
 // my-app.ts
@@ -228,6 +230,9 @@ export class Settings {}
 ```html
 <!-- profile.html: Profile has no child routes -->
 
+<!-- Works: looked up among the routes of Settings, the component that hosts the page -->
+<a load="billing">Billing</a>
+
 <!-- Works: one level up, among the routes of Settings -->
 <a load="../billing">Billing</a>
 
@@ -235,7 +240,7 @@ export class Settings {}
 <a load="/settings/billing">Billing</a>
 ```
 
-In code, `IContextRouter` of `Profile` takes the same paths: `this.router.load('../billing')`.
+In code, `IContextRouter` of `Profile` takes the same paths: `this.router.load('billing')` or `this.router.load('../billing')`.
 
 In `settings.html`, `<a load="billing">` opens the same route, because `billing` is a child route of `Settings`.
 

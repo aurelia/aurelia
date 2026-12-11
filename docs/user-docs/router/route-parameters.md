@@ -150,7 +150,7 @@ If you prefer to write a literal path, skip `route:` and provide the full string
 <a load="users/${user.id}">Open profile</a>
 ```
 
-In a page routed under `AdminLayout`, such as `UserEditor`, write `../users/${user.id}` instead. A bare path names a child route of the component that owns the link, and the `users/:id` route is not a child route of `UserEditor` but its sibling, so the link starts with `../`.
+In a page routed under `AdminLayout`, such as `UserEditor`, the `users/:id` route is not a child route of `UserEditor` but its sibling. `UserEditor` has no child routes and no `<au-viewport>`, so a path in it that starts with a name is resolved from `AdminLayout`, the component that hosts the page: `users/${user.id}` and `../users/${user.id}` lead to the same URL, `/admin/users/42` for the user `42`. `../users/${user.id}` keeps its meaning when `UserEditor` gets child routes of its own; `users/${user.id}` is then looked up among them (see [Bare names in a page without child routes](./route-expression-syntax.md#bare-names-in-a-page-without-child-routes)).
 
 In code, pass `params` alongside the `route`. `route` also takes the component of the route in place of its route id. The lookup is the same as for a link, so inject `IContextRouter` in `AdminLayout` or in a component routed below it:
 

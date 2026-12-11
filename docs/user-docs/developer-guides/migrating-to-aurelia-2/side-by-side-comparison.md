@@ -1018,12 +1018,12 @@ export class UsersLayout {
 import { resolve } from '@aurelia/kernel';
 import { IContextRouter } from '@aurelia/router';
 
-// A page: the path starts at the page itself, so a sibling page is one level up
+// A page: it has no child routes, so a name is a route of the component that hosts it
 export class Members {
   private readonly router = resolve(IContextRouter);
 
   showAdmins() {
-    return this.router.load('../admins');  // /users/admins
+    return this.router.load('admins');     // /users/admins, as load('../admins')
   }
 
   showAbout() {
@@ -1044,7 +1044,7 @@ export class UsersLayout {
 **What changes:**
 - **`router.navigate(fragment)` becomes `load(path)` on `IContextRouter`**: A relative path starts at the component that owns it, never at the current URL. In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template.
 - **`IRouter` is not the `Router` that Aurelia 1 injected**: `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
-- **A page writes `../sibling`**: In Aurelia 1, `navigate('admins')` in `Members` went through the router of the `users` section. In Aurelia 2, a name is looked up among the child routes of the component that owns the call. Each `../` at the start goes up one level before the lookup begins, so `Members` reaches `Admins` with `load('../admins')`.
+- **A page reaches the page next to it by name**: In Aurelia 1, `navigate('admins')` in `Members` went through the router of the `users` section. In Aurelia 2, a name is looked up among the child routes of the component that owns the call. `Members` is a page: it has no child routes and no `<au-viewport>`, so a path that starts with a name is resolved from the component that hosts it, `UsersLayout`. `load('admins')` opens `/users/admins`, as `load('../admins')` does. A name that `UsersLayout` has no route for is handled there: its `:id` route takes `load('admin')` and opens `UserDetail` with the id `admin`. When a page gets child routes of its own, a name in it is looked up among them, and `load('../admins')` keeps its meaning.
 - **A layout writes the name of its child route**: Because the owning component does not change while you navigate, a link keeps its destination: a link in a layout leads to the same page whichever page the layout shows.
 - **`/x` starts at the root**: A path that starts with `/` starts at the root of your application, wherever you write it, as in Aurelia 1.
 {% endtab %}
@@ -1452,7 +1452,7 @@ Use this checklist to ensure you've covered all aspects of your migration:
 - [ ] Give every route that you navigate to by name an `id`
 - [ ] Replace `route-href` with `load="route: ...; params.bind: ..."`
 - [ ] Replace `router.navigate()` and `router.navigateToRoute()` with `load()`: inject `IContextRouter` in components, and `IRouter` in the root component and in services
-- [ ] Check relative paths in pages without child routes: a sibling page is `../sibling`
+- [ ] Check relative paths in pages without child routes: a name there is a route of the component that hosts the page, as `../name` is; write `../name` in a page that may get child routes
 
 ### 💉 **Dependency Injection**
 - [ ] Convert `@autoinject` to `resolve()` or `@inject()`

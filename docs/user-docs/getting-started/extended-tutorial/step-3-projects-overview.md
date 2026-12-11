@@ -292,7 +292,7 @@ The `loading` hook reads the query params from `next.queryParams`. The Share Fil
 
 In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
 
-The `overview` route is a child route of the Projects layout, not of the Overview page, so the path goes up to the layout first: `../overview`. With the filter `release`, Share Filter changes the URL to `/projects/overview?q=release`, and Clear changes it back to `/projects/overview`. The Overview page stays as it is: the `loading` hook reads `q` when the page is opened with it, for example from a shared URL.
+The `overview` route is a child route of the Projects layout, not of the Overview page, so the path goes up to the layout first: `../overview`. The Overview page has no child routes and no `<au-viewport>`, so `load('overview', ...)` would be resolved from the Projects layout as well; `../overview` says where the route is and keeps its meaning if the page gets child routes. With the filter `release`, Share Filter changes the URL to `/projects/overview?q=release`, and Clear changes it back to `/projects/overview`. The Overview page stays as it is: the `loading` hook reads `q` when the page is opened with it, for example from a shared URL.
 
 ## 4. Replace the Activity page with real data
 

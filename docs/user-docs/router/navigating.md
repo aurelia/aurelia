@@ -12,7 +12,7 @@ Before diving into the navigation methods, here is an overview of the path synta
 The syntax is similar to file-system navigation.
 
 - `/path`: This represents an absolute path from the root of the application.
-- `path`, `./path`: These represent a child route of the component that owns the path.
+- `path`, `./path`: These represent a child route of the component that owns the path. In a page, a routed component that has no child routes and no `<au-viewport>`, they represent a route of the component that hosts the page.
 - `../path`, or `../../path`: These represent a route above that component ([Navigate in current and ancestor routing context](#navigate-in-current-and-ancestor-routing-context)).
 - `.`, `./`: These represent the route of that component itself. In code, `""` means the same; in a template, write `./`.
 - `?page=2`: A string that starts with `?` names no route. It keeps the page that is open and replaces its query.
@@ -38,7 +38,8 @@ A string is always a path. It is never a route id, and `+`, `@`, `(` and `)` are
 To navigate to a route by its route id, use `route` ([Navigate by route id](#navigate-by-route-id)).
 
 A bare name such as `path` is a child route of the component that owns it.
-A routed component that has no child routes of its own reaches a sibling route with `../path`.
+In a page, a routed component that has no child routes and no `<au-viewport>`, a path that starts with a name is resolved from the component that hosts the page: `path` there means what `../path` means.
+Once the component has child routes of its own, `path` is looked up among them; `../path` reaches the sibling route in either case.
 
 The [Path syntax](./route-expression-syntax.md) page describes these rules in detail.
 
@@ -165,7 +166,7 @@ The router renders the resolved path on the anchor as an absolute URL in its `hr
 
 ### Navigate in current and ancestor routing context
 
-A relative path in an `href` starts at the component that owns the link, the routed component whose template has the link; that is, a bare name names one of the child routes of that component.
+A relative path in an `href` starts at the component that owns the link, the routed component whose template has the link; that is, a bare name names one of the child routes of that component. In a page, a routed component that has no child routes and no `<au-viewport>`, it names a route of the component that hosts the page, as shown at the end of this section.
 This is shown in the example below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-hierarchical-viewport-2mcxwj?ctl=1&embed=1&file=src/main.ts" %}
@@ -288,15 +289,18 @@ The prefix can also be used multiple times to point to any ancestor routing cont
 At the root, a further `../` changes nothing.
 A path that starts with `/` starts at the root ([Path syntax](#path-syntax)), so `<a href="/c2">` works from any component.
 
-The components `gc-11` and `gc-12` have no child routes of their own.
-A link from `gc-11` to its sibling `gc-12` starts with `../` as well.
+The components `gc-11` and `gc-12` are pages: they have no child routes and no `<au-viewport>`.
+In a page, a path that starts with a name is resolved from the component that hosts the page, so a link from `gc-11` to its sibling `gc-12` can be written with or without `../`.
 
 ```html
 <!-- in the template of gc-11 -->
+<a href="gc12">gc12</a>
 <a href="../gc12">../gc12</a>
 ```
 
-The link goes up one level to `c-one`, where `gc12` is configured.
+Both links lead to `/c1/gc12`: they are resolved in `c-one`, where `gc12` is configured.
+A name that `c-one` does not have is handled by `c-one`: a click on `<a href="c2">` in `gc-11` shows the fallback `not-found` inside `c-one`, and a development build warns ([AUR3410](../developer-guides/error-messages/router/aur3410.md)) and names the path that works from `gc-11`, `../../c2`.
+Once `gc-11` has child routes of its own, `gc12` in it is looked up among them, and `../gc12` still leads to `/c1/gc12`.
 
 ### Bypassing the `href` custom attribute
 
@@ -324,7 +328,7 @@ Following example demonstrate these options.
 
 ## Using the `load` custom attribute
 
-The `load` custom attribute reads a string as the `href` attribute does: it is a path that starts at the component that owns the link.
+The `load` custom attribute reads a string as the `href` attribute does: it is a path, and means what the same path means in `href`.
 Like `href`, it renders the resolved URL on the element.
 On top of that, `load` supports what a plain string cannot express: navigating by [route id](#navigate-by-route-id), binding the [route parameters](#binding-the-route-params) as an object, binding objects, arrays and [classes](#using-the-route-view-model-class-as-route), and reporting the [`active` status](#active-status) of the link.
 
@@ -648,7 +652,7 @@ What the URL leaves out is lost after a reload, in a bookmark, or when the user 
 ### Customize the routing context
 
 Like the `href` attribute, the `load` attribute reads what it is given from the component that owns the link.
-A path starts at that component, as in [Navigate in current and ancestor routing context](#navigate-in-current-and-ancestor-routing-context), and a [route id](#navigate-by-route-id) is looked up among the routes of that component first, then among those of each component above it.
+A path starts at that component, or, for a path that starts with a name in a page (a routed component that has no child routes and no `<au-viewport>`), at the component that hosts the page, as in [Navigate in current and ancestor routing context](#navigate-in-current-and-ancestor-routing-context), and a [route id](#navigate-by-route-id) is looked up among the routes of that component first, then among those of each component above it.
 The following example shows this where the root component has two child routes with the route ids `r1` and `r2` (for the route paths `c1` and `c2`), and the child components in turn define their own child routes with the same route ids.
 The `load` attributes use the route ids (`load="route: r2"`).
 The same route id exists at two levels, and the nearer one is found: a link in a child component reaches the `r2` of that child, and a link in the root component reaches the `r2` of the root.
@@ -930,7 +934,7 @@ async exitWizard() {
 }
 ```
 
-The [`context` navigation option](#using-navigation-options) gives a single call on `IRouter` the component that a path starts at: `router.load('../1', { context: this })` resolves the path from the routing context of the given view-model instance, and `context: null` selects the root.
+The [`context` navigation option](#using-navigation-options) gives a single call on `IRouter` the component that owns it: `router.load('../1', { context: this })` resolves the path from the routing context of the given view-model instance, and `context: null` selects the root.
 
 ### Using non-string routing instructions
 
@@ -1726,7 +1730,7 @@ const path = await router.generatePath({ route: 'child-route-id' }, this /* cont
 With a `context`, the route id is looked up from that component, and the generated path is relative to the routing context in which the route is found: for a child route of `this` with the route path `child-two`, the result is `child-two`.
 The `generatePath` method of `IContextRouter` does the same with the routing context of the component that injected it.
 
-A link reads its `href` from the component that owns it, so a generated path that starts at the root leads elsewhere in a link below the root. With the routes of [Navigate by route id](#navigate-by-route-id), `generatePath({ route: 'order', params: { orderId: '7' }, children: [{ route: 'invoice' }] })` gives `orders/7/invoice`, from `IRouter` and from the `IContextRouter` of `OrderItems` alike; kept as `invoicePath` and bound to the `href` of a link in `OrderItems` at `/orders/42/items`, it renders `/orders/42/items/orders/7/invoice`, and a click fails ([AUR3401](../developer-guides/error-messages/router/aur3401.md)).
+A link reads its `href` from the component that owns it, so a generated path that starts at the root leads elsewhere in a link below the root. With the routes of [Navigate by route id](#navigate-by-route-id), `generatePath({ route: 'order', params: { orderId: '7' }, children: [{ route: 'invoice' }] })` gives `orders/7/invoice`, from `IRouter` and from the `IContextRouter` of `OrderItems` alike; kept as `invoicePath` and bound to the `href` of a link in `OrderItems` at `/orders/42/items`, it renders `/orders/42/orders/7/invoice` (in a page, a path that starts with a name is resolved from the component that hosts the page), and a click fails ([AUR3401](../developer-guides/error-messages/router/aur3401.md)).
 In history mode, put `/` before it (`href.bind="'/' + invoicePath"`; in hash mode the path starts with `/#/` and works as it is), or give `load` the instruction itself, which needs no generated path: `load.bind="{ route: 'order', params: { orderId: '7' }, children: [{ route: 'invoice' }] }"`.
 
 {% hint style="info" %}
@@ -1782,7 +1786,7 @@ This example generates a path to the `child` route, relative to the root context
 
 #### Thumb rule
 
-- The path generated by the `generateRelativePath` can be used as it is with the `href` or the `load` attribute of the same component only when it leads to a child route of that component, such as `child` above, or starts with `/#/`. The `href` and the `load` attribute read a path from the component that owns the link, so the `sibling` that `{ path: '../sibling' }` gives leads to `/p1/p2/sibling` in the template of `p2`; write `../sibling` there instead.
+- The path generated by the `generateRelativePath` can be used as it is with the `href` or the `load` attribute of the same component only when it leads to a child route of that component, such as `child` above, or starts with `/#/`, or when the component is a page without child routes and the path leads to a route of the component that hosts it. The `href` and the `load` attribute read a path from the component that owns the link, so the `sibling` that `{ path: '../sibling' }` gives leads to `/p1/p2/sibling` in the template of `p2`; write `../sibling` there instead.
 - A rooted path, generated by the `generateRootedPath`, has no leading `/`. At non-root descendant components (child, grandchild etc.), put `/` in front of it (`/p1/p2/child`), or use the `load` attribute with [`context.bind: null` (indicates root context)](#customize-the-routing-context) to navigate to the path. If you use it as it is with the `href` attribute, then the path is treated relative to the component that owns the link: `p1/p2/child` in the template of `p2` leads to `/p1/p2/p1/p2/child`, which matches no route.
 - In hash mode, the rooted path is `/#/p1/p2/child`, which works as it is in an `href`.
 

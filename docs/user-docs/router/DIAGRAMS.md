@@ -111,7 +111,10 @@ METHOD 1: href attribute (Declarative)
                                    Navigate to path
 
 Starts at: The routed component whose template has the link
-Path:  name or ./name = a child route of that component
+Path:  name or ./name = a child route of that component; in a
+                        page (no child routes, no <au-viewport>),
+                        a route of the component that hosts it,
+                        as ../name
        ../name        = a route next to that component (a sibling)
        ../            = one level up, per ../
        /              = the root of the application

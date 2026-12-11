@@ -81,8 +81,10 @@ Run `npm test` and `npm run build` after every change. Do not report a task as d
 - A value of a parameter arrives in `canLoad` and `loading` as a string (`'42'`), also when a
   link bound the number `42`.
 - A relative path starts at the component that owns the link or the call: a name is looked up
-  among the child routes of that component. In a page without child routes, write `../sibling`
-  or a path that starts with `/` (`/users/42`).
+  among the child routes of that component. A page without child routes and without `<au-viewport>`
+  has none, so there a name is looked up among the routes of the component that hosts the page:
+  `sibling` means `../sibling`. Write `../sibling` or a path that starts with `/` (`/users/42`),
+  which keep their meaning when the page gets child routes.
 - In components, inject `IContextRouter` and navigate with `router.load(...)`. In the root
   component and in services, inject `IRouter` and give it paths that start with `/`:
   `router.load('/users/42')`.

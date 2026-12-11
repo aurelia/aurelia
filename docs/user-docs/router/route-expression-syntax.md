@@ -15,7 +15,7 @@ An `href` that holds an external URL, such as `https://example.com` or a `mailto
 | String | Meaning | Example |
 |--------|---------|---------|
 | `/x` | A path from the root of your application | `/dashboard` |
-| `x`, `./x` | A child route of the component that owns the path | `items`, `./items` |
+| `x`, `./x` | A child route of the component that owns the path; in a page without child routes, a route of the component that hosts the page ([Bare names in a page without child routes](#bare-names-in-a-page-without-child-routes)) | `items`, `./items` |
 | `../x`, `../../x` | A route one level above that component; each further `../` goes up one more level | `../invoice`, `../../reports` |
 | `.`, `./`, and `""` in code | The route of that component itself | `./` |
 | `a/b` | A path with several segments, which can cross levels | `orders/42/items` |
@@ -35,6 +35,8 @@ Which component that is depends only on where the path is written:
 | A call on `IContextRouter` | The component that injected it |
 | A call that passes the `context` [navigation option](./navigating.md#using-navigation-options) | The component that you pass |
 | A call on `IRouter` without `context` | The root component, so `router.load('reports')` is the same as `router.load('/reports')` |
+
+In a page, a routed component that has no child routes and no `<au-viewport>`, a path that starts with a name, such as `invoice` or `./invoice`, starts at the component that hosts the page. See [Bare names in a page without child routes](#bare-names-in-a-page-without-child-routes).
 
 A custom element that no route loads, such as a menu that a layout uses in its template, owns nothing. Its links,
 and an `IContextRouter` that it injects, belong to the routed component that it sits in, or to the root component
@@ -76,7 +78,7 @@ A string that a guard such as `canLoad` returns is a path from the root of your 
 The root component and every component that a route loads are one level each. A relative path is read from the
 level of the component that owns it:
 
-- A name, such as `items` or `./items`, is looked up among the child routes of that component.
+- A name, such as `items` or `./items`, is looked up among the child routes of that component. In a page, which has no child routes and no `<au-viewport>`, it is looked up among the routes of the component that hosts the page ([Bare names in a page without child routes](#bare-names-in-a-page-without-child-routes)).
 - Each `../` at the start goes up one level before the lookup begins. A level counts once, however many segments
   its route has in the URL: `orders/:orderId` is one level, and so is a layout whose route path is empty. At the
   root, a further `../` changes nothing.
@@ -171,17 +173,30 @@ The route `orders/:orderId` of the root takes `orders/42`. What is left, `items`
 
 ## Bare names in a page without child routes
 
-A bare name is a child route of the component that owns it. In a page, a routed component without child routes such as `OrderItems`, you write the page next to it as `../invoice`, or as a path from the root:
+A bare name is a child route of the component that owns it. A page, such as `OrderItems`, has no child routes and no `<au-viewport>`, so there is no child route that a name could name. In a page, a path that starts with a name, with or without `./` before it, is resolved from the component that hosts the page: in `OrderItems`, `invoice` means what `../invoice` means.
 
 ```html
 <!-- order-items.html: OrderItems owns these links -->
+<a href="invoice">Invoice</a>               <!-- /orders/42/invoice -->
 <a href="../invoice">Invoice</a>            <!-- /orders/42/invoice -->
 <a href="/orders/42/invoice">Invoice</a>    <!-- /orders/42/invoice -->
 ```
 
-In code, give the same paths to the `IContextRouter` of the page.
+The same holds for the active state of a link, for a call on the `IContextRouter` of the page or on `IRouter` with the page as `context`, for `isActive` and for the path generators. In `OrderItems`, `this.router.load('invoice')` opens `/orders/42/invoice`, `this.router.isActive('items')` is `true` while the page is shown, and `generateRootedPath('invoice')` of its `IRouteContext` gives `orders/42/invoice`.
 
-When a path that is written in a page matches no route and the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md), the message of a development build can name the path that does, such as `../invoice`.
+These keep their meaning in a page:
+
+- `""`, `.` and `./` are the page itself, and a query-only or fragment-only string keeps the page.
+- A path that starts with `../` or `/`: `../../reports` in `OrderItems` is `/reports`.
+- A route id or a component in `route` ([What a path is not](#what-a-path-is-not)).
+
+A name that the component that hosts the page does not have is handled by that component:
+
+- Without a `fallback`, the navigation fails with [AUR3401](../developer-guides/error-messages/router/aur3401.md) for that component. Where a component further up has a route of that name, the message of a development build names the path to it from the page: for `reports` in `OrderItems`, it says `from 'order-items' that route is '../../reports'`.
+- Where that component has a `fallback`, it shows the fallback. Where a component further up has a route of that name, a development build warns ([AUR3410](../developer-guides/error-messages/router/aur3410.md)).
+- Where that component has a route that starts with a parameter, such as `:tab`, the name is the value of that parameter. Where a component further up has a route of that name, a development build warns ([AUR3409](../developer-guides/error-messages/router/aur3409.md)).
+
+A component is a page in this sense only while it has no child routes and no `<au-viewport>`. Once `OrderItems` has child routes of its own, `invoice` in it is looked up among them, as in any other component. `../invoice` and `/orders/42/invoice` mean the same in either case: write them where a page may get child routes.
 
 ## Query strings and fragments
 

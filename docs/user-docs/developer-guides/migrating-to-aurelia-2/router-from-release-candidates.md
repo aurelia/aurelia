@@ -298,14 +298,22 @@ A search does not find strings that are put together at run time. Check the code
 
 ## Bare names in pages
 
-**Before and now.** A bare name is a child route of the component that owns the link or the call. A sibling page is one level up: from `Members`, `Admins` is `../admins`.
+**Before.** A bare name was a child route of the component that owns the link or the call. A page has none, so `load="admins"` in `Members` failed: with [AUR3401](../error-messages/router/aur3401.md), or with AUR3174 where a `fallback` was configured. From `Members`, `Admins` was `../admins`.
+
+**Now.** In a page, a path that starts with a name is resolved from the component that hosts the page: `load="admins"` in `Members` opens `/users/admins`, as `load="../admins"` does. In a layout and in the shell, a bare name is still a child route of that component.
 
 ```html
 <!-- members.html -->
+<a load="admins">Admins</a>      <!-- /users/admins -->
 <a load="../admins">Admins</a>   <!-- /users/admins -->
 ```
 
-**How it shows up.** Not at all. Such a link leads to the same place as it did on the release candidates.
+**How it shows up.** A link or a call that failed now navigates, in a development build and in a production build. A `../` link leads where it led on the release candidates. What else an application can notice:
+
+- The `href` of a bare link in a page is the URL of the route of the component that hosts the page, here `/users/admins`. Its active state, `isActive()` and the path generators follow that route.
+- A name for which `UsersLayout` has no route is handled there. In `Members`, the `:id` route of `UsersLayout` takes a mistyped `load="admin"` as its value and opens `UserDetails`, without a message. Where no route of `UsersLayout` takes the name, a `fallback` that is configured for `UsersLayout` or above it is shown, and otherwise the error is AUR3401 for `UsersLayout`. A development build warns ([AUR3409](../error-messages/router/aur3409.md), [AUR3410](../error-messages/router/aur3410.md)) where a component further up has a route of that name, as the shell has `about`.
+- When a page gets child routes of its own, a bare name in it is one of them. Write `../admins` where a page may get child routes.
+- A component that configures its routes in a `getRouteConfig` hook is not treated as a page, even when the hook returns no routes: a bare name in it fails as before.
 
 ## What was fixed
 
@@ -363,6 +371,7 @@ A development build reports most of what is on this page. The points below produ
 
 - **The URL of a route that has one of its later route paths as its `id`.** With `{ id: 'overview', path: ['', 'overview'] }`, the string `overview` in a link, in a call or from a guard, and the URL `/users/overview` itself, ended up at `/users`. They now stay at `/users/overview`, and the same page is shown. [A string is a path, never a route id](#a-string-is-a-path-never-a-route-id) has the redirect that keeps the old URL.
 - **The old syntax where a route with a parameter takes the text.** An old URL such as `/items/42@main` or `/users/42(id=42)`, and a string such as `href="details/${id}+products"` with the route `details/:id`: the route takes the whole text as its value, and the page opens with the wrong value. Decide about `LegacyUrlSyntax` from what the application published, not from what the console says, and search the strings for `+`, `@` and `(` with the commands in [the fourth section](#a-string-has-no-syntax-for-viewports-or-parameters).
+- **A name in a page that a route with a parameter takes.** A mistyped name in a page, such as `load="admin"` in `Members`, failed with AUR3401. It is now resolved from `UsersLayout`, whose route `:id` takes it as its value, and `UserDetails` opens without a message. A development build warns ([AUR3409](../error-messages/router/aur3409.md)) only where a component further up has a route of that name. [Bare names in pages](#bare-names-in-pages) has the rule.
 - **A `fallback` in a production build.** Where a development build warns about a route id or the old syntax in a string, a production build shows the `fallback` page and logs nothing. So do the click-through in a development build.
 - **Which links are active.** [What was fixed](#what-was-fixed) has the cases. Look at the menus on the start page and on pages with a parameter, and at the tests that assert an active class or a value of `active.bind`.
 - **`href` values.** A link that uses a route id renders a route path of its route, a link that is only a fragment renders the URL of the page with it, and a path with `../` has no dot segments ([What was fixed](#what-was-fixed)). Look at the tests and selectors that read the `href` of a link.
@@ -409,5 +418,5 @@ These are the errors and warnings that the changes on this page produce most oft
 | [AUR3416](../error-messages/router/aur3416.md) | Warning: a route id of a component above was found, and the component has a route path of that name | `route: x` in a layout that has a route with the route path `x` |
 | [AUR3411](../error-messages/router/aur3411.md) | Warning: an `href` or a generated path has only the first of several routes | A link bound to an array |
 | [AUR3417](../error-messages/router/aur3417.md) | Warning: an instruction has a key that is not read | `query`, `queryParams`, `hash`, `fragment` or `parameters` in an instruction object. Values go in `params`, and a fragment in the `fragment` option of the call |
-| [AUR3409](../error-messages/router/aur3409.md), [AUR3410](../error-messages/router/aur3410.md) | Warning: a parameter, or the `fallback`, took a name that a component above has as a route | A bare name in a layout where `../name` was meant. Nothing changed: the warning is new |
+| [AUR3409](../error-messages/router/aur3409.md), [AUR3410](../error-messages/router/aur3410.md) | Warning: a parameter, or the `fallback`, took a name that a component above has as a route | A bare name in a layout where `../name` was meant: nothing changed, the warning is new. A name in a page that a route with a parameter or the `fallback` of the component that hosts the page takes, where a route of a component further up was meant ([Bare names in pages](#bare-names-in-pages)) |
 | [AUR3179](../error-messages/router/aur3179.md), [AUR3180](../error-messages/router/aur3180.md) | Warning: a route id that a component declares was not known before its module loaded; a route id is also the route path of another route | Route ids that only the component of the route declares; an `id` that another route has as its route path |

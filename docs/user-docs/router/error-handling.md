@@ -50,7 +50,7 @@ Errors in what a link or a `load()` call names:
 
 | Error | Cause |
 | --- | --- |
-| [AUR3401](../developer-guides/error-messages/router/aur3401.md) | A path matches no route, and no `fallback` applies. A bare name is a child route of the component that owns the link or the call; in a page that has no child routes, a route next to the page is `../orders`. When the router knows a path that resolves, such as `../orders`, a development build names it in the message. |
+| [AUR3401](../developer-guides/error-messages/router/aur3401.md) | A path matches no route, and no `fallback` applies. A bare name is a child route of the component that owns the link or the call; in a page that has no child routes and no `<au-viewport>`, it is looked up among the routes of the component that hosts the page, as `../orders` is, and a name that this component does not have is reported for it. When the router knows a path that resolves, such as `../orders`, a development build names it in the message. |
 | [AUR3405](../developer-guides/error-messages/router/aur3405.md) | `route` names a route id or a component that is not found where a route id is looked up (below). |
 | [AUR3406](../developer-guides/error-messages/router/aur3406.md) | More than one route of the component in which the route id is found has that route id. |
 | [AUR3166](../developer-guides/error-messages/router/aur3166.md) | A required parameter of the route that `route` names, or of a `{ path, params }` object, has no value, or its value does not fit: a constraint of the route path rejects it, or it is `.` or `..`, which cannot appear in a URL. |

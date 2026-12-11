@@ -109,7 +109,7 @@ export class ChildViewModel {
 }
 ```
 
-The path that `generatePath` returns is relative to the routing context in which the instruction is resolved: the one that a `../` or `/` at its start selects, or the one in which a route id is found. In the example that is the parent component, so the path is `'sibling'`, and it does not lead to the sibling from the child component. `generateRootedPath` of the component's `IRouteContext` writes the path from the root.
+The path that `generatePath` returns is relative to the routing context in which the instruction is resolved: the one that a `../` or `/` at its start selects, or the one in which a route id is found. In the example that is the parent component, so the path is `'sibling'`. In the template of the child component, `'sibling'` leads to the sibling only while the child component is a page, a routed component that has no child routes and no `<au-viewport>`: in a page, a path that starts with a name starts at the component that hosts the page. `generateRootedPath` of the component's `IRouteContext` writes the path from the root.
 
 ## Active state checks (`router.isActive`)
 

@@ -29,7 +29,7 @@ Create `src/pages/dashboard-page.html`:
 
 A path that starts with `/` starts at the root of your application, wherever you write it.
 
-Every other path is relative. A relative path starts at the component that owns it, never at the current URL. Which component that is depends only on where the path is written:
+Every other path is relative. A relative path starts at the component that owns it, never at the current URL. In a page, a routed component that has no child routes and no `<au-viewport>`, a path that starts with a name starts one level up, at the component that hosts the page. Which component owns a path depends only on where the path is written:
 
 | Where the path is written | The component that owns it |
 |---------------------------|----------------------------|
@@ -38,7 +38,7 @@ Every other path is relative. A relative path starts at the component that owns 
 | A call that passes the `context` [navigation option](../../router/navigating.md#using-navigation-options) | The component that you pass |
 | A call on `IRouter` without `context` | The root component, so `router.load('reports')` is the same as `router.load('/reports')` |
 
-**Note:** The link `../projects` is in the template of the Dashboard page, so the Dashboard page owns it. `../` goes up one level, to the root component, and `projects` is a route of the root component, which you add at the end of this step.
+**Note:** The link `../projects` is in the template of the Dashboard page, so the Dashboard page owns it. `../` goes up one level, to the root component, and `projects` is a route of the root component, which you add at the end of this step. The Dashboard page has no child routes and no `<au-viewport>`, so `load="projects"` there leads to the same route: a name written in such a page is resolved from the component that hosts it. This tutorial writes `../`, which keeps its meaning if the page gets child routes later.
 
 ## 2. Create placeholder child pages
 

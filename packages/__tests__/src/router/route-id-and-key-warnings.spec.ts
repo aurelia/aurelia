@@ -25,6 +25,9 @@ import { TestRouterConfiguration } from './_shared/configuration.js';
 //   text as its route path (AUR3416);
 // - an instruction object that has a key which no instruction object has, such as `parameters` or `query` (AUR3417);
 // - a route id that is a route path of another route of the same component (AUR3180).
+//
+// And one thing that it says where the navigation ends as its author meant: a route id is written with a prefix, a
+// run of `./` and `../` before it, which is a form that is deprecated (AUR3418).
 describe('router/route-id-and-key-warnings.spec.ts', function () {
   // What a developer reads in the console: the first line of each warning and of each error. One warning is left
   // out, which every application with a start page gets for its empty route path.
@@ -1196,6 +1199,1174 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
             assert.strictEqual(await router.load(Me), true);
             assert.html.textContent(host, 'me');
             assert.deepStrictEqual(log, []);
+          });
+        });
+      });
+
+      // A route id is looked up among the routes of the component that asks, and then among those of each parent.
+      // Earlier versions of the router took a run of ./ and ../ before a route id for the place where that lookup
+      // starts. Such a text is still read like that where it is the first instruction of a call, of a link or of a
+      // generated path, and names no route as it is written. A development build says once for a text that the form
+      // is deprecated, and what to write in its place.
+      describe('AUR3418: a route id that is written with a prefix', function () {
+        // The warning as a call from the desk page gets it for the route id 'managers', a route of the team.
+        const managersFromDesk = 'AUR3418: The route id \'managers\' is written with a prefix, as \'../managers\'. That form is deprecated. Use the route id alone (load="route: managers" in a template, { route: \'managers\' } in code); the lookup continues to the routes of the parents on its own, and finds \'managers\' in \'app-root/team-layout\'.';
+        // The routes that the error for a route id lists, for each of the three components.
+        const deskRoutes = '\'app-root/team-layout/desk-page\' (route ids: \'mine\', \'note\', \'desk\')';
+        const teamRoutes = '\'app-root/team-layout\' (route ids: \'list\', \'managers\', \'about\', \'note\', \'desk\', \'checked\')';
+        const rootRoutes = '\'app-root\' (route ids: \'\', \'help\', \'order\', \'board\', \'about\', \'team\', \'archive\'; 1 route not loaded yet)';
+
+        /** What the tests reach of the team layout: it also has what two of its links are bound to. */
+        type TeamComponent = Component & { managersAreShown: boolean; orderParams: Params | undefined };
+
+        // A site of three levels:
+        //
+        //     app-root          '' and start | help-pages (id help) | orders/:no (id order) | boards/:tab? (id board)
+        //                       about-us (id about) | team | archive (on demand; its module says: id later)
+        //       team-layout     list | admins (id managers) | about-team (id about) | notes/:no (id note) | desk | checked
+        //         desk-page     own (id mine) | drafts/:no (id note) | inner-desk (id desk)
+        //
+        // Three route ids are given twice: 'about' in the team and at the root, 'note' and 'desk' in the desk page and
+        // in the team. The team has a second viewport, named side. The options add markup to the templates, and
+        // `guard` is what the canLoad hook of the checked page returns.
+        function createTeamSite({ links = '', startLinks = '', teamLinks = '', deskLinks = '', guard = () => true }: {
+          links?: string;
+          startLinks?: string;
+          teamLinks?: string;
+          deskLinks?: string;
+          guard?: () => unknown;
+        } = {}) {
+          @customElement({ name: 'start-page', template: `start${startLinks}` })
+          class Start {
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+          }
+          @customElement({ name: 'help-page', template: 'help' })
+          class Help { }
+          @customElement({ name: 'order-page', template: 'order ${no}' })
+          class Order {
+            public no: string = '';
+            public loading(params: Params): void { this.no = params.no!; }
+          }
+          @customElement({ name: 'board-page', template: 'board ${tab}' })
+          class Board {
+            public tab: string = '';
+            public loading(params: Params): void { this.tab = params.tab ?? 'all'; }
+          }
+          @customElement({ name: 'about-page', template: 'about' })
+          class About { }
+          @route({ id: 'later' })
+          @customElement({ name: 'later-page', template: 'later' })
+          class Later { }
+
+          @customElement({ name: 'list-page', template: 'list' })
+          class List { }
+          @customElement({ name: 'admins-page', template: 'admins' })
+          class Admins { }
+          @customElement({ name: 'team-about', template: 'about the team' })
+          class TeamAbout { }
+          @customElement({ name: 'note-page', template: 'note ${no}' })
+          class Note {
+            public no: string = '';
+            public loading(params: Params): void { this.no = params.no!; }
+          }
+          @customElement({ name: 'checked-page', template: 'checked' })
+          class Checked {
+            public canLoad(): unknown { return guard(); }
+          }
+
+          @customElement({ name: 'own-page', template: 'own' })
+          class Own { }
+          @customElement({ name: 'draft-page', template: 'draft ${no}' })
+          class Draft {
+            public no: string = '';
+            public loading(params: Params): void { this.no = params.no!; }
+          }
+          @customElement({ name: 'inner-desk', template: 'inner desk' })
+          class InnerDesk { }
+
+          @route({
+            routes: [
+              { id: 'mine', path: 'own', component: Own },
+              { id: 'note', path: 'drafts/:no', component: Draft },
+              { id: 'desk', path: 'inner-desk', component: InnerDesk },
+            ],
+          })
+          @customElement({ name: 'desk-page', template: `desk${deskLinks} (<au-viewport></au-viewport>)` })
+          class Desk {
+            public readonly router: IRouter = resolve(IRouter);
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            public readonly context: IRouteContext = resolve(IRouteContext);
+          }
+
+          @route({
+            routes: [
+              { path: 'list', component: List },
+              { id: 'managers', path: 'admins', component: Admins },
+              { id: 'about', path: 'about-team', component: TeamAbout },
+              { id: 'note', path: 'notes/:no', component: Note },
+              { path: 'desk', component: Desk },
+              { path: 'checked', component: Checked },
+            ],
+          })
+          @customElement({ name: 'team-layout', template: `team${teamLinks} [<au-viewport></au-viewport>] [<au-viewport name="side" default.bind="null"></au-viewport>]` })
+          class Team {
+            public readonly router: IRouter = resolve(IRouter);
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            public readonly context: IRouteContext = resolve(IRouteContext);
+            /** What a link of the team says of its route: whether that is shown. */
+            public managersAreShown: boolean = false;
+            /** The values for a link of the team, which are not there when the link is bound. */
+            public orderParams: Params | undefined = void 0;
+          }
+
+          @route({
+            routes: [
+              { path: ['', 'start'], component: Start },
+              { id: 'help', path: 'help-pages', component: Help },
+              { id: 'order', path: 'orders/:no', component: Order },
+              { id: 'board', path: 'boards/:tab?', component: Board },
+              { id: 'about', path: 'about-us', component: About },
+              { path: 'team', component: Team },
+              { path: 'archive', component: onDemand(Later) },
+            ],
+          })
+          @customElement({ name: 'app-root', template: `${links}<au-viewport></au-viewport>` })
+          class App { }
+
+          return { App, Later };
+        }
+
+        /** Opens the site at a page of the team, and gives the components that are shown, each when it is asked for. */
+        async function openTeam(path: string, page: string, options?: Parameters<typeof createTeamSite>[0], startOptions?: Parameters<typeof start>[1]) {
+          const site = createTeamSite(options);
+          const app = await open(site.App, startOptions);
+          const show = async (): Promise<void> => {
+            assert.strictEqual(await app.router.load(path), true);
+            assert.html.textContent(app.host, page);
+          };
+          await show();
+          return {
+            ...app,
+            Later: site.Later,
+            /** Shows the page again that the site was opened at. */
+            back: show,
+            team: () => app.vm<TeamComponent>('team-layout'),
+            desk: () => app.vm<Component>('desk-page'),
+          };
+        }
+        /** Opens the site at the desk page, two levels below the root. */
+        const openDesk = (options?: Parameters<typeof createTeamSite>[0], startOptions?: Parameters<typeof start>[1]) =>
+          openTeam('team/desk', 'team [desk ()] []', options, startOptions);
+        /** Opens the site at the list of the team, one level below the root. */
+        const openList = (options?: Parameters<typeof createTeamSite>[0], startOptions?: Parameters<typeof start>[1]) =>
+          openTeam('team/list', 'team [list] []', options, startOptions);
+
+        /**
+         * Opens a site whose area layout is shown while it still resolves its routes: the module of one of them
+         * arrives when the test calls `arrive`. The layout has the route `own` (own-page), and the root has the
+         * route `help` (help-pages).
+         */
+        async function openLateArea() {
+          @customElement({ name: 'help-page', template: 'help' })
+          class Help { }
+          @customElement({ name: 'own-page', template: 'own' })
+          class Own { }
+          @customElement({ name: 'late-page', template: 'late' })
+          class Late { }
+          let moduleArrives!: (module: { default: unknown }) => void;
+          const module = new Promise<{ default: unknown }>(res => { moduleArrives = res; });
+          // stand-in for `component: import('./late-page')`
+          @route({ routes: [{ id: 'own', path: 'own-page', component: Own }, { path: 'late', component: module as unknown as RouteType }] })
+          @customElement({ name: 'area-layout', template: 'area <au-viewport></au-viewport>' })
+          class Area {
+            public readonly router: IRouter = resolve(IRouter);
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            public readonly context: IRouteContext = resolve(IRouteContext);
+          }
+          @route({ routes: [{ id: 'help', path: 'help-pages', component: Help }, { path: 'area', component: Area }] })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class App { }
+
+          const app = await open(App);
+          const shown = app.router.load('area');
+          for (let i = 0; app.host.querySelector('area-layout') === null && i < 100; ++i) await new Promise(res => setTimeout(res));
+          const area = () => app.vm<Component>('area-layout');
+          assert.strictEqual(area().context.routeConfigContext.allResolved === null, false, 'the layout is there, and its routes are waited for');
+          return {
+            ...app,
+            area,
+            /** The module arrives, and the navigation that shows the layout ends. */
+            async arrive(): Promise<void> {
+              moduleArrives({ default: Late });
+              assert.strictEqual(await shown, true);
+            },
+          };
+        }
+
+        it('AUR3418 is written once for the links of a list that name a route of the parent by ../ and its route id: each link has its href, and a click opens the page', async function () {
+          @customElement({ name: 'project-page', template: 'project ${id}' })
+          class ProjectPage {
+            public id: string = '';
+            public loading(params: Params): void { this.id = params.id!; }
+          }
+          // The last link is written as the warning says to write the others, with a value of its own.
+          @customElement({
+            name: 'projects',
+            template: '<a repeat.for="project of projects" load="route: ../project-detail; params.bind: { id: project.id }; active.bind: project.isShown">${project.id}</a>'
+              + '<a id="alone" load="route: project-detail; params.bind: { id: \'1\' }"></a>',
+          })
+          class Projects {
+            public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            public readonly projects: { id: string; isShown?: boolean }[] = [{ id: '1' }, { id: '2' }, { id: '3' }];
+          }
+          @route({ routes: [{ path: 'projects', component: Projects }, { id: 'project-detail', path: 'projects/:id', component: ProjectPage }] })
+          @customElement({ name: 'my-app', template: '<au-viewport></au-viewport>' })
+          class MyApp { }
+
+          const app = await open(MyApp);
+          const expected = 'AUR3418: The route id \'project-detail\' is written with a prefix, as \'../project-detail\'. That form is deprecated. Use the route id alone (load="route: project-detail; params.bind: { id: ... }" in a template, { route: \'project-detail\', params: { id: ... } } in code); the lookup continues to the routes of the parents on its own, and finds \'project-detail\' in \'my-app\'.';
+          const showList = async () => {
+            assert.strictEqual(await app.router.load('projects'), true);
+            return Array.from(app.host.querySelectorAll<HTMLElement>('projects a:not(#alone)'));
+          };
+
+          // Each link of the list leads to its project, as the link with the route id alone does.
+          let links = await showList();
+          assert.deepStrictEqual(links.map(link => link.getAttribute('href')!.endsWith(hrefOf(`projects/${link.textContent}`))), [true, true, true], links.map(link => link.getAttribute('href')).join(' '));
+          assert.strictEqual(links[0].getAttribute('href'), app.link('#alone').getAttribute('href'));
+          assert.deepStrictEqual(app.vm<Projects>('projects').projects.map(project => project.isShown), [false, false, false], 'no project is shown');
+          assert.deepStrictEqual(app.log, [expected], 'one warning for the three links');
+          assert.deepStrictEqual(app.errors, []);
+
+          links[1].click();
+          await app.settled();
+          assert.html.textContent(app.host, 'project 2');
+          assert.strictEqual(app.current.url, urlOf('projects/2'));
+
+          // The list comes again, with links of its own, and nothing more is said.
+          links = await showList();
+          links[2].click();
+          await app.settled();
+          assert.html.textContent(app.host, 'project 3');
+          assert.deepStrictEqual(app.log, [expected]);
+
+          // What the warning says to write, with a value where it has its dots: in the link, and in a call of the list.
+          await showList();
+          await app.click('#alone');
+          assert.html.textContent(app.host, 'project 1');
+          assert.strictEqual(app.current.url, urlOf('projects/1'));
+          await showList();
+          assert.strictEqual(await app.vm<Projects>('projects').contextRouter.load({ route: 'project-detail', params: { id: '3' } }), true);
+          assert.html.textContent(app.host, 'project 3');
+          assert.strictEqual(app.current.url, urlOf('projects/3'));
+          assert.deepStrictEqual(app.log, [expected]);
+        });
+
+        describe('what is read', function () {
+          // From the desk page, two levels below the root: the text, where its route is, the page and the path that
+          // it opens, and the warning.
+          const fromTheDesk: [text: string, where: string, page: string, path: string, warning: string][] = [
+            [
+              '../managers',
+              'the route is one of the level above',
+              'team [admins] []',
+              'team/admins',
+              'AUR3418: The route id \'managers\' is written with a prefix, as \'../managers\'. That form is deprecated. Use the route id alone (load="route: managers" in a template, { route: \'managers\' } in code); the lookup continues to the routes of the parents on its own, and finds \'managers\' in \'app-root/team-layout\'.',
+            ],
+            [
+              '../help',
+              'only the root has the route, and the lookup goes on from the level above to the root',
+              'help',
+              'help-pages',
+              'AUR3418: The route id \'help\' is written with a prefix, as \'../help\'. That form is deprecated. Use the route id alone (load="route: help" in a template, { route: \'help\' } in code); the lookup continues to the routes of the parents on its own, and finds \'help\' in \'app-root\'.',
+            ],
+            [
+              '../../../help',
+              'the prefix leads above the root, and the lookup starts at the root',
+              'help',
+              'help-pages',
+              'AUR3418: The route id \'help\' is written with a prefix, as \'../../../help\'. That form is deprecated. Use the route id alone (load="route: help" in a template, { route: \'help\' } in code); the lookup continues to the routes of the parents on its own, and finds \'help\' in \'app-root\'.',
+            ],
+            [
+              './mine',
+              'the route is one of the component itself',
+              'team [desk (own)] []',
+              'team/desk/own',
+              'AUR3418: The route id \'mine\' is written with a prefix, as \'./mine\'. That form is deprecated. Use the route id alone (load="route: mine" in a template, { route: \'mine\' } in code).',
+            ],
+            [
+              './managers',
+              './ starts the lookup at the component itself, and it goes on to the level above',
+              'team [admins] []',
+              'team/admins',
+              'AUR3418: The route id \'managers\' is written with a prefix, as \'./managers\'. That form is deprecated. Use the route id alone (load="route: managers" in a template, { route: \'managers\' } in code); the lookup continues to the routes of the parents on its own, and finds \'managers\' in \'app-root/team-layout\'.',
+            ],
+            [
+              './../managers',
+              'the prefix has ./ and then ../',
+              'team [admins] []',
+              'team/admins',
+              'AUR3418: The route id \'managers\' is written with a prefix, as \'./../managers\'. That form is deprecated. Use the route id alone (load="route: managers" in a template, { route: \'managers\' } in code); the lookup continues to the routes of the parents on its own, and finds \'managers\' in \'app-root/team-layout\'.',
+            ],
+          ];
+          for (const [text, where, page, path, warning] of fromTheDesk) {
+            it(`${text} from two levels below the root, where ${where}: the route opens, as it does for the route id alone`, async function () {
+              const id = text.slice(text.lastIndexOf('/') + 1);
+              const app = await openDesk({ deskLinks: `<a load="route: ${id}"></a>` });
+
+              assert.strictEqual(await app.desk().contextRouter.load({ route: text }), true);
+              assert.html.textContent(app.host, page);
+              assert.strictEqual(app.current.url, urlOf(path));
+              assert.deepStrictEqual(app.log, [warning]);
+
+              // The route id alone, which the warning says to write, opens the same page from the same place: in a
+              // call, and in a link of the desk page.
+              await app.back();
+              assert.strictEqual(await app.desk().contextRouter.load({ route: id }), true);
+              assert.html.textContent(app.host, page);
+              assert.strictEqual(app.current.url, urlOf(path));
+              await app.back();
+              await app.click('desk-page a');
+              assert.html.textContent(app.host, page);
+              assert.strictEqual(app.current.url, urlOf(path));
+              assert.deepStrictEqual(app.log, [warning]);
+            });
+          }
+
+          for (const key of ['route', 'component'] as const) {
+            it(`under the key ${key}, in a call of IRouter that has the component as its context option, and of IContextRouter`, async function () {
+              const app = await openDesk();
+              const instruction = (key === 'route' ? { route: '../managers' } : { component: '../managers' }) as NavigationInstruction;
+
+              const calls: (() => boolean | Promise<boolean>)[] = [
+                () => app.desk().contextRouter.load(instruction),
+                () => app.router.load(instruction, { context: app.desk().context }),
+                // The component itself names its routing context as well.
+                () => app.router.load(instruction, { context: app.desk() as unknown as IRouteContext }),
+              ];
+              for (const call of calls) {
+                await app.back();
+                assert.strictEqual(await call(), true);
+                assert.html.textContent(app.host, 'team [admins] []');
+                assert.strictEqual(app.current.url, urlOf('team/admins'));
+              }
+              assert.deepStrictEqual(app.log, [managersFromDesk], 'one text, written once');
+            });
+          }
+
+          it('the routing context in which the route is found is the one of the call, as for the route id alone: a later instruction is looked up there', async function () {
+            const app = await openDesk();
+            // A URL has no room for the side viewport, which the router says of each navigation that fills it.
+            const warnings = () => app.log.filter(line => line.startsWith('AUR3418:'));
+
+            // The first instruction is found in the team, so the second one names a route of the team.
+            assert.strictEqual(await app.desk().contextRouter.load([{ route: '../list' }, { route: 'managers', viewport: 'side' }]), true);
+            assert.html.textContent(app.host, 'team [list] [admins]');
+            assert.deepStrictEqual(warnings(), [
+              'AUR3418: The route id \'list\' is written with a prefix, as \'../list\'. That form is deprecated. Use the route id alone (load="route: list" in a template, { route: \'list\' } in code); the lookup continues to the routes of the parents on its own, and finds \'list\' in \'app-root/team-layout\'.',
+            ]);
+
+            await app.back();
+            assert.strictEqual(await app.desk().contextRouter.load([{ route: 'list' }, { route: 'managers', viewport: 'side' }]), true);
+            assert.html.textContent(app.host, 'team [list] [admins]');
+            assert.strictEqual(warnings().length, 1);
+          });
+
+          it('../ in a call at the application root, which has no parent: the lookup starts at the root', async function () {
+            const app = await open(createTeamSite({ links: '<a id="help" load="route: help"></a>' }).App);
+
+            assert.strictEqual(await app.router.load({ route: '../help' }), true);
+            assert.html.textContent(app.host, 'help');
+            assert.strictEqual(app.current.url, urlOf('help-pages'));
+            // The route is found where the call is made, so the warning has nothing to say about the parents.
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'help\' is written with a prefix, as \'../help\'. That form is deprecated. Use the route id alone (load="route: help" in a template, { route: \'help\' } in code).',
+            ]);
+
+            // The route id alone opens the same page, in a call at the root and in a link of the root component.
+            assert.strictEqual(await app.router.load('start'), true);
+            assert.strictEqual(await app.router.load({ route: 'help' }), true);
+            assert.html.textContent(app.host, 'help');
+            assert.strictEqual(app.current.url, urlOf('help-pages'));
+            assert.strictEqual(await app.router.load('start'), true);
+            await app.click('#help');
+            assert.html.textContent(app.host, 'help');
+            assert.strictEqual(app.current.url, urlOf('help-pages'));
+            assert.strictEqual(app.log.length, 1);
+          });
+
+          it('with useEagerLoading as well: ../ from two levels below the root, for a route of the level above and for a route of the root', async function () {
+            const app = await openDesk({}, { useEagerLoading: true });
+
+            assert.strictEqual(await app.desk().contextRouter.load({ route: '../managers' }), true);
+            assert.html.textContent(app.host, 'team [admins] []');
+            assert.strictEqual(app.current.url, urlOf('team/admins'));
+            await app.back();
+            assert.strictEqual(await app.desk().contextRouter.load({ route: '../help' }), true);
+            assert.html.textContent(app.host, 'help');
+            assert.strictEqual(app.current.url, urlOf('help-pages'));
+            assert.deepStrictEqual(app.log, [
+              managersFromDesk,
+              'AUR3418: The route id \'help\' is written with a prefix, as \'../help\'. That form is deprecated. Use the route id alone (load="route: help" in a template, { route: \'help\' } in code); the lookup continues to the routes of the parents on its own, and finds \'help\' in \'app-root\'.',
+            ]);
+
+            // The route id alone opens the same pages.
+            await app.back();
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'managers' }), true);
+            assert.strictEqual(app.current.url, urlOf('team/admins'));
+            await app.back();
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'help' }), true);
+            assert.strictEqual(app.current.url, urlOf('help-pages'));
+            assert.strictEqual(app.log.length, 2);
+          });
+
+          it('with LegacyUrlSyntax registered as well: the route opens, and a link has its href', async function () {
+            const app = await openDesk({ deskLinks: '<a id="prefix" load="route: ../managers"></a><a id="alone" load="route: managers"></a>' }, { registrations: [LegacyUrlSyntax] });
+            assert.strictEqual(app.link('#prefix').getAttribute('href')!.endsWith(hrefOf('team/admins')), true, app.link('#prefix').getAttribute('href')!);
+            assert.strictEqual(app.link('#prefix').getAttribute('href'), app.link('#alone').getAttribute('href'));
+
+            assert.strictEqual(await app.desk().contextRouter.load({ route: '../managers' }), true);
+            assert.html.textContent(app.host, 'team [admins] []');
+            assert.strictEqual(app.current.url, urlOf('team/admins'));
+            assert.deepStrictEqual(app.log, [managersFromDesk]);
+
+            // The route id alone opens the same page, in a call and in a link.
+            await app.back();
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'managers' }), true);
+            assert.strictEqual(app.current.url, urlOf('team/admins'));
+            await app.back();
+            await app.click('#alone');
+            assert.html.textContent(app.host, 'team [admins] []');
+            assert.strictEqual(app.current.url, urlOf('team/admins'));
+            assert.deepStrictEqual(app.log, [managersFromDesk]);
+          });
+
+          it('a route id that itself starts with ../ names its route as it is written, and no warning is written', async function () {
+            @customElement({ name: 'written-page', template: 'as written' })
+            class Written { }
+            @customElement({ name: 'behind-page', template: 'behind the prefix' })
+            class Behind { }
+            @customElement({ name: 'list-page', template: 'list' })
+            class List { }
+            @route({ routes: [{ path: 'list', component: List }] })
+            @customElement({ name: 'area-layout', template: 'area <au-viewport></au-viewport>' })
+            class Area {
+              public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            }
+            // The first route has the whole text as its route id, and the second one has what follows the ../ in it.
+            @route({ routes: [{ id: '../up', path: 'written', component: Written }, { id: 'up', path: 'behind', component: Behind }, { path: 'area', component: Area }] })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class App { }
+
+            const app = await open(App);
+            assert.strictEqual(await app.router.load('area/list'), true);
+
+            // The text is looked up as it is written first, from the layout on to the root.
+            assert.strictEqual(await app.vm<Component>('area-layout').contextRouter.load({ route: '../up' }), true);
+            assert.html.textContent(app.host, 'as written');
+            assert.strictEqual(app.current.url, urlOf('written'));
+            assert.deepStrictEqual(app.log, []);
+          });
+
+          it('while the component still resolves its routes, whoever cannot wait gets no route for such a text, as for any route id, and whoever waits gets the route', async function () {
+            const app = await openLateArea();
+
+            // The text as it is written is looked up first, and the layout may turn out to have a route with that
+            // route id. Until that is known, nothing is looked up after the prefix.
+            assert.strictEqual(app.area().contextRouter.createViewportInstructions({ route: '../help' }, null, null).children[0].recognizedRoute, null);
+            assert.strictEqual(app.area().contextRouter.createViewportInstructions({ route: 'help' }, null, null).children[0].recognizedRoute, null);
+
+            // A call waits for the routes, and then finds the route of the root.
+            const waiting = app.area().contextRouter.load({ route: '../help' });
+            await app.arrive();
+            assert.strictEqual(await waiting, true);
+            await app.settled();
+            assert.html.textContent(app.host, 'help');
+            assert.strictEqual(app.current.url, urlOf('help-pages'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'help\' is written with a prefix, as \'../help\'. That form is deprecated. Use the route id alone (load="route: help" in a template, { route: \'help\' } in code); the lookup continues to the routes of the parents on its own, and finds \'help\' in \'app-root\'.',
+            ]);
+
+            // The route id alone opens the same page from the layout.
+            assert.strictEqual(await app.router.load('area'), true);
+            assert.strictEqual(await app.area().contextRouter.load({ route: 'help' }), true);
+            assert.html.textContent(app.host, 'help');
+            assert.strictEqual(app.log.length, 1);
+          });
+
+          it('a route that takes a value which the instruction does not have: the error of the route id alone, and no warning', async function () {
+            const app = await openList();
+            const valueIsMissing = 'AUR3166: Unable to eagerly generate path for the route \'order\'; reasons: No value for the required parameter \'no\' is provided for the path: \'orders/:no\'.';
+
+            assert.strictEqual(await rejection(() => app.team().contextRouter.load({ route: '../order' })), valueIsMissing);
+            assert.strictEqual(await rejection(() => app.team().contextRouter.load({ route: 'order' })), valueIsMissing);
+            assert.html.textContent(app.host, 'team [list] []');
+            assert.deepStrictEqual(app.log, []);
+            assert.deepStrictEqual(app.errors, []);
+          });
+
+          it('a link whose values are not there yet has no href and says nothing; with the values it has its href, and the warning is written', async function () {
+            const app = await openList({ teamLinks: '<a load="route: ../order; params.bind: orderParams"></a>' });
+            const link = app.link('team-layout a');
+
+            assert.strictEqual(link.getAttribute('href'), null);
+            assert.deepStrictEqual(app.log, []);
+            assert.deepStrictEqual(app.errors, []);
+
+            app.team().orderParams = { no: '7' };
+            await app.settled();
+            assert.strictEqual(link.getAttribute('href')!.endsWith(hrefOf('orders/7')), true, link.getAttribute('href')!);
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'order\' is written with a prefix, as \'../order\'. That form is deprecated. Use the route id alone (load="route: order; params.bind: { no: ... }" in a template, { route: \'order\', params: { no: ... } } in code); the lookup continues to the routes of the parents on its own, and finds \'order\' in \'app-root\'.',
+            ]);
+            assert.deepStrictEqual(app.errors, []);
+          });
+        });
+
+        describe('what the warning says to write', function () {
+          it('the route id alone has a place for each value that its route path takes, and the warning is written once for all values', async function () {
+            const app = await openList({ teamLinks: '<a load="route: order; params.bind: { no: \'7\' }"></a>' });
+            const expected = 'AUR3418: The route id \'order\' is written with a prefix, as \'../order\'. That form is deprecated. Use the route id alone (load="route: order; params.bind: { no: ... }" in a template, { route: \'order\', params: { no: ... } } in code); the lookup continues to the routes of the parents on its own, and finds \'order\' in \'app-root\'.';
+
+            for (const no of ['7', '8']) {
+              await app.back();
+              assert.strictEqual(await app.team().contextRouter.load({ route: '../order', params: { no } }), true);
+              assert.html.textContent(app.host, `order ${no}`);
+              assert.strictEqual(app.current.url, urlOf(`orders/${no}`));
+            }
+            assert.deepStrictEqual(app.log, [expected]);
+
+            // Both forms, with a value where the text has its dots, open what the text with the prefix opens.
+            await app.back();
+            assert.strictEqual(await app.team().contextRouter.load({ route: 'order', params: { no: '7' } }), true);
+            assert.strictEqual(app.current.url, urlOf('orders/7'));
+            await app.back();
+            await app.click('team-layout a');
+            assert.html.textContent(app.host, 'order 7');
+            assert.strictEqual(app.current.url, urlOf('orders/7'));
+            assert.deepStrictEqual(app.log, [expected]);
+          });
+
+          it('the route id alone has a place for each key of the params of the instruction as well, after the values that the route path takes: what no parameter takes goes into the query', async function () {
+            const app = await openList({ teamLinks: '<a load="route: order; params.bind: { no: \'7\', tab: \'notes\' }"></a>' });
+
+            assert.strictEqual(await app.team().contextRouter.load({ route: '../order', params: { tab: 'notes', no: '7' } }), true);
+            assert.html.textContent(app.host, 'order 7');
+            assert.strictEqual(app.current.url, urlOf('orders/7?tab=notes'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'order\' is written with a prefix, as \'../order\'. That form is deprecated. Use the route id alone (load="route: order; params.bind: { no: ..., tab: ... }" in a template, { route: \'order\', params: { no: ..., tab: ... } } in code); the lookup continues to the routes of the parents on its own, and finds \'order\' in \'app-root\'.',
+            ]);
+
+            await app.back();
+            assert.strictEqual(await app.team().contextRouter.load({ route: 'order', params: { no: '7', tab: 'notes' } }), true);
+            assert.strictEqual(app.current.url, urlOf('orders/7?tab=notes'));
+            await app.back();
+            await app.click('team-layout a');
+            assert.html.textContent(app.host, 'order 7');
+            assert.strictEqual(app.current.url, urlOf('orders/7?tab=notes'));
+          });
+
+          it('the route id alone has a place for the value of an optional parameter that the params of the instruction have a key for', async function () {
+            const app = await openList({ teamLinks: '<a id="value" load="route: board; params.bind: { tab: \'open\' }"></a><a id="plain" load="route: board"></a>' });
+
+            assert.strictEqual(await app.team().contextRouter.load({ route: '../board', params: { tab: 'open' } }), true);
+            assert.html.textContent(app.host, 'board open');
+            assert.strictEqual(app.current.url, urlOf('boards/open'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'board\' is written with a prefix, as \'../board\'. That form is deprecated. Use the route id alone (load="route: board; params.bind: { tab: ... }" in a template, { route: \'board\', params: { tab: ... } } in code); the lookup continues to the routes of the parents on its own, and finds \'board\' in \'app-root\'.',
+            ]);
+
+            await app.back();
+            assert.strictEqual(await app.team().contextRouter.load({ route: 'board', params: { tab: 'open' } }), true);
+            assert.strictEqual(app.current.url, urlOf('boards/open'));
+            await app.back();
+            await app.click('#value');
+            assert.html.textContent(app.host, 'board open');
+            assert.strictEqual(app.current.url, urlOf('boards/open'));
+
+            // Without params, the instruction opens the route without a value, and so does the route id alone.
+            await app.back();
+            assert.strictEqual(await app.team().contextRouter.load({ route: '../board' }), true);
+            assert.html.textContent(app.host, 'board all');
+            assert.strictEqual(app.current.url, urlOf('boards'));
+            assert.strictEqual(app.log[1], 'AUR3418: The route id \'board\' is written with a prefix, as \'../board\'. That form is deprecated. Use the route id alone (load="route: board" in a template, { route: \'board\' } in code); the lookup continues to the routes of the parents on its own, and finds \'board\' in \'app-root\'.');
+            await app.back();
+            assert.strictEqual(await app.team().contextRouter.load({ route: 'board' }), true);
+            assert.strictEqual(app.current.url, urlOf('boards'));
+            await app.back();
+            await app.click('#plain');
+            assert.html.textContent(app.host, 'board all');
+            assert.strictEqual(app.current.url, urlOf('boards'));
+            assert.strictEqual(app.log.length, 2);
+          });
+
+          it('for an instruction that names a viewport, the route id alone is an object with the viewport, which a template binds to the attribute', async function () {
+            const app = await openDesk({ deskLinks: '<a load.bind="{ route: \'managers\', viewport: \'side\' }"></a>' });
+            // A URL has no room for the side viewport, which the router says of each navigation that fills it.
+            const warnings = () => app.log.filter(line => line.startsWith('AUR3418:'));
+
+            assert.strictEqual(await app.desk().contextRouter.load({ route: '../managers', viewport: 'side' }), true);
+            assert.html.textContent(app.host, 'team [] [admins]');
+            assert.deepStrictEqual(warnings(), [
+              'AUR3418: The route id \'managers\' is written with a prefix, as \'../managers\'. That form is deprecated. Use the route id alone (load.bind="{ route: \'managers\', viewport: \'side\' }" in a template, { route: \'managers\', viewport: \'side\' } in code); the lookup continues to the routes of the parents on its own, and finds \'managers\' in \'app-root/team-layout\'.',
+            ]);
+            const url = app.current.url;
+
+            // Both forms open the page in the side viewport, as the text with the prefix does.
+            await app.back();
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'managers', viewport: 'side' }), true);
+            assert.html.textContent(app.host, 'team [] [admins]');
+            assert.strictEqual(app.current.url, url);
+            await app.back();
+            await app.click('desk-page a');
+            assert.html.textContent(app.host, 'team [] [admins]');
+            assert.strictEqual(app.current.url, url);
+            assert.strictEqual(warnings().length, 1);
+          });
+
+          it('for an instruction with children, the route id alone is an object with a place for the children', async function () {
+            const app = await open(createTeamSite({ startLinks: '<a load.bind="{ route: \'team\', children: [{ route: \'managers\' }] }"></a>' }).App);
+            assert.html.textContent(app.host, 'start');
+            const start = () => app.vm<{ contextRouter: IContextRouter }>('start-page');
+
+            // The start page is a page of the root, and the team is a route of the root.
+            assert.strictEqual(await start().contextRouter.load({ route: '../team', children: [{ route: 'managers' }] }), true);
+            assert.html.textContent(app.host, 'team [admins] []');
+            assert.strictEqual(app.current.url, urlOf('team/admins'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'team\' is written with a prefix, as \'../team\'. That form is deprecated. Use the route id alone (load.bind="{ route: \'team\', children: [ ... ] }" in a template, { route: \'team\', children: [ ... ] } in code); the lookup continues to the routes of the parents on its own, and finds \'team\' in \'app-root\'.',
+            ]);
+
+            // Both forms, with the children of the instruction where the text has its dots.
+            assert.strictEqual(await app.router.load('start'), true);
+            assert.strictEqual(await start().contextRouter.load({ route: 'team', children: [{ route: 'managers' }] }), true);
+            assert.html.textContent(app.host, 'team [admins] []');
+            assert.strictEqual(app.current.url, urlOf('team/admins'));
+            assert.strictEqual(await app.router.load('start'), true);
+            await app.click('start-page a');
+            assert.html.textContent(app.host, 'team [admins] []');
+            assert.strictEqual(app.current.url, urlOf('team/admins'));
+            assert.strictEqual(app.log.length, 1);
+          });
+
+          it('where a nearer component has a route with the same route id, the route id alone would open that route: the warning gives the path to the route that the text opens', async function () {
+            const app = await openList({ teamLinks: '<a load="/about-us"></a>' });
+
+            // The team and the root each have a route with the route id 'about'. The prefix starts the lookup at the root.
+            assert.strictEqual(await app.team().contextRouter.load({ route: '../about' }), true);
+            assert.html.textContent(app.host, 'about');
+            assert.strictEqual(app.current.url, urlOf('about-us'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'about\' is written with a prefix, as \'../about\'. That form is deprecated. Without the prefix, \'about\' opens the route in \'app-root/team-layout\'. To keep opening the route in \'app-root\', use a path (load="/about-us" in a template, \'/about-us\' in code).',
+            ]);
+
+            // The path opens the route of the root, in code and in a link, and the route id alone the one of the team.
+            await app.back();
+            assert.strictEqual(await app.team().contextRouter.load('/about-us'), true);
+            assert.html.textContent(app.host, 'about');
+            assert.strictEqual(app.current.url, urlOf('about-us'));
+            await app.back();
+            await app.click('team-layout a');
+            assert.html.textContent(app.host, 'about');
+            assert.strictEqual(app.current.url, urlOf('about-us'));
+            await app.back();
+            assert.strictEqual(await app.team().contextRouter.load({ route: 'about' }), true);
+            assert.html.textContent(app.host, 'team [about the team] []');
+            assert.strictEqual(app.current.url, urlOf('team/about-team'));
+            assert.strictEqual(app.log.length, 1);
+          });
+
+          /**
+           * Opens a site whose root has the route with the route id 'report' (reports), and a team layout below it.
+           * `teamRoutes` gives the routes that the team has next to its list, from the pages that it can show: the
+           * last of them declares the route id 'report' itself.
+           */
+          async function openReports(teamRoutes: (pages: Record<'Weekly' | 'Monthly' | 'OwnReport', RouteType>) => Routeable[]) {
+            @customElement({ name: 'reports-page', template: 'all reports' })
+            class Reports { }
+            @customElement({ name: 'list-page', template: 'list' })
+            class List { }
+            @customElement({ name: 'weekly-page', template: 'weekly' })
+            class Weekly { }
+            @customElement({ name: 'monthly-page', template: 'monthly' })
+            class Monthly { }
+            @route({ id: 'report' })
+            @customElement({ name: 'own-report', template: 'own report' })
+            class OwnReport { }
+            @route({ routes: [{ path: 'list', component: List }, ...teamRoutes({ Weekly, Monthly, OwnReport })] })
+            @customElement({ name: 'team-layout', template: 'team <a load="/reports"></a><au-viewport></au-viewport>' })
+            class Team {
+              public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            }
+            @route({ routes: [{ id: 'report', path: 'reports', component: Reports }, { path: 'team', component: Team }] })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+            class App { }
+
+            const app = await open(App);
+            return {
+              ...app,
+              /** Shows the list of the team, and gives the router of the team layout. */
+              async team(): Promise<IContextRouter> {
+                assert.strictEqual(await app.router.load('team/list'), true);
+                assert.html.textContent(app.host, 'team list');
+                return app.vm<{ contextRouter: IContextRouter }>('team-layout').contextRouter;
+              },
+            };
+          }
+
+          it('where a nearer component has two routes with that route id, the route id alone opens neither of them: the warning gives the path to the route that the text opens, and names no route for the route id alone', async function () {
+            const app = await openReports(({ Weekly, Monthly }) => [{ id: 'report', path: 'weekly', component: Weekly }, { id: 'report', path: 'monthly', component: Monthly }]);
+
+            // The prefix starts the lookup at the root, so the two routes of the team are not asked for the route id.
+            assert.strictEqual(await (await app.team()).load({ route: '../report' }), true);
+            assert.html.textContent(app.host, 'all reports');
+            assert.strictEqual(app.current.url, urlOf('reports'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'report\' is written with a prefix, as \'../report\'. That form is deprecated. To keep opening the route in \'app-root\', use a path (load="/reports" in a template, \'/reports\' in code).',
+            ]);
+
+            // The path opens that route, in code and in a link.
+            assert.strictEqual(await (await app.team()).load('/reports'), true);
+            assert.html.textContent(app.host, 'all reports');
+            assert.strictEqual(app.current.url, urlOf('reports'));
+            await app.team();
+            await app.click('team-layout a');
+            assert.html.textContent(app.host, 'all reports');
+            assert.strictEqual(app.current.url, urlOf('reports'));
+
+            // The route id alone is looked up among the routes of the team first, where it names no route.
+            const team = await app.team();
+            assert.strictEqual(
+              await rejection(() => team.load({ route: 'report' })),
+              'AUR3406: The route id \'report\' is given to more than one route in \'app-root/team-layout\': the routes with the route paths \'weekly\' and \'monthly\'. A route id names one route, so give each of them a route id of its own.',
+            );
+            assert.html.textContent(app.host, 'team list');
+            assert.strictEqual(app.log.length, 1);
+            assert.deepStrictEqual(app.errors, []);
+          });
+
+          for (const [what, teamRoutes, page] of [
+            [
+              'the routes of one component that declares the route id',
+              ({ OwnReport }) => [{ path: 'weekly', component: OwnReport }, { path: 'monthly', component: OwnReport }],
+              'team own report',
+            ],
+            [
+              'a route with that route id, and a route with that text as its route path',
+              ({ Weekly, Monthly }) => [{ id: 'report', path: 'weekly', component: Weekly }, { path: 'report', component: Monthly }],
+              'team weekly',
+            ],
+          ] as [what: string, teamRoutes: Parameters<typeof openReports>[0], page: string][]) {
+            it(`where a nearer component has more than one route for that text, and the route id alone opens one of them, the warning says in which component - ${what}`, async function () {
+              const app = await openReports(teamRoutes);
+              // A route id that is a route path of another route gets a warning of its own when the team is first shown
+              // (AUR3180), so the lines of this warning are picked out.
+              const warnings = () => app.log.filter(line => line.startsWith('AUR3418:'));
+
+              assert.strictEqual(await (await app.team()).load({ route: '../report' }), true);
+              assert.html.textContent(app.host, 'all reports');
+              assert.strictEqual(app.current.url, urlOf('reports'));
+              assert.deepStrictEqual(warnings(), [
+                'AUR3418: The route id \'report\' is written with a prefix, as \'../report\'. That form is deprecated. Without the prefix, \'report\' opens the route in \'app-root/team-layout\'. To keep opening the route in \'app-root\', use a path (load="/reports" in a template, \'/reports\' in code).',
+              ]);
+
+              // The route id alone opens the route of the team, and the path the one of the root.
+              assert.strictEqual(await (await app.team()).load({ route: 'report' }), true);
+              assert.html.textContent(app.host, page);
+              assert.strictEqual(app.current.url, urlOf('team/weekly'));
+              assert.strictEqual(await (await app.team()).load('/reports'), true);
+              assert.html.textContent(app.host, 'all reports');
+              assert.strictEqual(app.current.url, urlOf('reports'));
+              assert.strictEqual(warnings().length, 1);
+            });
+          }
+
+          it('the path to a route of a parent that is not the root has ../ for each level, and a route path that takes values has them in params', async function () {
+            const app = await openDesk({ deskLinks: '<a load="path: ../notes/:no; params.bind: { no: \'4\' }"></a>' });
+
+            // The desk page and the team each have a route with the route id 'note'.
+            assert.strictEqual(await app.desk().contextRouter.load({ route: '../note', params: { no: '4' } }), true);
+            assert.html.textContent(app.host, 'team [note 4] []');
+            assert.strictEqual(app.current.url, urlOf('team/notes/4'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'note\' is written with a prefix, as \'../note\'. That form is deprecated. Without the prefix, \'note\' opens the route in \'app-root/team-layout/desk-page\'. To keep opening the route in \'app-root/team-layout\', use a path with the values in \'params\' (load="path: ../notes/:no; params.bind: { no: ... }" in a template, { path: \'../notes/:no\', params: { no: ... } } in code).',
+            ]);
+
+            // The path with the value opens the route of the team, in code and in a link.
+            await app.back();
+            assert.strictEqual(await app.desk().contextRouter.load({ path: '../notes/:no', params: { no: '4' } }), true);
+            assert.html.textContent(app.host, 'team [note 4] []');
+            assert.strictEqual(app.current.url, urlOf('team/notes/4'));
+            await app.back();
+            await app.click('desk-page a');
+            assert.html.textContent(app.host, 'team [note 4] []');
+            assert.strictEqual(app.current.url, urlOf('team/notes/4'));
+            // The route id alone opens the route of the desk page.
+            await app.back();
+            assert.strictEqual(await app.desk().contextRouter.load({ route: 'note', params: { no: '4' } }), true);
+            assert.html.textContent(app.host, 'team [desk (draft 4)] []');
+            assert.strictEqual(app.log.length, 1);
+          });
+
+          it('the path has the params of the instruction as places as well, an optional parameter only where they have a key for it, and the viewport of the instruction', async function () {
+            // Here the team has a route with the route id 'board', as the root has.
+            @customElement({ name: 'board-page', template: 'board ${tab}' })
+            class Board {
+              public tab: string = '';
+              public loading(params: Params): void { this.tab = params.tab ?? 'all'; }
+            }
+            @customElement({ name: 'own-board', template: 'own board' })
+            class OwnBoard { }
+            @route({ routes: [{ id: 'board', path: 'own-board', component: OwnBoard }] })
+            @customElement({
+              name: 'team-layout',
+              template: 'team <a id="plain" load="/boards"></a><a id="value" load="path: /boards/:tab?; params.bind: { tab: \'open\' }"></a><a id="query" load="path: /boards; params.bind: { sort: \'asc\' }"></a>'
+                + '<a id="side" load.bind="{ path: \'/boards/:tab?\', params: { tab: \'open\' }, viewport: \'side\' }"></a><au-viewport></au-viewport>',
+            })
+            class Team {
+              public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+            }
+            @route({ routes: [{ id: 'board', path: 'boards/:tab?', component: Board }, { path: 'team', component: Team }] })
+            @customElement({ name: 'app-root', template: '<au-viewport></au-viewport> [<au-viewport name="side" default.bind="null"></au-viewport>]' })
+            class App { }
+
+            const app = await open(App);
+            const team = async () => {
+              assert.strictEqual(await app.router.load('team'), true);
+              return app.vm<{ contextRouter: IContextRouter }>('team-layout').contextRouter;
+            };
+            const keepRouteOfRoot = (write: string) =>
+              `AUR3418: The route id 'board' is written with a prefix, as '../board'. That form is deprecated. Without the prefix, 'board' opens the route in 'app-root/team-layout'. To keep opening the route in 'app-root', ${write}`;
+            const warnings = () => app.log.filter(line => line.startsWith('AUR3418:'));
+
+            // Without params, the path is written without the optional parameter.
+            assert.strictEqual(await (await team()).load({ route: '../board' }), true);
+            assert.html.textContent(app.host, 'board all []');
+            assert.strictEqual(app.current.url, urlOf('boards'));
+            // With a key for the optional parameter, the path has the parameter, so that it takes the value.
+            assert.strictEqual(await (await team()).load({ route: '../board', params: { tab: 'open' } }), true);
+            assert.html.textContent(app.host, 'board open []');
+            assert.strictEqual(app.current.url, urlOf('boards/open'));
+            // With another key, the path is written without the parameter, and the value goes into the query.
+            assert.strictEqual(await (await team()).load({ route: '../board', params: { sort: 'asc' } }), true);
+            assert.html.textContent(app.host, 'board all []');
+            assert.strictEqual(app.current.url, urlOf('boards?sort=asc'));
+            // With a viewport, the path is an object that has it as its last key.
+            assert.strictEqual(await (await team()).load({ route: '../board', params: { tab: 'open' }, viewport: 'side' }), true);
+            assert.html.textContent(app.host, '[board open]');
+            assert.deepStrictEqual(warnings(), [
+              keepRouteOfRoot('use a path (load="/boards" in a template, \'/boards\' in code).'),
+              keepRouteOfRoot('use a path (load="path: /boards/:tab?; params.bind: { tab: ... }" in a template, { path: \'/boards/:tab?\', params: { tab: ... } } in code).'),
+              keepRouteOfRoot('use a path (load="path: /boards; params.bind: { sort: ... }" in a template, { path: \'/boards\', params: { sort: ... } } in code).'),
+              keepRouteOfRoot('use a path (load.bind="{ path: \'/boards/:tab?\', params: { tab: ... }, viewport: \'side\' }" in a template, { path: \'/boards/:tab?\', params: { tab: ... }, viewport: \'side\' } in code).'),
+            ]);
+
+            // Each path, with the value where the text has its dots, opens what its instruction opened.
+            for (const [navigate, page, url] of [
+              [async () => (await team()).load('/boards'), 'board all []', 'boards'],
+              [async () => { await team(); await app.click('#plain'); }, 'board all []', 'boards'],
+              [async () => (await team()).load({ path: '/boards/:tab?', params: { tab: 'open' } }), 'board open []', 'boards/open'],
+              [async () => { await team(); await app.click('#value'); }, 'board open []', 'boards/open'],
+              [async () => (await team()).load({ path: '/boards', params: { sort: 'asc' } }), 'board all []', 'boards?sort=asc'],
+              [async () => { await team(); await app.click('#query'); }, 'board all []', 'boards?sort=asc'],
+            ] as [navigate: () => Promise<unknown>, page: string, url: string][]) {
+              await navigate();
+              assert.html.textContent(app.host, page);
+              assert.strictEqual(app.current.url, urlOf(url));
+            }
+            assert.strictEqual(await (await team()).load({ path: '/boards/:tab?', params: { tab: 'open' }, viewport: 'side' }), true);
+            assert.html.textContent(app.host, '[board open]');
+            await team();
+            await app.click('#side');
+            assert.html.textContent(app.host, '[board open]');
+            assert.strictEqual(warnings().length, 4);
+          });
+
+          it('the path leaves out the children of the instruction, which a path cannot have', async function () {
+            const app = await openDesk({ deskLinks: '<a load="../desk"></a>' });
+
+            // The desk page and the team each have a route with the route id 'desk': in the team it is the desk page.
+            assert.strictEqual(await app.desk().contextRouter.load({ route: '../desk', children: [{ route: 'mine' }] }), true);
+            assert.html.textContent(app.host, 'team [desk (own)] []');
+            assert.strictEqual(app.current.url, urlOf('team/desk/own'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'desk\' is written with a prefix, as \'../desk\'. That form is deprecated. Without the prefix, \'desk\' opens the route in \'app-root/team-layout/desk-page\'. To keep opening the route in \'app-root/team-layout\', use a path (load="../desk" in a template, \'../desk\' in code).',
+            ]);
+
+            // The path opens that route, without what the instruction had below it: in a call, and in a link.
+            assert.strictEqual(await app.desk().contextRouter.load('../desk'), true);
+            assert.html.textContent(app.host, 'team [desk ()] []');
+            assert.strictEqual(app.current.url, urlOf('team/desk'));
+            assert.strictEqual(await app.desk().contextRouter.load('own'), true);
+            assert.html.textContent(app.host, 'team [desk (own)] []');
+            await app.click('desk-page a');
+            assert.html.textContent(app.host, 'team [desk ()] []');
+            assert.strictEqual(app.current.url, urlOf('team/desk'));
+            assert.strictEqual(app.log.length, 1);
+          });
+        });
+
+        describe('who is told', function () {
+          for (const [attr, markup] of [
+            ['load with route', '<a load="route: ../managers"></a>'],
+            ['load, bound to an object', '<a load.bind="{ route: \'../managers\' }"></a>'],
+            ['href, bound to an object', '<a href.bind="{ route: \'../managers\' }"></a>'],
+          ]) {
+            it(`a link, when it gets such a text, and not again after a navigation or for its click - ${attr}`, async function () {
+              const app = await openDesk({ deskLinks: markup });
+
+              assert.strictEqual(app.link('desk-page a').getAttribute('href')!.endsWith(hrefOf('team/admins')), true, 'the href');
+              assert.deepStrictEqual(app.log, [managersFromDesk], 'when the link is bound');
+
+              // A navigation that keeps the desk page brings its link up to date, and looks nothing up.
+              assert.strictEqual(await app.desk().contextRouter.load('own'), true);
+              assert.html.textContent(app.host, 'team [desk (own)] []');
+              assert.strictEqual(app.link('desk-page a').getAttribute('href')!.endsWith(hrefOf('team/admins')), true, 'the href after a navigation');
+              assert.deepStrictEqual(app.log, [managersFromDesk], 'after a navigation');
+
+              await app.click('desk-page a');
+              assert.html.textContent(app.host, 'team [admins] []');
+              assert.strictEqual(app.current.url, urlOf('team/admins'));
+              assert.deepStrictEqual(app.log, [managersFromDesk], 'after the click');
+              assert.deepStrictEqual(app.errors, []);
+            });
+          }
+
+          it('a link is active while the route behind its prefix is shown', async function () {
+            const app = await openList({ teamLinks: '<a id="prefix" load="route: ./managers; active.bind: managersAreShown"></a><a id="alone" load="route: managers"></a>' });
+            assert.strictEqual(app.team().managersAreShown, false);
+
+            await app.click('#prefix');
+            assert.html.textContent(app.host, 'team [admins] []');
+            assert.strictEqual(app.team().managersAreShown, true);
+
+            await app.back();
+            assert.strictEqual(app.team().managersAreShown, false);
+            // The route is one of the team itself, where the link is.
+            const expected = 'AUR3418: The route id \'managers\' is written with a prefix, as \'./managers\'. That form is deprecated. Use the route id alone (load="route: managers" in a template, { route: \'managers\' } in code).';
+            assert.deepStrictEqual(app.log, [expected]);
+
+            // The route id alone opens the same page, in a link and in a call of the team, and the first link is
+            // active for it as well.
+            await app.click('#alone');
+            assert.html.textContent(app.host, 'team [admins] []');
+            assert.strictEqual(app.team().managersAreShown, true);
+            await app.back();
+            assert.strictEqual(await app.team().contextRouter.load({ route: 'managers' }), true);
+            assert.html.textContent(app.host, 'team [admins] []');
+            assert.deepStrictEqual(app.log, [expected]);
+          });
+
+          type DeskApp = Awaited<ReturnType<typeof openDesk>>;
+          for (const [who, generate, path] of [
+            ['IContextRouter.generatePath', ({ desk }, instruction) => desk().contextRouter.generatePath(instruction), 'admins'],
+            ['IRouter.generatePath with the routing context of the component', ({ router, desk }, instruction) => router.generatePath(instruction, desk().context), 'admins'],
+            ['generateRelativePath of the routing context', ({ desk }, instruction) => desk().context.generateRelativePath(instruction), 'admins'],
+            ['generateRootedPath of the routing context', ({ desk }, instruction) => desk().context.generateRootedPath(instruction), urlOf('team/admins')],
+          ] as [who: string, generate: (app: DeskApp, instruction: NavigationInstruction) => string | Promise<string>, path: string][]) {
+            it(`a path generator, once for a path that is generated again and again: the path is the one for the route id alone - ${who}`, async function () {
+              const app = await openDesk();
+
+              for (let i = 0; i < 3; ++i) assert.strictEqual(await generate(app, { route: '../managers' }), path);
+              assert.deepStrictEqual(app.log, [managersFromDesk]);
+              assert.strictEqual(await generate(app, { route: 'managers' }), path);
+              assert.deepStrictEqual(app.log, [managersFromDesk]);
+            });
+          }
+
+          it('a path that is generated for a route of the root starts at the root', async function () {
+            const app = await openDesk();
+
+            assert.strictEqual(await app.desk().contextRouter.generatePath({ route: '../../help' }), urlOf('help-pages'));
+            assert.strictEqual(await app.desk().contextRouter.generatePath({ route: 'help' }), urlOf('help-pages'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'help\' is written with a prefix, as \'../../help\'. That form is deprecated. Use the route id alone (load="route: help" in a template, { route: \'help\' } in code); the lookup continues to the routes of the parents on its own, and finds \'help\' in \'app-root\'.',
+            ]);
+          });
+
+          it('what a canLoad hook returns, once: its route id is looked up from the root, whatever its prefix', async function () {
+            let answer: unknown = { route: '../help' };
+            const app = await openList({ guard: () => answer });
+
+            for (let i = 0; i < 2; ++i) {
+              await app.back();
+              assert.strictEqual(await app.team().contextRouter.load('checked'), true);
+              assert.html.textContent(app.host, 'help');
+              assert.strictEqual(app.current.url, urlOf('help-pages'));
+            }
+            const expected = 'AUR3418: The route id \'help\' is written with a prefix, as \'../help\'. That form is deprecated. Use the route id alone (load="route: help" in a template, { route: \'help\' } in code).';
+            assert.deepStrictEqual(app.log, [expected]);
+
+            // With the route id alone as its answer, the hook leads to the same page.
+            answer = { route: 'help' };
+            await app.back();
+            assert.strictEqual(await app.team().contextRouter.load('checked'), true);
+            assert.html.textContent(app.host, 'help');
+            assert.strictEqual(app.current.url, urlOf('help-pages'));
+            assert.deepStrictEqual(app.log, [expected]);
+          });
+
+          describe('what the warning is not written for', function () {
+            it('isActive, however often it is asked: it answers for the route behind the prefix', async function () {
+              const app = await openDesk();
+
+              for (let i = 0; i < 100; ++i) {
+                assert.strictEqual(app.desk().contextRouter.isActive({ route: './mine' }), false);
+                assert.strictEqual(app.router.isActive({ route: '../managers' }, app.desk().context), false);
+                // The desk page is the route of the team that is shown.
+                assert.strictEqual(app.desk().contextRouter.isActive({ route: '../desk' }), true);
+              }
+              assert.strictEqual(await app.router.load('team/desk/own'), true);
+              assert.strictEqual(app.desk().contextRouter.isActive({ route: './mine' }), true);
+              assert.strictEqual(await app.router.load('team/admins'), true);
+              assert.strictEqual(app.team().contextRouter.isActive({ route: './managers' }), true);
+              assert.deepStrictEqual(app.log, []);
+            });
+
+            it('instructions that are created at once, for whoever cannot wait for a route: they have the route behind the prefix', async function () {
+              const app = await openDesk();
+
+              const instructions = app.desk().contextRouter.createViewportInstructions({ route: '../managers' }, null, null);
+              assert.strictEqual(instructions.children[0].recognizedRoute?.route.endpoint.route.path, 'admins');
+              assert.strictEqual(instructions.options.context === app.team().context, true, 'they start at the team, where the route is found');
+              assert.deepStrictEqual(app.log, []);
+
+              // Loaded as they are, they open the route.
+              assert.strictEqual(await app.router.load(instructions), true);
+              assert.html.textContent(app.host, 'team [admins] []');
+              assert.deepStrictEqual(app.log, []);
+
+              // Created for a caller that can wait, as load creates them, they get the warning.
+              await app.back();
+              await app.desk().contextRouter.createViewportInstructions({ route: '../managers' }, null, null, false, true);
+              assert.deepStrictEqual(app.log, [managersFromDesk]);
+            });
+
+            it('a link that is looked up again after a navigation, once a module has brought its route id', async function () {
+              const app = await openList({ teamLinks: '<a load="route: ../later"></a>' });
+              const link = app.link('team-layout a');
+              const laterIsDeclared = idChanged('archive', 'app-root', 'archive', 'later');
+
+              // No route has the route id yet: the module that declares it is not loaded.
+              assert.strictEqual(link.getAttribute('href'), null);
+              assert.strictEqual(app.errors.length, 1, app.errors.join(' | '));
+              assert.strictEqual(
+                app.errors[0].endsWith(`AUR3405: No route has the route id '../later'. Searched, nearest first: ${teamRoutes}, ${rootRoutes}. '../later' looks like a path, and 'route' takes a route id or a component. Use a path (load="../later" in a template, '../later' in code).`),
+                true,
+                app.errors[0],
+              );
+              assert.deepStrictEqual(app.log, []);
+
+              // A path that is generated for the component loads the module, and no navigation has happened yet.
+              assert.strictEqual(await app.router.generatePath({ route: app.Later }), urlOf('archive'));
+              assert.strictEqual(link.getAttribute('href'), null, 'the href until a navigation has ended');
+              assert.deepStrictEqual(app.log, [laterIsDeclared]);
+
+              // The navigation keeps the team and its link. The link looks its text up again, and finds the route at the root.
+              assert.strictEqual(await app.team().contextRouter.load('admins'), true);
+              assert.strictEqual(link.getAttribute('href')!.endsWith(hrefOf('archive')), true, 'the href after the navigation');
+              assert.deepStrictEqual(app.log, [laterIsDeclared], 'nothing is said for that lookup');
+
+              // A call from the same component is told what the link was not.
+              assert.strictEqual(await app.team().contextRouter.load({ route: '../later' }), true);
+              assert.html.textContent(app.host, 'later');
+              assert.deepStrictEqual(app.log, [
+                laterIsDeclared,
+                'AUR3418: The route id \'later\' is written with a prefix, as \'../later\'. That form is deprecated. Use the route id alone (load="route: later" in a template, { route: \'later\' } in code); the lookup continues to the routes of the parents on its own, and finds \'later\' in \'app-root\'.',
+              ]);
+              assert.strictEqual(app.errors.length, 1, 'nothing more was logged as an error');
+
+              // The route id alone, which that warning says to write, opens the same page from the team.
+              await app.back();
+              assert.strictEqual(await app.team().contextRouter.load({ route: 'later' }), true);
+              assert.html.textContent(app.host, 'later');
+              assert.strictEqual(app.log.length, 2);
+            });
+          });
+        });
+
+        describe('what stays an error, with the text that it had', function () {
+          it('a later instruction of a call with a prefix before its route id', async function () {
+            const app = await openList();
+
+            assert.strictEqual(
+              await rejection(() => app.team().contextRouter.load(['list', { route: './managers' }])),
+              `AUR3405: No route has the route id './managers'. Searched: ${teamRoutes}. The instructions of one call share one routing context, the one in which the first of them is found. './managers' looks like a path, and 'route' takes a route id or a component. Use a path in place of this instruction ('admins' in code). Or use the route id alone ({ route: 'managers' } in code).`,
+            );
+            assert.html.textContent(app.host, 'team [list] []');
+            assert.deepStrictEqual(app.log, []);
+          });
+
+          it('a child with a prefix before its route id', async function () {
+            const app = await openList();
+
+            assert.strictEqual(
+              await rejection(() => app.router.load({ route: 'team', children: [{ route: './managers' }] })),
+              `AUR3405: No route has the route id './managers'. Searched: ${teamRoutes}. A child is looked up only among the routes of its parent route. './managers' looks like a path, and 'route' takes a route id or a component. Use a path in place of this instruction ({ path: 'admins' } in code). Or use the route id alone ({ route: 'managers' } in code).`,
+            );
+            assert.html.textContent(app.host, 'team [list] []');
+            assert.deepStrictEqual(app.log, []);
+          });
+
+          it('a prefix before more than one segment: such a text is a path, and the path opens the page', async function () {
+            const app = await openDesk();
+
+            assert.strictEqual(
+              await rejection(() => app.desk().contextRouter.load({ route: '../../team/list' })),
+              `AUR3405: No route has the route id '../../team/list'. Searched, nearest first: ${deskRoutes}, ${teamRoutes}, ${rootRoutes}. '../../team/list' looks like a path, and 'route' takes a route id or a component. Use a path (load="../../team/list" in a template, '../../team/list' in code).`,
+            );
+            assert.html.textContent(app.host, 'team [desk ()] []');
+            assert.deepStrictEqual(app.log, []);
+
+            assert.strictEqual(await app.desk().contextRouter.load('../../team/list'), true);
+            assert.html.textContent(app.host, 'team [list] []');
+          });
+
+          it('a prefix before a name that is the route id of no route from where the prefix leads', async function () {
+            const app = await openDesk();
+
+            assert.strictEqual(
+              await rejection(() => app.desk().contextRouter.load({ route: '../nowhere' })),
+              `AUR3405: No route has the route id '../nowhere'. Searched, nearest first: ${deskRoutes}, ${teamRoutes}, ${rootRoutes}. '../nowhere' looks like a path, and 'route' takes a route id or a component. Use a path (load="../nowhere" in a template, '../nowhere' in code).`,
+            );
+            // The route id of a route of the component itself is not found above it.
+            assert.strictEqual(
+              await rejection(() => app.desk().contextRouter.load({ route: '../mine' })),
+              `AUR3405: No route has the route id '../mine'. Searched, nearest first: ${deskRoutes}, ${teamRoutes}, ${rootRoutes}. '../mine' looks like a path, and 'route' takes a route id or a component. The route with the route id 'mine' is in 'app-root/team-layout/desk-page', and the prefix leads above it. Use the route id alone (load="route: mine" in a template, { route: 'mine' } in code).`,
+            );
+            assert.html.textContent(app.host, 'team [desk ()] []');
+            assert.deepStrictEqual(app.log, []);
+          });
+
+          it('instructions that were created at once while their component still resolved its routes: loaded as they are, their text is looked up as it is written', async function () {
+            const app = await openLateArea();
+
+            // Created at once, the instructions have no route yet, and take their text to the navigation.
+            const instructions = app.area().contextRouter.createViewportInstructions({ route: './own' }, null, null);
+            assert.strictEqual(instructions.children[0].recognizedRoute, null);
+            await app.arrive();
+
+            // The navigation looks the text up among the routes of the layout alone, and reads no prefix.
+            assert.strictEqual(
+              await rejection(() => app.router.load(instructions)),
+              'AUR3405: No route has the route id \'./own\'. Searched: \'app-root/area-layout\' (route ids: \'own\', \'late\'). \'./own\' looks like a path, and \'route\' takes a route id or a component. Use a path (load="./own-page" in a template, \'./own-page\' in code). Or use the route id alone (load="route: own" in a template, { route: \'own\' } in code); the lookup continues to the routes of the parents on its own, and finds \'own\' in \'app-root/area-layout\'.',
+            );
+            await app.settled();
+            assert.html.textContent(app.host, 'area');
+            assert.deepStrictEqual(app.log, []);
+
+            // From the layout, the path and the route id alone each open the page.
+            for (const spelling of ['./own-page', { route: 'own' }]) {
+              assert.strictEqual(await app.area().contextRouter.load(spelling), true);
+              assert.html.textContent(app.host, 'area own');
+              assert.strictEqual(await app.router.load('area'), true);
+            }
+            // Created once the routes are there, the instructions for the text have their route.
+            const resolved = app.area().contextRouter.createViewportInstructions({ route: './own' }, null, null);
+            assert.strictEqual(resolved.children[0].recognizedRoute?.route.endpoint.route.path, 'own-page');
+            assert.strictEqual(await app.router.load(resolved), true);
+            assert.html.textContent(app.host, 'area own');
+            assert.deepStrictEqual(app.log, []);
           });
         });
       });

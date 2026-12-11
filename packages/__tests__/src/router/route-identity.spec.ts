@@ -149,12 +149,6 @@ describe('router/route-identity.spec.ts', function () {
   const isPathOfRoute = (id: string, routeId: string | null, component: string, path: string) =>
     `'${id}' is a route path of ${routeId === null ? 'a route' : `the route with the route id '${routeId}'`} in '${component}', not a route id. ${usePath(path)}${routeId === null ? '' : ` Or use the route id of that route in 'route' (load="route: ${routeId}" in a template, { route: '${routeId}' } in code).`}`;
   const looksLikePath = (id: string) => `'${id}' looks like a path, and 'route' takes a route id or a component.`;
-  /**
-   * The route id without the prefix in front of it; `use` is 'Use', or 'Or use' where it is the second spelling.
-   * `values` is what the spelling has in 'params', where it has any.
-   */
-  const byIdAlone = (id: string, component: string, use: string = 'Use', values: string | null = null) =>
-    `${use} the route id alone (load="route: ${id}${values === null ? '' : `; params.bind: ${values}`}" in a template, { route: '${id}'${values === null ? '' : `, params: ${values}`} } in code); the lookup continues to the routes of the parents on its own, and finds '${id}' in '${component}'.`;
   // AUR3408 for a path with a prefix after a route in the same call, and for a path after a route that goes above its
   // own start. Each follows "The path '...'". The second names no routing context: the path starts where the route
   // before it is found, and that route is not looked up yet when the path is read.
@@ -1241,55 +1235,66 @@ describe('router/route-identity.spec.ts', function () {
           assert.deepStrictEqual(app.log, []);
         });
 
-        describe('a prefix that selects a context belongs to a path', function () {
-          it('../ in front of an id of the parent: the error names the path and the id alone', async function () {
+        // A prefix that selects a context belongs to a path. Before a route id it is still read, as the place where
+        // the lookup starts, and a warning says that the form is deprecated (AUR3418).
+        describe('a prefix that selects a context belongs to a path, and before a route id it is deprecated', function () {
+          it('../ before a route id of the parent: the route opens, and the warning names the route id alone', async function () {
             const app = await openAtMembers();
 
-            const err = await rejection(() => app.members.contextRouter.load({ component: '../managers' }));
+            assert.strictEqual(await app.members.contextRouter.load({ component: '../managers' }), true);
 
-            assertError(
-              err,
-              'AUR3405',
-              `${noRouteWithId('../managers')} ${searched(atMembers, atUsers, atRoot)} ${looksLikePath('../managers')} ${usePath('../admins')} ${byIdAlone('managers', 'app-root/users-page', 'Or use')}`,
-            );
-            assertNotIn(err, otherBranch);
-            assertNothingHappened(app, 'users members', 'users/members');
+            assert.strictEqual(app.page, 'users admins');
+            assert.strictEqual(app.tab.href, address('users/admins'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'managers\' is written with a prefix, as \'../managers\'. That form is deprecated. Use the route id alone (load="route: managers" in a template, { route: \'managers\' } in code); the lookup continues to the routes of the parents on its own, and finds \'managers\' in \'app-root/users-page\'.',
+            ]);
           });
 
-          it('with parameters, the error names the id first and says how a path takes parameters', async function () {
+          it('with parameters, the route opens with them, and the warning has a place for each value', async function () {
             const app = await openAtMembers();
 
-            const err = await rejection(() => app.members.contextRouter.load({ route: '../../order', params: { no: '7' } }));
+            assert.strictEqual(await app.members.contextRouter.load({ route: '../../order', params: { no: '7' } }), true);
 
-            // The route path has a constraint with a backslash. A template has it as it is. Code has it as source
-            // writes it, with the backslash doubled: with one, the string in the source would be another constraint.
-            assertError(
-              err,
-              'AUR3405',
-              `${looksLikePath('../../order')} ${byIdAlone('order', 'app-root', 'Use', '{ no: \'7\' }')} Or use a path with the values in 'params' (load="path: ../../orders/:no{{^\\d+$}}; params.bind: { no: '7' }" in a template, { path: '../../orders/:no{{^\\\\d+$}}', params: { no: '7' } } in code).`,
-            );
-            assertNotIn(err, 'A path names its parameters as segments');
-            assertNothingHappened(app, 'users members', 'users/members');
-
-            // The object as the error prints it for code, typed here as source: it opens the order.
-            assert.strictEqual(await app.members.contextRouter.load({ path: '../../orders/:no{{^\\d+$}}', params: { no: '7' } }), true);
             assert.strictEqual(app.page, 'order 7');
-            // The error prints the route id with the parameters of the instruction, and that object opens the order too.
+            assert.strictEqual(app.tab.href, address('orders/7'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'order\' is written with a prefix, as \'../../order\'. That form is deprecated. Use the route id alone (load="route: order; params.bind: { no: ... }" in a template, { route: \'order\', params: { no: ... } } in code); the lookup continues to the routes of the parents on its own, and finds \'order\' in \'app-root\'.',
+            ]);
+
+            // The path to that route, with the value in params, opens the order as well. The route path has a
+            // constraint with a backslash, which is typed here as source writes it.
+            assert.strictEqual(await app.router.load('users/members'), true);
+            assert.strictEqual(await app.component<Members>('members-page').contextRouter.load({ path: '../../orders/:no{{^\\d+$}}', params: { no: '7' } }), true);
+            assert.strictEqual(app.page, 'order 7');
+            // The warning prints the route id alone with a place for the value, and that object opens the order too.
             assert.strictEqual(await app.router.load('users/members'), true);
             assert.strictEqual(await app.component<Members>('members-page').contextRouter.load({ route: 'order', params: { no: '7' } }), true);
             assert.strictEqual(app.page, 'order 7');
           });
 
-          it('../ in front of an id that a nearer component has as well: the error names the path only', async function () {
+          it('../ before a route id that a nearer component has as well: the route of the parent opens, and the warning names the path to it', async function () {
             const app = await openAtMembers({ localAbout: true });
 
             // Without the prefix, the id is the route of the users layout, and not the route of the root that the
             // prefix selects from there.
-            const err = await rejection(() => app.users.contextRouter.load({ route: '../about' }));
+            assert.strictEqual(await app.users.contextRouter.load({ route: '../about' }), true);
 
-            assertError(err, 'AUR3405', `${looksLikePath('../about')} ${usePath('../about')}`);
-            assertNotIn(err, 'Use the route id alone', otherBranch);
-            assertNothingHappened(app, 'users members', 'users/members');
+            assert.strictEqual(app.page, 'about');
+            assert.strictEqual(app.tab.href, address('about-us'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'about\' is written with a prefix, as \'../about\'. That form is deprecated. Without the prefix, \'about\' opens the route in \'app-root/users-page\'. To keep opening the route in \'app-root\', use a path (load="/about-us" in a template, \'/about-us\' in code).',
+            ]);
+
+            // From the users layout, that path opens the route of the root, and the route id alone the route of
+            // the layout itself.
+            assert.strictEqual(await app.router.load('users/members'), true);
+            assert.strictEqual(await app.component<Asking>('users-page').contextRouter.load('/about-us'), true);
+            assert.strictEqual(app.page, 'about');
+            assert.strictEqual(app.tab.href, address('about-us'));
+            assert.strictEqual(await app.router.load('users/members'), true);
+            assert.strictEqual(await app.component<Asking>('users-page').contextRouter.load({ route: 'about' }), true);
+            assert.strictEqual(app.page, 'users about the users');
+            assert.strictEqual(app.tab.href, address('users/about-users'));
           });
 
           for (const [written, path] of [['/about-us', '/about-us'], ['./about-us', '/about-us'], ['..', '/'], ['.', '/'], ['users/admins', '/users/admins']]) {
@@ -3146,11 +3151,16 @@ describe('router/route-identity.spec.ts', function () {
               assert.strictEqual(app.tab.href, address('boards?sort=asc'));
             }
 
-            // The same holds for the path to a route whose route id has ./ before it.
-            assert.strictEqual(
-              textOf(await rejection(() => app.router.load({ route: './board', params: { tab: 'open' } }))),
-              'AUR3405: No route has the route id \'./board\'. Searched: \'site-root\' (route ids: \'board\', \'start\'). \'./board\' looks like a path, and \'route\' takes a route id or a component. Use the route id alone (load="route: board; params.bind: { tab: \'open\' }" in a template, { route: \'board\', params: { tab: \'open\' } } in code); the lookup continues to the routes of the parents on its own, and finds \'board\' in \'site-root\'. Or use a path with its \'params\' (load="path: /boards/:tab?; params.bind: { tab: \'open\' }" in a template, { path: \'/boards/:tab?\', params: { tab: \'open\' } } in code).',
-            );
+            // The route id with ./ before it is read, and gives the value to the parameter as the route id alone
+            // does. The warning for that form has a place for the value.
+            assert.strictEqual(await app.router.load('start'), true);
+            assert.deepStrictEqual(app.log, []);
+            assert.strictEqual(await app.router.load({ route: './board', params: { tab: 'open' } }), true);
+            assert.strictEqual(app.page, 'board open');
+            assert.strictEqual(app.tab.href, address('boards/open'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'board\' is written with a prefix, as \'./board\'. That form is deprecated. Use the route id alone (load="route: board; params.bind: { tab: ... }" in a template, { route: \'board\', params: { tab: ... } } in code).',
+            ]);
           });
 
           it('the start of the first route path of a route without a route id of its own: a route id for the route, or the path with its values', async function () {
@@ -3210,15 +3220,17 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(app.tab.href, address('area/detail?tab=notes'));
           });
 
-          it('../ before a route id of the parent: the path to that route, or the route id alone', async function () {
+          it('../ before a route id of the parent: the route opens, and a warning names the route id alone', async function () {
             const app = await openArea('', '<a id="path" load="../apage"></a><a id="id" load="route: a"></a>');
 
-            const err = await rejection(() => app.area.contextRouter.load({ route: '../a' }));
-            assert.strictEqual(
-              textOf(err),
-              `AUR3405: No route has the route id '../a'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../a' looks like a path, and 'route' takes a route id or a component. Use a path (load="../apage" in a template, '../apage' in code). Or use the route id alone (load="route: a" in a template, { route: 'a' } in code); the lookup continues to the routes of the parents on its own, and finds 'a' in 'site-root'.`,
-            );
+            assert.strictEqual(await app.area.contextRouter.load({ route: '../a' }), true);
+            assert.strictEqual(app.page, 'a []');
+            assert.strictEqual(app.tab.href, address('apage'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'a\' is written with a prefix, as \'../a\'. That form is deprecated. Use the route id alone (load="route: a" in a template, { route: \'a\' } in code); the lookup continues to the routes of the parents on its own, and finds \'a\' in \'site-root\'.',
+            ]);
 
+            // The route id alone opens the same page, in code and in a link, and so does the path to that route.
             const spellings: ((area: Asking) => unknown)[] = [
               area => area.contextRouter.load('../apage'),
               area => area.contextRouter.load({ route: 'a' }),
@@ -3233,16 +3245,18 @@ describe('router/route-identity.spec.ts', function () {
             }
           });
 
-          it('../ before a route id of the parent, in an instruction that has params: the route id with those params first, then the path with the values', async function () {
+          it('../ before a route id of the parent, in an instruction that has params: the route opens with them, and the warning has a place for each value', async function () {
             const app = await openArea('', '<a id="id" load="route: item; params.bind: { id: \'7\' }"></a><a id="path" load="path: ../items/:id; params.bind: { id: \'7\' }"></a>');
 
-            const err = await rejection(() => app.area.contextRouter.load({ route: '../item', params: { id: '7' } }));
-            assert.strictEqual(
-              textOf(err),
-              `AUR3405: No route has the route id '../item'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../item' looks like a path, and 'route' takes a route id or a component. Use the route id alone (load="route: item; params.bind: { id: '7' }" in a template, { route: 'item', params: { id: '7' } } in code); the lookup continues to the routes of the parents on its own, and finds 'item' in 'site-root'. Or use a path with the values in 'params' (load="path: ../items/:id; params.bind: { id: '7' }" in a template, { path: '../items/:id', params: { id: '7' } } in code).`,
-            );
+            assert.strictEqual(await app.area.contextRouter.load({ route: '../item', params: { id: '7' } }), true);
+            assert.strictEqual(app.page, 'item 7 []');
+            assert.strictEqual(app.tab.href, address('items/7'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'item\' is written with a prefix, as \'../item\'. That form is deprecated. Use the route id alone (load="route: item; params.bind: { id: ... }" in a template, { route: \'item\', params: { id: ... } } in code); the lookup continues to the routes of the parents on its own, and finds \'item\' in \'site-root\'.',
+            ]);
 
-            // Each of the four spellings opens the item.
+            // The route id alone with the value opens the item, in code and in a link, and so does the path to
+            // that route with the value in params.
             const spellings: ((area: Asking) => unknown)[] = [
               area => area.contextRouter.load({ route: 'item', params: { id: '7' } }),
               area => area.contextRouter.load({ path: '../items/:id', params: { id: '7' } }),
@@ -3263,16 +3277,19 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(app.page, 'area detail []');
           });
 
-          it('../ before a route id of the parent whose route path takes values, in an instruction without params: the path first, and each spelling with a place for the values', async function () {
+          it('../ before a route id of the parent whose route path takes values, in an instruction without params: the error for the value that is missing, as for the route id alone', async function () {
             const app = await openArea();
 
+            // The route is found, and its route path cannot be written without the value. No warning is written.
             const err = await rejection(() => app.area.contextRouter.load({ route: '../item' }));
             assert.strictEqual(
               textOf(err),
-              `AUR3405: No route has the route id '../item'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../item' looks like a path, and 'route' takes a route id or a component. Use a path with the values in 'params' (load="path: ../items/:id; params.bind: { id: ... }" in a template, { path: '../items/:id', params: { id: ... } } in code). Or use the route id alone (load="route: item; params.bind: { id: ... }" in a template, { route: 'item', params: { id: ... } } in code); the lookup continues to the routes of the parents on its own, and finds 'item' in 'site-root'.`,
+              'AUR3166: Unable to eagerly generate path for the route \'item\'; reasons: No value for the required parameter \'id\' is provided for the path: \'items/:id\'.',
             );
+            assertNothingHappened(app, 'area detail []', 'area/detail');
+            assert.deepStrictEqual(app.log, []);
 
-            // The spellings, with a value where the text has its dots.
+            // With a value, the path to that route and the route id alone each open the item.
             for (const spelling of [{ path: '../items/:id', params: { id: '5' } }, { route: 'item', params: { id: '5' } }]) {
               assert.strictEqual(await app.router.load('area/detail'), true);
               assert.strictEqual(await app.component<Asking>('area-layout').contextRouter.load(spelling), true);
@@ -3280,17 +3297,19 @@ describe('router/route-identity.spec.ts', function () {
             }
           });
 
-          it('../ before a route id of the parent, in an instruction whose params no parameter of the route takes: the route id and the path, each with those params, which go into the query', async function () {
+          it('../ before a route id of the parent, in an instruction whose params no parameter of the route takes: the route opens with them in the query, and the warning has a place for each of them', async function () {
             const app = await openArea('', '<a load="route: a; params.bind: { tab: \'notes\' }"></a><a id="path" load="path: ../apage; params.bind: { tab: \'notes\' }"></a>');
 
-            const err = await rejection(() => app.area.contextRouter.load({ route: '../a', params: { tab: 'notes' } }));
-            assert.strictEqual(
-              textOf(err),
-              `AUR3405: No route has the route id '../a'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../a' looks like a path, and 'route' takes a route id or a component. Use the route id alone (load="route: a; params.bind: { tab: 'notes' }" in a template, { route: 'a', params: { tab: 'notes' } } in code); the lookup continues to the routes of the parents on its own, and finds 'a' in 'site-root'. Or use a path with its 'params' (load="path: ../apage; params.bind: { tab: 'notes' }" in a template, { path: '../apage', params: { tab: 'notes' } } in code).`,
-            );
+            assert.strictEqual(await app.area.contextRouter.load({ route: '../a', params: { tab: 'notes' } }), true);
+            assert.strictEqual(app.page, 'a []');
+            assert.strictEqual(app.tab.href, address('apage?tab=notes'));
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'a\' is written with a prefix, as \'../a\'. That form is deprecated. Use the route id alone (load="route: a; params.bind: { tab: ... }" in a template, { route: \'a\', params: { tab: ... } } in code); the lookup continues to the routes of the parents on its own, and finds \'a\' in \'site-root\'.',
+            ]);
 
             // The route id with the params opens the page with the value in the query, from code and from a link.
-            assert.strictEqual(await app.area.contextRouter.load({ route: 'a', params: { tab: 'notes' } }), true);
+            assert.strictEqual(await app.router.load('area/detail'), true);
+            assert.strictEqual(await app.component<Asking>('area-layout').contextRouter.load({ route: 'a', params: { tab: 'notes' } }), true);
             assert.strictEqual(app.page, 'a []');
             assert.strictEqual(app.tab.href, address('apage?tab=notes'));
             assert.strictEqual(await app.router.load('area/detail'), true);
@@ -3332,10 +3351,20 @@ describe('router/route-identity.spec.ts', function () {
             const app = await open(BillingRoot, { at: 'billing/list' });
             assert.strictEqual(app.page, 'billing start');
 
-            const err = await rejection(() => app.component<Asking>('billing-layout').contextRouter.load({ route: '../invoice', params: { no: '7' } }));
+            // The route id of that route with ../ before it is read, and opens the invoice: the warning for that
+            // form names the route id alone, and no path.
+            assert.strictEqual(await app.component<Asking>('billing-layout').contextRouter.load({ route: '../invoice', params: { no: '7' } }), true);
+            assert.strictEqual(app.page, 'invoice 7');
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'invoice\' is written with a prefix, as \'../invoice\'. That form is deprecated. Use the route id alone (load="route: invoice; params.bind: { no: ... }" in a template, { route: \'invoice\', params: { no: ... } } in code); the lookup continues to the routes of the parents on its own, and finds \'invoice\' in \'billing-root\'.',
+            ]);
+            assert.strictEqual(await app.router.load('billing/list'), true);
+
+            // The route path in the place of a route id is an error, and the error gives the path to that route.
+            const err = await rejection(() => app.component<Asking>('billing-layout').contextRouter.load({ route: 'invoices/:no{{^\\d+$}}', params: { no: '7' } }));
             assert.strictEqual(
               textOf(err),
-              'AUR3405: No route has the route id \'../invoice\'. Searched, nearest first: \'billing-root/billing-layout\' (route ids: \'list\'), \'billing-root\' (route ids: \'invoice\', \'billing\'). \'../invoice\' looks like a path, and \'route\' takes a route id or a component. Use the route id alone (load="route: invoice; params.bind: { no: \'7\' }" in a template, { route: \'invoice\', params: { no: \'7\' } } in code); the lookup continues to the routes of the parents on its own, and finds \'invoice\' in \'billing-root\'. Or use a path with the values in \'params\' (load="path: ../invoices/:no{{^\\d+$}}; params.bind: { no: \'7\' }" in a template, { path: \'../invoices/:no{{^\\\\d+$}}\', params: { no: \'7\' } } in code).',
+              'AUR3405: No route has the route id \'invoices/:no{{^\\d+$}}\'. Searched, nearest first: \'billing-root/billing-layout\' (route ids: \'list\'), \'billing-root\' (route ids: \'invoice\', \'billing\'). \'invoices/:no{{^\\d+$}}\' is a route path of the route with the route id \'invoice\' in \'billing-root\', not a route id. Use a path with the values in \'params\' (load="path: ../invoices/:no{{^\\d+$}}; params.bind: { no: \'7\' }" in a template, { path: \'../invoices/:no{{^\\\\d+$}}\', params: { no: \'7\' } } in code). Or use the route id of that route in \'route\' (load="route: invoice; params.bind: { no: \'7\' }" in a template, { route: \'invoice\', params: { no: \'7\' } } in code).',
             );
 
             // With one backslash in the source, the string would have another constraint, which the value does not
@@ -3352,15 +3381,19 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(app.page, 'invoice 7');
           });
 
-          it('./ before a route id, at the application root: the path from the root, or the route id alone', async function () {
+          it('./ before a route id, at the application root: the route opens, and a warning names the route id alone', async function () {
             const app = await open(createSite());
 
-            const err = await rejection(() => app.router.load({ route: './a' }));
-            assert.strictEqual(
-              textOf(err),
-              `AUR3405: No route has the route id './a'. ${searchedSite} './a' looks like a path, and 'route' takes a route id or a component. Use a path (load="/apage" in a template, '/apage' in code). Or use the route id alone (load="route: a" in a template, { route: 'a' } in code); the lookup continues to the routes of the parents on its own, and finds 'a' in 'site-root'.`,
-            );
+            assert.strictEqual(await app.router.load({ route: './a' }), true);
+            assert.strictEqual(app.page, 'a []');
+            assert.strictEqual(app.tab.href, address('apage'));
+            // The route is found where the call is made, so the warning says nothing about the parents.
+            assert.deepStrictEqual(app.log, [
+              'AUR3418: The route id \'a\' is written with a prefix, as \'./a\'. That form is deprecated. Use the route id alone (load="route: a" in a template, { route: \'a\' } in code).',
+            ]);
 
+            // The path to that route opens the same page.
+            assert.strictEqual(await app.router.load('start'), true);
             assert.strictEqual(await app.router.load('/apage'), true);
             assert.strictEqual(app.page, 'a []');
           });
@@ -3799,16 +3832,19 @@ describe('router/route-identity.spec.ts', function () {
             assert.strictEqual(app.page, '[user 5]');
           });
 
-          it('../ before a route id of the parent: the path to that route and the route id alone, each as an object with the viewport', async function () {
+          it('../ before a route id of the parent: the route opens in the viewport, and the warning names the route id alone as an object with the viewport', async function () {
             const app = await openArea();
+            // A URL has no room for the side viewport, which the router says for each navigation that fills it.
+            const deprecated = () => app.log.filter(line => line.startsWith('AUR3418:'));
 
-            const err = await rejection(() => app.area.contextRouter.load({ route: '../a', viewport: 'side' }));
-            assert.strictEqual(
-              textOf(err),
-              `AUR3405: No route has the route id '../a'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../a' looks like a path, and 'route' takes a route id or a component. Use a path (load.bind="{ path: '../apage', viewport: 'side' }" in a template, { path: '../apage', viewport: 'side' } in code). Or use the route id alone (load.bind="{ route: 'a', viewport: 'side' }" in a template, { route: 'a', viewport: 'side' } in code); the lookup continues to the routes of the parents on its own, and finds 'a' in 'site-root'.`,
-            );
+            assert.strictEqual(await app.area.contextRouter.load({ route: '../a', viewport: 'side' }), true);
+            assert.strictEqual(app.page, '[a]');
+            assert.deepStrictEqual(deprecated(), [
+              'AUR3418: The route id \'a\' is written with a prefix, as \'../a\'. That form is deprecated. Use the route id alone (load.bind="{ route: \'a\', viewport: \'side\' }" in a template, { route: \'a\', viewport: \'side\' } in code); the lookup continues to the routes of the parents on its own, and finds \'a\' in \'site-root\'.',
+            ]);
 
-            // From the area, each of the two opens the page in the side viewport of the root.
+            // From the area, the path to that route and the route id alone each open the page in the side
+            // viewport of the root.
             for (const spelling of [{ path: '../apage', viewport: 'side' }, { route: 'a', viewport: 'side' }]) {
               assert.strictEqual(await app.router.load('area/detail'), true);
               assert.strictEqual(app.page, 'area detail []');
@@ -3816,13 +3852,15 @@ describe('router/route-identity.spec.ts', function () {
               assert.strictEqual(app.page, '[a]');
             }
 
-            // With values, the route id comes first, and each of the two has the values before the viewport.
+            // With values, the object has a place for each of them before the viewport.
             assert.strictEqual(await app.router.load('area/detail'), true);
-            const withValues = await rejection(() => app.component<Asking>('area-layout').contextRouter.load({ route: '../item', params: { id: '7' }, viewport: 'side' }));
+            assert.strictEqual(await app.component<Asking>('area-layout').contextRouter.load({ route: '../item', params: { id: '7' }, viewport: 'side' }), true);
+            assert.strictEqual(app.page, '[item 7]');
             assert.strictEqual(
-              textOf(withValues),
-              `AUR3405: No route has the route id '../item'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../item' looks like a path, and 'route' takes a route id or a component. Use the route id alone (load.bind="{ route: 'item', params: { id: '7' }, viewport: 'side' }" in a template, { route: 'item', params: { id: '7' }, viewport: 'side' } in code); the lookup continues to the routes of the parents on its own, and finds 'item' in 'site-root'. Or use a path with the values in 'params' (load.bind="{ path: '../items/:id', params: { id: '7' }, viewport: 'side' }" in a template, { path: '../items/:id', params: { id: '7' }, viewport: 'side' } in code).`,
+              deprecated()[1],
+              'AUR3418: The route id \'item\' is written with a prefix, as \'../item\'. That form is deprecated. Use the route id alone (load.bind="{ route: \'item\', params: { id: ... }, viewport: \'side\' }" in a template, { route: \'item\', params: { id: ... }, viewport: \'side\' } in code); the lookup continues to the routes of the parents on its own, and finds \'item\' in \'site-root\'.',
             );
+            assert.strictEqual(deprecated().length, 2);
             for (const spelling of [{ route: 'item', params: { id: '7' }, viewport: 'side' }, { path: '../items/:id', params: { id: '7' }, viewport: 'side' }]) {
               assert.strictEqual(await app.router.load('area/detail'), true);
               assert.strictEqual(await app.component<Asking>('area-layout').contextRouter.load(spelling), true);
@@ -3830,18 +3868,21 @@ describe('router/route-identity.spec.ts', function () {
             }
           });
 
-          it('../ before a route id of the parent whose route path takes values: the route id alone is an object with the values before the viewport, in code and in a link', async function () {
+          it('../ before a route id of the parent whose route path takes values, without params: the error for the value that is missing; with the value, the route id alone and the path each open the page in the viewport', async function () {
             const app = await openArea(
               '',
               '<a id="id" load.bind="{ route: \'item\', params: { id: \'7\' }, viewport: \'side\' }"></a><a id="path" load.bind="{ path: \'../items/:id\', params: { id: \'7\' }, viewport: \'side\' }"></a>',
             );
 
-            // An instruction without params gets a place for the value in each of the two.
+            // The route is found, and its route path cannot be written without the value, as for the route id
+            // alone. No warning about the prefix is written.
             const err = await rejection(() => app.area.contextRouter.load({ route: '../item', viewport: 'side' }));
             assert.strictEqual(
               textOf(err),
-              `AUR3405: No route has the route id '../item'. Searched, nearest first: ${areaRoutes}, ${siteRoutes}. '../item' looks like a path, and 'route' takes a route id or a component. Use a path with the values in 'params' (load.bind="{ path: '../items/:id', params: { id: ... }, viewport: 'side' }" in a template, { path: '../items/:id', params: { id: ... }, viewport: 'side' } in code). Or use the route id alone (load.bind="{ route: 'item', params: { id: ... }, viewport: 'side' }" in a template, { route: 'item', params: { id: ... }, viewport: 'side' } in code); the lookup continues to the routes of the parents on its own, and finds 'item' in 'site-root'.`,
+              'AUR3166: Unable to eagerly generate path for the route \'item\'; reasons: No value for the required parameter \'id\' is provided for the path: \'items/:id\'.',
             );
+            assertNothingHappened(app, 'area detail []', 'area/detail');
+            assert.deepStrictEqual(app.log.filter(line => line.startsWith('AUR3418:')), []);
 
             // The links of the area have the two objects with a value: each opens the item in the side viewport.
             for (const link of ['#id', '#path']) {

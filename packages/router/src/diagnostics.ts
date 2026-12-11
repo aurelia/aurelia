@@ -2028,6 +2028,112 @@ export function warnOfKeysNotRead(instruction: NavigationInstruction | readonly 
   (instruction as IViewportInstruction).children?.forEach(child => warnOfKeysNotRead(child, context, isCall));
 }
 
+// AUR3418: a route id that is written with a prefix
+
+/**
+ * Development only (AUR3418): warns that the route id of `instruction` is written with a prefix, a run of `./` and
+ * `../` before it, which is a form that is deprecated. `context` is the routing context of the call, and `located`
+ * is the route that the lookup found by the route id after the prefix (`RouteContext._locateRoute`).
+ *
+ * An earlier version of the router took such a run for the routing context in which the route id is looked up. The
+ * lookup of a route id goes on to the parents by itself, so the route id alone mostly names the same route, and the
+ * message says to write that. It names another route where a routing context that the prefix leads above has a
+ * route with that route id as well: from `context` up to the one in which the route was found, that one left out.
+ * There the message says which route the route id alone would open, and gives the path to the route that the text
+ * opens. That path is written like the one of AUR3416: from the root for a route of the root, and with one `../`
+ * for each level up otherwise. The routes of those routing contexts are looked at as they are known: nothing is
+ * loaded for this, and a route id is compared without the lookup that fails for a route id of two routes.
+ *
+ * Where the nearest of those routing contexts has the route id on two routes, the route id alone names neither of
+ * them: its lookup fails there (AUR3406), and opens nothing. So there the message does not say which route the
+ * route id alone would open, and gives the path alone (`isRouteIdOfSeveralRoutes`).
+ *
+ * A spelling takes the place of the instruction, so it has what the instruction has next to its text: its viewport,
+ * a place for its children, and its 'params'. The same link can stand in every row of a list, each time with other
+ * values, and the message is written once (`warnOnce`). So 'params' has no values, but a place for each of them: for
+ * every parameter of the route path that needs a value, and for every key of the 'params' of the instruction. With
+ * the values of the instruction in those places, a spelling opens what the instruction opens. A path cannot have
+ * children, so the spelling with a path leaves them out.
+ *
+ * @internal
+ */
+export function warnOfRouteIdWithPrefix(instruction: ViewportInstruction, context: IRouteContext, located: LocatedRoute): void {
+  const component = instruction.component;
+  const id = located.idBehindPrefix;
+  // Only a text has a prefix, and only a route that was found by what follows the prefix is told about.
+  if (id === void 0 || component.type !== NavigationInstructionType.string) return;
+
+  const above = located.context;
+  const aboveAt = above.routeConfigContext._friendlyPath;
+  // The route path that the lookup wrote: of several, the one that takes the parameters of the instruction.
+  const routePath = located.result.vi.recognizedRoute!.route.endpoint.route.path;
+  const needed = requiredParameters(routePath);
+  const keys = Object.keys(instruction.params ?? emptyObject);
+  // What a spelling has in 'params', and `null` where it has none: the values that the route path needs come first.
+  const names = [...needed, ...keys.filter(key => !needed.includes(key))];
+  const values = names.length > 0 ? placeholderValues(names) : null;
+  const viewport = typeof instruction.viewport === 'string' && instruction.viewport.length > 0 ? instruction.viewport : null;
+  /**
+   * The forms of one spelling, for a template and for code: `text` as a route id in 'route', or as a path. With a
+   * viewport, or with children, the spelling is an object, which a template binds to the attribute itself: the
+   * options of the attribute have no place for either.
+   */
+  const spell = (key: 'route' | 'path', text: string, hasChildren: boolean): string => {
+    if (viewport === null && !hasChildren) {
+      return key === 'route' ? routeSpellings(text, values) : values === null ? pathSpellings(text) : pathWithParamsSpellings(text, values);
+    }
+    return objectSpellings(`{ ${key}: ${asSource(text)}${values === null ? '' : `, params: ${values}`}${hasChildren ? ', children: [ ... ]' : ''}${viewport === null ? '' : `, viewport: ${asSource(viewport)}`} }`);
+  };
+
+  // The nearest routing context below the one of the route that has a route with that route id, starting at the
+  // one of the call: the lookup of the route id alone ends there.
+  let near: IRouteContext | null = null;
+  for (let ctx = context; ctx !== above && near === null; ctx = ctx.parent!) {
+    if (hasRouteWithId(ctx, id)) near = ctx;
+  }
+
+  let advice: string;
+  if (near === null) {
+    // A route of the routing context of the call itself is found without going on to a parent.
+    const found = above === context ? '' : `; the lookup continues to the routes of the parents on its own, and finds '${id}' in '${aboveAt}'`;
+    advice = `Use the route id alone (${spell('route', id, instruction.children.length > 0)})${found}.`;
+  } else {
+    // A route path that takes values is written as it is. Any other one is written without its optional parameters,
+    // except those that the 'params' of the instruction have a key for: such a parameter takes the value of that
+    // key, as it does for the route id.
+    let path = needed.length > 0
+      ? routePath
+      : routePath.split('/').filter(segment => optionalParameterNames(segment).every(name => keys.includes(name))).join('/');
+    if (above.isRoot) {
+      path = `/${path}`;
+    } else {
+      for (let ctx = context; ctx !== above; ctx = ctx.parent!) path = `../${path}`;
+    }
+    // The route id alone opens the route in `near`, unless more than one route there has it: then it opens none.
+    const alone = isRouteIdOfSeveralRoutes(near, id) ? '' : `Without the prefix, '${id}' opens the route in '${near.routeConfigContext._friendlyPath}'. `;
+    advice = `${alone}To keep opening the route in '${aboveAt}', use a path${needed.length > 0 ? ' with the values in \'params\'' : ''} (${spell('path', path, false)}).`;
+  }
+
+  const router = context.container.get(IRouter);
+  warnOnce(router, router._logger, getMessage(Events.instrRouteIdWithPrefix, id, component.value, advice));
+}
+
+/**
+ * Development only (AUR3418): whether a lookup by the route id `id` among the routes of `ctx` fails because more
+ * than one route there has that route id (AUR3406).
+ *
+ * That is told as the lookup tells it (`RouteConfigContext._findById`), from the routes as they are known, and
+ * without the lookup itself, which throws for such a route id. Only a route id that somebody wrote counts: one that
+ * nobody wrote, the first route path of its route, stands back behind it. And the routes of one component that all
+ * have the route id which that component declares are one route with several route paths.
+ */
+function isRouteIdOfSeveralRoutes(ctx: IRouteContext, id: string): boolean {
+  const written = knownRoutesOf(ctx.routeConfigContext).filter(x => x._idSource !== RouteIdSource.path && x.id === id);
+  const [first] = written;
+  return written.length > 1
+    && !written.every(x => x instanceof RouteConfig && x._idSource === RouteIdSource.component && x.component === (first as RouteConfig).component);
+}
+
 // Shared by several messages: lists, the parameters of a route path, the forms of a spelling, a warning written once,
 // the routing context that a call was given for
 

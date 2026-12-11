@@ -111,9 +111,11 @@ export type RouteParametersOptions<TStrategy extends RouteParameterMergeStrategy
 
 export type PathGenerationResult = { vi: ViewportInstruction; query: Record<string, string | string[]> };
 
-// The context in which a route was found, with the instruction for the path of that route.
+// The context in which a route was found, with the instruction for the path of that route. `idBehindPrefix` is set
+// where the route was found by a route id that is written with a prefix before it (`readRouteIdWithPrefix`): it is
+// that route id, without the prefix.
 /** @internal */
-export type LocatedRoute = { context: IRouteContext; result: PathGenerationResult };
+export type LocatedRoute = { context: IRouteContext; result: PathGenerationResult; idBehindPrefix?: string };
 
 // The instructions for what is below an instruction, and the parameters that their paths do not take.
 type ChildrenGenerationResult = { instructions: readonly NavigationInstruction[] | undefined; query: Record<string, string | string[]> };
@@ -211,6 +213,21 @@ function createUnknownTargetError(instruction: ViewportInstruction, target: stri
   return new UnknownRouteError(__DEV__
     ? getMessage(Events.instrUnknownRouteTarget, `the ${isId ? 'route id' : 'component'} '${name}'`, describeUnknownTarget(instruction, target, searched, role, router))
     : getMessage(Events.instrUnknownRouteTarget, name, searched[0]._friendlyPath, isId ? 'route-id' : 'component'));
+}
+
+/**
+ * Reads `text`, which is written where a route id goes, as a route id with a prefix before it: a run of `./` and
+ * `../`, and then one name. Returns that name as the route id, with the number of levels that the run leads up,
+ * one for each `../`. Returns `null` for any other text: one without such a run, one with more than one segment
+ * after the run, which is a path, and a run before `.` or `..`, which is a prefix and nothing else.
+ *
+ * That form is deprecated. An earlier version of the router took the run for the routing context in which the route
+ * id is looked up, so the first instruction of a call is still read like that (`RouteContext._locateRoute`).
+ */
+function readRouteIdWithPrefix(text: string): { id: string; up: number } | null {
+  const match = /^((?:\.{1,2}\/)+)([^/]+)$/.exec(text);
+  if (match === null || match[2] === '.' || match[2] === '..') return null;
+  return { id: match[2], up: match[1].split('../').length - 1 };
 }
 
 /**
@@ -995,8 +1012,9 @@ export class RouteContext {
         // The path of an object is read like a string, wherever the object
         // stands, and the object that was passed in stays as it is. What an
         // object has under `route` or `component` is the id of a route or a
-        // component. Its text is looked up as it stands and is never a path,
-        // with a prefix or without one.
+        // component. Its text is never a path, with a prefix or without one:
+        // it is handed on as it stands and looked up downstream, where a
+        // prefix before a route id is still read (`_locateRoute`).
         if (isPathInstruction(instr)) return { ...instr, path: normalizeInstruction.call(this, instr.path, true) as string };
         if (__DEV__) prefixes.push('');
         return instr;
@@ -1102,6 +1120,13 @@ export class RouteContext {
    * has it are the routes loaded that are loaded on demand, one context at a time and again nearest first: nothing
    * is imported for a component that a route in plain sight has.
    *
+   * A text that names no route as it is written can be a route id with a prefix before it, a run of `./` and `../`
+   * (`readRouteIdWithPrefix`). That form is deprecated, and still read: the route id is looked up in the same way,
+   * starting at the context that the run leads to, one level up for each `../` and no further than the root. The
+   * route that is found is the route of the instruction, as if the route id had been written alone and found there.
+   * The answer says by which route id it was found (`LocatedRoute.idBehindPrefix`), for the warning of a
+   * development build (AUR3418).
+   *
    * With `resolveLazyRoutes` the caller can wait: routes that are still being resolved are waited for, routes are
    * loaded as said, and a route that is not found is an error (AUR3405). Without it the answer comes at once, from
    * what is known now, and is `null` where that does not tell. A context that still resolves its routes ends the
@@ -1113,21 +1138,43 @@ export class RouteContext {
     if (!resolveLazyRoutes && instruction.component.type === NavigationInstructionType.Promise) return null;
 
     return onResolve(this.routeConfigContext._getTarget(instruction, traverseChildren), target => {
-      const search = (ctx: IRouteContext | null, load: boolean): MaybePromise<LocatedRoute | null> => {
+      // Whether a search has ended early: at a context that still resolves its routes, for a caller that cannot wait.
+      let endedEarly = false;
+      // Looks up `named` from `ctx` upward: what the instruction names, or the route id that its text has after a
+      // prefix.
+      const search = (ctx: IRouteContext | null, named: string | CustomElementDefinition, load: boolean): MaybePromise<LocatedRoute | null> => {
         if (ctx === null) return null;
         const routes = ctx.routeConfigContext;
-        if (!resolveLazyRoutes && routes.allResolved !== null) return null;
+        if (!resolveLazyRoutes && routes.allResolved !== null) {
+          endedEarly = true;
+          return null;
+        }
         return onResolve(routes.allResolved, () => onResolve(
-          routes._generateInstruction(instruction, target, load, ctx === this && parentRoutePath !== null ? parentRoutePath : ctx._routePath, traverseChildren, resolveLazyRoutes),
-          result => result === null ? search(ctx.parent, load) : { context: ctx, result },
+          routes._generateInstruction(instruction, named, load, ctx === this && parentRoutePath !== null ? parentRoutePath : ctx._routePath, traverseChildren, resolveLazyRoutes),
+          result => result === null ? search(ctx.parent, named, load) : { context: ctx, result },
         ));
       };
+      // Looks up the route id that `text` has after a prefix, where it has one. The text as it is written comes
+      // first: a search for it that ended early has not told that it names no route, so nothing is looked up then.
+      const searchAfterPrefix = (text: string): MaybePromise<LocatedRoute | null> => {
+        const withPrefix = endedEarly ? null : readRouteIdWithPrefix(text);
+        if (withPrefix === null) return null;
+        // The context that the prefix leads to: one level up for each `../`, and no further than the root.
+        const above = (ctx: IRouteContext, levels: number): IRouteContext => levels > 0 && ctx.parent !== null ? above(ctx.parent, levels - 1) : ctx;
+        return onResolve(
+          search(above(this, withPrefix.up), withPrefix.id, false),
+          located => located === null ? null : { ...located, idBehindPrefix: withPrefix.id },
+        );
+      };
 
-      return onResolve(search(this, false), located => {
-        if (located !== null || !resolveLazyRoutes) return located;
-        // An id is part of the configuration of a route, so nothing is loaded for one.
-        return onResolve(typeof target === 'string' ? null : search(this, true), $located => {
-          if ($located === null) throw createUnknownTargetError(instruction, target, [...this.routeConfigContext.path].reverse(), TargetRole.first, this._router);
+      return onResolve(search(this, target, false), located => {
+        if (located !== null) return located;
+        // An id is part of the configuration of a route, so nothing is loaded for one: what is left for a text is
+        // the route id that it has after a prefix. A component can be behind a route that is loaded on demand, and
+        // a caller that can wait has those routes loaded.
+        const further = typeof target === 'string' ? searchAfterPrefix(target) : resolveLazyRoutes ? search(this, target, true) : null;
+        return onResolve(further, $located => {
+          if ($located === null && resolveLazyRoutes) throw createUnknownTargetError(instruction, target, [...this.routeConfigContext.path].reverse(), TargetRole.first, this._router);
           return $located;
         });
       });

@@ -192,6 +192,7 @@ export const enum Events {
   instrParentPrefixAtRoot = 3415,
   instrRouteOfAncestorForRoutePath = 3416,
   instrKeysNotRead = 3417,
+  instrRouteIdWithPrefix = 3418,
   // #endregion
   // #region navigation model
   nmNoEndpoint = 3450,
@@ -457,6 +458,11 @@ const eventMessageMap: Record<Events, string> = {
   // last %s says where such a thing goes. warnOfKeysNotRead (diagnostics.ts) writes it: that depends on the keys,
   // and on the object that has them.
   [Events.instrKeysNotRead]: 'The instruction object %s has %s, which the router does not read on an instruction object. %s',
+  // The route id, and the text as it was written, with its prefix: a run of './' and '../' before the route id. The
+  // last %s says what to write in its place: the route id alone, or a path where the route id alone does not open
+  // that route. warnOfRouteIdWithPrefix (diagnostics.ts) writes it: that depends on where the route was found, and
+  // on what the instruction has next to its text.
+  [Events.instrRouteIdWithPrefix]: 'The route id \'%s\' is written with a prefix, as \'%s\'. That form is deprecated. %s',
   // #endregion
 
   // #region navigation model

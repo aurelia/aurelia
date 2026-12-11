@@ -464,14 +464,18 @@ describe('router/context-parent-navigation.spec.ts', function () {
       // a slash behind them ('../', '../../'): a rooted path to the parent itself is the path of the route of the
       // parent, as the address has it and as the href of a link to '../' does, and a path that is relative to the
       // root is written like a rooted one.
-      for (const { instruction, relative, rooted, selectsRoot } of [
-        { instruction: '..', relative: '', rooted: 'workspace', selectsRoot: false },
-        { instruction: './..', relative: '', rooted: 'workspace', selectsRoot: false },
-        { instruction: './../reports', relative: 'reports', rooted: 'workspace/reports', selectsRoot: false },
-        { instruction: '../..', relative: '', rooted: '', selectsRoot: true },
+      // `isRouteId` says that what follows the prefixes is the route id of a route where the prefixes lead.
+      for (const { instruction, relative, rooted, selectsRoot, isRouteId } of [
+        { instruction: '..', relative: '', rooted: 'workspace', selectsRoot: false, isRouteId: false },
+        { instruction: './..', relative: '', rooted: 'workspace', selectsRoot: false, isRouteId: false },
+        { instruction: './../reports', relative: 'reports', rooted: 'workspace/reports', selectsRoot: false, isRouteId: true },
+        { instruction: '../..', relative: '', rooted: '', selectsRoot: true, isRouteId: false },
       ]) {
         for (const form of [instruction, { component: instruction, recognizedRoute: null }]) {
-          if (typeof form === 'string') {
+          // An object names a route. A route id with prefixes before it is still read, in a form that is deprecated:
+          // the prefixes say where the lookup of the route id starts. Here every component has a route `reports`,
+          // and the one that is found is the route of the parent, so the paths are those of the string.
+          if (typeof form === 'string' || isRouteId) {
             it(`path generation reads ${JSON.stringify(form)} as a call reads it`, async function () {
               const { au, router, page } = await createFixture();
               const fromRoot = (path: string) => `${useHash ? '/#/' : ''}${path}`;
@@ -485,7 +489,7 @@ describe('router/context-parent-navigation.spec.ts', function () {
               await au.stop(true);
             });
           } else {
-            // An object names a route, and a text with a prefix is the id of no route here.
+            // Prefixes with no route id after them are the id of no route.
             it(`path generation fails for ${JSON.stringify(form)}, which names no route`, async function () {
               const { au, router, page } = await createFixture();
 

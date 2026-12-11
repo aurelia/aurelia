@@ -32,7 +32,7 @@ import { IRouter } from './router';
 import type { ManagedState } from './router-events';
 import { RecognizedRoute } from '@aurelia/route-recognizer';
 // The last import on purpose: diagnostics.ts imports the modules of this cycle, and they are evaluated in the order of these lines.
-import { describeUnwritten, warnOfKeysNotRead, warnOfRouteOfParent, warnOnce } from './diagnostics';
+import { describeUnwritten, warnOfKeysNotRead, warnOfRouteIdWithPrefix, warnOfRouteOfParent, warnOnce } from './diagnostics';
 
 export const defaultViewportName = 'default';
 export type RouteContextLike = IRouteContext | ICustomElementViewModel | ICustomElementController | HTMLElement;
@@ -85,6 +85,9 @@ export interface IViewportInstruction {
    * The route is looked up among the routes of the component that asks, then among those of each parent, nearest first,
    * and the navigation happens where it is found. What stands here is never read as a path, and no `fallback` answers
    * for it: an id or a component that names no route is an error. A path is given as a string, or under `path`.
+   *
+   * A run of `./` and `../` before a route id (`'../users'`) is still read: it says at which routing context the
+   * lookup starts. It is deprecated; write the route id alone.
    */
   readonly route?: string | RouteableComponent;
   /**
@@ -646,6 +649,9 @@ export class ViewportInstructionTree {
         if (located !== null) {
           // A route of a parent can be another route than the one that was meant (AUR3416, see above).
           if (__DEV__ && resolveLazyRoutes && located.context !== context) warnOfRouteOfParent(instructions[0], context, located);
+          // A route id that was found after a prefix is written in a form that is deprecated (AUR3418). That is
+          // said to the same callers, wherever the route was found.
+          if (__DEV__ && resolveLazyRoutes && located.idBehindPrefix !== void 0) warnOfRouteIdWithPrefix(instructions[0], context, located);
           instructions[0] = located.result.vi;
           mergeURLSearchParams(query, located.result.query, false);
           if (located.context !== context) {

@@ -53,6 +53,9 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
   /**
    * Where the link goes, as a route: the id of the route, or its component. The route is looked up as it is for an
    * instruction object that has the same value under `route`.
+   *
+   * A run of `./` and `../` before a route id (`'../users'`) is still read: it says at which routing context the
+   * lookup starts. It is deprecated; write the route id alone.
    */
   public route: unknown;
   /**

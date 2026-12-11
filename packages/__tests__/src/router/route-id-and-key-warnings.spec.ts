@@ -2630,6 +2630,25 @@ describe('router/route-id-and-key-warnings.spec.ts', function () {
             assert.deepStrictEqual(log, []);
           });
 
+          // The same route opens either way, so there is nothing to warn about. What differs is the URL: a string is
+          // a path, and the URL keeps the route path that was written; a route id leads to the first route path.
+          it('a route id that is a later route path of its own route: the string opens the route by that route path, and the route id by the first one', async function () {
+            const { Start, ReportList, Archive } = createPages();
+            const { host, router, current, log } = await open(createApp(Start, [
+              { id: 'reports', path: 'reports', component: ReportList },
+              { id: 'archive', path: ['old-reports', 'archive'], component: Archive },
+            ]));
+
+            assert.strictEqual(await router.load('archive'), true);
+            assert.html.textContent(host, 'archive');
+            assert.strictEqual(current.path, 'archive');
+
+            assert.strictEqual(await router.load({ route: 'archive' }), true);
+            assert.html.textContent(host, 'archive');
+            assert.strictEqual(current.path, 'old-reports');
+            assert.deepStrictEqual(log, []);
+          });
+
           it('route ids that nobody wrote, and a route id that is no route path', async function () {
             const { Start, ReportList, Archive, Summary } = createPages();
             const { log } = await open(createApp(Start, [

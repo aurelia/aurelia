@@ -2,7 +2,6 @@ import {
   Constructable,
   emptyArray,
   emptyObject,
-  IIndexable,
   ILogger,
   IModule,
   isObjectOrFunction,
@@ -21,17 +20,19 @@ import {
 
 import { IRouteViewModel } from './component-agent';
 import { RouteType } from './route';
-import { type $RecognizedRoute, fillPath, IRouteContext, RouteContext, TargetRole, warnOfRouteOfParent } from './route-context';
+import { type $RecognizedRoute, fillPath, IRouteContext, RouteContext, TargetRole } from './route-context';
 import { createInvalidInstructionError, createPathPlaceError, expectType, getInstructionTarget, isPartialCustomElementDefinition, isPartialViewportInstruction, isPathInstruction, shallowEquals } from './validation';
 import { INavigationOptions, NavigationOptions, type RouterOptions } from './options';
-import { andList, describeValue, isPlainObject, mergeURLSearchParams } from './util';
+import { mergeURLSearchParams } from './util';
 import { Events, getMessage } from './events';
 import { State } from './viewport-agent';
 import { IUrlParser } from './url-parser';
 import { RouteNode } from './route-tree';
-import { IRouter, warnOnce } from './router';
+import { IRouter } from './router';
 import type { ManagedState } from './router-events';
 import { RecognizedRoute } from '@aurelia/route-recognizer';
+// The last import on purpose: diagnostics.ts imports the modules of this cycle, and they are evaluated in the order of these lines.
+import { describeUnwritten, warnOfKeysNotRead, warnOfRouteOfParent, warnOnce } from './diagnostics';
 
 export const defaultViewportName = 'default';
 export type RouteContextLike = IRouteContext | ICustomElementViewModel | ICustomElementController | HTMLElement;
@@ -374,126 +375,6 @@ function writeOne(instructions: readonly ViewportInstruction[]): string {
     if (text.length > 0) return text;
   }
   return '';
-}
-
-/**
- * Development only (AUR3411): what the path that was written for these instructions leaves out of them, and what
- * to do about it, or `null` when it leaves out nothing. `legacy` says who wrote the path: `writeOne`, or the legacy
- * syntax, which writes every instruction. `path` is the whole path that was written.
- *
- * This is about instructions that someone asked a path for: a link for its href, an application for a generated
- * path. What the URL of a navigation leaves out is on screen, and the router reports that once for the
- * navigation (AUR3407).
- */
-function describeUnwritten(instructions: readonly ViewportInstruction[], legacy: boolean, path: string): string | null {
-  for (let i = 0, ii = instructions.length; i < ii; ++i) {
-    const instruction = instructions[i];
-    // Whoever wrote the path asked the instructions up to here for their text as well, so none of them throws.
-    // That text has what is below an instruction too, so one without text has nothing below it to look at either.
-    if (instruction.toUrlComponent().length === 0) continue;
-
-    if (!legacy) {
-      // An instruction without text, such as the route with the empty path, asks for nothing that a path could say.
-      const others = instructions.slice(i + 1).map(nameOf).filter(name => name.length > 0);
-      if (others.length > 0) {
-        return `${andList(others)}: a path has room for one route at each level of nested viewports. A click on a link still loads every one of these routes; the href of that link, like a path from generatePath, opens only '${path}'. Register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to write the routes of sibling viewports into the URL.`;
-      }
-    }
-    // An instruction that was resolved to a route has its parameters in the path and in the query already. And the
-    // legacy syntax writes the parameters back that it read itself (the `configuration` kind), as a parameter list.
-    const hasValues = instruction.recognizedRoute === null && instruction.params !== null && !(legacy && instruction._kind === InstructionKind.configuration)
-      && Object.keys(instruction.params).length > 0;
-    if (hasValues) {
-      // An instruction that names a route is looked up when it is created, and gets its route there, or is an error.
-      // One that still has none could not be looked up then: the routes to look among come later, with a component
-      // that is loaded on demand, that configures its routes in a hook, or that a navigation strategy picks. A path
-      // generator loads what it needs for the lookup, so this is what a link is told for its href.
-      const name = instruction.toUrlComponent(false);
-      return `the values ${describeValue(instruction.params)} for '${name}': the routes among which '${name}' is looked up are not known when the href is written. A click on the link still navigates with the values; its href does not have them. To have them in the href, write a path with each value in place of its parameter.`;
-    }
-    const below = describeUnwritten(instruction.children, legacy, path);
-    // A plain path has nothing of the instructions behind this one. The legacy syntax has them, so look at them too.
-    if (!legacy || below !== null) return below;
-  }
-  return null;
-}
-
-/**
- * Development only: the name by which a message calls an instruction that a path leaves out. That is the text which
- * a path would have for it. A component that cannot be written as text, such as an instance, is a target all the
- * same and gets the name that the router prints for it.
- */
-function nameOf(instruction: ViewportInstruction): string {
-  try {
-    return instruction.toUrlComponent();
-  } catch {
-    return String(instruction.component);
-  }
-}
-
-/**
- * Development only (AUR3417): warns where an instruction object has one of the keys under which other routers,
- * and earlier versions of this one, take parameters, a query or a fragment. `instruction` is what a caller gave,
- * one instruction or several, and `context` is the routing context that it was given for.
- *
- * What an instruction object has under a key that is no key of an instruction is not read, and nothing fails for
- * it. For most keys that is as it should be: an entry of a menu that is bound to a link has a title and an icon as
- * well. Under these keys something was meant for the router, and the navigation goes on without it: a parameter
- * has no value, or a page opens without its query.
- *
- * Each object that has such a key gets a warning of its own, as do the objects below it. The warning says for each
- * kind of key where such a thing goes. For a query it gives the `params` that the object can have instead, where
- * the values are objects that can be written out: what no parameter takes of `params` goes into the query.
- *
- * `isCall` says that the object asks for a navigation: it was given to a call of `load`, or a `canLoad` hook
- * returned it. Whoever asks for a navigation is told each time. Whoever else asks is told once for an object as the
- * warning quotes it (`warnOnce`): the same link can stand in every row of a list, and a path is generated every
- * time that a template is rendered, mostly for an object that reads the same.
- *
- * @internal
- */
-export function warnOfKeysNotRead(instruction: NavigationInstruction | readonly NavigationInstruction[], context: IRouteContext, isCall: boolean): void {
-  if (instruction instanceof Array) {
-    for (const each of instruction) warnOfKeysNotRead(each, context, isCall);
-    return;
-  }
-  const isPath = isPathInstruction(instruction);
-  if (!isPath && !isPartialViewportInstruction(instruction as IViewportInstruction)) return;
-
-  // A key without a value counts as not written, as it does for the keys that an instruction has: nothing stands
-  // there that could be left out.
-  const keys = ['parameters', 'query', 'queryParams', 'hash', 'fragment'].filter(key => (instruction as IIndexable)[key] != null);
-  if (keys.length > 0) {
-    const has = (key: string): boolean => keys.includes(key);
-    const sentences: string[] = [];
-    if (has('parameters')) {
-      sentences.push('The values for parameters go in \'params\'.');
-      // The key `params`, whatever its value, is what makes a path take values for the parameters that it names.
-      if (isPath && !Object.prototype.hasOwnProperty.call(instruction, 'params')) sentences.push('Without \'params\', a path is taken as it is written: a segment such as :id gets no value.');
-    }
-    if (has('query') || has('queryParams')) {
-      // The text gives the params that carry the query values: those of the object and what these keys hold, in one
-      // object. That is written where each of them is a plain object and no key is in two of them: with a key in
-      // two, one value would be lost, and a query value could take the place of the value for a parameter.
-      const { params, query, queryParams } = instruction as IIndexable<IViewportInstruction>;
-      const parts = [params, query, queryParams].filter(part => part != null);
-      let here = '';
-      if (parts.every(isPlainObject)) {
-        const merged: Record<string, unknown> = Object.assign({}, ...parts);
-        if (Object.keys(merged).length === parts.reduce((count, part) => count + Object.keys(part).length, 0)) here = ` (params: ${describeValue(merged)})`;
-      }
-      sentences.push(`Put the query values in 'params': what no parameter takes goes into the query${here}. The 'queryParams' option of a call does the same (load(..., { queryParams: { ... } })).`);
-    }
-    if (has('hash') || has('fragment')) {
-      // With `useUrlFragmentHash` the text after a `#` is the route, so no path ends with a fragment there.
-      sentences.push(`A fragment${has('hash') ? ', which is what \'hash\' holds,' : ''} goes in the 'fragment' option of a call (load(..., { fragment: '...' })).${context.options.useUrlFragmentHash ? '' : ' Or put it at the end of a path, such as \'faq#top\'.'}`);
-    }
-    const logger = context.container.get(ILogger).scopeTo('ViewportInstructionTree');
-    const message = getMessage(Events.instrKeysNotRead, describeValue(instruction), andList(keys), sentences.join(' '));
-    if (isCall) logger.warn(message);
-    else warnOnce(context.container.get(IRouter), logger, message);
-  }
-  (instruction as IViewportInstruction).children?.forEach(child => warnOfKeysNotRead(child, context, isCall));
 }
 
 /**

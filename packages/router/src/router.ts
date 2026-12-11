@@ -6,14 +6,16 @@ import { IRouterEvents, NavigationStartEvent, NavigationEndEvent, NavigationCanc
 import { ILocationManager } from './location-manager';
 import { RouteConfig, RouteType } from './route';
 import { IRouteViewModel } from './component-agent';
-import { RouteTree, RouteNode, createAndAppendNodes, describeUnwrittenViewports, isShown, warnOfRouteIdPaths } from './route-tree';
+import { RouteTree, RouteNode, createAndAppendNodes, isShown } from './route-tree';
 import { InstructionKind, IViewportInstruction, NavigationInstruction, RouteContextLike, ViewportInstructionTree, ViewportInstruction } from './instructions';
-import { asSource, Batch, mergeDistinct, UnwrapPromise } from './util';
+import { Batch, mergeDistinct, UnwrapPromise } from './util';
 import { type ViewportAgent } from './viewport-agent';
 import { INavigationOptions, NavigationOptions, type RouterOptions, IRouterOptions, ILegacyUrlSyntax } from './options';
 import { Events, debug, error, getMessage, trace } from './events';
 import { queueAsyncTask } from '@aurelia/runtime';
 import { pathUrlParser } from './url-parser';
+// The last import on purpose: diagnostics.ts imports the modules of this cycle, and they are evaluated in the order of these lines.
+import { warnOfParentPrefix, warnOfRouteIdPaths, warnOfUnwrittenViewports } from './diagnostics';
 
 /** @internal */
 export const emptyQuery = Object.freeze(new URLSearchParams());
@@ -1397,81 +1399,6 @@ export class Router {
       },
     );
   }
-}
-
-/**
- * Development only (AUR3415): warns that `instructions` were created from a path with parent prefixes
- * (`ViewportInstructionTree._prefixes`), for a caller whose path started at the root because it named no context.
- * The root has no parent, so the prefixes had no effect: the path leads to a route of the root, or to none, where
- * its author mostly meant a route next to a component.
- *
- * The warning says what the path is read as, and how the call at hand passes a component for the path to start at.
- * `generates` says that the caller is a path generator, and `isOneString` that it was given that one path as a
- * string: only then is the call spelled with its path. Any other call has more than the path to say.
- *
- * A path generator is asked for the same path again and again, so it is told once for a path, in whichever form it
- * is given the path.
- */
-function warnOfParentPrefix(router: Router, instructions: ViewportInstructionTree, generates: boolean, isOneString: boolean): void {
-  const { followedPath: path, followedRest: rest } = instructions._prefixes ?? { followedPath: null, followedRest: '' };
-  if (path === null) return;
-
-  if (generates) {
-    const said = router._said ??= new Set();
-    // The path is remembered by itself, and not by the text of the warning, which has the call in it.
-    const about = `AUR${Events.instrParentPrefixAtRoot}: ${path}`;
-    if (said.has(about)) return;
-    said.add(about);
-  }
-
-  // What the prefixes left of the path is quoted, with its query and its fragment: written in the place of the path,
-  // that text is read as the path is. Not so where no path is left before a query or a fragment. By itself, such a
-  // text keeps the page that is shown, and this path does not: it is the empty path of the root, with that query or
-  // fragment. So there the warning names the empty path, as it does where nothing is left.
-  const readAs = /^(?:[?#]|$)/.test(rest) ? 'the empty path' : `'${rest}'`;
-  const given = isOneString ? asSource(path) : '...';
-  router._logger.warn(getMessage(
-    Events.instrParentPrefixAtRoot,
-    path,
-    readAs,
-    generates ? `as the context (generatePath(${given}, this))` : `as the 'context' option (load(${given}, { context: this }))`,
-  ));
-}
-
-/**
- * Development only (AUR3407): warns where the URL that the navigation `tr` wrote does not carry everything that is
- * on screen, with a line for each viewport whose component is gone when the URL is opened again
- * (`describeUnwrittenViewports`). That is easy to overlook while the application runs.
- *
- * The warning is written once for a set of lines, for as long as the router lives. The lines are what it is
- * remembered by, and not its whole text, which has the URL: a side panel that stays open while the application
- * navigates is reported once, and again when it shows another component.
- */
-function warnOfUnwrittenViewports(router: Router, tr: Transition): void {
-  const lines = describeUnwrittenViewports(tr.routeTree.root);
-  if (lines.length === 0) return;
-
-  const said = router._said ??= new Set();
-  if (said.has(lines)) return;
-  said.add(lines);
-
-  // The URL as the router writes it, without the deployment base. In hash mode that starts with '/#/'. Otherwise
-  // it has no '/' at its start, which the URL of a page has.
-  const url = tr.finalInstructions.toUrl(true, router.options._urlParser, true);
-  router._logger.warn(getMessage(Events.instrViewportsNotInAddress, router.options.useUrlFragmentHash ? url : `/${url}`, lines));
-}
-
-/**
- * Development only: writes `message` as a warning with `logger`, unless the router has written the same message
- * before (`Router._said`).
- *
- * @internal
- */
-export function warnOnce(router: IRouter, logger: ILogger, message: string): void {
-  const said = router._said ??= new Set();
-  if (said.has(message)) return;
-  said.add(message);
-  logger.warn(message);
 }
 
 /**

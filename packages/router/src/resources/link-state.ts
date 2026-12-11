@@ -1,13 +1,12 @@
 import { type IDisposable, isArray, isPromise } from '@aurelia/kernel';
 
 import { type IContextRouter } from '../context-router';
+import { andList, orList, placeholderValues, warnOfRouteIdPaths } from '../diagnostics';
 import { Events, getMessage } from '../events';
 import { type IViewportInstruction, type NavigationInstruction, type ViewportInstructionTree } from '../instructions';
 import { type ILocationManager } from '../location-manager';
-import { warnOfRouteIdPaths } from '../route-tree';
 import { type IRouterEvents } from '../router-events';
 import { InstructionError, RouteTargetError, UnknownRouteError, isUnresolved } from '../router';
-import { andList, orList, placeholderValues } from '../util';
 import { isPartialViewportInstruction } from '../validation';
 
 /**

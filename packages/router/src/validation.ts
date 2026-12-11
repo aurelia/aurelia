@@ -7,6 +7,8 @@ import { NavigationStrategy } from './instructions';
 import { describeValue, tryStringify } from './util';
 import { Events, getMessage } from './events';
 import { InstructionError } from './router';
+// The last import on purpose: diagnostics.ts imports the modules of this cycle, and they are evaluated in the order of these lines.
+import { describeInvalidInstruction, describePathPlace } from './diagnostics';
 
 /**
  * @returns `true` if the given `value` is an non-null, non-undefined, and non-CustomElement object.
@@ -133,28 +135,6 @@ export function createInvalidInstructionError(value: unknown, fault: InvalidInst
 }
 
 /**
- * Development only (AUR3400): what is wrong with a value that is no instruction, in the words of the message. `key`
- * is the key that the reason names, where it names one.
- *
- * Only the development arm of its caller calls this function, so a production bundle has none of its sentences.
- */
-function describeInvalidInstruction(fault: InvalidInstructionFault, key: string): string {
-  switch (fault) {
-    case 'both': return 'it has both \'route\' and \'component\'';
-    case 'path-and-route': return `it has 'path' along with '${key}'`;
-    case 'path-in-route': return `it has an object with a path in '${key}', where a route id or a component goes`;
-    case 'array-in-route': return `it has an array in '${key}', where a route id or a component goes`;
-    case 'path-children': return 'it has \'children\' along with \'path\', and \'children\' goes only with \'route\'';
-    case 'path-not-read': return 'an object with a path is an instruction only where it is passed to a call or a link, by itself, in an array, or in \'children\'';
-    case 'path-type': return 'its \'path\' is not a string';
-    case 'neither': return 'it has no value in any of \'route\', \'component\', and \'path\'';
-    case 'array': return 'it is an array';
-    case 'query-viewport': return 'a query-only or fragment-only path keeps the page that is shown, so an object with one cannot name a viewport';
-    case 'strategy': return 'a navigation strategy is not an instruction; it goes in the \'component\' of a route configuration';
-  }
-}
-
-/**
  * The error for a path that cannot start where it is written (AUR3408): it goes above its own start with `..`, or it
  * has a prefix that selects a routing context (`/`, `../`) in a place where the routing context is given. Its message
  * says which of these it is, and what to do (`describePathPlace`).
@@ -172,25 +152,6 @@ export function createPathPlaceError(path: string, place: 'above-start' | 'after
   return new InstructionError(__DEV__
     ? getMessage(Events.instrParentSegmentBeyondPath, path, describePathPlace(place, startsAt, isLater))
     : getMessage(Events.instrParentSegmentBeyondPath, place, path));
-}
-
-/**
- * Development only (AUR3408): what the message says after the path that cannot start where it is written: what is
- * wrong with its place, and what to do.
- *
- * Only the development arm of its caller calls this function, so a production bundle has none of its sentences.
- */
-function describePathPlace(place: 'above-start' | 'after-route' | 'below-route', startsAt: string | null, isLater: boolean): string {
-  switch (place) {
-    case 'above-start':
-      return `${startsAt === null ? '' : `, which starts at '${startsAt}',`} goes above its own start: inside a path, '..' only removes the segment before it. ${isLater
-        ? 'Navigate to that path in a call of its own, where it can begin with \'../\' or \'/\'.'
-        : 'To start at the parent route, begin the path with \'../\'; to start at the application root, begin it with \'/\'.'}`;
-    case 'after-route':
-      return ' comes after a route or a component in the same call, so it cannot start with \'/\' or \'../\': the instructions of one call share one routing context, the one in which the first of them is found. Navigate to that path in a call of its own.';
-    case 'below-route':
-      return ' is below a route or a component, where a path cannot start with \'/\' or go above its own start with \'..\': it starts at the routes of that route or component. Navigate to that path in a call of its own.';
-  }
 }
 
 export function expectType(expected: string, prop: string, value: unknown): never {

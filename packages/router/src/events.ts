@@ -284,7 +284,7 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rcLazyRouteIdChanged]: 'The route with the route path \'%s\' in \'%s\' had the route id \'%s\' until its component was loaded; the component declares the route id \'%s\'. From now on the route answers to both. Write the route id on the route, next to its route path (id: \'%s\'), so that the route has only that route id from the start.',
   // The text has the route id five times, the first route path of its route three times, and the routing context
   // of both routes once. The fifth %s is how the route id is written in 'route', for a template and for code.
-  // warnOfRouteIdsAsRoutePaths (route-context.ts) writes it: a route that takes values has them there.
+  // warnOfRouteIdsAsRoutePaths (diagnostics.ts) writes it: a route that takes values has them there.
   [Events.rcRouteIdIsRoutePath]: '\'%s\' is the route id of the route with the route path \'%s\' in \'%s\', and a route path of another route there. As a path, \'%s\' opens that other route; in \'route\' (%s), it opens the route with the route path \'%s\'. So that \'%s\' names one route, give the route with the route path \'%s\' another route id, and use the new one wherever \'%s\' is written in \'route\'.',
   // #endregion
 
@@ -387,11 +387,11 @@ const eventMessageMap: Record<Events, string> = {
 
   // #region instruction
   // The first %s quotes the value as it was written (describeValue, util.ts). The second %s says what is wrong with
-  // this value: describeInvalidInstruction (validation.ts) has a reason for each case. A production build prints
+  // this value: describeInvalidInstruction (diagnostics.ts) has a reason for each case. A production build prints
   // a token for the reason and then the value.
   [Events.instrInvalid]: 'Invalid instruction %s: %s. An instruction is a path (a string), a component (a class, a custom element view model, or a custom element definition, whole or partial), or an instruction object: { route, params?, viewport?, children? } or { path, params?, viewport? }. In the first object, \'route\' takes a route id (a string) or a component, and \'component\' is another key for \'route\'.',
   // The path, the routing context in which it matches no route path, the viewport, and the hint. describeUnknownRoute
-  // (route-tree.ts) writes the hint: how a route of an ancestor that the path matches is reached, or what a warning
+  // (diagnostics.ts) writes the hint: how a route of an ancestor that the path matches is reached, or what a warning
   // has said the path is and what to write in its place, or else the question about the routes list. For a URL that
   // starts with a route as the legacy URL syntax reads it, the question is followed by a sentence that names
   // LegacyUrlSyntax. A production build, which has no hint, has that name as one more parameter after its five, for
@@ -401,60 +401,60 @@ const eventMessageMap: Record<Events, string> = {
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
   [Events.instrIncompatiblePathGenerationInstr]: 'The given instruction is not compatible for eagerly generating path: %s',
   // The first %s says what was asked for: a route id, or a component. The last %s lists the routes that were searched
-  // and says what to write instead. describeUnknownTarget (route-context.ts) writes it: that depends on those routes.
+  // and says what to write instead. describeUnknownTarget (diagnostics.ts) writes it: that depends on those routes.
   // A production build prints the name, the first routing context that was searched, and 'route-id' or 'component'.
   [Events.instrUnknownRouteTarget]: 'No route has %s. %s',
   // The route id, the routing context, and the first route path of each of the two routes. A production build has
   // the two route paths as two parameters, each in its quotes.
   [Events.instrDuplicateRouteId]: 'The route id \'%s\' is given to more than one route in \'%s\': the routes with the route paths %s. A route id names one route, so give each of them a route id of its own.',
   // The URL that the navigation wrote, without the deployment base, and a line for each viewport whose component the
-  // URL does not carry. describeUnwrittenViewports (route-tree.ts) writes the lines: what keeps a component in the
-  // URL depends on its route, on its viewport and on its siblings. warnOfUnwrittenViewports (router.ts) writes the
+  // URL does not carry. describeUnwrittenViewports (diagnostics.ts) writes the lines: what keeps a component in the
+  // URL depends on its route, on its viewport and on its siblings. warnOfUnwrittenViewports (diagnostics.ts) writes the
   // warning once for a set of lines.
   [Events.instrViewportsNotInAddress]: 'The URL \'%s\' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:%s',
-  // The second %s is the rest of the sentence, and what to do. describePathPlace (validation.ts) writes it: that
+  // The second %s is the rest of the sentence, and what to do. describePathPlace (diagnostics.ts) writes it: that
   // depends on where the path is in its call. A production build prints a token for that place and then the path.
   [Events.instrParentSegmentBeyondPath]: 'The path \'%s\'%s',
   // The path; the route path of the route that took it, and the routing context of that route; 'value of its
   // parameter', or 'values of its parameters'; the path again; the component whose routes list has the route that the
   // path matches as well, the component that the path was written for, and the path with '../' that leads to that
   // route. The last %s says how each of the two routes is opened without this warning. warnOfParameterRouteTakingName
-  // (route-tree.ts) writes it: that depends on the values, and on the other instructions of the call.
+  // (diagnostics.ts) writes it: that depends on the values, and on the other instructions of the call.
   [Events.instrParameterRouteTakesName]: '\'%s\' opens the route with the route path \'%s\' in \'%s\': that route takes it as the %s. \'%s\' also matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.%s',
   // The path, the routing context in which it matches no route path, the component whose routes list has the route
   // that it matches, the component that the path was written for, and the path with '../' that leads to that route.
   // The last %s is empty, or says that this path needs a call of its own, and why: explainUnknownRoute
-  // (route-tree.ts) adds it for a call with several instructions.
+  // (diagnostics.ts) adds it for a call with several instructions.
   [Events.instrFallbackForRouteOfAncestor]: '\'%s\' matches no route path in \'%s\', so the fallback is shown. It matches a route in the routes list of \'%s\'; from \'%s\' that route is \'%s\'.%s',
-  // The last %s says what is left out, and what to do. describeUnwritten (instructions.ts) writes it: it is a
+  // The last %s says what is left out, and what to do. describeUnwritten (diagnostics.ts) writes it: it is a
   // different thing for several instructions and for values that no route path has taken.
   [Events.instrInstructionsNotInPath]: 'The path \'%s\' leaves out %s',
   // The %s says what the link has, and what to write instead. LoadCustomAttribute (resources/load.ts) writes it, in a
   // development build only. A production build prints a token for the case, and the value where the case has one.
   [Events.instrInvalidLinkRoute]: 'The load attribute of a link has %s',
   // The path, and the routing context in which it matches no route path. The last %s says what the path is, the route
-  // id of which route, and what to write in its place. describeRouteWithId (route-tree.ts) writes it: the spellings
+  // id of which route, and what to write in its place. describeRouteWithId (diagnostics.ts) writes it: the spellings
   // depend on the route, on what follows the route id in the path, and on where the path was written. For a URL,
   // which nobody wrote, it names the path to the route and what reads a route id in a URL.
   [Events.instrRouteIdAsPath]: 'The path \'%s\' matches no route path in \'%s\': %s',
   // The path, and the routing context in which it matches no route path. The last %s says what the legacy URL syntax
   // reads in the path, gives one spelling for the whole string as it was written, and says what a URL does with
-  // that spelling. describeLegacySyntax (route-tree.ts) writes it: that depends on the shapes that the path has, on
+  // that spelling. describeLegacySyntax (diagnostics.ts) writes it: that depends on the shapes that the path has, on
   // the route ids of the application, and on whether somebody wrote the path. This warning and the one for a route
   // id in a path start alike, with the path and where it matches no route path: warnOfOtherReadings remembers by
   // that start which paths somebody was told about.
   [Events.instrLegacySyntaxInPath]: 'The path \'%s\' matches no route path in \'%s\': %s',
   // The path as it was written; what it is read as, which is the path without its prefix, in quotes, or 'the empty
   // path' where the prefix leaves no path: nothing, or only a query or a fragment; and how the call at hand passes
-  // the component that the path is meant to start at. warnOfParentPrefix (router.ts) writes the last two: they
+  // the component that the path is meant to start at. warnOfParentPrefix (diagnostics.ts) writes the last two: they
   // depend on the path, and on whether load or a path generator was called.
   [Events.instrParentPrefixAtRoot]: 'The \'..\' at the start of the path \'%s\' has no effect, and the path is read as %s: it starts at the application root, which has no parent. To start it at a component, use resolve(IContextRouter) in that component, or pass the component %s. Otherwise, write the path from the application root.',
   // The route id, the route path of the route that the lookup found, and the routing context of that route. The last
   // %s says which route has the text as its route path where the lookup started, and how each of the two routes is
-  // written as a path. warnOfRouteOfParent (route-context.ts) writes it: both paths depend on the routes.
+  // written as a path. warnOfRouteOfParent (diagnostics.ts) writes it: both paths depend on the routes.
   [Events.instrRouteOfAncestorForRoutePath]: 'The route id \'%s\' opens the route with the route path \'%s\' in \'%s\'. %s',
   // The first %s quotes the object as it was written (describeValue, util.ts). The second %s lists the keys, and the
-  // last %s says where such a thing goes. warnOfKeysNotRead (instructions.ts) writes it: that depends on the keys,
+  // last %s says where such a thing goes. warnOfKeysNotRead (diagnostics.ts) writes it: that depends on the keys,
   // and on the object that has them.
   [Events.instrKeysNotRead]: 'The instruction object %s has %s, which the router does not read on an instruction object. %s',
   // #endregion

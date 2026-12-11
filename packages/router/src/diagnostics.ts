@@ -8,7 +8,7 @@
 
 import { emptyArray, emptyObject, type IIndexable, ILogger, isPromise } from '@aurelia/kernel';
 import { type ConfigurableRoute, type Parameter, RESIDUE } from '@aurelia/route-recognizer';
-import { type CustomElementDefinition } from '@aurelia/runtime-html';
+import { CustomElement, type CustomElementDefinition, IPlatform, isCustomElementController, isCustomElementViewModel } from '@aurelia/runtime-html';
 
 import { Events, getMessage } from './events';
 import {
@@ -25,10 +25,11 @@ import { RouteConfig, RouteIdSource } from './route';
 import {
   type $RecognizedRoute,
   type IRouteConfigContext,
-  type IRouteContext,
+  IRouteContext,
   LazyRoute,
   type LocatedRoute,
   pathParameter,
+  RouteContext,
   type RouteTableEntry,
   TargetRole,
 } from './route-context';
@@ -1977,7 +1978,8 @@ export function warnOfKeysNotRead(instruction: NavigationInstruction | readonly 
   (instruction as IViewportInstruction).children?.forEach(child => warnOfKeysNotRead(child, context, isCall));
 }
 
-// Shared by several messages: lists, the parameters of a route path, the forms of a spelling, a warning written once
+// Shared by several messages: lists, the parameters of a route path, the forms of a spelling, a warning written once,
+// the routing context that a call was given for
 
 /**
  * The items as a sentence lists them: 'a'; 'a' and 'b'; 'a', 'b', and 'c'. Each item is in single quotes unless
@@ -2139,4 +2141,30 @@ export function warnOnce(router: IRouter, logger: ILogger, message: string): voi
   if (said.has(message)) return;
   said.add(message);
   logger.warn(message);
+}
+
+/**
+ * Development only: the routing context that a call was given for, for the note of what its caller wrote
+ * (`ViewportInstructionTree._prefixes`). `option` is the `context` option of the call, and `asked` is the routing
+ * context that was asked for the instructions.
+ *
+ * The option can be a routing context, or what names one for `RouteContext.resolve`: the view model or the
+ * controller of a component, or an element of one. It is read here as that function reads it, but without the error
+ * that the function logs and throws for anything else. A message counts from the note, so the note needs a routing
+ * context. The call does not always need one: a path that starts with '/' selects the application root before the
+ * option is resolved, and such a call succeeds with any option. So an option that names no routing context is no
+ * error here, and the answer for it is `asked`.
+ *
+ * @internal
+ */
+export function findGivenContext(option: unknown, asked: IRouteContext): IRouteContext {
+  if (option instanceof RouteContext) return option;
+  try {
+    const controller = option instanceof asked.container.get(IPlatform).Node
+      ? CustomElement.for(option, { searchParents: true })
+      : isCustomElementViewModel(option) ? option.$controller : isCustomElementController(option) ? option : void 0;
+    return controller?.container.get(IRouteContext) ?? asked;
+  } catch {
+    return asked;
+  }
 }

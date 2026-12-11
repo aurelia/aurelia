@@ -88,7 +88,7 @@ import { Events, debug, error, getMessage, logAndThrow, trace, warn } from './ev
 import { ILocationManager } from './location-manager';
 import { ContextRouter, IContextRouter } from './context-router';
 // The last import on purpose: diagnostics.ts imports the modules of this cycle, and they are evaluated in the order of these lines.
-import { describeUnknownTarget, findUnusedKeys, findUnvalued, warnOfKeysNotRead, warnOfRouteIdPaths, warnOfRouteIdsAsRoutePaths } from './diagnostics';
+import { describeUnknownTarget, findGivenContext, findUnusedKeys, findUnvalued, warnOfKeysNotRead, warnOfRouteIdPaths, warnOfRouteIdsAsRoutePaths } from './diagnostics';
 
 export interface IRouteContext extends RouteContext { }
 export const IRouteContext = /*@__PURE__*/DI.createInterface<IRouteContext>('IRouteContext');
@@ -967,7 +967,9 @@ export class RouteContext {
       isCall,
     );
     if (__DEV__) {
-      const written = { context: givenContext!, prefixes, followedPath: parentPrefixedPath, followedRest: parentPrefixedRest };
+      // The caller can name the given context by a component as well. The
+      // note holds the routing context itself: a message counts from it.
+      const written = { context: findGivenContext(givenContext, this), prefixes, followedPath: parentPrefixedPath, followedRest: parentPrefixedRest };
       if (isPromise(instructions)) {
         // The instructions are still on their way: a route that they name has
         // to be waited for. They get the note by a reaction of its own on

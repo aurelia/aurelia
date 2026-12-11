@@ -1,6 +1,6 @@
 import { Class, ILogEvent, ISink, LogLevel, resolve } from '@aurelia/kernel';
 import { RouteRecognizer } from '@aurelia/route-recognizer';
-import { IContextRouter, IRouter, LegacyUrlSyntax, NavigationInstruction, Params, route, RouterConfiguration, RouteType } from '@aurelia/router';
+import { IContextRouter, INavigationOptions, IRouteContext, IRouter, LegacyUrlSyntax, NavigationInstruction, Params, route, RouterConfiguration, RouteType } from '@aurelia/router';
 import { tasksSettled } from '@aurelia/runtime';
 import { Aurelia, CustomElement, customElement, ILocation } from '@aurelia/runtime-html';
 import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
@@ -2216,6 +2216,176 @@ describe('router/unknown-route-hint.spec.ts', function () {
       assert.strictEqual(app.page, 'settings');
 
       await au.stop(true);
+    });
+
+    // A routing context can be asked for instructions itself, without a router in between. The `context` option of
+    // such a call says for which component the call is made, by the routing context of that component or by
+    // anything else that names it, as for every other caller. What a message says of a path is counted from that
+    // routing context, whichever of them the option is.
+    describe('a routing context that is asked for its instructions directly', function () {
+      /** What a developer reads in the console from the router: its warnings and its errors, each on a list of its own. */
+      class ConsoleLog implements ISink {
+        public readonly warnings: string[] = [];
+        public readonly errors: string[] = [];
+        public handleEvent(event: ILogEvent): void {
+          const line = String(event.message).split('\n')[0];
+          if (event.severity === LogLevel.warn) this.warnings.push(line);
+          else if (event.severity > LogLevel.warn) this.errors.push(line);
+        }
+      }
+
+      /** A component that asks its own routing context. */
+      type Asker = { readonly router: IRouter; readonly contextRouter: IContextRouter; readonly context: IRouteContext };
+
+      // A root with a start page and a workspace. The route of the notes has a route id that is no route path. The
+      // items page of the workspace has no child routes, and is where the calls are made:
+      //
+      //     app-root            start | workspace
+      //       workspace-layout  items | settings | notes (route id notes-id)
+      //
+      // The items page has two links to the notes: one with a path, and one with the route id.
+      function createNotebook() {
+        @customElement({ name: 'start-page', template: 'start' })
+        class Start { }
+        @customElement({ name: 'settings-page', template: 'settings' })
+        class Settings { }
+        @customElement({ name: 'notes-page', template: 'notes' })
+        class Notes { }
+        @customElement({ name: 'items-page', template: 'items<a id="path" load="../notes"></a><a id="id" load="route: notes-id"></a>' })
+        class Items {
+          public readonly router: IRouter = resolve(IRouter);
+          public readonly contextRouter: IContextRouter = resolve(IContextRouter);
+          public readonly context: IRouteContext = resolve(IRouteContext);
+        }
+
+        @route({ routes: [{ path: 'items', component: Items }, { path: 'settings', component: Settings }, { id: 'notes-id', path: 'notes', component: Notes }] })
+        @customElement({ name: 'workspace-layout', template: 'workspace [<au-viewport></au-viewport>]' })
+        class Workspace { }
+
+        @route({ routes: [{ path: 'start', component: Start }, { path: 'workspace', component: Workspace }] })
+        @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+        class App { }
+
+        return App;
+      }
+
+      /** Starts the application, and opens it at the items page. */
+      async function openItems() {
+        const ctx = TestContext.create();
+        const { container } = ctx;
+        container.register(TestRouterConfiguration.for(LogLevel.warn, [ConsoleLog]), RouterConfiguration);
+        const au = new Aurelia(container);
+        const host = ctx.createElement('div');
+        await au.app({ component: createNotebook(), host }).start();
+        const router = container.get(IRouter);
+        assert.strictEqual(await router.load('workspace/items'), true);
+        const { warnings, errors } = container.getAll(ISink).find(x => x instanceof ConsoleLog) as ConsoleLog;
+        warnings.length = 0;
+        errors.length = 0;
+        return {
+          au,
+          router,
+          warnings,
+          errors,
+          /** The rendered page, as the user reads it. */
+          get page(): string { return (host.textContent ?? '').replace(/\s+/g, ' ').trim(); },
+          /** The element of the items page that is shown now. */
+          get element(): HTMLElement { return host.querySelector<HTMLElement>('items-page')!; },
+          /** The view model of that items page. */
+          get items(): Asker { return CustomElement.for<Asker>(this.element).viewModel; },
+          /** An element that is in no component of the application. */
+          strayElement: ctx.createElement('div'),
+          /** Clicks the link, and waits for what comes of it: nobody has the promise of that navigation. */
+          async click(selector: string): Promise<void> {
+            host.querySelector<HTMLElement>(selector)!.click();
+            do {
+              await new Promise(res => setTimeout(res));
+              await tasksSettled();
+            } while (router.isNavigating);
+          },
+        };
+      }
+
+      type Notebook = Awaited<ReturnType<typeof openItems>>;
+
+      // What the `context` option of a call for the items page can be.
+      const options: [what: string, optionOf: (app: Notebook) => INavigationOptions['context']][] = [
+        ['the routing context of the component', app => app.items.context],
+        ['the view model of the component', app => app.items],
+        ['the element of the component', app => app.element],
+        ['the controller of the component', app => CustomElement.for(app.element)],
+      ];
+
+      for (const [what, optionOf] of options) {
+        it(`a path that is the route id of a route of the parent gets the warning and the error that a call from the component gets - the context option is ${what}`, async function () {
+          const app = await openItems();
+          const { au, router, warnings } = app;
+
+          const instructions = app.items.context.createViewportInstructions('notes-id', { context: optionOf(app) }, null);
+          const message = await rejection(() => router.load(instructions));
+
+          assert.strictEqual(
+            firstLine(message),
+            `${notFound('notes-id', itemsPath)}'notes-id' is the route id of a route in 'app-root/workspace-layout'. In its place, write '../notes' or { route: 'notes-id' }. The warning AUR3413, logged before this error, has the details.`,
+          );
+          assert.deepStrictEqual(warnings, [
+            `AUR3413: The path 'notes-id' matches no route path in 'app-root/workspace-layout/items-page': it is the route id of a route in 'app-root/workspace-layout', and that route has the route path 'notes'. Write the path to that route (load="../notes" in a template, '../notes' in code). Or use the route id in 'route' (load="route: notes-id" in a template, { route: 'notes-id' } in code).`,
+          ]);
+          assert.strictEqual(app.page, 'workspace [items]');
+
+          // Written in the items page, each of the two opens the notes: in code, and in the links of the page, which
+          // are written as the warning spells them for a template.
+          const spellings: (() => unknown)[] = [
+            () => app.items.contextRouter.load('../notes'),
+            () => app.items.contextRouter.load({ route: 'notes-id' }),
+            () => app.click('#path'),
+            () => app.click('#id'),
+          ];
+          for (const navigate of spellings) {
+            assert.strictEqual(await router.load('workspace/items'), true);
+            await navigate();
+            assert.strictEqual(app.page, 'workspace [notes]');
+          }
+
+          await au.stop(true);
+        });
+
+        it(`a path that matches a route path of the parent gets the path with ../ that a call from the component gets - the context option is ${what}`, async function () {
+          const app = await openItems();
+          const { au, warnings } = app;
+
+          const instructions = app.items.context.createViewportInstructions('settings', { context: optionOf(app) }, null);
+          const message = await rejection(() => app.router.load(instructions));
+
+          assert.strictEqual(firstLine(message), `${notFound('settings', itemsPath)}${routeOfAncestor('settings', 'workspace-layout', 'items-page', '../settings')}`);
+          assert.deepStrictEqual(warnings, []);
+          assert.strictEqual(app.page, 'workspace [items]');
+
+          // Written in the items page, that path opens the settings.
+          assert.strictEqual(await app.items.contextRouter.load('../settings'), true);
+          assert.strictEqual(app.page, 'workspace [settings]');
+
+          await au.stop(true);
+        });
+      }
+
+      it('an option that names no routing context: a call whose path starts at the application root succeeds with it, and nothing is logged', async function () {
+        const app = await openItems();
+        const { au, router, warnings, errors } = app;
+
+        // A path that starts with '/' selects the application root, whatever the option is.
+        for (const option of [{}, app.strayElement]) {
+          const instructions = app.items.context.createViewportInstructions('/start', { context: option as INavigationOptions['context'] }, null);
+
+          assert.strictEqual(await router.load(instructions), true);
+          assert.strictEqual(app.page, 'start');
+          assert.deepStrictEqual({ warnings, errors }, { warnings: [], errors: [] });
+
+          assert.strictEqual(await router.load('workspace/items'), true);
+        }
+
+        await au.stop(true);
+      });
     });
   });
 });

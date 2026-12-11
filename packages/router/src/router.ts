@@ -495,12 +495,13 @@ export class Router {
   /**
    * Loads the provided path.
    *
-   * A string is a path, and never a route id. It is matched against the route paths of the root component, or of
-   * the component that is given as `context`, and of the components that those routes load. A name that is not
-   * among those routes is not looked up among the parents. A `../` before it starts one level up; without a
-   * `context` this router starts at the root, which has no level above it, so the `../` has no effect there, and a
-   * development build says so. Where the path names no route and no fallback answers, the returned promise rejects
-   * (AUR3401).
+   * A string is a path, and never a route id. It is matched against the route paths of the root component, or of the
+   * component that is given as `context`, and of the components that those routes load. A name that is not among
+   * those routes is not looked up among the parents. One case starts elsewhere: where the `context` is a page
+   * without child routes, a path that starts with a name starts at the routes of the component that hosts the page,
+   * as it does with `../`. A `../` before it starts one level up; without a `context` this router starts at the
+   * root, which has no level above it, so the `../` has no effect there, and a development build says so. Where the
+   * path names no route and no fallback answers, the returned promise rejects (AUR3401).
    *
    * The URL gets the query and the fragment of the path and of the options. Those of the page that is left are not
    * kept.

@@ -25,10 +25,11 @@ export class ContextRouter {
   /**
    * Loads the provided path.
    *
-   * A string is a path, and never a route id. It starts at the routes of the component that this router belongs
-   * to: a name that is not among them is not looked up among the parents, as a route id is. A `../` before it
-   * starts one level up, and a `/` at the root. Where the path names no route and no fallback answers, the returned
-   * promise rejects (AUR3401).
+   * A string is a path, and never a route id. It starts at the routes of the component that this router belongs to:
+   * a name that is not among them is not looked up among the parents, as a route id is. One case starts elsewhere:
+   * in a page without child routes, a path that starts with a name starts at the routes of the component that hosts
+   * the page, as it does with `../`. A `../` before it starts one level up, and a `/` at the root. Where the path
+   * names no route and no fallback answers, the returned promise rejects (AUR3401).
    *
    * A path that is only a query (`?page=2`) or only a fragment (`#top`) names no route. It keeps the page that is
    * shown, wherever in it the component of this router is, and replaces the query of that page, or its fragment.

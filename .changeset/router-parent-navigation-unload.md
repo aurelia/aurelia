@@ -2,7 +2,7 @@
 "@aurelia/router": patch
 ---
 
-Fix links and navigation to the parent route (`../`, `..`, `./..`) leaving the current page on screen. The page is now unloaded, so its `canUnload` and `unloading` hooks run and `canUnload` can cancel the navigation.
+Fix links and navigation to the parent route (`../`, `..`, `./..`) leaving the current page on screen, or replacing it without asking its `canUnload` hook. The page is now unloaded through its hooks, so `canUnload` can cancel the navigation.
 
-- The `href` of such a link is now the address of the parent route
-- `../..` now goes two levels up instead of failing with AUR3352
+- The `href` of such a link is now the URL of the parent route
+- `../..` now goes two levels up; it could fail with AUR3352 ("Unexpected state")

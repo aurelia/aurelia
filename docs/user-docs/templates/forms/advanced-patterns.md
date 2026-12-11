@@ -955,7 +955,7 @@ Track whether forms have been modified and warn users before losing changes.
 
 ```typescript
 // src/components/article-editor.ts
-import { IRouter, RouteNode } from '@aurelia/router';
+import { IContextRouter, RouteNode } from '@aurelia/router';
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
@@ -984,7 +984,7 @@ export class ArticleEditor {
   private autosaveTimer: any = null;
 
   private validation = resolve(newInstanceForScope(IValidationController));
-  private router = resolve(IRouter);
+  private router = resolve(IContextRouter);
   private validationRules = resolve(IValidationRules);
 
   constructor() {

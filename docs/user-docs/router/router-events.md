@@ -18,7 +18,7 @@ The router emits five distinct events that cover the complete navigation lifecyc
 | `au:router:location-change` | Browser location changed via history API | Track URL changes, analytics, browser navigation |
 | `au:router:navigation-start` | Before navigation begins | Show loading states, cancel navigation, logging |
 | `au:router:navigation-end` | Navigation completes successfully | Hide loading states, update breadcrumbs, analytics |
-| `au:router:navigation-cancel` | Navigation cancelled by guards/hooks | Handle cancelled navigation, show messages |
+| `au:router:navigation-cancel` | Navigation cancelled by guards/hooks, or for a path that matches no route when no fallback is configured | Handle cancelled navigation, show messages |
 | `au:router:navigation-error` | Navigation encounters an error | Error handling, fallback routing, logging |
 
 ## Event Details and Properties
@@ -59,7 +59,7 @@ interface NavigationEndEvent {
 ```
 
 ### `NavigationCancelEvent`
-Emitted when navigation is cancelled by lifecycle hooks (for example by returning `false` or returning a redirect instruction).
+Emitted when navigation is cancelled by lifecycle hooks (for example by returning `false` or returning a path to redirect to), and when a path matches no route and no fallback is configured.
 
 ```typescript
 interface NavigationCancelEvent {
@@ -79,6 +79,27 @@ interface NavigationErrorEvent {
   readonly error: unknown;                // The error that occurred
 }
 ```
+
+### The order of events
+
+Each navigation has an `id` of its own, and its `navigation-start`, `navigation-end`, `navigation-cancel` and `navigation-error` events carry it (`location-change` numbers the changes of the URL separately). These are the events of each way a navigation can end, in the order in which they are published:
+
+| What happens | Events | `router.load()` |
+|--------------|--------|-----------------|
+| The navigation succeeds | `navigation-start`, `navigation-end` | resolves to `true` |
+| Back or Forward | `location-change` and `navigation-start` with the trigger `popstate` (`hashchange` with `useUrlFragmentHash`), then `navigation-end` | |
+| A `canLoad` or `canUnload` hook returns `false` | `navigation-start`, `navigation-cancel`; the page stays | resolves to `false` |
+| A `canLoad` hook returns a path to redirect to | `navigation-start`, `navigation-cancel`, then `navigation-start` and `navigation-end` of a second navigation (trigger `api`) to that path | resolves to `true` |
+| The path matches no route, and no fallback is configured | `navigation-start`, `navigation-cancel`, then `navigation-start` and `navigation-end` of a second navigation (trigger `api`) that restores the previous page; at the start of the application, where there is no previous page, the first two only. `navigation-error` is not published | rejects with AUR3401 |
+| The path matches no route, and a fallback is configured | `navigation-start`, `navigation-end`; the fallback is shown | resolves to `true` |
+| A hook such as `canLoad` or `loading` throws during the navigation | `navigation-start`, `navigation-error`, and, while `restorePreviousRouteTreeOnError` is on (the default), `navigation-cancel` and then `navigation-start` and `navigation-end` of a second navigation (trigger `api`) that restores the previous page. With the option off: `navigation-start`, `navigation-error`, and nothing more | rejects with the error |
+| The call itself is in error (AUR3400, AUR3405, AUR3406, AUR3408, AUR3166) | none: no navigation starts | rejects with the error |
+
+An error of the call is found before any navigation starts, so code that wants to see it handles the promise that `load()` returns, not `au:router:navigation-error`.
+
+With `LegacyUrlSyntax` registered, a URL that, read in the legacy URL syntax, names a route or a viewport that is not there, at the start of the application or after Back or Forward, costs two navigations: the first is cancelled (`navigation-cancel`), and a second one (trigger `api`) reads the URL as a plain path.
+
+A string that starts with `?` names no route. It keeps the page that is open and replaces its query. The events of such a navigation carry the instructions of that page with its new query: for `router.load('?page=3')` at `/users/admins`, `event.instructions.toUrl(false, ...)` and `event.finalInstructions.toUrl(true, ...)` give `users/admins?page=3`.
 
 ## Subscribing to Router Events
 
@@ -216,7 +237,7 @@ export class NavigationStateLogger {
 }
 ```
 
-- The `managedState` payload is populated for both API-driven and browser-driven navigations, but only browser-triggered events will contain data you previously stored in `history.state`.
+- The `managedState` payload is populated when the browser goes Back or Forward in history mode, with the data you previously stored in `history.state`. With `useUrlFragmentHash`, and for a navigation that `router.load()` starts, it is `null`.
 - The `au-nav-id` key is required—always merge existing state instead of overwriting it.
 - See [Router state management](./router-state-management.md#managed-history-entries-au-nav-id-and-managedstate) for end-to-end scenarios, including persisting filters or scroll depth.
 
@@ -656,7 +677,7 @@ export class Component implements IDisposable {
 
 ### Error Handling in Event Handlers
 
-Always handle errors in event subscribers:
+Always handle errors in event subscribers. An error that a subscriber of `au:router:navigation-end` throws turns the navigation that ended into one that failed: `router.load()` rejects with that error, `au:router:navigation-error` is published, and, with `restorePreviousRouteTreeOnError` on, the previous page is restored.
 
 ```typescript
 events.subscribe('au:router:navigation-end', (event) => {

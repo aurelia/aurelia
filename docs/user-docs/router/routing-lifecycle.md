@@ -74,6 +74,24 @@ These are discussed in the following sections.
 
 ### Allow or disallowed loading components
 
+The examples of this section use these routes of the root component:
+
+```typescript
+import { route } from '@aurelia/router';
+import { ChildOne } from './child1';
+import { ChildTwo } from './child2';
+import { Workaround } from './workaround';
+
+@route({
+  routes: [
+    { path: 'c1/:id?', component: ChildOne },
+    { id: 'r2', path: 'c2/:id?', component: ChildTwo },
+    { path: 'workaround', component: Workaround },
+  ],
+})
+export class MyApp {}
+```
+
 The following example shows that a parameterized route, such as `/c1/:id?`, can only be loaded if the value of `id` is an even number.
 Note that the value of the `id` parameter can be grabbed from the the first argument (`params`) to the `canLoad` method.
 
@@ -105,6 +123,8 @@ You can also see this example in action below.
 Not only can we allow or disallow the component to be loaded, but we can also redirect.
 The simplest way is to return a string path from `canLoad`.
 In the following example, we re-write the [previous example](#allow-or-disallowed-loading-components), but instead of returning `false`, we return a path, where the user will be redirected.
+The string is a [path](./route-expression-syntax.md#where-a-path-starts), never a route id.
+It starts at the root of your application, whichever component returns it: `/c1/43` leads to `/c2/43`, also when `ChildOne` is a page of a layout.
 
 ```typescript
 import { NavigationInstruction, Params } from '@aurelia/router';
@@ -131,7 +151,17 @@ You can also see this example in action below.
 {% embed url="https://stackblitz.com/edit/router-lite-canload-string-nav-instruction?ctl=1&embed=1&file=src/child1.ts" %}
 
 If you prefer a more [structured navigation instructions](./navigating.md) then you can also do so.
-Following is the same example using route-id and parameters object.
+Following is the same example using a route id and a parameters object.
+`r2` is the route id of this route of the root component:
+
+```typescript
+{ id: 'r2', path: 'c2/:id?', component: ChildTwo },
+```
+
+An object returned from `canLoad` names a route of the root component by its route id in `route`, here `r2`, whichever component returns it.
+The values in `params` fill the parameters of that route's route path, so `/c1/43` leads to `/c2/43` again; a value that no parameter takes goes into the query.
+A route id that the root component does not have fails the navigation, and the current page stays.
+An object with `path` in place of `route`, such as `{ path: 'c2/:id', params: { id: params.id } }`, holds a path, which starts at the root as a string does.
 
 ```typescript
 import { NavigationInstruction, Params } from '@aurelia/router';
@@ -146,17 +176,25 @@ export class ChildOne {
   public canLoad(params: Params): boolean | NavigationInstruction {
     const id = Number(params.id);
     if (!Number.isInteger(id) || id % 2 != 0)
-      return { component: 'r2', params: { id: params.id } };
+      return { route: 'r2', params: { id: params.id } };
     this.id = id;
     return true;
   }
 }
 ```
 
+`params` is optional. For a route without parameters, such as `{ path: 'login', component: Login }` of the root component, return `{ route: 'login' }`, which leads to `/login`.
+A route that has no `id` is known by its first route path.
+
+Whichever form `canLoad` returns, the URL becomes the path of the route that it names, and a link or a call to `/c1/43` adds one entry to the history, for `/c2/43`, and none for `/c1/43`.
+
 {% embed url="https://stackblitz.com/edit/router-lite-canload-routeid-nav-instruction?ctl=1&embed=1&file=src/child1.ts" %}
 
 Note that you can also choose to return a sibling navigation instructions.
 This can be done by returning an array of navigation instructions.
+Each object in the array names a route of the root component in the same way.
+`route` also takes the component of the route in place of its route id: `Workaround` here is the component of the route `workaround`.
+The template of the root component needs a second viewport for this, such as `<au-viewport name="right"></au-viewport>` next to its `<au-viewport></au-viewport>`.
 
 ```typescript
 import { NavigationInstruction, Params } from '@aurelia/router';
@@ -173,14 +211,18 @@ export class ChildOne {
     const id = Number(params.id);
     if (!Number.isInteger(id) || id % 2 != 0)
       return [
-        { component: Workaround },
-        { component: 'r2', params: { id: params.id } },
+        { route: Workaround },
+        { route: 'r2', params: { id: params.id } },
       ];
     this.id = id;
     return true;
   }
 }
 ```
+
+The two components are loaded side by side, in two viewports of the root component.
+The URL carries only the first of them (`/workaround`), and a development build warns about the other ([AUR3407](../developer-guides/error-messages/router/aur3407.md)).
+See [Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url) for how to keep both in the URL.
 
 You can also see the example in action below.
 
@@ -437,7 +479,7 @@ In the context of swapping two views/components it is as follows.
 - `canUnload` hook (when present) of the current component is invoked.
 - `canLoad` hook (when present) of the next component (assuming that the `canUnload` returned `true`) is invoked.
 - `unloading` hook (when present) of the current component is invoked.
-- `loading` hook (when present) of the current component is invoked.
+- `loading` hook (when present) of the next component is invoked.
 
 Note that the last 2 steps may run in parallel, if the hooks are asynchronous.
 

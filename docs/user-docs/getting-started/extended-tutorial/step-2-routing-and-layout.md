@@ -27,7 +27,18 @@ Create `src/pages/dashboard-page.html`:
 </app-shell>
 ```
 
-**Note:** Links inside routed components are resolved relative to the current route. Use `../` when you want to navigate to a sibling at the parent level.
+A path that starts with `/` starts at the root of your application, wherever you write it.
+
+Every other path is relative. A relative path starts at the component that owns it, never at the current URL. Which component that is depends only on where the path is written:
+
+| Where the path is written | The component that owns it |
+|---------------------------|----------------------------|
+| An `href` or `load` attribute | The routed component whose template has the link |
+| A call on `IContextRouter` | The component that injected it |
+| A call that passes the `context` [navigation option](../../router/navigating.md#using-navigation-options) | The component that you pass |
+| A call on `IRouter` without `context` | The root component, so `router.load('reports')` is the same as `router.load('/reports')` |
+
+**Note:** The link `../projects` is in the template of the Dashboard page, so the Dashboard page owns it. `../` goes up one level, to the root component, and `projects` is a route of the root component, which you add at the end of this step.
 
 ## 2. Create placeholder child pages
 
@@ -95,6 +106,8 @@ Create `src/pages/projects-page.html`:
 
 The nested `<au-viewport>` is where the Overview and Activity pages render.
 
+The links of the tabs belong to the Projects layout. `overview` and `activity` are its child routes. `../dashboard` goes up one level, to the routes of the root component, which you configure next. Because the owning component does not change while you navigate, a link keeps its destination: a link in a layout leads to the same page whichever page the layout shows.
+
 ## 4. Wire up the root routes
 
 Update `src/my-app.ts`:
@@ -124,6 +137,12 @@ Update `src/my-app.html`:
 <au-viewport></au-viewport>
 ```
 
+The links in the root component are bare names, because `dashboard` and `projects` are its own child routes. With these routes in place, the Projects tabs open `/projects/overview` and `/projects/activity`.
+
 Notice the `is-active` class when you navigate between Dashboard and Projects.
+
+A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is.
+
+A route with several route paths is one route, so the Dashboard link is active at `/` and at `/dashboard`, and the Overview tab at `/projects` and at `/projects/overview`. A link to a layout is active on every page of that layout: Projects stays active while either tab is open.
 
 Next step: [Step 3: Overview page + filters + events](step-3-projects-overview.md)

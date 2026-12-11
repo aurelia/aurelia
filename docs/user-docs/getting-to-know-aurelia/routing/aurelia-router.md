@@ -4,7 +4,7 @@ description: Understand the @aurelia/router package, its core concepts, and how 
 
 # @aurelia/router
 
-Aurelia's primary router gives you a declarative, component-first navigation system with strong type safety, multi-viewport layouts, and deep integration with dependency injection. If you have used Angular's router or the classic Aurelia 1 router, the mental model will feel familiar: define a route table, map URLs to components, nest layouts, guard navigation, lazy-load feature areas, and respond to lifecycle events. The Aurelia router stays HTML-friendly and convention-driven, letting you compose navigation without wrapper modules or excessive configuration.
+Aurelia's primary router gives you a declarative, component-first navigation system with strong type safety, multi-viewport layouts, and deep integration with dependency injection. If you have used Angular's router or the classic Aurelia 1 router, the mental model will feel familiar: define routes, map URLs to components, nest layouts, guard navigation, lazy-load feature areas, and respond to lifecycle events. The Aurelia router stays HTML-friendly and convention-driven, letting you compose navigation without wrapper modules or excessive configuration.
 
 > Still deciding between routers? Start with [Choosing the right Aurelia router](./choosing-a-router.md).
 
@@ -16,7 +16,7 @@ Aurelia's primary router gives you a declarative, component-first navigation sys
 - **Navigation state management** gives you centralized insight into route activation, title building, and analytics hooks, ideal for larger apps.
 - **Progressive enhancement** via the `load` and `href` attributes keeps markup readable and usable even before hydration.
 
-Refer to the package README for release notes and API exports: [`packages/router/README.md`](../../../../packages/router/README.md).
+If your application uses a release candidate of the router, read [Migrating from the release candidates](../../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md): it lists what changes in your templates and code, and how to find it. The exports of the package are in the [API reference](../../router/api-reference.md).
 
 ## Choose the right guide
 
@@ -28,6 +28,7 @@ Work through the topics in this order when you are new to the router:
    - [Defining routes and viewports](../../router/configuring-routes.md) · [Viewports in depth](../../router/viewports.md)
 2. **Navigation patterns**
    - [Imperative navigation](../../router/navigating.md)
+   - [Path syntax](../../router/route-expression-syntax.md)
    - [Build menus with the navigation model](../../router/navigation-model.md)
    - [Accessing the active route](../../router/current-route.md)
 3. **Lifecycle, hooks, and events**
@@ -53,7 +54,7 @@ Keep the [live StackBlitz examples](https://stackblitz.com/@Sayan751/collections
 | Map URLs to components with strong typing | `@route` decorator inside your component | [Defining routes](../../router/configuring-routes.md) |
 | Compose multiple viewports or named layouts | `<au-viewport>` and named viewports | [Viewports](../../router/viewports.md) |
 | Control navigation flow | Lifecycle hooks (`canLoad`, `loading`, `canUnload`, `unloading`) | [Routing lifecycle](../../router/routing-lifecycle.md) |
-| Listen for navigation changes | `Router.addEventListener(...)` or DI inject `IRouterEvents` | [Router events](../../router/router-events.md) |
+| Listen for navigation changes | Inject `IRouterEvents` | [Router events](../../router/router-events.md) |
 | Persist and observe route state | Inject `ICurrentRoute` / `IRouter` | [Router state management](../../router/router-state-management.md) |
 | Customize transitions | Provide a `transitionPlan` or set per-route strategies | [Transition plans](../../router/transition-plans.md) |
 

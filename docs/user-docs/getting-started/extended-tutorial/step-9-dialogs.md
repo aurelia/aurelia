@@ -462,7 +462,7 @@ Update `src/components/project-card.html`:
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: ../project-detail; params.bind: { id: project.id }" t="projects.openProject">
+    <a load="route: project-detail; params.bind: { id: project.id }" t="projects.openProject">
       Open project
     </a>
     <button type="button" click.trigger="edit()" t="form.editProject">
@@ -481,7 +481,7 @@ Update `src/pages/projects-overview-page.ts`:
 
 ```typescript
 import { IEventAggregator, IDisposable, resolve } from '@aurelia/kernel';
-import { IRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+import { IContextRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 import { observable } from 'aurelia';
 import { Project } from '../models';
 import { PROJECTS } from '../project-data';
@@ -494,7 +494,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
   recentActivity: string[] = [];
 
   private readonly ea = resolve(IEventAggregator);
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
   private subscription?: IDisposable;
 
   loading(_params: Params, next: RouteNode): void {
@@ -532,7 +532,6 @@ export class ProjectsOverviewPage implements IRouteViewModel {
 
   syncQueryToUrl(): void {
     void this.router.load('../overview', {
-      context: this,
       queryParams: this.searchQuery ? { q: this.searchQuery } : {}
     });
   }
@@ -577,7 +576,7 @@ Update `src/pages/projects-overview-page.html` to pass the update handler:
   <button if.bind="searchQuery" click.trigger="syncQueryToUrl()" t="projects.shareFilter">
     Share Filter
   </button>
-  <a load="route:../project-create" class="btn" t="projects.addProject">
+  <a load="route: project-create" class="btn" t="projects.addProject">
     Add project
   </a>
 </section>

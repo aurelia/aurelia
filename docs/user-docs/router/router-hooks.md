@@ -279,6 +279,10 @@ export class AuthenticationHook {
 ```
 {% endcode %}
 
+A string returned from `canLoad` is a [path](./route-expression-syntax.md#where-a-path-starts) that starts at the root of your application, whichever component the hook runs for.
+So `login?return_url=...` above, and `forbidden` in the next hook, reach the `login` and `forbidden` routes of `MyApp` from a page at any depth, also when a layout on the way has routes with the same route paths.
+To redirect to a route by its route id or by its component, return an object, as shown in [Redirect to another view from `canLoad`](./routing-lifecycle.md#redirect-to-another-view-from-canload).
+
 The second hook will check if the current user has the permission claims to access the route.
 Where the user does not satisfies the claims requirements the user is redirected to a forbidden page.
 This is shown below.
@@ -636,7 +640,7 @@ export class Home {}
 
 ## Global registration vs local dependencies
 
-The lifecycle hooks can be registered either globally (as it is done in the [previous example](#example-authentication-and-authorization) or as [local dependencies](../components/components.md#dependencies).
+The lifecycle hooks can be registered either globally (as it is done in the [previous example](#example-1-authentication-and-authorization) or as [local dependencies](../components/components.md#dependencies).
 
 The globally registered lifecycle hooks are invoked for every components.
 Thus, it is recommended to use those sparsely.
@@ -743,7 +747,7 @@ import { Hook2 } from './hooks';
 export class ChildTwo {}
 ```
 
-When `ChildOne` or `ChildTwo` is loaded or unloaded you can observe that only `Hook2` is invoked for `ChildTwo`, whereas both `Hook1` and `Hook2` are invoked for `ChildOne`.
+When `ChildOne` or `ChildTwo` is loaded or unloaded you can observe that only `Hook2` is invoked for `ChildTwo`, whereas both `Hook1` and `Hook3` are invoked for `ChildOne`.
 Below is an example log from one of such test runs.
 
 ```log

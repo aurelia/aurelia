@@ -17,7 +17,7 @@ The router accepts the following configuration options through `RouterConfigurat
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `useUrlFragmentHash` | boolean | `false` | When `true`, uses hash (`#/path`) URLs instead of pushState. Leave `false` for clean URLs. |
-| `useHref` | boolean | `true` | Enables the router to intercept standard `href` links. Set to `false` if you only want to route via the `load` attribute. |
+| `useHref` | boolean | `true` | With `false`, the router does not handle a click on a link with `href`: the link still gets its resolved `href`, and the browser loads that URL as a new page. Links with `load` are not affected. |
 | `historyStrategy` | `'push' \| 'replace' \| 'none' \| (instructions) => HistoryStrategy` | `'push'` | Controls how each navigation interacts with `history`. Provide a function to choose per navigation. |
 | `basePath` | `string \| null` | `null` | Overrides the base segment used to resolve relative routes. Defaults to `document.baseURI`. |
 | `activeClass` | `string \| null` | `null` | CSS class applied by the `load` attribute when a link is active. |
@@ -46,6 +46,10 @@ Aurelia
 ```
 
 By calling the `customize` method, you can supply a configuration object containing the property `useUrlFragmentHash` and supplying a boolean value. If you supply `true` this will enable hash mode. The default is `false`.
+
+In hash mode the router keeps its path behind the `#` of the URL, so a `#` in a string starts a path there and not a fragment: `#totals` is the path `totals`, and so is what follows the `#` in `?page=4#totals`. A string that starts with `?` and has no `#` works as in history mode.
+
+So in hash mode a link or a `load()` call can also be written with the `#` in front: `#/users/42` is the path `/users/42`, the same as writing `/users/42`, and `#top` is the path `top`. With pushState routing, `#top` keeps the page and sets the fragment. See [Query-only and fragment-only strings](./route-expression-syntax.md#query-only-and-fragment-only-strings).
 
 If you are working with pushState routing, you will need a `<base>` element with `href` attribute (for more information, refer [MDN](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base)) in the head of your document. The scaffolded application from the CLI includes this in the `index.html` file, but if you're starting from scratch or building within an existing application you need to be aware of this.
 
@@ -82,7 +86,7 @@ Run the following example to understand how the value defined in `base#href` is 
 
 {% embed url="https://stackblitz.com/edit/router-lite-base-href?embed=1&file=src/my-app.html" %}
 
-When you open the example in a new browser tab, you can note that the URL in the address bar looks the `HOSTING_PREFIX/app/home` or `HOSTING_PREFIX/app/about`.
+When you open the example in a new browser tab, you can note that the URL looks like `HOSTING_PREFIX/app/home` or `HOSTING_PREFIX/app/about`.
 This is also true for the `href` values in the `a` tags.
 This happens because `<base href="/app">` is used in the `index.ejs` (producing the index.html).
 In this case, the `router` is picking up the `baseURI` information and performing the routing accordingly.
@@ -93,7 +97,7 @@ You cannot set the `document.baseURI` every time you start the app for a differe
 
 With `router` you can support this by setting the `basePath` value differently for each tenant, while customizing the router configuration, at bootstrapping phase.
 Following is an example that implements the aforementioned URL convention.
-To better understand, open the the example in a new tab and check the URL in address bar when you switch tenants as well as the links in the `a` tags.
+To better understand, open the the example in a new tab and check the URL when you switch tenants as well as the links in the `a` tags.
 
 {% embed url="https://stackblitz.com/edit/router-lite-base-path?ctl=1&embed=1&file=src/main.ts" %}
 
@@ -243,6 +247,38 @@ Aurelia.register(
 ```
 
 Every call to `ViewportInstruction.toUrl`, `router.load`, or `router.generatePath` now runs through your parser while still using the same API surface as the built-in implementation.
+With [`LegacyUrlSyntax`](#legacy-url-syntax) registered as well, the router writes the URL in the legacy URL syntax and then passes it through your parser, for example `/about+items/42;sig=...`.
+
+## Legacy URL syntax
+
+By default, the router reads and writes the URL as a plain path, such as `/users/42/settings`. The URL names no viewport, and `+`, `@` and parentheses are ordinary characters in it.
+
+`LegacyUrlSyntax` reads and writes URLs in the legacy URL syntax, in which a URL can name viewports and list the routes of sibling viewports. It is a supported part of the router, not a deprecated one. It is exported from `@aurelia/router`, and `RouterConfiguration` has no option for it; register it next to `RouterConfiguration`:
+
+```typescript
+import Aurelia from 'aurelia';
+import { RouterConfiguration, LegacyUrlSyntax } from '@aurelia/router';
+import { MyApp } from './my-app';
+
+Aurelia
+  .register(RouterConfiguration, LegacyUrlSyntax)
+  .app(MyApp)
+  .start();
+```
+
+With the registration in place, the router treats the URL as follows:
+
+- **Reading.** A URL that the browser opens, when the application starts and when the browser goes to a URL while it runs, is read in the legacy URL syntax first. In that syntax `+` separates the routes of sibling viewports, `@name` names the viewport of a route, `(key=value)` holds the values for the parameters of a route, and a route id can stand where a path has a segment. So, in an application whose viewports are named `main` and `side`, `/about@main` opens `about`, `/products+details/42` opens `products` in the first viewport and `details/42` in the second, and `/product(id=7)` opens the route whose route id is `product`. If the text is not valid in that syntax, or names a route or a viewport that is not there, it is read as a plain path. The router then replaces the URL, in the same history entry, with the URL that it writes for the page: `/about@main` becomes `/about`, and `/product(id=7)` becomes `/products/7` for a route with the route path `products/:id`.
+- **Writing.** The URL has the routes of sibling viewports, joined with `+` in the order of the viewports, for example `/products+details/42`. The routes of sibling viewports below a route are grouped in parentheses, for example `/admin/(users+audit)`. A viewport is named only where the URL would not lead back to it without the name: `details/42` shown alone in the second viewport, `side`, is written `/details/42@side`.
+
+The registration changes how the router reads and writes URLs. It does not change how strings in links and in code are read: the value of an `href` or `load` attribute, a string passed to `load()`, and a string returned from a `canLoad` hook are plain paths, with or without the registration. A `redirectTo` is a path too, and no message points to the legacy URL syntax in it: `redirectTo: 'products+details/42'` matches no route, so the redirect fails with [AUR3402](../developer-guides/error-messages/router/aur3402.md), or, where the routes beside the redirect have a route with the empty route path, ends on that route.
+
+With the registration, text that names no route is written percent-encoded, so that the legacy URL syntax reads nothing into it: when a fallback answers `load('nosuch@main')`, the URL is `/nosuch%40main`. When that URL is opened again, a fallback function is handed the text as the URL has it, `nosuch%40main`. Decode it with `decodeURIComponent` if your fallback function reads it.
+
+Register `LegacyUrlSyntax` in two cases:
+
+- The application has published URLs in this syntax, for example in bookmarks or in links on other sites. Without the registration, such a URL is read as a plain path. It then matches no route: where the URL starts with a route of the application, the error [AUR3401](../developer-guides/error-messages/router/aur3401.md) of a development build ends with "If an earlier version of the router wrote this URL, register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to have URLs read in the legacy URL syntax.", or, where a fallback answers, the warning [AUR3414](../developer-guides/error-messages/router/aur3414.md) does. Or, when its last segment is a route parameter, it opens that route with the syntax inside the parameter value: `/items/42@main` opens the route `items/:id` with the `id` value `42@main`, and nothing is logged.
+- The application needs independent sibling viewports in the URL, so that a reload or the Back button restores them. [Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url) describes what the default URL carries and what it leaves out. In development builds, the warning [AUR3407](../developer-guides/error-messages/router/aur3407.md) names the viewport whose content the URL does not carry.
 
 ## Customizing title
 
@@ -366,20 +402,18 @@ The following example demonstrate the title translation.
 
 ## Enable or disable the usage of the `href` custom attribute using `useHref`
 
-By default, the router will allow you to use both `href` as well as `load` for specifying routes.
-Where this can get you into trouble is external links, `mailto:` links and other types of links that do not route.
-A simple example looks like this:
+By default, the router handles a click on a link with `href` as it handles one with `load`. With `useHref: false`, the router does not handle a click on a link with `href`: the link still gets its resolved `href`, and the browser loads that URL as a new page. Links with `load` are not affected.
+
+A link whose `href` has a scheme, such as `mailto:` or `https:`, is left to the browser with either setting: the router writes it as it stands and does not handle its click.
 
 ```html
 <a href="mailto:myemail@gmail.com">Email Me</a>
 ```
 
-This seemingly innocent and common scenario by default will trigger the router and will cause an error.
-
-You have two options when it comes to working with external links. You can specify the link as external using the [`external` attribute](./navigating.md#bypassing-the-href-custom-attribute).
+A relative URL in `href` is a path for the router. You have two options when it comes to such a URL that the browser should load itself, such as a file on the same server. You can specify the link as external using the [`external` attribute](./navigating.md#bypassing-the-href-custom-attribute).
 
 ```html
-<a href="mailto:myemail@gmail.com" external>Email Me</a>
+<a href="/downloads/report.pdf" external>Download the report</a>
 ```
 
 Or, you can set `useHref` to `false` (default is `true`) and only ever use the `load` attribute for routes.
@@ -537,6 +571,10 @@ RouterConfiguration.customize({
 <a load="about">About</a>
 ```
 
+A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is.
+
+With the routes `{ path: ['', 'home'], ... }` and `{ path: 'about', ... }`, the Home link has the class at `/` and at `/home`, and the About link at `/about`. See [`active` status](./navigating.md#active-status) for the whole rule.
+
 ## Disable navigation model generation
 
 If you're not using the navigation model feature for building menus, you can disable it to improve performance:
@@ -590,6 +628,8 @@ routerEvents.subscribe('au:router:navigation-end', (evt: NavigationEndEvent) => 
 });
 ```
 
+After a navigation to `/items/42?sort=name` with pushState routing, the first line ends with `items/42?sort=name`, and `currentRoute.path` is `items/42`.
+
 This can help debug or log your router's runtime state. See the [ICurrentRoute docs](./configuring-routes.md#retrieving-the-current-route-and-query-parameters) for an example usage.
 
 ## Treat query parameters as path parameters
@@ -604,7 +644,7 @@ When the `treatQueryAsParameters` property in the router configuration is set to
 
 When the `useEagerLoading` property in the router configuration is set to `true`, the router will eagerly load all route configurations upfront when the application starts. The default value is `false`.
 
-With the default `false`, routes that declare a path and a factory such as `component: () => import('./x')` register their parent-provided metadata without invoking the factory. Navigation by ID or path then loads the selected route. Component-type lookups for navigation, path generation, or `load.bind` can also invoke pending factories in that context before a visit. Nested path generation may load a parent to read its child configuration.
+With the default `false`, routes that declare a path and a factory such as `component: () => import('./x')` register their parent-provided metadata without invoking the factory. Navigation by ID or path then loads the selected route. Component-type lookups for navigation, path generation, or `load.bind` can also invoke pending factories before a visit: the routes that are already known, among those of the component that owns the link or the call and of each component above it, are searched first, and only when none of them has the component are pending factories invoked, nearest routing context first. Nested path generation may load a parent to read its child configuration.
 
 With `useEagerLoading: true`, factories are invoked at startup, and a failing import rejects startup. A direct `component: import('./x')` call already starts its import and is not deferred by setting this option to `false`.
 
@@ -713,7 +753,7 @@ RouterConfiguration.customize({
   basePath: '/spa',                     // App lives under /spa path
   useUrlFragmentHash: true,             // Hash routing to avoid conflicts
   historyStrategy: 'replace',           // Don't interfere with main site navigation
-  useHref: false,                       // Only use load attribute to avoid conflicts
+  useHref: false,                       // The router handles only clicks on links with load
   activeClass: 'spa-active',            // Namespaced CSS class
 })
 ```
@@ -787,13 +827,13 @@ RouterConfiguration.customize({
 
 **Problem**: External links being processed by router
 ```typescript
-// Solution 1: Disable href processing
+// Solution 1: Leave clicks on href links to the browser
 RouterConfiguration.customize({
-  useHref: false  // Only use load attribute for routing
+  useHref: false  // The router handles only clicks on links with load
 })
 
 // Solution 2: Mark external links explicitly
-// <a href="mailto:test@example.com" external>Contact</a>
+// <a href="/downloads/report.pdf" external>Report</a>
 ```
 
 **Problem**: Navigation not updating browser history

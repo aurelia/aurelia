@@ -8,14 +8,39 @@ Aurelia's router provides multiple ways to navigate between routes in your appli
 
 ## Path syntax
 
-Before diving into the navigation methods, here is a overview of the path syntax supported by the router.
-The syntax is consistent similar to file-system navigation.
+Before diving into the navigation methods, here is an overview of the path syntax supported by the router.
+The syntax is similar to file-system navigation.
 
 - `/path`: This represents an absolute path from the root of the application.
-- `path`, `./path`: These represent a relative paths from the current routing context.
-- `../path`, or `../../path`: These represent relative paths from the ancestor routing context; every `../` moves one level up in the routing context hierarchy.
-- `path1+path2`: This represents loading multiple sibling viewports simultaneously; `path1` is loaded in the first available viewport and `path2` in the next available viewport.
-- `path@viewportName`: This represents loading a route in a named viewport; `path` is loaded in the viewport identified by `viewportName`. The viewport name can also be used with the sibling viewport syntax like `path1@vp1+path2@vp2`.
+- `path`, `./path`: These represent a child route of the component that owns the path.
+- `../path`, or `../../path`: These represent a route above that component ([Navigate in current and ancestor routing context](#navigate-in-current-and-ancestor-routing-context)).
+- `.`, `./`: These represent the route of that component itself. In code, `""` means the same; in a template, write `./`.
+- `?page=2`: A string that starts with `?` names no route. It keeps the page that is open and replaces its query.
+- `#section`: In history mode (the default), a string that starts with `#` keeps the page and its query, and sets the fragment. In hash mode the router keeps its path behind the `#` of the URL, so a string that starts with `#` is a path there and not a fragment.
+
+A path that starts with `/` starts at the root of your application, wherever you write it.
+
+Every other path is relative. A relative path starts at the component that owns it, never at the current URL.
+Which component that is depends only on where the path is written:
+
+| Where the path is written | The component that owns it |
+|---------------------------|----------------------------|
+| An `href` or `load` attribute | The routed component whose template has the link |
+| A call on `IContextRouter` | The component that injected it |
+| A call that passes the `context` [navigation option](#using-navigation-options) | The component that you pass |
+| A call on `IRouter` without `context` | The root component, so `router.load('reports')` is the same as `router.load('/reports')` |
+
+A custom element that no route loads, such as a menu that a layout uses in its template, owns nothing. Its links,
+and an `IContextRouter` that it injects, belong to the routed component that it sits in, or to the root component
+when there is none.
+
+A string is always a path. It is never a route id, and `+`, `@`, `(` and `)` are ordinary characters in it.
+To navigate to a route by its route id, use `route` ([Navigate by route id](#navigate-by-route-id)).
+
+A bare name such as `path` is a child route of the component that owns it.
+A routed component that has no child routes of its own reaches a sibling route with `../path`.
+
+The [Path syntax](./route-expression-syntax.md) page describes these rules in detail.
 
 ## Navigation Methods Overview
 
@@ -23,12 +48,13 @@ The router offers three primary navigation approaches:
 
 1. **Declarative Navigation**:
    - `href` custom attribute - Natural anchor tag navigation
-   - `load` custom attribute - Structured navigation with advanced options
+   - `load` custom attribute - The same paths, plus route ids, parameters, bound instructions and active state
+   - Both attributes give a string the same meaning: it is a path
 
 2. **Programmatic Navigation**:
-   - `IRouter.load()` method - Full programmatic control
+   - `IContextRouter.load()` method - Navigation from a component; a path in your code means what the same path means in the component's template
+   - `IRouter.load()` method - Navigation from the root component and from code that belongs to no component, such as a service; a relative path starts at the root
    - Navigation with options (query params, fragments, context, etc.)
-   - Use `IContextRouter.load()` for context-aware navigation
 
 3. **Path Generation**:
    - Generate URLs for routes without navigating
@@ -39,15 +65,16 @@ Choose the method that best fits your use case:
 | Use Case | Best Method | Example |
 |----------|-------------|---------|
 | Simple navigation links | `href` | `<a href="about">About</a>` |
-| Links with parameters | `load` with params | `<a load="route: user; params.bind: {id: userId}">User</a>` |
-| Conditional navigation | `IRouter.load()` | `if (canAccess) router.load('admin')` |
-| Navigation with query params | `IRouter.load()` with options | `router.load('search', { queryParams: { q: 'term' }})` |
-| Context-aware navigation | `IContextRouter.load()` | `contextRouter.load('details/42')` |
-| Dynamic link generation | `router.generatePath()` | `const url = await router.generatePath({ component: 'user', params: { id: userId } })` |
+| Links with parameters | `load` with params | `<a load="route: user; params.bind: { id: userId }">User</a>` |
+| Navigation from a component | `IContextRouter.load()` | `contextRouter.load('settings')` |
+| Navigation from a service | `IRouter.load()` | `router.load('/users/42')` |
+| Navigation with query params | `load()` with options | `router.load('/search', { queryParams: { q: 'term' } })` |
+| Dynamic link generation | `router.generatePath()` | `const url = await router.generatePath({ route: 'user', params: { id: userId } })` |
 
 ## Using the `href` custom attribute
 
 You can use the `href` custom attribute with an `a` (anchor) tag, with a string value.
+The router reads the string as a [path](#path-syntax).
 When the users click this link, the router performs the navigation.
 This can be seen in action in the live example below.
 
@@ -132,173 +159,13 @@ export class MyApp {}
 
 The last `href` attribute is an example of a parameterized route.
 
-### Using route-id
+A string in `href` is a path, never a route id, and `href` has no `params` property; to name a route by its route id with parameters, use the [`load` attribute](#using-the-load-custom-attribute).
 
-While configuring routes, an [`id` for the route](./configuring-routes.md#advanced-route-configuration-options) can be set explicitly.
-This `id` can also be used with the `href` attribute.
-This is shown in the example below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-href-route-id?ctl=1&embed=1&file=src/my-app.ts" %}
-
-Note that the example set a route id that is different than the defined path.
-These route-ids are later used in the markup as the values for the `href` attributes.
-
-{% tabs %}
-{% tab title="my-app.ts" %}
-```typescript
-import { route } from '@aurelia/router';
-import { ChildOne } from './child1';
-import { ChildTwo } from './child2';
-
-@route({
-  routes: [
-    {
-      id: 'r1',
-      path: ['', 'c1'],
-      component: ChildOne,
-    },
-    {
-      id: 'r2',
-      path: 'c2',
-      component: ChildTwo,
-    },
-  ],
-})
-export class MyApp {}
-```
-{% endtab %}
-{% tab title="my-app.html" %}
-```html
-<nav>
-  <a href="r1">C1</a>
-  <a href="r2">C2</a>
-</nav>
-```
-{% endtab %}
-{% tab title="child1.ts" %}
-```typescript
-import { route } from '@aurelia/router';
-import { customElement } from '@aurelia/runtime-html';
-
-@customElement({ name: 'gc-11', template: 'gc11' })
-class GrandChildOneOne {}
-
-@customElement({ name: 'gc-12', template: 'gc12' })
-class GrandChildOneTwo {}
-
-@route({
-  routes: [
-    { id: 'r1', path: ['', 'gc11'], component: GrandChildOneOne },
-    { id: 'r2', path: 'gc12', component: GrandChildOneTwo },
-  ],
-})
-@customElement({
-  name: 'c-one',
-  template: `c1 <br>
-  <nav>
-    <a href="r1">gc11</a>
-    <a href="r2">gc12</a>
-  </nav>
-  <br>
-  <au-viewport></au-viewport>`,
-})
-export class ChildOne {}
-```
-{% endtab %}
-{% tab title="child2.ts" %}
-```typescript
-import { route } from '@aurelia/router';
-import { customElement } from '@aurelia/runtime-html';
-
-@customElement({ name: 'gc-21', template: 'gc21' })
-class GrandChildTwoOne {}
-
-@customElement({ name: 'gc-22', template: 'gc22' })
-class GrandChildTwoTwo {}
-
-@route({
-  routes: [
-    { id: 'r1', path: ['', 'gc21'], component: GrandChildTwoOne },
-    { id: 'r2', path: 'gc22', component: GrandChildTwoTwo },
-  ],
-})
-@customElement({
-  name: 'c-two',
-  template: `c2 <br>
-  <nav>
-    <a href="r1">gc21</a>
-    <a href="r2">gc22</a>
-    <a href="c1">c1 (doesn't work)</a>
-    <a href="../c1">../c1 (works)</a>
-  </nav>
-  <br>
-  <au-viewport></au-viewport>`,
-})
-export class ChildTwo {}
-```
-{% endtab %}
-{% endtabs %}
-
-{% hint style="warning" %}
-If the target route expects parameters, `href` cannot pass them as a separate object. Prefer the [`load` attribute](#using-the-load-custom-attribute), or use the route-expression parameter syntax (for example `r1(id=42)`) described below.
-{% endhint %}
-
-### Targeting viewports
-
-You can target [named](./viewports.md#named-viewports) and/or [sibling](./viewports.md#sibling-viewports) viewports.
-To this end, you can use the following syntax.
-
-```
-{path1}[@{viewport-name}][+{path2}[@{sibling-viewport-name}]]
-```
-
-The following live example, demonstrates that.
-
-{% embed url="https://stackblitz.com/edit/router-lite-named-sibling-viewport-href?ctl=1&embed=1&file=src/my-app.html" %}
-
-The example shows the following variations.
-
-```html
-<!-- Load the products' list in the first viewport and the details in the second viewport -->
-<a href="products+details/${id}">Load products+details/${id}</a>
-
-<!-- Load the details in the first viewport and the products' list in the second viewport -->
-<a href="details/${id}+products">Load details/${id}+products</a>
-
-<!-- Specifically target the named viewports -->
-<a href="products@list+details/${id}@details">Load products@list+details/${id}@details</a>
-<a href="products@details+details/${id}@list">Load products@details+details/${id}@list</a>
-
-<!-- Load only the details in the specific named viewport -->
-<a href="details/${id}@details">Load details/${id}@details</a>
-```
-
-Note that using the viewport name in the routing instruction is optional and when omitted, the router uses the first available viewport.
-
-### Passing component params in the instruction string
-
-When you use the string-based route expression syntax (for example in `href`, `load`, or `router.load('...')`), you can pass component params by appending a parenthesized list to a segment:
-
-```html
-<a href="users(id=42)">User 42</a>
-<a href="products@list(category=shoes)+details@details(id=42)">Shoes</a>
-```
-
-This is equivalent to passing `params` via an object instruction:
-
-```ts
-router.load({ component: 'users', params: { id: '42' } });
-```
-
-Notes:
-
-- Parameter values are strings and are URL-decoded.
-- Named params use `key=value` pairs (for example `users(id=42,tab=settings)`).
-- Positional params are also supported (for example `users(42)`), but named params are recommended for clarity.
+The router renders the resolved path on the anchor as an absolute URL in its `href`, and brings it up to date after each navigation that completes.
 
 ### Navigate in current and ancestor routing context
 
-The navigation using `href` attribute always happens in the current routing context; that is, the routing instruction will be successful if and only the route is configured in the current routing parent.
+A relative path in an `href` starts at the component that owns the link, the routed component whose template has the link; that is, a bare name names one of the child routes of that component.
 This is shown in the example below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-hierarchical-viewport-2mcxwj?ctl=1&embed=1&file=src/main.ts" %}
@@ -353,8 +220,8 @@ class GrandChildOneTwo {}
   name: 'c-one',
   template: `c1 <br>
   <nav>
-    <a href="r1">gc11</a>
-    <a href="r2">gc12</a>
+    <a href="gc11">gc11</a>
+    <a href="gc12">gc12</a>
     <a href="c2">c2 (doesn't work)</a>
     <a href="../c2">../c2 (works)</a>
   </nav>
@@ -364,7 +231,7 @@ class GrandChildOneTwo {}
 export class ChildOne {}
 ```
 {% endtab %}
-{% tab title="child1.ts" %}
+{% tab title="child2.ts" %}
 ```typescript
 import { route } from '@aurelia/router';
 import { customElement } from '@aurelia/runtime-html';
@@ -385,8 +252,8 @@ class GrandChildTwoTwo {}
   name: 'c-two',
   template: `c2 <br>
   <nav>
-    <a href="r1">gc21</a>
-    <a href="r2">gc22</a>
+    <a href="gc21">gc21</a>
+    <a href="gc22">gc22</a>
     <a href="c1">c1 (doesn't work)</a>
     <a href="../c1">../c1 (works)</a>
   </nav>
@@ -399,33 +266,44 @@ export class ChildTwo {}
 {% endtabs %}
 
 In the example, the root component has two child-routes (`c1`, `c2`) and every child component in turn has 2 child-routes (`gc11`, and `gc12` and `gc21`, and `gc22` respectively) of their own.
-In this case, any `href` pointing to any of the immediate child-routes (and thus configured in the current routing parent) works as expected.
-However, when an `href`, like below (refer `child1.ts`), is used to navigate from one child component to another child component, it does not work.
+In this case, any `href` pointing to a child route of the component that owns it works as expected.
+Note that the links use the route paths (`gc11`, `gc12`) and not the route ids (`r1`, `r2`): a string is never a route id.
+However, when an `href`, like below (refer `child1.ts`), is used to navigate from one child component to another child component, it does not work, because `c2` is not a child route of `c-one`.
 
 ```html
  <a href="c2">c2 (doesn't work)</a>
 ```
 
-In such cases, the router offers the following syntax to make such navigation possible.
+A click on it shows the fallback of the root component, `not-found`, inside `c-one`, and a development build warns about it ([AUR3410](../developer-guides/error-messages/router/aur3410.md)) and names the path that works, `../c2`.
+
+In such cases, the `../` prefix makes such navigation possible.
 
 ```html
 <a href="../c2">../c2 (works)</a>
 ```
 
-That is, you can use `../` prefix to instruct the router to point to the parent routing context.
+Each `../` at the start goes up one level before the lookup begins; here it reaches the root component, where `c2` is configured.
+A level counts once, however many segments its route has in the URL.
 The prefix can also be used multiple times to point to any ancestor routing context.
-Naturally, this does not go beyond the root routing context.
+At the root, a further `../` changes nothing.
+A path that starts with `/` starts at the root ([Path syntax](#path-syntax)), so `<a href="/c2">` works from any component.
 
-Contextually, note that the [example involving route-id](#using-route-id) also demonstrates the behavior of navigating in the current context.
-In that example, the root component uses `r1`, and `r2` as route identifiers, which are the same identifiers used in the children to identify their respective child-routes.
-The route-ids are used in the markup with the `href` attributes.
-Despite being the same route-ids, the navigation works because unless specified otherwise, the routing instructions are constructed under the current routing context.
+The components `gc-11` and `gc-12` have no child routes of their own.
+A link from `gc-11` to its sibling `gc-12` starts with `../` as well.
+
+```html
+<!-- in the template of gc-11 -->
+<a href="../gc12">../gc12</a>
+```
+
+The link goes up one level to `c-one`, where `gc12` is configured.
 
 ### Bypassing the `href` custom attribute
 
 By default the router enables usage of the `href` custom attribute, as that ensures that the router handles the routing instructions by default.
 There might be cases, where you want to avoid that.
-If you want to globally deactivate the usage of `href`, then you can customize the router configuration by setting `false` to the [`useHref` configuration option](./router-configuration.md#enable-or-disable-the-usage-of-the-href-custom-attribute-using-usehref).
+If you want the router to leave the clicks on `href` links to the browser in the whole application, set the [`useHref` configuration option](./router-configuration.md#enable-or-disable-the-usage-of-the-href-custom-attribute-using-usehref) to `false`.
+A link with `href` still gets its resolved `href`, but the router does not handle its click, so the browser loads that URL as a new page. Links with `load` are not affected.
 
 To disable/bypass the default handling of router for any particular `href` attribute, you can avail couple of different ways as per your need and convenience.
 
@@ -446,46 +324,175 @@ Following example demonstrate these options.
 
 ## Using the `load` custom attribute
 
-Although the usage of `href` is the most natural choice, it has some limitations.
-Firstly, it allows navigating in the [current routing context](#navigate-in-current-routing-context).
-However, a bigger limitation might be that the `href` allows usage of only string values.
-This might be bit sub-optimal when the routes have parameters, as in that case you need to know the order of the  parameterized and static segments etc. to correctly compose the string path.
-In case the order of those segments are changed, it may cause undesired or unexpected results if your application.
+The `load` custom attribute reads a string as the `href` attribute does: it is a path that starts at the component that owns the link.
+Like `href`, it renders the resolved URL on the element.
+On top of that, `load` supports what a plain string cannot express: navigating by [route id](#navigate-by-route-id), binding the [route parameters](#binding-the-route-params) as an object, binding objects, arrays and [classes](#using-the-route-view-model-class-as-route), and reporting the [`active` status](#active-status) of the link.
 
-To support structured way to constructing URL the router offers another alternative namely the `load` attribute.
-This custom attribute accepts structured routing instructions as well as string-instructions, just like the `href` attribute.
-Before starting the discussion on the features supported exclusively by the `load` attribute, let us quickly review the following example of using string-instructions with the `load` attribute.
+Before starting the discussion on the features supported exclusively by the `load` attribute, let us quickly review the following example of using paths with the `load` attribute.
 
 {% embed url="https://stackblitz.com/edit/router-lite-load-string-instructions?ctl=1&embed=1&file=src/my-app.html" %}
 
-The example shows various instances of `load` attribute with various string instructions.
+The example shows various instances of `load` attribute with paths.
+A string is a single path; to fill sibling viewports, bind an array.
 
 ```html
 <!-- my-app.html -->
-<!-- instructions pointing to individual routes -->
+<!-- paths pointing to individual routes -->
 <a load="c1">C1</a>
 <a load="c2">C2</a>
-<!-- instructions involving sibling viewports -->
-<a load="c1+c2">C1+C2</a>
-<a load="c1@vp2+c2@vp1">C1@vp2+C2@vp1</a>
+<!-- bound arrays involving sibling viewports (named vp1 and vp2) -->
+<a load.bind="['c1', 'c2']">C1 and C2</a>
+<a load.bind="[{ path: 'c1', viewport: 'vp2' }, { path: 'c2', viewport: 'vp1' }]">C1 in vp2 and C2 in vp1</a>
 
 <!-- child1 -->
-<!-- instruction pointing to parent routing context -->
+<!-- path pointing to parent routing context -->
 <a load="../c2">../c2</a>
 ```
 
+A click on a link with an array loads every route of the array.
+By default, its `href` leads only to the first of them (`/c1` here), and a development build warns about that ([AUR3411](../developer-guides/error-messages/router/aur3411.md)).
+With [`LegacyUrlSyntax`](./router-configuration.md#legacy-url-syntax) registered, the `href` names all of them, joined with `+` (`/c1+c2`), and nothing is logged.
+[Targeting viewports](#targeting-viewports) has more on arrays.
+
 The following sections discuss the various other ways routing instruction can be used with the `load` attribute.
+
+### Navigate by route id
+
+The examples use these routes. `MyApp` is the root component, the shell of the application. `OrderLayout` is a
+layout: it has child routes and an `<au-viewport>`. `OrderSummary`, `OrderItems` and `OrderInvoice` are pages: they
+have neither.
+
+{% tabs %}
+{% tab title="my-app.ts" %}
+```typescript
+import { route } from '@aurelia/router';
+
+@route({
+  routes: [
+    { path: ['', 'dashboard'], component: Dashboard },
+    { path: 'reports', component: Reports },
+    { id: 'order', path: 'orders/:orderId', component: OrderLayout },
+  ],
+})
+export class MyApp {}
+```
+{% endtab %}
+{% tab title="order-layout.ts" %}
+```typescript
+import { route } from '@aurelia/router';
+
+@route({
+  routes: [
+    { path: ['', 'summary'], component: OrderSummary },
+    { path: 'items', component: OrderItems },
+    { path: 'invoice', component: OrderInvoice },
+  ],
+})
+export class OrderLayout {}
+```
+{% endtab %}
+{% endtabs %}
+
+A route has a route path and can have a route id:
+
+```typescript
+{ id: 'order', path: 'orders/:orderId', component: OrderLayout }
+```
+
+The **route path** is what stands in the URL. A path that you navigate with is matched against route paths, level
+by level: `orders/42` matches `orders/:orderId`. A string is always such a path. It is never a route id:
+`router.load('order')` looks for a route with the route path `order`, finds none, and fails, although a route
+has that route id. A development build tells you both ways to write what you meant.
+
+The **route id** is a name for the route that does not appear in the URL. You navigate to a route by its route id
+with `route`, and give the values for the parameters of its route path in `params`:
+
+```html
+<a load="route: order; params.bind: { orderId: 42 }">Order 42</a>    <!-- /orders/42 -->
+```
+
+```typescript
+this.router.load({ route: 'order', params: { orderId: '42' } });     // /orders/42
+```
+
+The router writes the URL from the route path of that route, so the link and the call keep working when you
+change the route path. The values end up in the URL as text, and in TypeScript `params` is typed with string
+values. A value in `params` that no parameter of the route path takes goes into the query:
+`{ route: 'order', params: { orderId: '42', tab: 'notes' } }` opens `/orders/42?tab=notes`. A value that the route
+path needs and `params` does not have is an error.
+
+`route` also takes the component of the route in place of its route id:
+
+```typescript
+this.router.load({ route: OrderLayout, params: { orderId: '42' } }); // /orders/42
+```
+
+`route` takes nothing else. A path there is an error: write a path as a string, or as `{ path: 'orders/:orderId',
+params: { orderId: '42' } }` when you want its parameters filled from values. (Without `params`, the path of such an
+object is taken as it is written, like a string: `:orderId` would be the value.)
+
+A route id with `../` before it is a form of earlier versions. It still works, and a development build warns
+about it ([AUR3418](../developer-guides/error-messages/router/aur3418.md)): write the route id alone.
+
+#### Where a route id is looked up
+
+A route id is looked up among the routes of the component that owns the link or the call, then among the routes
+of each component above it, nearest first. So a page reaches a route of its layout, and a route of the root, by
+the route id alone:
+
+```typescript
+// In OrderItems, a page of OrderLayout
+this.router.load({ route: 'invoice' });                              // /orders/42/invoice, a route of OrderLayout
+this.router.load({ route: 'order', params: { orderId: '7' } });      // /orders/7, a route of the root
+```
+
+Where two levels have a route with the same route id, the nearer one is found.
+
+The lookup goes up and never down or sideways. A route elsewhere in the application is reached by a path, or
+through a route that the lookup does find, with `children`:
+
+```typescript
+// In OrderItems: the invoice of another order
+this.router.load({ route: 'order', params: { orderId: '7' }, children: [{ route: 'invoice' }] });   // /orders/7/invoice
+```
+
+`IRouter` is the router of the application, so a route id that you give to it without the `context` option is
+looked up among the routes of the root component only.
+
+#### A route without an id
+
+A route that has no `id` is known by its first route path. In the routes above, `{ route: 'reports' }` finds the
+route `reports`, and `{ route: 'items' }` finds the page of the layout. For `path: ['', 'dashboard']` the first
+route path is the empty one, so `{ route: 'dashboard' }` finds nothing: give such a route an `id`, or navigate to
+it by its path. The empty route path of the root is the path `/`: `<a load="/">` leads there from any component.
+
+#### Errors
+
+Each of these is an error:
+
+- No route with that route id is found, also where `route` holds a path ([AUR3405](../developer-guides/error-messages/router/aur3405.md)). The message lists the routing contexts that were searched, and says so where `route` holds a path.
+- The component in which the route id is found gives it to more than one of its routes ([AUR3406](../developer-guides/error-messages/router/aur3406.md)).
+- The route path needs a value that `params` does not have ([AUR3166](../developer-guides/error-messages/router/aur3166.md)).
+
+A `load()` call with such an error returns a rejected promise, and the page that is shown stays.
+A `fallback` does not catch a route id that is not found.
+
+A link with such an error has no `href`, and a click on it does nothing.
+The link logs the error once, when it binds; for a value that the route path needs, it does so only when it has no `params` at all.
+A link whose `params` lacks that value, or gives `undefined` for it as it does while data loads, logs nothing, and it gets its `href` once the value is there.
+For a link whose `params` lacks a key that the route path needs, and has a key that no parameter takes, a development build logs a warning that asks whether the key is misspelled.
 
 ### Binding the route-`params`
 
 Using the bindable `params` property in the `load` custom attribute, you can bind the parameters for a parameterized route.
 The complete URL is then constructed from the given route and the parameters.
-Following is an example where the route-id is used with bound parameters.
+When a bound value changes, the `href` follows: in the page of the route `products/:id`, a link `load="route: product; params.bind: { id: id + 1 }"`, where `id` is the page's own parameter as a number, has the `href` `/products/3` once the page shows product 2, also when the same component stays for the new parameter ([`transitionPlan: 'invoke-lifecycles'`](./transition-plans.md)).
+Following is an example where the route id is used with bound parameters.
 
 {% embed url="https://stackblitz.com/edit/router-lite-load-params?ctl=1&embed=1&file=src/my-app.html" %}
 
 The example above configures a route as follows.
-The route-id is then used in the markup with the bound `params`, as shown in the example below.
+The route id is then used in the markup with the bound `params`, as shown in the example below.
 
 {% tabs %}
 {% tab title="my-app.ts" %}
@@ -507,13 +514,13 @@ export class MyApp {}
 {% endtab %}
 {% tab title="my-app.html" %}
 ```html
-<!-- constructed path: /c2/1/foo/ -->
+<!-- constructed path: /c2/1/foo -->
 <a load="route: r2; params.bind: {p1: 1};">C2 {p1: 1}</a>
 
 <!-- constructed path: /c2/2/foo/3 -->
 <a load="route: r2; params.bind: {p1: 2, p2: 3};">C2 {p1: 2, p2: 3}</a>
 
-<!-- constructed path: /c2/4/foo/?p3=5 -->
+<!-- constructed path: /c2/4/foo?p3=5 -->
 <a load="route: r2; params.bind: {p1: 4, p3: 5};">C2 {p1: 4, p3: 5}</a>
 
 <!-- constructed path: /c2/6/foo/7/bar/8 -->
@@ -526,13 +533,13 @@ export class MyApp {}
 {% endtabs %}
 
 An important thing to note here is how the URL paths are constructed for each URL.
-Based on the given set of parameters, a path is selected from the configured set of paths for the route, that maximizes the number of matched parameters at the same time meeting the parameter constraints.
+Based on the given set of parameters, a route path is selected from the route paths of the route, that maximizes the number of matched parameters at the same time meeting the parameter constraints.
 
-For example, the third instance (params: `{p1: 4, p3: 5}`) creates the path `/c2/4/foo/?p3=5` (instance of `'c2/:p1/foo/:p2?'` path) even though there is a path with `:p3` configured.
-This happens because the bound parameters-object is missing the `p2` required parameter in the path pattern `'c2/:p1/foo/:p2/bar/:p3'`.
-Therefore, it constructs the path using the pattern `'c2/:p1/foo/:p2?'` instead.
+For example, the third instance (params: `{p1: 4, p3: 5}`) creates the path `/c2/4/foo?p3=5` (an instance of the route path `'c2/:p1/foo/:p2?'`) even though a route path with `:p3` is configured.
+This happens because the bound parameters-object is missing the `p2` required parameter in the route path `'c2/:p1/foo/:p2/bar/:p3'`.
+Therefore, it constructs the path using the route path `'c2/:p1/foo/:p2?'` instead.
 
-In other case, the fourth instance provides a value for `p2` as well as a value for `p3` that results in the construction of path `/c2/6/foo/7/bar/8` (instance of `'c2/:p1/foo/:p2/bar/:p3'`).
+In other case, the fourth instance provides a value for `p2` as well as a value for `p3` that results in the construction of path `/c2/6/foo/7/bar/8` (an instance of the route path `'c2/:p1/foo/:p2/bar/:p3'`).
 This case also demonstrates the aspect of "maximization of parameter matching" while path construction.
 
 One last point to note here is that when un-configured parameters are included in the `params` object, those are converted into query string.
@@ -543,28 +550,22 @@ The `load` custom attribute exposes an `attribute` bindable that defaults to `hr
 
 ```html
 <!-- Drive aria-controls with the generated URL -->
-<button
-  load="route: settings"
-  attribute="aria-controls"
-  aria-controls="">
+<button load="route: settings; attribute: aria-controls">
   Open settings
 </button>
 
 <!-- Expose the resolved path for analytics -->
-<button
-  load="route: reports; params.bind: { year: selectedYear }"
-  attribute="data-route"
-  data-route="">
+<button load="route: reports; params.bind: { year: selectedYear }; attribute: data-route">
   View report
 </button>
 ```
 
-When these elements bind, the router will set `aria-controls="/settings"` on the first button and `data-route="/reports/2024"` (or similar) on the second. Because click handling is managed by `load`, you can still navigate with buttons, spans, or any element that makes sense for your UI, and the `active.bind` flag remains available no matter which attribute you choose.
+When these elements bind, the router sets `aria-controls` on the first button and `data-route` on the second to the resolved URL, such as `http://localhost/settings` and `http://localhost/reports/2024` for an application at `http://localhost/` with the route paths `settings` and `reports/:year`. Because click handling is managed by `load`, you can still navigate with buttons, spans, or any element that makes sense for your UI, and the `active.bind` flag remains available no matter which attribute you choose.
 
 ### Using the route view-model class as `route`
 
-The bindable `route` property in the `load` attribute supports binding a class instead of route-id.
-The following example demonstrates [the `params`-example](#binding-the-route-params) using the classes (`child1`, `child2`) directly, instead of using the route-id.
+The bindable `route` property in the `load` attribute supports binding a class instead of a route id.
+The following example demonstrates [the `params`-example](#binding-the-route-params) using the classes (`child1`, `child2`) directly, instead of using the route id.
 
 ```typescript
 // my-app.ts
@@ -591,21 +592,71 @@ You can see this in action below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-load-params-u8lfjw?ctl=1&embed=1&file=src/my-app.ts" %}
 
-For routes configured with lazy factories, a component-type link may invoke pending factories in its routing context to discover the type's configured path. This also applies to component types in arrays. While discovery is pending, the link has no `href`; once the mapping is known, the link receives its URL and updates its active state. Resolving the link does not navigate.
+A class can name a route whose component is loaded on demand (`component: () => import('./reports')`). To find the route of such a class, the link loads the modules of the routes that are loaded on demand when it binds, and the page that has the link waits for them. Until then the link has no `href`; once the route is known, the link receives its URL and updates its active state. Resolving the link does not navigate.
 
-An old pending result does not overwrite a changed or unbound link. A mapping failure during application startup rejects startup. A failure after a bound value changes is logged as an error and leaves the link without an `href`. To build links without invoking lazy factories, use IDs or paths declared in the parent configuration. This also works for structured ID/path instructions with child paths, such as `{ component: 'reports-id', children: ['details'] }`.
+If the module of the class's route does not load, the navigation to the page that binds the link fails; where that is the root component, the application does not start. A failure after a bound value changes is logged as an error and leaves the link without an `href`. To build links without loading modules, use route ids or paths.
+
+Below a route whose component is loaded on demand, the routes of that component are not known when the `href` is written. Take a link `load.bind="{ route: 'reports-id', children: ['details'] }"`, where `reports-id` is the route id of the route `reports` and `details` is the route id of its child route `info` (a string in `children` is a route id). Its `href` is written from the strings as they are, `/reports/details`, while a click looks the route id up and opens `/reports/info`. For such a link, write a path: `load="reports/info"`.
+
+### Targeting viewports
+
+To fill [sibling viewports](./viewports.md#sibling-viewports) from one link, bind an array to `load`.
+An element of the array is a path, an object with a path, `{ path, viewport }`, or an object with a route id, `{ route, params, viewport }`.
+The `viewport` property names the viewport to load into; when it is omitted, the router uses the first available viewport.
+
+{% tabs %}
+{% tab title="my-app.ts" %}
+```typescript
+import { route } from '@aurelia/router';
+import { Product } from './product';
+import { Products } from './products';
+
+@route({
+  routes: [
+    { id: 'products', path: 'products', component: Products },
+    { id: 'details', path: 'details/:id', component: Product },
+  ],
+})
+export class MyApp {
+  private readonly productId: number = 42;
+}
+```
+{% endtab %}
+{% tab title="my-app.html" %}
+```html
+<!-- objects with a path -->
+<a load.bind="[{ path: 'products', viewport: 'list' }, { path: 'details/' + productId, viewport: 'details' }]">
+  Products and details
+</a>
+
+<!-- objects with a route id -->
+<a load.bind="[{ route: 'products', viewport: 'list' }, { route: 'details', params: { id: productId }, viewport: 'details' }]">
+  Products and details
+</a>
+
+<au-viewport name="list"></au-viewport>
+<au-viewport name="details"></au-viewport>
+```
+{% endtab %}
+{% endtabs %}
+
+A click on either link shows the products in `list` and product 42 in `details`.
+The URL that the router writes is a plain path, and a plain path names at most one of the components that are loaded side by side in sibling viewports: both links have the `href` `/products`, and the URL after the click is `/products`.
+What the URL leaves out is lost after a reload, in a bookmark, or when the user goes back, and a development build warns about it once ([AUR3407](../developer-guides/error-messages/router/aur3407.md)).
+[Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url) explains what the URL carries and how to restore every viewport from it.
 
 ### Customize the routing context
 
-Just like the `href` attribute, the `load` attribute also supports navigating in the [current routing context](#navigate-in-current-and-ancestor-routing-context) by default.
-The following example shows this where the root component has two child-routes with `r1` and `r2` route-ids and the child-components in turn defines their own child-routes using the same route-ids.
-The `load` attributes also use the route-ids as routing instruction.
-The routing works in this case, because the routes are searched in the same routing context.
+Like the `href` attribute, the `load` attribute reads what it is given from the component that owns the link.
+A path starts at that component, as in [Navigate in current and ancestor routing context](#navigate-in-current-and-ancestor-routing-context), and a [route id](#navigate-by-route-id) is looked up among the routes of that component first, then among those of each component above it.
+The following example shows this where the root component has two child routes with the route ids `r1` and `r2` (for the route paths `c1` and `c2`), and the child components in turn define their own child routes with the same route ids.
+The `load` attributes use the route ids (`load="route: r2"`).
+The same route id exists at two levels, and the nearer one is found: a link in a child component reaches the `r2` of that child, and a link in the root component reaches the `r2` of the root.
 
 {% embed url="https://stackblitz.com/edit/router-lite-load-current-context?ctl=1&embed=1&file=src/my-app.ts" %}
 
-However, this default behavior can be changed by binding the `context` property of the `load` custom attribute explicitly.
-To this end, you need to bind the instance of `IRouteContext` in which you want to perform the navigation.
+To start the lookup elsewhere, bind the `context` property of the `load` custom attribute explicitly.
+To this end, you need to bind the instance of `IRouteContext` at which the lookup should start.
 The most straightforward way to select a parent routing context is to use the `parent` property of the `IRouteContext`.
 The current `IRouteContext` can be injected using the `resolve(IRouteContext)`.
 Then one can use `context.parent`, `context.parent?.parent` etc. to select an ancestor context.
@@ -627,7 +678,8 @@ The following live example demonstrate this behavior.
 
 {% embed url="https://stackblitz.com/edit/router-lite-load-parent-context?ctl=1&embed=1&file=src/child1.ts" %}
 
-Note that even though the `ChildOne` defines a route with `r2` route-id, specifying the `context` explicitly, instructs the router to look for a route with `r2` route-id in the parent routing context.
+Note that the `ChildOne` defines a route with the route id `r2` of its own, and without the bound `context` the link reaches that route, because the nearer route id is found.
+Specifying the `context` explicitly makes the lookup start in the parent routing context, where it finds the `r2` of the root component.
 
 Using the `IRouteContext#parent` path to select the root routing context is somewhat cumbersome when you intend to target the root routing context.
 For convenience, the router supports binding `null` to the `context` property which instructs the router to perform the navigation in the root routing context.
@@ -640,20 +692,28 @@ This is shown in the following example.
 
 {% embed url="https://stackblitz.com/edit/router-lite-load-nullroot-context?ctl=1&embed=1&file=src/child1.ts" %}
 
-When the route context selection involves only ancestor context, then the `../` prefix can be used when using string instruction.
-This also works when using the route-id.
-The following code snippets shows, how the previous example can be written using the `../` prefix.
+With a path, the `../` prefix selects the ancestor routing context, and no `context` is needed.
+The following code snippet shows the path that leads from `ChildOne` to the same `c2` route of the root component.
 
 
 ```html
-<a load="route: ../r2">c2</a>
+<a load="../c2">c2</a>
 ```
 
 
 ### `active` status
 
-When using the `load` attribute, you can also leverage the bindable `active` property which is `true` whenever the associated route, bound to the `href` is active.
-In the following example, when a link in clicked and thereby the route is activated, the `active*` properties are bound from the views to `true` and thereby applying the `.active`-CSS-class on the `a` tags.
+When using the `load` attribute, you can also leverage the bindable `active` property, which is `true` while the link is active.
+
+A link with the `load` attribute is active while the routes that its target names are shown, with the values
+that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that
+shows where the user is.
+
+The target of a link is read as the link itself is read, from the component that owns it. A path names one route
+for each level that it crosses, and all of them have to be shown. What is shown below the last of them does not
+matter, so a link to a layout is active on every page of that layout.
+
+In the following example, when a link is clicked and thereby the route is activated, the `active*` properties are bound from the views to `true` and thereby applying the `.active`-CSS-class on the `a` tags.
 
 ```html
 <style>
@@ -664,19 +724,58 @@ In the following example, when a link in clicked and thereby the route is activa
 
 <nav>
   <a
-    load="route:foo; params.bind:{id: 1}; active.bind:active1"
+    load="route: foo; params.bind: { id: 1 }; active.bind: active1"
     active.class="active1"
     >foo/1</a
   >
-  <a load="route:foo/2; active.bind:active2" active.class="active2">foo/2</a>
+  <a load="path: foo/2; active.bind: active2" active.class="active2">foo/2</a>
 </nav>
 
 <au-viewport></au-viewport>
 ```
 
+The first link names the route by its route id and binds the parameter.
+The second link is a path: `path` is the default property of the `load` attribute, and it is written out here because the attribute binds `active` as well.
+The route with the route id `foo` has the route path `foo/:id`, so both links lead to the same route with different values, and at most one of them is active at a time.
+
 This can also be seen in the live example below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-load-active?ctl=1&embed=1&file=src/my-app.html" %}
+
+The routes of [Navigate by route id](#navigate-by-route-id) show the rule in more cases.
+With the routes above, these are the links that are active at each URL:
+
+| Link | Written in | `/orders/42/items` | `/orders/42` | `/orders/43/items` | `/reports` |
+|------|------------|--------------------|--------------|--------------------|------------|
+| `load="orders/42"` | `MyApp` | active | active | | |
+| `load="orders/42/items"` | `MyApp` | active | | | |
+| `load="route: order; params.bind: { orderId: 42 }"` | `MyApp` | active | active | | |
+| `load="reports"` | `MyApp` | | | | active |
+| `load="items"` | `OrderLayout` | active | | active | |
+| `load="./"` | `OrderLayout` | | active | | |
+
+- `orders/42` names the route `orders/:orderId` with the value 42. It is active on the summary and on the items of
+  order 42, and not on order 43.
+- `items` in the layout is relative to the layout, so it is active for whichever order the layout shows.
+- `./` in the layout is the child route with the empty route path, the summary. It is active while the summary
+  is shown, and not on the other pages of the layout.
+
+A route with several route paths is one route. `{ path: ['', 'summary'], ... }` is shown at `/orders/42` and at
+`/orders/42/summary`, and a link to either route path is active at both. A link by the route id of such a
+route leads to its first route path, and is active only while the page was opened by that route path: with
+`id: 'summary'` on the route, `load="route: summary"` is active at `/orders/42` and not at `/orders/42/summary`.
+
+The query and the fragment of a path do not count: `load="reports?year=2024"` is active at `/reports`, with any
+query. A link whose target is only a query is the exception, because the query is all that it names:
+`load="?page=2"` is active while the query of the page is exactly `page=2`, and not at `?page=2&sort=name`.
+
+`isActive` of `IContextRouter` answers the same question in code, from the component that injected it:
+
+```typescript
+// In OrderItems, while /orders/42/items is shown
+this.router.isActive('../invoice');                                  // false
+this.router.isActive({ route: 'order', params: { orderId: '42' } }); // true
+```
 
 
 {% hint style="info" %}
@@ -691,114 +790,147 @@ When configured, the `load` custom attribute will add that configured class to t
 
 ## Using the Router API
 
-Along with the custom attributes on the markup-side, the router also offers the `IRouter#load` method that can be used to perform navigation, with the complete capabilities of the JavaScript at your disposal.
-To this end, you have to first inject the router into your component.
-This can be done by using the `IRouter` decorator on your component constructor method as shown in the example below.
+Along with the custom attributes on the markup-side, the router also offers the `load` method that can be used to perform navigation, with the complete capabilities of the JavaScript at your disposal.
+Two routers provide this method.
+They differ in the component that owns the call, that is, in where a relative path starts and where the lookup of a route id begins.
+
+- `IContextRouter` is the router of a component. The component that injects it owns the calls on it, so it reads a path or a route id as a link in the template of that component does.
+- `IRouter` belongs to no component. Without the `context` option, the root component owns the calls on it: a relative path starts at the root ([Path syntax](#path-syntax)).
+
+In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the
+component's template. `IRouter` is the router of the application. Use it in the root component and in code that
+belongs to no component, such as a service, and give it paths that start with `/`.
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IRouter, RouteableComponent } from '@aurelia/router';
+import { IContextRouter, IRouter } from '@aurelia/router';
 
-export class MyComponent {
-  private readonly router: IRouter = resolve(IRouter);
+export class OrderLayout {
+  private readonly router = resolve(IContextRouter);
+
+  showItems() {
+    // The same destination as <a href="items"> in the template of OrderLayout
+    return this.router.load('items');
+  }
+}
+
+export class OrderService {
+  private readonly router = resolve(IRouter);
+
+  open(orderId: number) {
+    return this.router.load(`/orders/${orderId}`);
+  }
 }
 ```
 
 Now you are ready to use the `load` method, with many supported overloads at your disposal.
 These are outlined below.
 
-### Using string instructions
+### Use `IContextRouter` for context-aware navigation
 
-The easiest way to use the `load` method is to use the paths directly.
-
-```typescript
-router.load('c1')
-router.load('c2')
-router.load('c2/42')
-router.load('c1+c2')
-router.load('c1@vp2+c2@vp1')
-```
-
-With respect to that, this method supports the string instructions supported by the `href` and the `load` attribute.
-This is also shown in the example below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-irouter-load-string-instructions?ctl=1&embed=1&file=src/my-app.html" %}
-
-#### Choose the routing context for `router.load()`
-
-Unlike `<a href>` or `<a load>`, calling `router.load()` always evaluates instructions inside the **root** routing context unless you pass a `context` navigation option.
-Therefore relative paths such as `../1` will throw `UnknownRouteError: AUR3401 ... did you forget to add '..1' to the routes list of 'root'?` because the router tries to resolve them at the top-level.
-Declarative navigation succeeds because the `<a load>` custom attribute implicitly binds its `context` to the component's own `IRouteContext`.
-
-To make programmatic navigation behave the same way, inject both `IRouter` and `IRouteContext` and pass that context explicitly.
-This pattern keeps reusable routed components self-contained.
-
-```typescript
-import { resolve } from '@aurelia/kernel';
-import { IRouter, IRouteContext } from '@aurelia/router';
-
-export class WizardStep {
-  private readonly router = resolve(IRouter);
-  private readonly routeContext = resolve(IRouteContext);
-
-  async previousStep() {
-    await this.router.load('../1', { context: this.routeContext });
-  }
-
-  async goToStep(stepNumber: number) {
-    await this.router.load(`../${stepNumber}`, { context: this.routeContext });
-  }
-}
-```
-
-When you need to bubble navigation further up (for example leaving the wizard), walk the `parent` chain or set `context` to `null` to opt into the root router explicitly.
-
-```typescript
-async exitWizard() {
-  await this.router.load('../../dashboard', {
-    context: this.routeContext.parent ?? null,
-  });
-}
-```
-
-Passing `context: this` is also supported because the router can derive the owning context from the view-model instance, but resolving `IRouteContext` keeps the code portable when the component is reused in different hierarchies or instantiated outside of routing.
-
-#### Use `IContextRouter` for context-aware navigation
-
-If you frequently call `router.load()` with the `context` option, inject `IContextRouter` instead. The context router wraps the root `IRouter` together with the component's current `IRouteContext`, so every overload of `load()` automatically behaves like `router.load(..., { context: currentContext })` and relative instructions such as `../details` or `gc2` always resolve correctly.
+The context router pairs the `IRouter` with the routing context of the component that injects it, so a call of `load()` behaves like `router.load(..., { context })` with that routing context, and relative paths such as `details/42` or `../summary` resolve as they do in the template of the component.
 
 ```ts
 import { lazy, resolve } from '@aurelia/kernel';
 import { IContextRouter } from '@aurelia/router';
 
 export class MyCustomElement {
-  // Inject IContextRouter when not in AppRoot.
+  // Inject IContextRouter in a component other than the root component.
   private readonly contextRouter = resolve(IContextRouter);
-
-  // Or use `lazy` when injecting to AppRoot.
-  private readonly getContextRouter = resolve(lazy(IContextRouter));
 
   async loadChild(id: string) {
     await this.contextRouter.load(`details/${id}`);
   }
 
   async activateSibling() {
-    await this.getContextRouter().load('../summary');
+    await this.contextRouter.load('../summary');
+  }
+}
+
+export class MyApp {
+  // In the root component, resolve IContextRouter lazily.
+  private readonly getContextRouter = resolve(lazy(IContextRouter));
+
+  async openSettings() {
+    await this.getContextRouter().load('settings');
   }
 }
 ```
 
-An array of paths (string) can be used to load components into sibling viewports.
-The paths can be parameterized or not non-parameterized.
+The root component is created before its routing context, so `resolve(IContextRouter)` in it fails when the application starts ([AUR0012](../developer-guides/error-messages/0001-to-0023/aur0012.md)); with `lazy`, the router is resolved when you first call the function.
+In the root component, `IRouter` is the simpler choice, because the root component owns the calls of both routers.
+A custom element in the template of the root component can resolve `IContextRouter` directly.
+
+### Using string instructions
+
+The easiest way to use the `load` method is to use the paths directly.
+
+```typescript
+router.load('/c1')
+router.load('/c2')
+router.load('/c2/42')
+```
+
+A string means the same here as in the `href` and the `load` attribute: it is a path.
+The `IRouter` resolves it from the root, and the leading `/` makes that explicit.
+On an `IContextRouter`, a relative path resolves like a link in the template of the component.
+This is also shown in the example below.
+
+{% embed url="https://stackblitz.com/edit/router-lite-irouter-load-string-instructions?ctl=1&embed=1&file=src/my-app.html" %}
+
+A string is a single path.
+To load components into sibling viewports, use an array of paths.
+The paths can be parameterized or non-parameterized.
+To name the viewports, use `{ path, viewport }` objects.
+All elements of an array are resolved in the same routing context; for the `IRouter` that is the root.
 
 ```typescript
 router.load(['c1', 'c2']);
 router.load(['c1', 'c2/21']);
+router.load([{ path: 'c1', viewport: 'vp2' }, { path: 'c2', viewport: 'vp1' }]);
 ```
 
+As for a link, the URL that the router writes names at most one of them ([Targeting viewports](#targeting-viewports)).
 This is shown in the example below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-irouterload-array-of-paths-siblings?ctl=1&embed=1&file=src/my-app.html" %}
+
+#### Choose the routing context for `router.load()`
+
+Unlike `<a href>` or `<a load>`, the `IRouter` belongs to no component: calling `router.load()` resolves a relative path from the **root** routing context unless you pass a `context` navigation option.
+A leading `../` stops at the root, so on the `IRouter` it has no effect: `router.load('../1')` is the same as `router.load('/1')`, and a development build warns about it for each such call ([AUR3415](../developer-guides/error-messages/router/aur3415.md)).
+Declarative navigation behaves differently because a link belongs to the component whose template has it.
+
+To make programmatic navigation behave the same way, inject `IContextRouter`.
+This pattern keeps reusable routed components self-contained.
+
+```typescript
+import { resolve } from '@aurelia/kernel';
+import { IContextRouter } from '@aurelia/router';
+
+export class WizardStep {
+  private readonly router = resolve(IContextRouter);
+
+  async previousStep() {
+    await this.router.load('../1');
+  }
+
+  async goToStep(stepNumber: number) {
+    await this.router.load(`../${stepNumber}`);
+  }
+}
+```
+
+When you need to leave the surrounding routes altogether (for example leaving the wizard), use an absolute path.
+It does not depend on where the component sits in the route tree.
+
+```typescript
+async exitWizard() {
+  await this.router.load('/dashboard');
+}
+```
+
+The [`context` navigation option](#using-navigation-options) gives a single call on `IRouter` the component that a path starts at: `router.load('../1', { context: this })` resolves the path from the routing context of the given view-model instance, and `context: null` selects the root.
 
 ### Using non-string routing instructions
 
@@ -888,36 +1020,41 @@ router.load(Promise.resolve({ ChildOne }));
 Any kind of routing instruction used for the `load` method is converted to a viewport instruction tree.
 Therefore, you can also use a (partial) viewport instruction directly with the `load` method.
 This offers maximum flexibility in terms of configuration, such as routing parameters, viewports, children etc.
-Following are few examples, how the viewport instruction API can be used.
+A viewport instruction is one of two things.
+
+- An object with a route id or a component, `{ route, params?, viewport?, children? }`. `route` is read as it is in the `load` attribute ([Navigate by route id](#navigate-by-route-id)). `component` is another name for `route`.
+- An object with a path, `{ path, params?, viewport? }`, whose path is read as the same path in a string is.
+
+Following are few examples, how the viewport instruction API can be used with `route`.
 
 ```typescript
-// using a route-id
-router.load({ component: 'c1' });
+// using a route id; the route is configured with the id 'c1'
+router.load({ route: 'c1' });
 
 // using a class
-router.load({ component: ChildTwo });
+router.load({ route: ChildTwo });
 
 // load sibling routes
 router.load([
   // use custom element definition
-  { component: CustomElement.getDefinition(ChildOne) },
+  { route: CustomElement.getDefinition(ChildOne) },
   // use a function returning class
-  { component: () => ChildTwo, params: { id: 42 } },
+  { component: () => ChildTwo, params: { id: '42' } },
 ]);
 
 // load sibling routes with nested children and parameters etc.
 router.load([
-  // using path
+  // using a route id
   {
-    component: 'c1',
-    children: [{ component: GrandChildOneTwo }],
+    route: 'c1',
+    children: [{ route: GrandChildOneTwo }],
     viewport: 'vp2',
   },
   // using import
   {
     component: import('./child2'),
-    params: { id: 21 },
-    children: [{ component: GrandChildTwoTwo }],
+    params: { id: '21' },
+    children: [{ route: GrandChildTwoTwo }],
     viewport: 'vp1',
   },
 ]);
@@ -926,6 +1063,25 @@ router.load([
 This can be seen in the example below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-irouterload-viewport-instruction?ctl=1&embed=1&file=src/my-app.ts" %}
+
+For a route below the root, give the `IRouter` the chain with `children`.
+With the routes of [Navigate by route id](#navigate-by-route-id):
+
+```typescript
+router.load({ route: 'order', params: { orderId: '42' }, children: [{ route: 'invoice' }] });   // /orders/42/invoice
+```
+
+An object with a path takes a `path` instead of a `route`.
+The following call loads the path `c2/42` into the viewport named `vp1`.
+
+```typescript
+router.load({ path: 'c2/42', viewport: 'vp1' });
+```
+
+- With `params`, each `:name`, `:name?` and `*name` segment of the `path` is replaced by the value of the parameter with that name; for example, `{ path: 'c2/:id', params: { id: '42' } }` opens `/c2/42`. An optional parameter without a value is left out.
+- A missing required parameter is an error ([AUR3166](../developer-guides/error-messages/router/aur3166.md)).
+- Parameters that the `path` does not use go to the query string: `{ path: 'c2/:id', params: { id: '8', tab: 'notes' } }` opens `/c2/8?tab=notes`.
+- The `path` starts where a string starts: `/`, `./` and `../` work as they do in a string.
 
 ### Using navigation options
 
@@ -973,7 +1129,7 @@ This can be used as follows.
 ```typescript
 // the generated URL: /home?foo=bar&fizz=buzz
 router.load(
-  'home',
+  '/home',
   {
     queryParams: {
       foo: 'bar',
@@ -987,6 +1143,25 @@ This can be seen in the live example below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-load-nav-options-query?ctl=1&embed=1&file=src/my-app.ts" %}
 
+To change only the query, use a query-only string. The examples use the routes of [Navigate by route id](#navigate-by-route-id).
+
+A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
+
+```html
+<!-- order-items.html, while /orders/42/items?page=1 is open -->
+<a href="?page=2">Next</a>      <!-- /orders/42/items?page=2 -->
+<a href="?">All</a>             <!-- /orders/42/items -->
+```
+
+```typescript
+this.router.load('?page=2');    // the same, in code
+```
+
+The whole page stays as it is, with everything that its viewports show: no component is created again and no
+`canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query
+from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or
+`IContextRouter`: a query belongs to the URL, not to a level.
+
 **`fragment`**
 
 Like the `queryParams`, using the `fragment` option, you can specify the hash fragment for the new URL.
@@ -995,7 +1170,7 @@ This can be used as follows.
 ```typescript
 // the generated URL: /home#foobar
 router.load(
-  'home',
+  '/home',
   {
     fragment: 'foobar'
   }
@@ -1006,9 +1181,20 @@ This can be seen in the live example below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-load-nav-options-query?ctl=1&embed=1&file=src/my-app.ts" %}
 
+In history mode, a string that starts with `#` does the same for the fragment: `href="#totals"` keeps the page and
+its query, and sets the fragment. A string with both, `?page=4#totals`, sets both.
+
+In hash mode the router keeps its path behind the `#` of the URL, so a `#` in a string starts a path there and not
+a fragment: `#totals` is the path `totals`, and so is what follows the `#` in `?page=4#totals`. A string that starts
+with `?` and has no `#` works as in history mode.
+
+A URL in hash mode has no fragment that the router reads back. The `fragment` navigation option writes one, as in `/#/users/42#top`, and when that URL is opened again, by a reload or by the Back button, the router reads `top` as a path and the navigation fails. Leave the fragment out in hash mode.
+
 **`context`**
 
-As by default, the `load` method performs the navigation relative to root context, when navigating to child routes, the context needs to be specified.
+In a component, prefer the [`IContextRouter`](#use-icontextrouter-for-context-aware-navigation), which supplies the routing context of the component to every call.
+The `context` option names the component that owns a single call.
+As by default, the `load` method of the `IRouter` performs the navigation relative to root context, when navigating to child routes, the context needs to be specified.
 This navigation option has also already been used in various examples previously.
 Various types of values can be used for the `context`.
 
@@ -1156,14 +1342,14 @@ Let us consider the example where three routes `c1`, `c2`, and `c3` are configur
 Let us also assume that the following navigation instructions have already taken place.
 
 ```typescript
-router.load('c1');
-router.load('c2');
+router.load('/c1');
+router.load('/c2');
 ```
 
 After this, if we issue the following instruction,
 
 ```typescript
-router.load('c3', { historyStrategy: 'replace' })
+router.load('/c3', { historyStrategy: 'replace' })
 ```
 
 then performing a `history.back()` should load the `c1` route, as the state for `c2` is replaced.
@@ -1252,7 +1438,7 @@ export class MyApp {
       console.log('Already on "about" page');
       return;
     }
-    this.router.load('about');
+    this.router.load('/about');
   }
 
   public logParams() {
@@ -1269,15 +1455,16 @@ export class MyApp {
 When using programmatic navigation, you should handle potential failures and integrate with navigation guards:
 
 ```typescript
-import { IRouter } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 export class UserManagementComponent {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
 
   async navigateToUser(userId: string) {
     try {
-      const success = await this.router.load(`user/${userId}`);
+      // An absolute path does not depend on where this component sits in the route tree
+      const success = await this.router.load(`/user/${userId}`);
       if (!success) {
         // Navigation was blocked by guards or failed
         console.log('Navigation was blocked or failed');
@@ -1285,7 +1472,7 @@ export class UserManagementComponent {
       }
     } catch (error) {
       console.error('Navigation error:', error);
-      this.router.load('error');
+      this.router.load('/error');
     }
   }
 
@@ -1306,14 +1493,14 @@ export class NavigationService {
 
   async navigateWithPermissionCheck(route: string, requiredPermission: string) {
     if (!this.hasPermission(requiredPermission)) {
-      await this.router.load('unauthorized');
+      await this.router.load('/unauthorized');
       return false;
     }
 
     try {
       return await this.router.load(route);
     } catch {
-      await this.router.load('error');
+      await this.router.load('/error');
       return false;
     }
   }
@@ -1328,8 +1515,11 @@ export class NavigationService {
 ### Navigation with State Preservation
 
 ```typescript
+import { IContextRouter } from '@aurelia/router';
+import { resolve } from '@aurelia/kernel';
+
 export class SearchComponent {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
   private searchTerm: string = '';
   private currentPage: number = 1;
 
@@ -1338,7 +1528,7 @@ export class SearchComponent {
     this.currentPage = 1;
 
     // Preserve search state in URL
-    await this.router.load('search', {
+    await this.router.load('/search', {
       queryParams: {
         q: term,
         page: this.currentPage.toString(),
@@ -1359,7 +1549,7 @@ export class SearchComponent {
 
   async nextPage() {
     this.currentPage++;
-    await this.router.load('search', {
+    await this.router.load('/search', {
       queryParams: {
         q: this.searchTerm,
         page: this.currentPage.toString(),
@@ -1373,24 +1563,23 @@ export class SearchComponent {
 ### Dynamic Navigation Menu
 
 ```typescript
-import { IRouter, ICurrentRoute } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 interface NavigationItem {
   label: string;
   route: string;
   permission?: string;
-  params?: Record<string, unknown>;
+  params?: Record<string, string>;
 }
 
 export class NavigationMenuComponent {
-  private readonly router = resolve(IRouter);
-  private readonly currentRoute = resolve(ICurrentRoute);
+  private readonly router = resolve(IContextRouter);
 
   private menuItems: NavigationItem[] = [
-    { label: 'Dashboard', route: 'dashboard' },
-    { label: 'Users', route: 'users', permission: 'users.read' },
-    { label: 'Settings', route: 'settings', permission: 'admin' },
+    { label: 'Dashboard', route: '/dashboard' },
+    { label: 'Users', route: '/users', permission: 'users.read' },
+    { label: 'Settings', route: '/settings', permission: 'admin' },
   ];
 
   get visibleMenuItems() {
@@ -1401,7 +1590,7 @@ export class NavigationMenuComponent {
 
   async navigateToItem(item: NavigationItem) {
     // Skip if already on this route
-    if (this.currentRoute.path === item.route) {
+    if (this.isActive(item.route)) {
       return;
     }
 
@@ -1412,7 +1601,7 @@ export class NavigationMenuComponent {
   }
 
   isActive(route: string): boolean {
-    return this.currentRoute.path === route;
+    return this.router.isActive(route);
   }
 
   private hasPermission(permission: string): boolean {
@@ -1485,16 +1674,20 @@ The router supports generating paths eagerly for a given route or navigation ins
 A simple example looks like as follows.
 
 ```typescript
-const path = await router.generatePath('route-id');
+const path = await router.generatePath({ route: 'route-id' });
 ```
 
-This will generate the path for the route with the id `route-id`.
+This will generate the path for the route with the route id `route-id`.
+A string is a path here as well, so name a route by its route id with `route` ([Navigate by route id](#navigate-by-route-id)).
 
 If the route has parameters, then the parameters can be passed as an object.
 
 ```typescript
-const path = await router.generatePath({ component: 'route-id', params: { id: 42 } });
+const path = await router.generatePath({ route: 'route-id', params: { id: '42' } });
 ```
+
+For a route with the route path `items/:id?`, the first call returns `items` and the second `items/42`.
+Such a path starts at the root, without a leading `/`; in hash mode (`useUrlFragmentHash: true`) it starts with `/#/`, as in `/#/items/42`.
 
 Other than route id, one can also use the custom element class or the custom element definition.
 
@@ -1502,29 +1695,39 @@ Other than route id, one can also use the custom element class or the custom ele
 Note that path generation does not support a component that is a promise (e.g. `import()`) or an instance of [navigation strategy](./configuring-routes.md#using-a-navigation-strategy), as those are inherently of lazy nature.
 {% endhint %}
 
-A route configured with a factory can still be addressed by its declared ID or component type. Looking up a type may invoke pending factories to discover its configured path. Generating a nested path may also resolve a parent factory to read its child route configuration, even when the instructions use route IDs.
+A route configured with a factory can still be named by its route id or its component type. Looking up a type may invoke pending factories to discover its configured path. Generating a nested path may also resolve a parent factory to read its child route configuration, even when the instructions use route ids.
 
-Path generation is supported for hierarchical routing configurations and sibling viewports.
+Path generation is supported for hierarchical routing configurations.
+For sibling viewports, the generated path names by default only the first of them, because a plain path cannot carry the others, and a development build warns about it; see [Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url).
+With [`LegacyUrlSyntax`](./router-configuration.md#legacy-url-syntax) registered, it names all of them, joined with `+`, and nothing is logged.
 Following are few examples.
 
 ```typescript
+// parent/42/child-one, where 'parent' has the route path 'parent/:id' and 'child1' the route path 'child-one'
 const childRoutePath = await router.generatePath({
-  component: 'parent',
-  params: { id: 42 },
-  children: [{ component: 'child1' }]
+  route: 'parent',
+  params: { id: '42' },
+  children: [{ route: 'child1' }]
 });
+// by default, the generated path names sibling1 only
 const siblingRoutePath = await router.generatePath([
-  { component: 'sibling1', viewport: 'vp1' },
-  { component: 'sibling2', viewport: 'vp2' },
+  { route: 'sibling1', viewport: 'vp1' },
+  { route: 'sibling2', viewport: 'vp2' },
 ]);
 ```
 
-Note that all routes are resolved, when said otherwise from the root routing context.
+Note that all routes are resolved from the root routing context, unless said otherwise.
 To generate path relative to a specific routing context, the `context` (the second argument) can be used.
 
 ```typescript
-const path = await router.generatePath('child-route-id', this /* context */);
+const path = await router.generatePath({ route: 'child-route-id' }, this /* context */);
 ```
+
+With a `context`, the route id is looked up from that component, and the generated path is relative to the routing context in which the route is found: for a child route of `this` with the route path `child-two`, the result is `child-two`.
+The `generatePath` method of `IContextRouter` does the same with the routing context of the component that injected it.
+
+A link reads its `href` from the component that owns it, so a generated path that starts at the root leads elsewhere in a link below the root. With the routes of [Navigate by route id](#navigate-by-route-id), `generatePath({ route: 'order', params: { orderId: '7' }, children: [{ route: 'invoice' }] })` gives `orders/7/invoice`, from `IRouter` and from the `IContextRouter` of `OrderItems` alike; kept as `invoicePath` and bound to the `href` of a link in `OrderItems` at `/orders/42/items`, it renders `/orders/42/items/orders/7/invoice`, and a click fails ([AUR3401](../developer-guides/error-messages/router/aur3401.md)).
+In history mode, put `/` before it (`href.bind="'/' + invoicePath"`; in hash mode the path starts with `/#/` and works as it is), or give `load` the instruction itself, which needs no generated path: `load.bind="{ route: 'order', params: { orderId: '7' }, children: [{ route: 'invoice' }] }"`.
 
 {% hint style="info" %}
 For more information on the `context` argument, please refer the other examples ([href](#navigate-in-current-and-ancestor-routing-context), [load](#customize-the-routing-context), [router API](#using-navigation-options)) in this documentation.
@@ -1537,17 +1740,17 @@ To this end, you can use the `generateRelativePath` and `generateRootedPath` met
 
 #### Generate relative path using `generateRelativePath`
 
-This method generates a path relative to the current routing context.
+This method generates a path relative to the routing context in which the route is found; for a child route, that is the current routing context.
 
 ```typescript
 private readonly routeContext: IRouteContext = resolve(IRouteContext);
 
 //...
 
-const path = await this.routeContext.generateRelativePath({ component: 'child' });
+const path = await this.routeContext.generateRelativePath({ route: 'child' });
 ```
 
-This example generates a path to the `child` route, relative to the current context.
+This example generates a path to the `child` route, relative to the current context: `child`.
 
 Using the `../` prefix, one can also generate path to a sibling route.
 
@@ -1556,8 +1759,12 @@ private readonly routeContext: IRouteContext = resolve(IRouteContext);
 
 //...
 
-const path = await this.routeContext.generateRelativePath({ component: '../sibling' });
+const path = await this.routeContext.generateRelativePath({ path: '../sibling' });
 ```
+
+The result is `sibling`: it is relative to the routing context that `../` leads to, the parent of the current one.
+In the same way, a route id that is found in a component above gives a path relative to that component.
+In hash mode, a route that is found at the root gives a path that starts with `/#/`, as `generatePath` does: `{ route: 'other' }` for a route `other` of the root gives `/#/other`.
 
 #### Generated rooted path using `generateRootedPath`
 
@@ -1568,15 +1775,16 @@ private readonly routeContext: IRouteContext = resolve(IRouteContext);
 
 //...
 
-const path = await this.routeContext.generateRootedPath({ component: 'child' });
+const path = await this.routeContext.generateRootedPath({ route: 'child' });
 ```
 
 This example generates a path to the `child` route, relative to the root context; assuming that the current node is `/p1/p2/c1` and the `this` is `p2`, result would be `p1/p2/child`.
 
 #### Thumb rule
 
-- The path generated by the `generateRelativePath` can be used with either the `href` or the `load` attribute. As both uses the current routing context by default, the generated path is always relative to the current routing context.
-- When using the rooted paths, generated by the `generateRootedPath`, at non-root descendant components (child, grandchild etc.), use the `load` attribute with [`context.bind: null` (indicates root context)](#customize-the-routing-context) to navigate to the path. If you use the `href` attribute, then the path is always treated relative to the current routing context, which may not always be the root context (for example, when the `href` is used within a nested child component).
+- The path generated by the `generateRelativePath` can be used as it is with the `href` or the `load` attribute of the same component only when it leads to a child route of that component, such as `child` above, or starts with `/#/`. The `href` and the `load` attribute read a path from the component that owns the link, so the `sibling` that `{ path: '../sibling' }` gives leads to `/p1/p2/sibling` in the template of `p2`; write `../sibling` there instead.
+- A rooted path, generated by the `generateRootedPath`, has no leading `/`. At non-root descendant components (child, grandchild etc.), put `/` in front of it (`/p1/p2/child`), or use the `load` attribute with [`context.bind: null` (indicates root context)](#customize-the-routing-context) to navigate to the path. If you use it as it is with the `href` attribute, then the path is treated relative to the component that owns the link: `p1/p2/child` in the template of `p2` leads to `/p1/p2/p1/p2/child`, which matches no route.
+- In hash mode, the rooted path is `/#/p1/p2/child`, which works as it is in an `href`.
 
 {% hint style="info" %}
 Note that using parameters and/or nested children for path generation instructions are also supported by the `RouteContext` API, similar to the [`generatePath` method](#router-api).
@@ -1609,7 +1817,7 @@ export class DetailsView {
 
 Use `mergeStrategy: 'parent-first'` if you'd rather let ancestor segments win when duplicate parameter names show up.
 
-Need the full lineage instead of a single winning value? Switch to `mergeStrategy: 'append'` for ordered arrays or `mergeStrategy: 'by-route'` to keep a per-route map of values keyed by the configured route id (falling back to the component path when no id is present).
+Need the full lineage instead of a single winning value? Switch to `mergeStrategy: 'append'` for ordered arrays or `mergeStrategy: 'by-route'` to keep a per-route map of values keyed by the configured route id (for a route without an `id`, its first route path).
 
 ```ts
 const allValues = routeContext.getRouteParameters({ mergeStrategy: 'append' });
@@ -1627,21 +1835,23 @@ Because the returned object uses the same identity for the lifetime of the navig
 
 **Use `href` custom attribute when:**
 - Creating simple navigation links
-- Navigation doesn't require complex logic
-- You want standard browser link behavior (right-click, etc.)
+- The link is a plain path
 - Building static navigation menus
 
 **Use `load` custom attribute when:**
+- You navigate by route id or component class instead of by path
 - You need to bind parameters from your view model
-- You want to leverage the `active` property for styling
-- You need structured parameter binding
-- Working with dynamic route data
+- You bind an object, or an array for sibling viewports
+- You want to use the `active` property for styling
 
-**Use `IRouter.load()` method when:**
+**Use the `load()` method when:**
 - Navigation depends on business logic
 - You need error handling
 - Working with complex navigation flows
 - Implementing programmatic redirects
+
+Call it on `IContextRouter` in a component, and on `IRouter` in the root component and in code that belongs to no component ([Using the Router API](#using-the-router-api)).
+`IRouter` also takes a path from the root that is held in a variable, such as `ICurrentRoute.path`, which has no leading `/`.
 
 ### Navigation Error Handling
 
@@ -1697,7 +1907,7 @@ export class LinkGeneratorService {
       return this.pathCache.get(cacheKey)!;
     }
 
-    const path = await this.router.generatePath({ component: route, params });
+    const path = await this.router.generatePath({ route, params });
     this.pathCache.set(cacheKey, path);
     return path;
   }
@@ -1711,8 +1921,11 @@ export class LinkGeneratorService {
 When implementing custom navigation, maintain accessibility:
 
 ```typescript
+import { IContextRouter } from '@aurelia/router';
+import { resolve } from '@aurelia/kernel';
+
 export class AccessibleNavigationComponent {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
 
   async navigateWithAccessibility(route: string, announcement?: string) {
     const success = await this.router.load(route);
@@ -1741,14 +1954,14 @@ export class AccessibleNavigationComponent {
 When testing components with navigation:
 
 ```typescript
-import { IRouter } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 
 describe('NavigationComponent', () => {
-  let mockRouter: jasmine.SpyObj<IRouter>;
+  let mockRouter: jasmine.SpyObj<IContextRouter>;
   let component: NavigationComponent;
 
   beforeEach(() => {
-    mockRouter = jasmine.createSpyObj('IRouter', ['load', 'generatePath']);
+    mockRouter = jasmine.createSpyObj('IContextRouter', ['load', 'generatePath']);
     // Set up component with mock router
   });
 
@@ -1757,7 +1970,7 @@ describe('NavigationComponent', () => {
 
     await component.navigateToUser('123');
 
-    expect(mockRouter.load).toHaveBeenCalledWith('user/123');
+    expect(mockRouter.load).toHaveBeenCalledWith('/user/123');
   });
 
   it('should handle navigation failure', async () => {

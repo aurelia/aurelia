@@ -6,6 +6,12 @@ description: Low-level and advanced APIs for @aurelia/router (router-lite).
 
 This page documents low-level router APIs that are useful for diagnostics, dynamic link generation, and advanced integrations.
 
+The examples on this page that name `users` use this route, configured in the root component:
+
+```ts
+{ id: 'users', path: 'users/:id?', component: Users }
+```
+
 ## Instruction trees (`ViewportInstructionTree`)
 
 Many advanced APIs revolve around the `ViewportInstructionTree` type (often abbreviated as “VIT”). Router events expose instruction trees, and you can also create them yourself.
@@ -18,18 +24,18 @@ import { resolve } from '@aurelia/kernel';
 
 const router = resolve(IRouter);
 
-const instructions = router.createViewportInstructions('users');
+const instructions = router.createViewportInstructions('/users', null, null);
 ```
 
 ### Convert an instruction tree to a path or URL
 
 `ViewportInstructionTree` has two key helpers:
 
-- `toPath()` returns an instruction path (no leading `/`, siblings separated by `+`).
+- `toPath()` returns a path (no leading `/`, one route for each level). A path has room for one route at each level, so where an instruction tree that no navigation has placed yet (one that you create, or the `instructions` of a navigation-start event) names routes for sibling viewports, `toPath()` has the first of them that has a path, and a development build warns ([AUR3411](../developer-guides/error-messages/router/aur3411.md)). With `LegacyUrlSyntax` registered, it writes all of them in the legacy URL syntax. The `finalInstructions` of a navigation give the path of its URL.
 - `toUrl(isFinalInstruction, parser, isRooted)` returns a URL string.
 
 ```ts
-import { IRouter, IRouterEvents, type NavigationStartEvent } from '@aurelia/router';
+import { IRouter, IRouterEvents, fragmentUrlParser, pathUrlParser, type NavigationStartEvent } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 export class NavigationLogger {
@@ -37,13 +43,14 @@ export class NavigationLogger {
 
   public constructor() {
     resolve(IRouterEvents).subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
-      // Instruction path (example: 'users+details@right')
+      // Path (example: 'users/42')
       console.log('toPath:', event.instructions.toPath());
 
-      // URL string (example: '/users+details@right')
+      // URL string (example: 'users/42', or '/#/users/42' with useUrlFragmentHash)
+      const parser = this.router.options.useUrlFragmentHash ? fragmentUrlParser : pathUrlParser;
       console.log(
         'toUrl:',
-        event.instructions.toUrl(false, this.router.options._urlParser, true),
+        event.instructions.toUrl(false, parser, true),
       );
     });
   }
@@ -52,9 +59,9 @@ export class NavigationLogger {
 
 `toUrl` parameters:
 
-- `isFinalInstruction`: pass `true` when the instruction tree is final/absolute; pass `false` to include parent segments when the instruction tree is relative to a routing context.
-- `parser`: use `router.options._urlParser` to match your router configuration (hash vs pushState).
-- `isRooted`: pass `true` to generate a rooted URL (leading `/` or `#/` depending on the parser).
+- `isFinalInstruction`: pass `true` when the instruction tree starts at the root, as the `finalInstructions` of a `NavigationEndEvent` do; pass `false` to include parent segments when the instruction tree is relative to a routing context.
+- `parser`: use `pathUrlParser`, or `fragmentUrlParser` when `useUrlFragmentHash` is on, to match your router configuration (hash vs pushState).
+- `isRooted`: with `fragmentUrlParser`, pass `true` to start the URL with `/#/`. `pathUrlParser` ignores it and writes no leading `/`.
 
 ## Path generation (`router.generatePath`)
 
@@ -68,7 +75,8 @@ export class LinkBuilder {
   private readonly router = resolve(IRouter);
 
   public userHref(userId: string) {
-    return this.router.generatePath({ component: 'users', params: { id: userId } });
+    // 'users/42' for userHref('42'); '/#/users/42' with useUrlFragmentHash
+    return this.router.generatePath({ route: 'users', params: { id: userId } });
   }
 }
 ```
@@ -76,40 +84,61 @@ export class LinkBuilder {
 Notes:
 
 - The **first** argument is a navigation instruction (or instruction array).
-- The **second** argument (optional) is a **routing context** for relative path generation (for example an `IRouteContext`, a routeable component instance, or an `HTMLElement` inside a routed component).
+- The **second** argument (optional) is a **routing context** for relative path generation (for example an `IRouteContext`, a routeable component instance, or an `HTMLElement` inside a routed component). Without it, the path starts at the root: a `../` at its start has no effect, and a development build warns ([AUR3415](../developer-guides/error-messages/router/aur3415.md)).
+
+In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`. The `generatePath` of `IContextRouter` takes no context argument.
 
 ```ts
-import { IRouter } from '@aurelia/router';
+import { IContextRouter, IRouteContext } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 export class ChildViewModel {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
+  private readonly context = resolve(IRouteContext);
 
-  public siblingHref() {
-    // Generate relative to the current routeable component instance.
-    return this.router.generatePath('../sibling', this);
+  public siblingPath() {
+    // `../` moves up one routing context: `sibling` is a route of the parent component.
+    // The path is relative to the parent component: 'sibling'.
+    return this.router.generatePath('../sibling');
+  }
+
+  public siblingRootedPath() {
+    // The path from the root: 'parent/sibling' ('/#/parent/sibling' with useUrlFragmentHash).
+    return this.context.generateRootedPath('../sibling');
   }
 }
 ```
+
+The path that `generatePath` returns is relative to the routing context in which the instruction is resolved: the one that a `../` or `/` at its start selects, or the one in which a route id is found. In the example that is the parent component, so the path is `'sibling'`, and it does not lead to the sibling from the child component. `generateRootedPath` of the component's `IRouteContext` writes the path from the root.
 
 ## Active state checks (`router.isActive`)
 
-To determine whether a link/instruction is currently active, use `router.isActive`.
+To determine whether a link/instruction is currently active, use `isActive`. `IRouter.isActive` takes the routing context as its second argument; `IContextRouter.isActive` takes none.
+
+A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is.
+
+The target of a link is read as the link itself is read, from the component that owns it. A path names one route for each level that it crosses, and all of them have to be shown. What is shown below the last of them does not matter, so a link to a layout is active on every page of that layout.
+
+`isActive` of `IContextRouter` answers the same question in code, from the component that injected it:
 
 ```ts
-import { IRouter } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
+// A component in the root component's template
 export class NavBar {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
 
   public isUsersActive() {
-    return this.router.isActive('users', this);
+    // true at /users; false at /users/42
+    return this.router.isActive('users');
   }
 }
 ```
 
-If you are building navigation menus, also see the navigation model (`IRouteContext.routeConfigContext.navigationModel`) and the `load` custom attribute’s `activeClass` option.
+`'users'` names the route `users/:id?` without a value for `id`, so it is not active at `/users/42`. To ask for a user, give the value: `this.router.isActive({ route: 'users', params: { id: '42' } })` is true at `/users/42`.
+
+If you are building navigation menus, also see the navigation model (`IRouteContext.routeConfigContext.navigationModel`) and the router's `activeClass` option.
 
 ## Route tree and transitions
 
@@ -159,7 +188,7 @@ export class HistoryMetadataService {
 }
 ```
 
-On a later Back/Forward navigation, the restored state is surfaced via `NavigationStartEvent.managedState`.
+On a later Back/Forward navigation, the restored state is surfaced via `NavigationStartEvent.managedState`. With `useUrlFragmentHash` it is `null`.
 
 The state also survives a page reload. When the application starts on an entry that holds such data, the first navigation surfaces it the same way and keeps it in `history.state`.
 

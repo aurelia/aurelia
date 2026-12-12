@@ -16,3 +16,5 @@ In development builds, the router logs what to write instead in most of these ca
 - In every build, with `{ id: 'products', path: ['', 'products'] }`, `load="products"` puts `/products` in the URL instead of `/`: the string is read as the route path now, not as the route id.
 
 The migration guide has search commands for these cases.
+
+pr: #2595

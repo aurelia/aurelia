@@ -308,7 +308,7 @@ A search does not find strings that are put together at run time. Check the code
 <a load="../admins">Admins</a>   <!-- /users/admins -->
 ```
 
-**How it shows up.** A link or a call that failed now navigates, in a development build and in a production build. A `../` link leads where it led on the release candidates. What else an application can notice:
+**How it shows up.** A link or a call that failed now navigates, in a development build and in a production build. A `../` link leads to the same place as it did on the release candidates. What else an application can notice:
 
 - The `href` of a bare link in a page is the URL of the route of the component that hosts the page, here `/users/admins`. Its active state, `isActive()` and the path generators follow that route.
 - A name for which `UsersLayout` has no route is handled there. In `Members`, the `:id` route of `UsersLayout` takes a mistyped `load="admin"` as its value and opens `UserDetails`, without a message. Where no route of `UsersLayout` takes the name, a `fallback` that is configured for `UsersLayout` or above it is shown, and otherwise the error is AUR3401 for `UsersLayout`. A development build warns ([AUR3409](../error-messages/router/aur3409.md), [AUR3410](../error-messages/router/aur3410.md)) where a component further up has a route of that name, as the shell has `about`.

@@ -9,3 +9,5 @@ Fix AUR3352 ("Unexpected state"), repeated hook calls and missing query paramete
 - Route parameters that the route path does not use, such as `sort` for `item/:id`, went missing from the URL instead of appearing as query parameters
 
 This affected `load` and `href` links, `router.load` with a `context`, and `IContextRouter.load`. In each case, the router reused the previous navigation's `transitionPlan` instead of the one passed to the call or configured for the route.
+
+pr: #2589

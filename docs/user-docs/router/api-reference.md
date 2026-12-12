@@ -57,7 +57,8 @@ interface IRouter {
   ): string | Promise<string>;
 
   /**
-   * Create the instructions of a navigation without navigating.
+   * Create the instructions of a navigation without navigating. Pass `null` for `parentRoutePath`:
+   * the router uses the value only when `useEagerLoading` is on, and computes it itself when given `null`.
    */
   createViewportInstructions(
     instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[],
@@ -142,7 +143,8 @@ interface IContextRouter {
   ): string | Promise<string>;
 
   /**
-   * Create the instructions of a navigation without navigating.
+   * Create the instructions of a navigation without navigating. Pass `null` for `parentRoutePath`:
+   * the router uses the value only when `useEagerLoading` is on, and computes it itself when given `null`.
    */
   createViewportInstructions(
     instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[],

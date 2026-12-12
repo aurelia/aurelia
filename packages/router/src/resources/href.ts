@@ -133,7 +133,9 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
 
   /** @internal */
   private _resolveIsExternal(value: unknown): boolean {
-    if (this._el.hasAttribute('external') || this._el.hasAttribute('data-external')) {
+    // With `useHref: false` the router leaves every `href` to the browser, just as it does for a link marked external:
+    // the value is written as authored, and the click isn't handled.
+    if (!this._ctxRouter._options.useHref || this._el.hasAttribute('external') || this._el.hasAttribute('data-external')) {
       return true;
     }
 

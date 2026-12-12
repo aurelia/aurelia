@@ -48,12 +48,14 @@ describe('router/resources/href-scope.spec.ts', function () {
     nested?: string;
     /** The application path that is open when the test begins. Defaults to `workspace` when there is `nested` markup. */
     open?: string;
+    /** The router option `useHref`. */
+    useHref?: boolean;
     registrations?: readonly unknown[];
   }
 
   /** Starts an application with the routes /items (also /), /detail, /workspace/panel (also /workspace) and /workspace/settings. */
   async function startApp({ hash, base }: IDeployment, options: IAppOptions) {
-    const { root = '', nested = '', open = nested === '' ? '' : 'workspace', registrations = [] } = options;
+    const { root = '', nested = '', open = nested === '' ? '' : 'workspace', useHref, registrations = [] } = options;
 
     @customElement({ name: 'items-page', template: 'items' })
     class Items { }
@@ -97,7 +99,7 @@ describe('router/resources/href-scope.spec.ts', function () {
         removeEventListener() { /* noop */ },
       }),
       TestRouterConfiguration.for(LogLevel.error),
-      RouterConfiguration.customize({ useUrlFragmentHash: hash }),
+      RouterConfiguration.customize({ useUrlFragmentHash: hash, useHref }),
       ...registrations,
     );
 
@@ -484,6 +486,136 @@ describe('router/resources/href-scope.spec.ts', function () {
           assert.strictEqual(anchor.getAttribute('href'), app.find('a:nth-of-type(2)').getAttribute('href'), 'href of <a href="settings">');
           // Not the root route `items`: there is no route `items` below `workspace`, so this link leads nowhere.
           assert.strictEqual(app.find('a:nth-of-type(3)').getAttribute('href'), addressOf(deployment, 'workspace/items'), 'href of <a href="#items">');
+
+          const canceled = await app.click(anchor);
+
+          assert.strictEqual(canceled, true, 'the click is taken from the browser');
+          assert.strictEqual(app.page, 'workspace settings', 'page after the click');
+          assert.strictEqual(app.address, addressOf(deployment, 'workspace/settings'), 'address after the click');
+        } finally {
+          await app.stop();
+        }
+      });
+    }
+  });
+
+  describe('with useHref disabled', function () {
+    // `useHref: false` turns off what the router does with `href`. Every `href` in a component template then stays as
+    // written, on any element, and the router doesn't handle clicks on it: the browser resolves the link against the
+    // document's base URL. In such an app, routes use `load`, which is not affected.
+    const links: { place: Place; value: string }[] = [
+      { place: 'root', value: 'detail' },
+      { place: 'root', value: '/workspace/settings' },
+      { place: 'root', value: '#pane' },
+      { place: 'root', value: '?page=2' },
+      // Values that an author writes in a routed component for the router while `useHref` is on (a child route, its
+      // parent, a path from the root, a route in hash mode), and values meant for the browser: a file on the server,
+      // an anchor on the page, a placeholder, a query.
+      { place: 'nested', value: 'settings' },
+      { place: 'nested', value: './settings' },
+      { place: 'nested', value: '../detail' },
+      { place: 'nested', value: '/detail' },
+      { place: 'nested', value: '#/items' },
+      { place: 'nested', value: 'files/report.pdf' },
+      { place: 'nested', value: '#pane' },
+      { place: 'nested', value: '#' },
+      { place: 'nested', value: '?page=2' },
+    ];
+
+    const otherElements = [
+      { name: '<area href="settings">', markup: '<map name="regions"><area href="settings" shape="rect" coords="0,0,9,9" alt=""></map>', selector: 'area', href: 'settings' },
+      { name: 'an SVG <a href="settings">', markup: '<svg><a href="settings"></a></svg>', selector: 'a', href: 'settings' },
+      { name: 'an SVG <image href="/pic.png">', markup: '<svg><image href="/pic.png"></image></svg>', selector: 'image', href: '/pic.png' },
+      // A tag with a hyphen that Aurelia has no definition for: an element of a web-component library.
+      { name: 'a web component <lib-button href="settings">', markup: '<lib-button href="settings"></lib-button>', selector: 'lib-button', href: 'settings' },
+    ];
+
+    for (const deployment of deployments) {
+      for (const { place, value } of links) {
+        it(`leaves <a href="${value}"> in ${placeNames[place]} as authored and leaves a click to the browser - ${deployment.name}`, async function () {
+          const app = await startApp(deployment, { [place]: `<a href="${value}"></a>`, useHref: false });
+          try {
+            const anchor = app.find('a');
+            const pageBefore = app.page;
+            const addressBefore = app.address;
+            assert.strictEqual(anchor.getAttribute('href'), value);
+
+            const canceled = await app.click(anchor);
+
+            assert.strictEqual(canceled, false, 'the click is left to the browser');
+            assert.strictEqual(app.page, pageBefore, 'page after the click');
+            assert.strictEqual(app.address, addressBefore, 'address after the click');
+          } finally {
+            await app.stop();
+          }
+        });
+      }
+
+      for (const { name, markup, selector, href } of otherElements) {
+        it(`leaves the href of ${name} in a nested routed component as authored - ${deployment.name}`, async function () {
+          const app = await startApp(deployment, { nested: markup, useHref: false });
+          try {
+            assert.strictEqual(app.find<Element>(selector).getAttribute('href'), href);
+          } finally {
+            await app.stop();
+          }
+        });
+      }
+
+      // The template compiler takes the attribute off the element and gives its value to the router, so the router is
+      // the one that has to write a bound value, and every later value, back.
+      it(`writes the bound href of a link as given - ${deployment.name}`, async function () {
+        const app = await startApp(deployment, { root: '<a href.bind="icon"></a>', useHref: false });
+        try {
+          const anchor = app.find('a');
+          assert.strictEqual(anchor.getAttribute('href'), '#icon', 'href as rendered');
+
+          app.rootComponent.icon = 'detail';
+          await tasksSettled();
+          assert.strictEqual(anchor.getAttribute('href'), 'detail', 'href after the bound value changed');
+
+          app.rootComponent.icon = null;
+          await tasksSettled();
+          assert.strictEqual(anchor.hasAttribute('href'), false, 'href attribute after the bound value became null');
+        } finally {
+          await app.stop();
+        }
+      });
+
+      // The router does not read the value, so a value that isn't a string is converted to text, as the DOM does with
+      // any attribute value. A route object belongs in `load`.
+      it(`writes a bound value that is not a string as text - ${deployment.name}`, async function () {
+        const app = await startApp(deployment, { root: '<a href.bind="icon"></a>', useHref: false });
+        try {
+          (app.rootComponent as { icon: unknown }).icon = { component: 'detail' };
+          await tasksSettled();
+          assert.strictEqual(app.find('a').getAttribute('href'), '[object Object]');
+        } finally {
+          await app.stop();
+        }
+      });
+
+      // The `href` also stays as written while the application navigates.
+      it(`keeps <a href="settings"> in a nested routed component as authored after a navigation - ${deployment.name}`, async function () {
+        const app = await startApp(deployment, { nested: '<a href="settings"></a><a load="settings"></a>', useHref: false });
+        try {
+          const anchor = app.find('a');
+
+          const canceled = await app.click(app.find('a:nth-of-type(2)'));
+
+          assert.strictEqual(canceled, true, 'the click on the load link is taken from the browser');
+          assert.strictEqual(app.page, 'workspace settings', 'page after the click');
+          assert.strictEqual(anchor.getAttribute('href'), 'settings', 'href after the navigation');
+        } finally {
+          await app.stop();
+        }
+      });
+
+      it(`still resolves <a load="settings"> in a nested routed component and opens it on a click (unchanged) - ${deployment.name}`, async function () {
+        const app = await startApp(deployment, { nested: '<a load="settings"></a>', useHref: false });
+        try {
+          const anchor = app.find('a');
+          assert.strictEqual(anchor.getAttribute('href'), addressOf(deployment, 'workspace/settings'));
 
           const canceled = await app.click(anchor);
 

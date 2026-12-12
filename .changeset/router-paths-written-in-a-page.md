@@ -2,6 +2,9 @@
 "@aurelia/router": minor
 ---
 
-Resolve a path that starts with a name from the component that hosts the page, where the path is written in a page: a routed component that has no child routes and no `<au-viewport>`. In the page `members` at `/users/members`, `<a load="admins">` opens the route with the route path `admins` next to it, as `../admins` does, and its `href` is `/users/admins`. Before, such a link failed with AUR3401, or with AUR3174 where a `fallback` is configured. The same holds for `load()` and `isActive()` on the `IContextRouter` of the page. A name that matches no route of the component that hosts the page shows the `fallback` that applies there, its own or an inherited one, or fails with AUR3401 where there is none.
+Change how a path that starts with a name is resolved when it is written in a page: it is now resolved against the routes of the component that hosts the page. In the `members` page at `/users/members`, `<a load="admins">` opens the sibling route with the route path `admins`, as `../admins` does, and its `href` is `/users/admins`. A page is a routed component that has no child routes and no `<au-viewport>`.
 
-Also: a URL with segments after the route of such a page, such as `/users/members/extra`, fails with AUR3401 even where a `fallback` is configured. Before, it failed with AUR3174 and published `au:router:navigation-error`; it is now canceled without that event.
+- Previously, such a link failed with AUR3401, or with AUR3174 (no viewport available) if a `fallback` was configured
+- The same applies to `load()` and `isActive()` on the page's `IContextRouter`
+- If the name matches no route of the hosting component, the router shows the `fallback` that applies there, that component's own or an inherited one, or, if there is none, the navigation fails with AUR3401
+- A URL with segments after the route of a page, such as `/users/members/extra`, now fails with AUR3401 even if a `fallback` is configured. Previously, it failed with AUR3174 and published `au:router:navigation-error`; it is now canceled without publishing that event

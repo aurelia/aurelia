@@ -2,4 +2,4 @@
 "@aurelia/router": patch
 ---
 
-Fix `load` links with a `target` such as `_blank` navigating in place instead of opening that window, and `load` and `href` links with a `download` attribute navigating instead of saving the file. The browser handles these clicks now.
+Fix `load` links ignoring `target`, and `load` and `href` links ignoring `download`. A `load` link with `target="_blank"` navigated in place instead of opening a new tab or window, and a link with a `download` attribute navigated instead of saving the file. The browser now handles these clicks.

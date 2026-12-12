@@ -17,7 +17,7 @@ The router accepts the following configuration options through `RouterConfigurat
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `useUrlFragmentHash` | boolean | `false` | When `true`, uses hash (`#/path`) URLs instead of pushState. Leave `false` for clean URLs. |
-| `useHref` | boolean | `true` | With `false`, the router does not handle a click on a link with `href`: the link still gets its resolved `href`, and the browser loads that URL as a new page. Links with `load` are not affected. |
+| `useHref` | boolean | `true` | With `false`, the router leaves every `href` as written and does not handle clicks on it: the browser follows it like any other link. Links with `load` are not affected. |
 | `historyStrategy` | `'push' \| 'replace' \| 'none' \| (instructions) => HistoryStrategy` | `'push'` | Controls how each navigation interacts with `history`. Provide a function to choose per navigation. |
 | `basePath` | `string \| null` | `null` | Overrides the base segment used to resolve relative routes. Defaults to `document.baseURI`. |
 | `activeClass` | `string \| null` | `null` | CSS class applied by the `load` attribute when a link is active. |
@@ -402,7 +402,7 @@ The following example demonstrate the title translation.
 
 ## Enable or disable the usage of the `href` custom attribute using `useHref`
 
-By default, the router handles a click on a link with `href` as it handles one with `load`. With `useHref: false`, the router does not handle a click on a link with `href`: the link still gets its resolved `href`, and the browser loads that URL as a new page. Links with `load` are not affected.
+By default, the router handles a click on a link with `href` as it handles one with `load`. With `useHref: false`, the router leaves every `href` as written and does not handle clicks on it: the browser resolves the value against the document's base URL and follows it like any other link. In hash mode, a link that changes only the fragment, such as `<a href="#/orders/items">`, still leads to a route when the page is served at its base URL: the router reads the route from the fragment. Links with `load` are not affected.
 
 A link whose `href` has a scheme, such as `mailto:` or `https:`, is left to the browser with either setting: the router writes it as it stands and does not handle its click.
 
@@ -753,7 +753,7 @@ RouterConfiguration.customize({
   basePath: '/spa',                     // App lives under /spa path
   useUrlFragmentHash: true,             // Hash routing to avoid conflicts
   historyStrategy: 'replace',           // Don't interfere with main site navigation
-  useHref: false,                       // The router handles only clicks on links with load
+  useHref: false,                       // The router leaves every href as written; use load for routes
   activeClass: 'spa-active',            // Namespaced CSS class
 })
 ```
@@ -827,9 +827,9 @@ RouterConfiguration.customize({
 
 **Problem**: External links being processed by router
 ```typescript
-// Solution 1: Leave clicks on href links to the browser
+// Solution 1: Leave every href to the browser
 RouterConfiguration.customize({
-  useHref: false  // The router handles only clicks on links with load
+  useHref: false  // Each href stays as written; use load for routes
 })
 
 // Solution 2: Mark external links explicitly

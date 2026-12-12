@@ -302,8 +302,8 @@ The link goes up one level to `c-one`, where `gc12` is configured.
 
 By default the router enables usage of the `href` custom attribute, as that ensures that the router handles the routing instructions by default.
 There might be cases, where you want to avoid that.
-If you want the router to leave the clicks on `href` links to the browser in the whole application, set the [`useHref` configuration option](./router-configuration.md#enable-or-disable-the-usage-of-the-href-custom-attribute-using-usehref) to `false`.
-A link with `href` still gets its resolved `href`, but the router does not handle its click, so the browser loads that URL as a new page. Links with `load` are not affected.
+If you want the router to leave every `href` in the application to the browser, set the [`useHref` configuration option](./router-configuration.md#enable-or-disable-the-usage-of-the-href-custom-attribute-using-usehref) to `false`.
+Each `href` then stays as written, and the router does not handle clicks on it. Links with `load` are not affected.
 
 To disable/bypass the default handling of router for any particular `href` attribute, you can avail couple of different ways as per your need and convenience.
 

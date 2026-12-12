@@ -341,8 +341,8 @@ interface IRouterOptions {
   useUrlFragmentHash?: boolean;
 
   /**
-   * Whether the router handles a click on a link with the `href` attribute. Default: true
-   * With false, the link still gets its resolved href, and the browser loads that URL as a new page.
+   * Whether the router handles the `href` attribute. Default: true
+   * With false, every `href` stays as written, and the router does not handle clicks on it.
    * Links with `load` are not affected.
    */
   useHref?: boolean;
@@ -1279,7 +1279,7 @@ class HrefCustomAttribute {
 }
 ```
 
-A string is a path, with the same meaning as the plain value of `load`. Anything else that `href.bind` gets names a route, as it does for `load`: `href.bind="{ route: 'product-detail', params: { id: '3' } }"` or a component class. To bind parameters next to a route id, or to show where the user is, use `load`. The rendered `href` is an absolute URL, and it is written again after every navigation that succeeds. With the router option `useHref: false`, the router does not handle a click on such a link: it still gets its `href`, and the browser loads that URL as a new page.
+A string is a path, with the same meaning as the plain value of `load`. Anything else that `href.bind` gets names a route, as it does for `load`: `href.bind="{ route: 'product-detail', params: { id: '3' } }"` or a component class. To bind parameters next to a route id, or to show where the user is, use `load`. The rendered `href` is an absolute URL, and it is written again after every navigation that succeeds. With the router option `useHref: false`, the router does not resolve the value or handle a click on the link: a string stays in the `href` as written, and any other value is written as text, so bind a route to `load`.
 
 **Usage:**
 

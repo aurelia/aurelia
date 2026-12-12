@@ -2,8 +2,10 @@
 "@aurelia/router": patch
 ---
 
-Fix navigation from inside a routed page reusing the `transitionPlan` of the previous navigation instead of the plan passed to it or configured for the route. This affects `load` and `href` links, `router.load` with a `context`, and `IContextRouter.load`.
+Fix AUR3352 ("Unexpected state"), repeated hook calls and missing query parameters when navigating from inside a routed page:
 
-- Such a navigation no longer fails with AUR3352 ("Unexpected state") after a navigation with `transitionPlan: 'replace'`
-- After a navigation with `transitionPlan: 'invoke-lifecycles'`, parent and sibling viewports no longer run their hooks again
-- Route parameters that the route path does not use, such as `sort` for `item/:id`, now appear in the URL as query parameters instead of going missing
+- After a navigation with `transitionPlan: 'replace'`, navigating from inside the page failed with AUR3352
+- After a navigation with `transitionPlan: 'invoke-lifecycles'`, parent and sibling viewports ran their hooks again
+- Route parameters that the route path does not use, such as `sort` for `item/:id`, went missing from the URL instead of appearing as query parameters
+
+This affected `load` and `href` links, `router.load` with a `context`, and `IContextRouter.load`. In each case, the router reused the previous navigation's `transitionPlan` instead of the one passed to the call or configured for the route.

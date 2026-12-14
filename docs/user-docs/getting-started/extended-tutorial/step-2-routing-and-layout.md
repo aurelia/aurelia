@@ -85,7 +85,7 @@ Create `src/pages/projects-page.html`:
   <a au-slot="actions" load="../dashboard">Back to Dashboard</a>
 
   <nav class="projects-subnav">
-    <a load="">Overview</a>
+    <a load="overview">Overview</a>
     <a load="activity">Activity</a>
   </nav>
 

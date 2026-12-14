@@ -381,7 +381,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
   }
 
   syncQueryToUrl(): void {
-    void this.router.load('overview', {
+    void this.router.load('../overview', {
       context: this,
       queryParams: this.searchQuery ? { q: this.searchQuery } : {}
     });
@@ -599,11 +599,11 @@ export class ProjectFormPage implements IRouteViewModel {
       });
     }
 
-    await this.router.load('../overview');
+    await this.router.load('../overview', { context: this });
   }
 
   async cancel(): Promise<void> {
-    await this.router.load('../overview');
+    await this.router.load('../overview', { context: this });
   }
 }
 ```

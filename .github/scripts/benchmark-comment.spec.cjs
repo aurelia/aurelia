@@ -825,6 +825,7 @@ function comparisonGithub() {
       head: { sha: head, repo: { full_name: 'aurelia/aurelia' } },
     } }) },
     git: { getCommit: async () => ({ data: { parents: [{ sha: base }, { sha: head }] } }) },
+    repos: { compareCommitsWithBasehead: async () => ({ data: { status: 'identical' } }) },
   } };
 }
 

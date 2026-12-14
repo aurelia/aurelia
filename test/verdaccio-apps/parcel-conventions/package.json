@@ -9,12 +9,12 @@
     "url": "???"
   },
   "dependencies": {
-    "aurelia": "dev",
-    "@aurelia/router-direct": "dev"
+    "aurelia": "latest",
+    "@aurelia/router-direct": "latest"
   },
   "devDependencies": {
-    "@aurelia/testing": "dev",
-    "@aurelia/parcel-transformer": "dev",
+    "@aurelia/testing": "latest",
+    "@aurelia/parcel-transformer": "latest",
     "@parcel/transformer-typescript-tsc": "^2.9.3",
     "@parcel/transformer-inline-string": "^2.9.3",
     "parcel": "^2.9.3",
@@ -24,6 +24,9 @@
     "playwright": "1.62.1",
     "@playwright/test": "1.62.1",
     "concurrently": "7.6.0"
+  },
+  "overrides": {
+    "@lezer/lr": "1.4.13"
   },
   "scripts": {
     "postinstall": "playwright install chromium",

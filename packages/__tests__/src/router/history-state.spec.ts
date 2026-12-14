@@ -505,6 +505,27 @@ describe('router/history-state.spec.ts', function () {
           assert.deepStrictEqual(browser.history.state, items);
         });
 
+        historyModeOnly('restores the state of an entry that a guard redirect pushed when a later navigation fails', async function () {
+          const { router, browser, host, moved, settled, back } = await start(useHash);
+          await router.load('moved');
+          browser.history.replaceState({ ...browser.history.state, draft: 'unsent' }, '');
+          await router.load('reports');
+          moved.to = 'items';
+
+          // The guard redirects the visit to the entry of 'moved'. The router pushes an entry for 'items', which carries
+          // the state of the visited entry: a pushed entry whose state is not the state option of its own navigation.
+          await back();
+          assert.html.textContent(host, 'items');
+          assert.deepStrictEqual(own(browser.history.state), { draft: 'unsent' }, 'the state of the pushed entry');
+
+          await assert.rejects(() => router.load('fail'), /items service unavailable/);
+          await settled();
+
+          assert.html.textContent(host, 'items');
+          assert.strictEqual(browser.location.href, href('items'));
+          assert.deepStrictEqual(own(browser.history.state), { draft: 'unsent' });
+        });
+
         it('keeps the state of an entry out of the page that is restored when a Back to that entry fails', async function () {
           const { router, browser, host, reports, back } = await start(useHash);
           await router.load('reports');

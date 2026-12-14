@@ -121,7 +121,10 @@ commands:
         type: string
         default: "http://localhost:4873"
     steps:
-      - run: sudo npm i -g verdaccio npm-cli-login
+      # Pinned to exact versions, so that the job doesn't pick up a new release of either on its own. Their own
+      # dependencies still float. Verdaccio 6 is the newest line that runs on the image's Node 22: Verdaccio 7
+      # needs Node 24 and refuses to start.
+      - run: sudo npm i -g verdaccio@6.11.4 npm-cli-login@1.0.0
       - run:
           name: "verdaccio"
           background: true
@@ -511,11 +514,17 @@ jobs:
       - when:
           condition: << parameters.use_verdaccio >>
           steps:
+            # The app's lock file pins only its third-party packages. The Aurelia packages are set to the
+            # version that this job just published, and npm installs that build.
             - run:
                 name: "Install app via verdaccio"
                 command: |
+                  node scripts/verdaccio-app.cjs pin << parameters.path >>
                   cd << parameters.path >>
                   npm i --registry << parameters.registry >>
+            - run:
+                name: "Check that the app has the published build"
+                command: node scripts/verdaccio-app.cjs verify << parameters.path >>
       - unless:
           condition: << parameters.use_verdaccio >>
           steps:
@@ -921,6 +930,12 @@ workflows:
           requires:
             - pr_full_build_release
 
+      - e2e_verdaccio:
+          <<: *filter_only_topic
+          name: pr_full_e2e_verdaccio_parcel_ts
+          path: "test/verdaccio-apps/parcel-conventions"
+          requires:
+            - pr_full_build_release
       - e2e_verdaccio:
           <<: *filter_only_topic
           name: pr_full_e2e_verdaccio_ts7_conventions

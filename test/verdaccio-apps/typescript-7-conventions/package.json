@@ -7,7 +7,7 @@
     "test": "node test.cjs && node test.mjs"
   },
   "dependencies": {
-    "@aurelia/plugin-conventions": "dev",
+    "@aurelia/plugin-conventions": "latest",
     "typescript": "~7.0.2"
   }
 }

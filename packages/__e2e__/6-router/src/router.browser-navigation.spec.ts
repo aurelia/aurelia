@@ -89,6 +89,26 @@ test.describe('router.browser-navigation', () => {
         });
       }
 
+      test('a reload keeps the state of the entry and shows what was stored with it', async ({ page }) => {
+        await page.goto(`${app}items/a`);
+        await expect(page.locator('#page')).toHaveText('items/a');
+        // The panel is stored with a history entry of its own, in the state `{ panel }`. It is the second entry that
+        // the router writes, so its navigation id is 2.
+        await page.locator('#panel-notes').click();
+        await expect(page.locator('#panel')).toHaveText('notes');
+        expect(await page.evaluate(() => history.state)).toEqual({ 'panel': 'notes', 'au-nav-id': 2 });
+
+        await page.reload();
+        await expect(page.locator('#page')).toHaveText('items/a');
+        // The first navigation is a visit to the entry: the application gets the state that was stored with it, as it
+        // does on Back, and shows the panel again.
+        await expect(page.locator('#panel')).toHaveText('notes');
+        // The browser keeps the state of the entry across the reload. The first navigation of the router then writes
+        // the entry again, under its own id: wait for that write, and see that it kept what was stored there.
+        await expect.poll(() => page.evaluate(() => (history.state as Record<string, unknown>)['au-nav-id'])).toBe(1);
+        expect(await page.evaluate(() => history.state)).toEqual({ 'panel': 'notes', 'au-nav-id': 1 });
+      });
+
       // Path addresses only. In hash mode the router hears this Back as `hashchange`, which it reports without the
       // state of the visited entry, so the panel cannot be restored.
       if (!hash) {

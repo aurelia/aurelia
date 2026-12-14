@@ -265,17 +265,42 @@ export class Router {
 
     if (!this._navigated && performInitialNavigation) {
       const options = { historyStrategy: this.options.historyStrategy !== 'none' ? 'replace' : 'none' } as const;
-      const instructions = this._createUrlInstructions(this._locationMgr._getRoutePath?.(), options);
-      return instructions === null
-        ? this.load(this._locationMgr.getPath(), options)
-        // The cast is safe: an 'api' transition never takes the synchronous exit of `_enqueue`.
-        : this._enqueue(instructions, 'api', null, null) as Promise<boolean>;
+      // If `_createUrlInstructions` returns `null`, the address is read as `load` would read it.
+      const instructions = this._createUrlInstructions(this._locationMgr._getRoutePath?.(), options)
+        ?? this.createViewportInstructions(this._locationMgr.getPath(), options, null);
+      // The first navigation is a visit to the current history entry. It carries that entry's state, if the
+      // application stored any, under the id that `_enqueue` gives the transition it creates next.
+      // The cast is safe: an 'api' transition never takes the synchronous exit of `_enqueue`.
+      return this._enqueue(instructions, 'api', this._getStartState(this._navigationId + 1), null) as Promise<boolean>;
     }
   }
 
   public stop(): void {
     this._locationMgr.stopListening();
     this._locationChangeSubscription?.dispose();
+  }
+
+  /**
+   * The state that the first navigation carries: the state of the current history entry, under the given navigation
+   * id, if the router wrote that entry and the application stored data with it. Otherwise `null`.
+   *
+   * An application starts on such an entry after a reload, in a restored session, or when the browser returns to it
+   * from another site. The first navigation is then a visit to that entry, like a Back or Forward: it reports the
+   * state in `NavigationStartEvent.managedState`, and it writes the state back when it replaces the entry.
+   *
+   * The entry gets the first navigation's id instead of keeping the one an earlier page load gave it. Back and
+   * Forward are told apart by comparing ids, and only ids from this page load line up with the order of the entries
+   * it pushes.
+   *
+   * An entry that holds only the router's id gives `null`, so an application that stores nothing sees the same
+   * `null` as on any `load` call. State that the router didn't write is ignored, just as it is on Back and Forward.
+   * A location manager that doesn't extend `BrowserLocationManager` has no `_getState`, and gives `null` too.
+   *
+   * @internal
+   */
+  private _getStartState(id: number): ManagedState | null {
+    const state = this._locationMgr._getState?.() ?? null;
+    return isManagedState(state) && Object.keys(state).length > 1 ? { ...state, [AuNavId]: id } : null;
   }
 
   /**
@@ -288,7 +313,7 @@ export class Router {
    *
    * Returns `null` when the previous reading must stay in charge: a location manager that does not supply the
    * application path, an application that replaced the URL parser and with it the format of its addresses, and
-   * hash mode, which keeps reading the address through `load`.
+   * hash mode, which keeps reading the address as `load` would (`createViewportInstructions`).
    *
    * @internal
    */

@@ -141,11 +141,13 @@ describe('router/history-state.spec.ts', function () {
     path?: string;
     /** Writes the history that the browser has when the application starts. */
     before?: (browser: BrowserWindow) => void;
+    /** Where the guard of 'moved' redirects while the application starts; nowhere when omitted. */
+    movedTo?: string;
     /** What the application registers besides the router, such as a location manager of its own. */
     registrations?: IRegistry[];
   }
 
-  async function start(useHash: boolean, { historyStrategy, path = '', before, registrations = [] }: IStartOptions = {}) {
+  async function start(useHash: boolean, { historyStrategy, path = '', before, movedTo, registrations = [] }: IStartOptions = {}) {
     /** What every page was told about the direction of the navigation that loaded it. */
     const loads: string[] = [];
     function page(name: string) {
@@ -181,7 +183,7 @@ describe('router/history-state.spec.ts', function () {
     }
 
     /** Where the guard of 'moved' redirects a request. A test sets it; the page loads while it is null. */
-    const moved: { to: string | null } = { to: null };
+    const moved: { to: string | null } = { to: movedTo ?? null };
     @customElement({ name: 'moved-page', template: 'moved' })
     class Moved {
       public canLoad(): boolean | string { return moved.to ?? true; }
@@ -452,6 +454,97 @@ describe('router/history-state.spec.ts', function () {
           assert.strictEqual(browser.history.length, 1);
           assert.strictEqual(browser.history.state, null);
           assert.deepStrictEqual(navigations.map(navigation => navigation.state), [null, null], 'no navigation restores a state that was never stored');
+        });
+      });
+
+      describe('keeps the state of the entry that the application starts on', function () {
+        // A reload, or a return from another site, opens the application on an entry that the router wrote during an
+        // earlier page load. The browser has kept the state of that entry, with the navigation id of that page load.
+        const data = { draft: 'unsent', filters: 'open' };
+        const earlier = { ...data, [AuNavId]: 7 };
+        const reopened: IStartOptions = { path: 'items', before({ history }) { history.replaceState(earlier, ''); } };
+        // The first navigation of a page load has the id 1.
+        const visited = { ...data, [AuNavId]: 1 };
+
+        it('reports the state of that entry and writes it back, under the navigation id of this page load', async function () {
+          const { browser, host, navigations } = await start(useHash, reopened);
+
+          assert.html.textContent(host, 'items');
+          assert.strictEqual(browser.location.href, href('items'));
+          // The first navigation is a visit to the entry, as a Back or Forward is.
+          assert.deepStrictEqual(navigations, [{ trigger: 'api', state: visited }]);
+          assert.deepStrictEqual(browser.history.state, visited);
+        });
+
+        historyModeOnly('reports that state again on a later Back to the entry', async function () {
+          const { router, browser, host, navigations, back, forget } = await start(useHash, reopened);
+          await router.load('detail');
+          forget();
+
+          await back();
+
+          assert.html.textContent(host, 'items');
+          assert.deepStrictEqual(navigations, [{ trigger, state: visited }]);
+          assert.deepStrictEqual(browser.history.state, visited);
+        });
+
+        it('gives that state back to the entry when a later navigation fails', async function () {
+          const { router, browser, host, settled } = await start(useHash, reopened);
+
+          await assert.rejects(() => router.load('fail'), /items service unavailable/);
+          await settled();
+
+          assert.html.textContent(host, 'items');
+          assert.strictEqual(browser.location.href, href('items'));
+          assert.deepStrictEqual(own(browser.history.state), data);
+        });
+
+        it('reports nothing for an entry that holds only the navigation id (unchanged)', async function () {
+          const { browser, host, navigations } = await start(useHash, { path: 'items', before({ history }) { history.replaceState({ [AuNavId]: 7 }, ''); } });
+
+          assert.html.textContent(host, 'items');
+          assert.deepStrictEqual(navigations, [{ trigger: 'api', state: null }]);
+          assert.deepStrictEqual(browser.history.state, { [AuNavId]: 1 });
+        });
+
+        it('writes its own state over an entry that the router did not write (unchanged)', async function () {
+          const { browser, host, navigations } = await start(useHash, { path: 'items', before({ history }) { history.replaceState({ scroll: 120 }, ''); } });
+
+          assert.html.textContent(host, 'items');
+          assert.deepStrictEqual(navigations, [{ trigger: 'api', state: null }]);
+          assert.deepStrictEqual(browser.history.state, { [AuNavId]: 1 });
+        });
+
+        it('reports the state and writes nothing with the history strategy none', async function () {
+          const { browser, host, navigations } = await start(useHash, { ...reopened, historyStrategy: 'none' });
+
+          assert.html.textContent(host, 'items');
+          assert.deepStrictEqual(navigations.map(navigation => [navigation.trigger, own(navigation.state as EntryState)]), [['api', data]]);
+          assert.deepStrictEqual(browser.history.state, earlier);
+        });
+
+        // The entry gets the id of this page load. With the id of the earlier page load, which is higher than the ids of
+        // the entries that are pushed now, the second Back below would be taken for a Forward.
+        historyModeOnly('tells Back from Forward between that entry and the entries that are pushed after it', async function () {
+          const { router, back, forward, walk } = await start(useHash, reopened);
+          await router.load('detail');
+          await router.load('reports');
+
+          const { steps } = await walk(back, back, forward, forward);
+
+          assert.deepStrictEqual(steps, ['back', 'back', 'forward', 'forward']);
+        });
+
+        it('gives the state to the entry of the page that a guard redirects the first navigation to', async function () {
+          const { browser, host, navigations } = await start(useHash, { ...reopened, path: 'moved', movedTo: 'items' });
+
+          // As on a Back or Forward that a guard redirects: the redirect pushes an entry for its target, which carries
+          // the state of the visited entry under an id of its own, and the visited entry stays as it was.
+          assert.html.textContent(host, 'items');
+          assert.deepStrictEqual(navigations.map(navigation => own(navigation.state as EntryState)), [data, data]);
+          assert.deepStrictEqual(own(browser.history.state), data);
+          assert.notStrictEqual(idOf(browser.history.state), earlier[AuNavId]);
+          assert.strictEqual(browser.history.length, 2);
         });
       });
 

@@ -94,7 +94,8 @@ export class BrowserLocationManager {
    *
    * It is the `getPath` reading, which has removed the deployment base already. The router reads it without passing
    * it through the public `load`, which would remove the base a second time. A location manager without this method
-   * (`ServerLocationManager`, or a custom one that does not extend this class) keeps the `load(getPath())` reading.
+   * (`ServerLocationManager`, or a custom one that does not extend this class) keeps reading `getPath()` as `load`
+   * would.
    *
    * @internal
    */
@@ -148,7 +149,7 @@ export class BrowserLocationManager {
  * fragment. `queryFirst` keeps the earlier order (`?` before `#`) for the hash-mode strings of `removeBaseHref`,
  * in which a `#` starts the route rather than a fragment (`/#/items?page=1#notes`). Ending the path at that `#`
  * strips the slash in front of it; `load` then removes the leading `#`, and the route's own fragment is read as the
- * route. In hash mode the router still reads the address bar through `load`.
+ * route. In hash mode the router still reads the address bar as `load` would.
  *
  * @internal
  */

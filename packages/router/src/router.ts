@@ -175,7 +175,17 @@ export class Router {
 
   /** @internal */ private _lastLocationChangeStateId: number = 0;
 
-  /** @internal */ private _instructions: ViewportInstructionTree;
+  /**
+   * The instructions of the page that is shown: those that the last navigation ended with. Before a navigation has
+   * ended they are an empty tree.
+   *
+   * They are set where a navigation ends, and nowhere else: a navigation that is canceled leaves them as they are.
+   * What such a navigation goes back to is another matter (`Transition.prevInstructions`). That can be the
+   * instructions of a request that a guard refused, which never were on screen.
+   *
+   * @internal
+   */
+  private _instructions: ViewportInstructionTree;
 
   /** @internal */ private _nextTr: Transition | null = null;
   /** @internal */ private _locationChangeSubscription: IDisposable | null = null;
@@ -739,7 +749,7 @@ export class Router {
           : toManagedState(tr.managedState, tr.id);
         // What is written is remembered with the instructions (`_entryState`), for when a later navigation fails and
         // these instructions are restored.
-        switch (tr.options._getHistoryStrategy(this._instructions)) {
+        switch (tr.options._getHistoryStrategy(tr.finalInstructions)) {
           case 'none':
             // do nothing
             break;
@@ -749,16 +759,16 @@ export class Router {
             // detection of Back and Forward.
             const pushed = { ...state, [AuNavId]: tr.id };
             this._locationMgr.pushState(pushed, this.updateTitle(tr), newUrl);
-            this._instructions._entryState = pushed;
+            tr.finalInstructions._entryState = pushed;
             break;
           }
           case 'replace':
             this._locationMgr.replaceState(state, this.updateTitle(tr), newUrl);
-            this._instructions._entryState = state;
+            tr.finalInstructions._entryState = state;
             break;
         }
 
-        this._events.publish(new NavigationEndEvent(tr.id, tr.instructions, this._instructions));
+        this._events.publish(new NavigationEndEvent(tr.id, tr.instructions, tr.finalInstructions));
 
         tr.resolve!(true);
 
@@ -824,7 +834,6 @@ export class Router {
       });
     })._continueWith(_b => {
 
-      this._instructions = tr.prevInstructions;
       this._routeTree = tr.previousRouteTree;
 
       // Restore context.node for every node in the previous route tree.

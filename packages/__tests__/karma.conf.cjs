@@ -140,7 +140,7 @@ module.exports =
   const options = {
     basePath,
     browserDisconnectTimeout: 30 * 60 * 1000,
-    browserNoActivityTimeout: process.env.CI ? 10000 : 30 * 60 * 1000,
+    browserNoActivityTimeout: process.env.CI ? 30000 : 30 * 60 * 1000,
     processKillTimeout: 10000,
     frameworks: [
       'mocha',

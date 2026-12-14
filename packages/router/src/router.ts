@@ -175,7 +175,17 @@ export class Router {
 
   /** @internal */ private _lastLocationChangeStateId: number = 0;
 
-  /** @internal */ private _instructions: ViewportInstructionTree;
+  /**
+   * The instructions of the page that is shown: those that the last navigation ended with. Before a navigation has
+   * ended they are an empty tree.
+   *
+   * They are set where a navigation ends, and nowhere else: a navigation that is canceled leaves them as they are.
+   * What such a navigation goes back to is another matter (`Transition.prevInstructions`). That can be the
+   * instructions of a request that a guard refused, which never were on screen.
+   *
+   * @internal
+   */
+  private _instructions: ViewportInstructionTree;
 
   /** @internal */ private _nextTr: Transition | null = null;
   /** @internal */ private _locationChangeSubscription: IDisposable | null = null;
@@ -255,17 +265,42 @@ export class Router {
 
     if (!this._navigated && performInitialNavigation) {
       const options = { historyStrategy: this.options.historyStrategy !== 'none' ? 'replace' : 'none' } as const;
-      const instructions = this._createUrlInstructions(this._locationMgr._getRoutePath?.(), options);
-      return instructions === null
-        ? this.load(this._locationMgr.getPath(), options)
-        // The cast is safe: an 'api' transition never takes the synchronous exit of `_enqueue`.
-        : this._enqueue(instructions, 'api', null, null) as Promise<boolean>;
+      // If `_createUrlInstructions` returns `null`, the address is read as `load` would read it.
+      const instructions = this._createUrlInstructions(this._locationMgr._getRoutePath?.(), options)
+        ?? this.createViewportInstructions(this._locationMgr.getPath(), options, null);
+      // The first navigation is a visit to the current history entry. It carries that entry's state, if the
+      // application stored any, under the id that `_enqueue` gives the transition it creates next.
+      // The cast is safe: an 'api' transition never takes the synchronous exit of `_enqueue`.
+      return this._enqueue(instructions, 'api', this._getStartState(this._navigationId + 1), null) as Promise<boolean>;
     }
   }
 
   public stop(): void {
     this._locationMgr.stopListening();
     this._locationChangeSubscription?.dispose();
+  }
+
+  /**
+   * The state that the first navigation carries: the state of the current history entry, under the given navigation
+   * id, if the router wrote that entry and the application stored data with it. Otherwise `null`.
+   *
+   * An application starts on such an entry after a reload, in a restored session, or when the browser returns to it
+   * from another site. The first navigation is then a visit to that entry, like a Back or Forward: it reports the
+   * state in `NavigationStartEvent.managedState`, and it writes the state back when it replaces the entry.
+   *
+   * The entry gets the first navigation's id instead of keeping the one an earlier page load gave it. Back and
+   * Forward are told apart by comparing ids, and only ids from this page load line up with the order of the entries
+   * it pushes.
+   *
+   * An entry that holds only the router's id gives `null`, so an application that stores nothing sees the same
+   * `null` as on any `load` call. State that the router didn't write is ignored, just as it is on Back and Forward.
+   * A location manager that doesn't extend `BrowserLocationManager` has no `_getState`, and gives `null` too.
+   *
+   * @internal
+   */
+  private _getStartState(id: number): ManagedState | null {
+    const state = this._locationMgr._getState?.() ?? null;
+    return isManagedState(state) && Object.keys(state).length > 1 ? { ...state, [AuNavId]: id } : null;
   }
 
   /**
@@ -278,7 +313,7 @@ export class Router {
    *
    * Returns `null` when the previous reading must stay in charge: a location manager that does not supply the
    * application path, an application that replaced the URL parser and with it the format of its addresses, and
-   * hash mode, which keeps reading the address through `load`.
+   * hash mode, which keeps reading the address as `load` would (`createViewportInstructions`).
    *
    * @internal
    */
@@ -483,9 +518,27 @@ export class Router {
     const lastTr = this.currentTr;
     const logger = this._logger;
 
-    if (trigger !== 'api' && lastTr.trigger === 'api' && lastTr.instructions.equals(instructions)) {
-      // User-triggered navigation that results in `replaceState` with the same URL. The API call already triggered the navigation; event is ignored.
+    if (
+      trigger !== 'api'
+      && lastTr.trigger === 'api'
+      && lastTr.instructions.equals(instructions)
+      && (
+        (!this.options.useUrlFragmentHash && state === null)
+        || (
+          lastTr.instructions.fragment === instructions.fragment
+          && lastTr.instructions.queryParams.toString() === instructions.queryParams.toString()
+        )
+      )
+    ) {
+      // A browser event after an API navigation to the same routes is ignored when it shows the query and fragment
+      // that the API navigation published (the host announces the router's own write, Back to a duplicate entry),
+      // or, outside hash mode, when its entry has no router state: the browser (a link to an element of the page)
+      // or the application (`history.pushState`) wrote it, and it stays with its owner. A hash-mode event never
+      // carries router state (`hashchange` has none), so every changed query or fragment in the hash is followed.
       if (__DEV__) debug(logger, Events.rtrIgnoringIdenticalNav, trigger);
+      // An ignored event that carries router state shows that the browser is now on another entry of the same routes.
+      // The state of that entry is remembered, for when a later navigation fails and these instructions are restored.
+      if (state !== null) lastTr.finalInstructions._entryState = state;
       return true;
     }
 
@@ -537,25 +590,36 @@ export class Router {
       }
     }
 
+    // Only a guard redirect continues on the promise of another transition: the one that the guard cancelled
+    // (`failedTr`). That promise already has the handlers below, and a failure must be handled once: handling it per
+    // transition cancels the navigation twice, which issues its redirect or its restoration twice. Nothing awaits the
+    // result of the redirect itself either, so that result must not reject.
+    if (promise === failedTr?.promise) return promise.catch(() => false);
+
     return nextTr.promise!.then(ret => {
       if (__DEV__) debug(logger, Events.rtrTrSucceeded, nextTr);
       return ret;
     }).catch(err => {
-      error(logger, Events.rtrTrFailed, nextTr, err);
-      if (nextTr.erredWithUnknownRoute) {
-        this._cancelNavigation(nextTr);
+      // The transition that failed is `nextTr`, or the last guard redirect that continued on its promise. Such a
+      // redirect has to restore what `nextTr` would have restored. Its own previous instructions are those of the
+      // cancelled transition, which were never committed: restoring them runs the guard, and so the redirect, again.
+      const tr = this.currentTr.promise === promise ? this.currentTr : nextTr;
+      (tr as Writable<Transition>).prevInstructions = nextTr.prevInstructions;
+      error(logger, Events.rtrTrFailed, tr, err);
+      if (tr.erredWithUnknownRoute) {
+        this._cancelNavigation(tr);
       } else {
         this._isNavigating = false;
-        this._events.publish(new NavigationErrorEvent(nextTr.id, nextTr.instructions, err));
+        this._events.publish(new NavigationErrorEvent(tr.id, tr.instructions, err));
         if (restorePrevRT) {
-          this._cancelNavigation(nextTr);
+          this._cancelNavigation(tr);
         } else {
           const $nextTr = this._nextTr;
           // because the navigation failed it makes sense to restore the previous route-tree so that with next navigation, lifecycle hooks are correctly invoked.
           if ($nextTr !== null) {
-            ($nextTr as Writable<Transition>).previousRouteTree = nextTr.previousRouteTree;
+            ($nextTr as Writable<Transition>).previousRouteTree = tr.previousRouteTree;
           } else {
-            this._routeTree = nextTr.previousRouteTree;
+            this._routeTree = tr.previousRouteTree;
           }
         }
       }
@@ -702,19 +766,34 @@ export class Router {
 
         // apply history state
         const newUrl = tr.finalInstructions.toUrl(true, this.options._urlParser, true);
-        switch (tr.options._getHistoryStrategy(this._instructions)) {
+        // An entry that the browser visits, or that a failed navigation restores, gets its own state back. Any other
+        // navigation stores a copy of the caller's `state` option under its own id: an id copied from another entry
+        // (`{ ...history.state }`) would break the detection of Back and Forward.
+        const state = tr.managedState === null
+          ? { ...tr.options.state, [AuNavId]: tr.id }
+          : toManagedState(tr.managedState, tr.id);
+        // What is written is remembered with the instructions (`_entryState`), for when a later navigation fails and
+        // these instructions are restored.
+        switch (tr.options._getHistoryStrategy(tr.finalInstructions)) {
           case 'none':
             // do nothing
             break;
-          case 'push':
-            this._locationMgr.pushState(toManagedState(tr.managedState, tr.id), this.updateTitle(tr), newUrl);
+          case 'push': {
+            // A pushed entry is a new entry, also when it carries the state of another one (a restore, or the guard
+            // redirect of a Back or Forward). It takes the id of its own navigation: two entries with one id break the
+            // detection of Back and Forward.
+            const pushed = { ...state, [AuNavId]: tr.id };
+            this._locationMgr.pushState(pushed, this.updateTitle(tr), newUrl);
+            tr.finalInstructions._entryState = pushed;
             break;
+          }
           case 'replace':
-            this._locationMgr.replaceState(toManagedState(tr.managedState, tr.id), this.updateTitle(tr), newUrl);
+            this._locationMgr.replaceState(state, this.updateTitle(tr), newUrl);
+            tr.finalInstructions._entryState = state;
             break;
         }
 
-        this._events.publish(new NavigationEndEvent(tr.id, tr.instructions, this._instructions));
+        this._events.publish(new NavigationEndEvent(tr.id, tr.instructions, tr.finalInstructions));
 
         tr.resolve!(true);
 
@@ -780,7 +859,6 @@ export class Router {
       });
     })._continueWith(_b => {
 
-      this._instructions = tr.prevInstructions;
       this._routeTree = tr.previousRouteTree;
 
       // Restore context.node for every node in the previous route tree.
@@ -801,11 +879,23 @@ export class Router {
       } else {
 
         let instructions: ViewportInstructionTree;
-        if (this._navigated && (tr.erredWithUnknownRoute || (tr.error != null && this.options.restorePreviousRouteTreeOnError))) instructions = tr.prevInstructions;
-        else if (guardsResult === true) return;
+        let state = tr.managedState;
+        if (this._navigated && (tr.erredWithUnknownRoute || (tr.error != null && this.options.restorePreviousRouteTreeOnError))) {
+          instructions = tr.prevInstructions;
+          // The request failed and the previous page is restored. The entry that the restore writes gets the state that
+          // was written for that page, and nothing of the failed request, such as the data of an entry that could not
+          // be visited. Only the id is that of the entry which the browser is on, since the restore may replace it.
+          // An entry that the router did not write has none and gets the id of the failed navigation.
+          // A location manager of another kind than `BrowserLocationManager` cannot be asked for the state of the entry
+          // that the browser is on, so the state that came with the browser event stands in.
+          const entry = instructions._entryState;
+          const locationMgr = this._locationMgr;
+          const current = locationMgr._getState === void 0 ? tr.managedState : locationMgr._getState() ?? null;
+          state = entry === void 0 ? null : { ...entry, [AuNavId]: isManagedState(current) ? current[AuNavId] : tr.id };
+        } else if (guardsResult === true) return;
         else instructions = guardsResult;
 
-        void onResolve(this._enqueue(instructions, 'api', tr.managedState, tr), () => {
+        void onResolve(this._enqueue(instructions, 'api', state, tr), () => {
           if (__DEV__) trace(this._logger, Events.rtrCancelNavigationCompleted, tr);
         });
       }

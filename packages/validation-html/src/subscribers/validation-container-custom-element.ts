@@ -1,7 +1,7 @@
 import { optional, resolve } from '@aurelia/kernel';
 import { INode, PartialCustomElementDefinition, bindable } from '@aurelia/runtime-html';
 import { IValidationController, ValidationEvent, ValidationResultTarget, ValidationResultsSubscriber } from '../validation-controller';
-import { compareDocumentPositionFlat } from './common';
+import { updateErrors } from './common';
 
 export const defaultContainerTemplate = `
 <slot></slot>
@@ -24,29 +24,7 @@ export class ValidationContainerCustomElement implements ValidationResultsSubscr
   private readonly scopedController: IValidationController = resolve(optional(IValidationController)) as IValidationController;
 
   public handleValidationEvent(event: ValidationEvent): void {
-    for (const { result } of event.removedResults) {
-      const index = this.errors.findIndex(x => x.result === result);
-      if (index !== -1) {
-        this.errors.splice(index, 1);
-      }
-    }
-
-    for (const { result, targets: elements } of event.addedResults) {
-      if (result.valid) {
-        continue;
-      }
-      const targets = elements.filter(e => this.host.contains(e));
-      if (targets.length > 0) {
-        this.errors.push(new ValidationResultTarget(result, targets));
-      }
-    }
-
-    this.errors.sort((a, b) => {
-      if (a.targets[0] === b.targets[0]) {
-        return 0;
-      }
-      return compareDocumentPositionFlat(a.targets[0], b.targets[0]);
-    });
+    updateErrors(this.errors, this.host, event);
   }
 
   public binding() {

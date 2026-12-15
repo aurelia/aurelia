@@ -1,6 +1,6 @@
 import { BindingMode, INode, CustomAttribute } from '@aurelia/runtime-html';
 import { IValidationController, ValidationResultsSubscriber, ValidationEvent, ValidationResultTarget } from '../validation-controller';
-import { compareDocumentPositionFlat } from './common';
+import { updateErrors } from './common';
 import { optional, resolve } from '@aurelia/kernel';
 
 /**
@@ -33,29 +33,7 @@ export class ValidationErrorsCustomAttribute implements ValidationResultsSubscri
   private readonly scopedController: IValidationController = resolve(optional(IValidationController)) as IValidationController;
 
   public handleValidationEvent(event: ValidationEvent) {
-    for (const { result } of event.removedResults) {
-      const index = this.errorsInternal.findIndex((x) => x.result === result);
-      if (index !== -1) {
-        this.errorsInternal.splice(index, 1);
-      }
-    }
-
-    for (const { result, targets: elements } of event.addedResults) {
-      if (result.valid) {
-        continue;
-      }
-      const targets = elements.filter((e) => this.host.contains(e));
-      if (targets.length > 0) {
-        this.errorsInternal.push(new ValidationResultTarget(result, targets));
-      }
-    }
-
-    this.errorsInternal.sort((a, b) => {
-      if (a.targets[0] === b.targets[0]) {
-        return 0;
-      }
-      return compareDocumentPositionFlat(a.targets[0], b.targets[0]);
-    });
+    updateErrors(this.errorsInternal, this.host, event);
     this.errors = this.errorsInternal;
   }
 

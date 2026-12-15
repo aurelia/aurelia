@@ -229,7 +229,9 @@ export class RouteNode {
   public _clearChildren(): void {
     for (const c of this.children) {
       c._clearChildren();
-      c.context.vpa._cancelUpdate(null);
+      // This only takes back what the navigation that is starting has scheduled so far. What a failed navigation left
+      // to deactivate was canceled, and waited for, before this (`Router#_cancelUncanceled`).
+      void c.context.vpa._cancelUpdate(null);
     }
     this.children.length = 0;
   }

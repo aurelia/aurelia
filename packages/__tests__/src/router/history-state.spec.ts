@@ -294,7 +294,7 @@ describe('router/history-state.spec.ts', function () {
       await au.stop(true);
     }
 
-    return { router, browser, host, loads, recorded, changes, navigations, access, reports, moved, settled, back, forward, walk, forget, stop };
+    return { router, events, browser, host, loads, recorded, changes, navigations, access, reports, moved, settled, back, forward, walk, forget, stop };
   }
 
   for (const useHash of [false, true]) {
@@ -645,6 +645,26 @@ describe('router/history-state.spec.ts', function () {
           assert.html.textContent(host, 'detail');
           assert.strictEqual(browser.location.href, href('detail'));
           assert.deepStrictEqual(own(browser.history.state), {}, 'nothing of the entry of reports');
+        });
+
+        it('pushes the entry of a navigation-error subscriber\'s navigation after the restore when a Back fails', async function () {
+          const { router, events, browser, host, reports, back } = await start(useHash);
+          await router.load('reports');
+          await router.load('detail');
+          reports.available = false;
+          events.subscribe('au:router:navigation-error', () => { void router.load('items'); });
+
+          await back();
+
+          assert.html.textContent(host, 'items');
+          assert.strictEqual(browser.location.href, href('items'));
+
+          // The restore gave the entry that the browser went back to the page that was showing, before the entry of
+          // the subscriber's navigation was pushed.
+          await back();
+
+          assert.html.textContent(host, 'detail');
+          assert.strictEqual(browser.location.href, href('detail'));
         });
 
         historyModeOnly('restores the entry state of the previous page when a Forward to another entry fails', async function () {

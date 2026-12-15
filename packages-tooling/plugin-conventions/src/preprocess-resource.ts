@@ -1,4 +1,3 @@
-import { type ModifyCodeResult } from 'modify-code';
 import type {
   CallExpression,
   ClassDeclaration,
@@ -15,7 +14,7 @@ import type {
 import pkg from '@typescript/typescript6';
 import { modifyCode } from './modify-code';
 import { nameConvention } from './name-convention';
-import { IFileUnit, IPreprocessOptions, ResourceType } from './options';
+import { IFileUnit, IPreprocessOptions, IPreprocessResult, ResourceType } from './options';
 import { resourceName } from './resource-name';
 import { createTypeCheckedTemplate, prependUtilityTypes } from './template-typechecking';
 
@@ -151,7 +150,7 @@ interface IModifyResourceOptions {
   templateMetadata: ITemplateMetadata[];
 }
 
-export function preprocessResource(unit: IFileUnit, options: IPreprocessOptions): ModifyCodeResult {
+export function preprocessResource(unit: IFileUnit, options: IPreprocessOptions): IPreprocessResult {
   const expectedResourceName = resourceName(unit.path);
   const sf = createSourceFile(unit.path, unit.contents, ScriptTarget.Latest, true);
   const localExports = collectLocalExports(sf);

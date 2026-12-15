@@ -13,6 +13,7 @@ import {
   lifecycleHooks,
 } from '@aurelia/runtime-html';
 import {
+  ICurrentRoute,
   IRouter,
   Params as P,
   RouteNode as RN,
@@ -2707,6 +2708,96 @@ describe('router/hook-tests.spec.ts', function () {
 
       await tearDown();
     });
+
+    // A string that is only a query or only a fragment stands for the page that is shown when its navigation starts.
+    // After a failure, that is the page from before it, also for a navigation that had to wait until the failure was
+    // handled.
+    for (const restore of [false, true]) {
+      const mode = restore ? 'with recovery' : 'without recovery';
+
+      it(`a query for the page that is shown, from the navigation-error subscriber, gets the page from before the failure - ${mode}`, async function () {
+        let loads = 0;
+        @customElement({ name: 'a', template: 'a' })
+        class A {
+          public loading(): void { loads++; }
+        }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public loading(): void { throw new Error('error in loading'); }
+        }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B], undefined, restore);
+        // Resolved before the navigations: it follows them from then on.
+        const current = container.get(ICurrentRoute);
+        await router.load('a');
+
+        const toQuery: (boolean | Promise<boolean>)[] = [];
+        container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+          toQuery.push(router.load('?page=2'));
+        });
+
+        await assert.rejects(async () => router.load('b'), /error in loading/);
+        assert.strictEqual(await toQuery[0], true, 'the navigation of the subscriber');
+
+        assert.html.textContent(host, 'a');
+        assert.strictEqual(current.url, 'a?page=2');
+        // With recovery the restore has loaded a again, and the query keeps that page. Without it, the page that the
+        // failed navigation was leaving goes when the next navigation starts, so the query shows a new one.
+        assert.strictEqual(loads, 2, 'a is loaded for the first navigation and once more after the failure');
+
+        await tearDown();
+      });
+
+      it(`a fragment for the page that is shown, asked for while another navigation fails, gets the page from before the failure - ${mode}`, async function () {
+        // The loading hook of b waits, so that the fragment is asked for while b is still loading, and then throws.
+        let entered!: () => void;
+        let fail!: (err: Error) => void;
+        const loadingB = new Promise<void>(resolve => { entered = resolve; });
+        const failure = new Promise<void>((_resolve, reject) => { fail = reject; });
+
+        @customElement({ name: 'a', template: 'a' })
+        class A { }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public loading(): Promise<void> { entered(); return failure; }
+        }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B], undefined, restore);
+        // Resolved before the navigations: it follows them from then on.
+        const current = container.get(ICurrentRoute);
+        await router.load('a');
+
+        const toB = router.load('b');
+        await loadingB;
+        const toFragment = router.load('#notes');
+        fail(new Error('error in loading'));
+
+        await assert.rejects(async () => toB, /error in loading/);
+        assert.strictEqual(await toFragment, true, 'the navigation that was asked for meanwhile');
+        assert.html.textContent(host, 'a');
+        assert.strictEqual(current.url, 'a#notes');
+
+        await tearDown();
+      });
+    }
   });
 
   describe('navigation that is replaced before it runs', function () {

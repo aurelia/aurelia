@@ -47,6 +47,7 @@ export interface IterateBindingInstruction extends IInstruction {
 }
 
 export interface IIterateBindingTarget extends ICustomAttributeViewModel {
+  /** @internal */
   handleItemsChangeChange(items: Collection, indexMap?: IndexMap): void;
 }
 

@@ -78,8 +78,16 @@ export class DelegateBindingCommand implements BindingCommandInstance {
 
 export const itDelegate = 141;
 
-/** @internal */
-export const ListenerBindingRenderer = /*@__PURE__*/ renderer(class ListenerBindingRenderer implements IRenderer {
+export const ListenerBindingRenderer: new () => {
+  readonly target: typeof itDelegate;
+  render(
+    renderingCtrl: IHydratableController,
+    target: HTMLElement,
+    instruction: DelegateBindingInstruction,
+    platform: IPlatform,
+    exprParser: IExpressionParser,
+  ): void;
+} = /*@__PURE__*/ renderer(class ListenerBindingRenderer implements IRenderer {
 
   public readonly target = itDelegate;
   /** @internal */

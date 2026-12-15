@@ -3,6 +3,7 @@ import { Scope } from '@aurelia/runtime';
 import { IRenderLocation } from '../../dom';
 import { IPlatform } from '../../platform';
 import { IViewFactory } from '../../templating/view';
+import { replaceBindingContext, trackScope } from '../../templating/scope-bindings';
 import { adoptSSRView, isSSRTemplateController } from '../../templating/ssr';
 import { CustomAttributeStaticAuDefinition, attrTypeName } from '../custom-attribute';
 import type { ICustomAttributeController, ICustomAttributeViewModel, IHydratedController, IHydratedParentController, ControllerVisitor, ISyntheticView } from '../../templating/controller';
@@ -22,21 +23,24 @@ export class With implements ICustomAttributeViewModel {
   /** @internal */ private readonly _factory = resolve(IViewFactory);
   /** @internal */ private readonly _location = resolve(IRenderLocation);
   /** @internal */ private readonly _platform = resolve(IPlatform);
+  /** @internal */ private _rebinding = false;
   public view!: ISyntheticView;
 
-  public valueChanged(
-    newValue: unknown,
-    _oldValue: unknown,
-  ): void {
-    const $controller = this.$controller;
-    const bindings = this.view.bindings;
-    let scope: Scope;
-    let i = 0, ii = 0;
-    if ($controller.isActive && bindings != null) {
-      scope = Scope.fromParent($controller.scope, newValue === void 0 ? {} : newValue as object);
-      for (ii = bindings.length; ii > i; ++i) {
-        bindings[i].bind(scope);
-      }
+  public valueChanged(_newValue: unknown, _oldValue: unknown): void {
+    const view = this.view;
+    // Clearing a ref can synchronously change the selection again.
+    // Finish this pass before rebinding to the latest value.
+    if (this._rebinding || !this.$controller.isActive || !view?.isActive) return;
+
+    this._rebinding = true;
+    try {
+      let value: object | undefined;
+      do {
+        value = this.value;
+        replaceBindingContext(view.scope, value === void 0 ? {} : value);
+      } while (view.isActive && !Object.is(value, this.value));
+    } finally {
+      this._rebinding = false;
     }
   }
 
@@ -58,6 +62,7 @@ export class With implements ICustomAttributeViewModel {
     // The bound value can change while the view is detached.
     const view = this.view ??= this._factory.create($controller).setLocation(this._location);
     const scope = Scope.fromParent($controller.scope, value === void 0 ? {} : value);
+    trackScope(scope);
     return view.activate(view, $controller, scope);
   }
 

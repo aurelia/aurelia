@@ -614,7 +614,6 @@ interface ICustomElementViewModel {
 
 interface ICustomAttributeViewModel {
   link(
-    flags: LifecycleFlags,
     controller: IHydratableController,
     childController: ICustomAttributeController,
     target: INode,

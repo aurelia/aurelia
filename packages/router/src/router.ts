@@ -1,4 +1,4 @@
-import { IContainer, ILogger, DI, IDisposable, noop, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction, optional } from '@aurelia/kernel';
+import { IContainer, ILogger, DI, IDisposable, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction, optional } from '@aurelia/kernel';
 import { CustomElement, CustomElementDefinition, IPlatform } from '@aurelia/runtime-html';
 
 import { IRouteContext, RouteConfigContext, RouteContext, validateEagerInstructions } from './route-context';
@@ -541,8 +541,8 @@ export class Router {
    *
    * The route of the component is looked up as it is for a ViewportInstruction. Where no known route has the
    * component, the routes that are loaded on demand are loaded to find it, so the navigation can start later than
-   * the call. Should a later call start its navigation in the meantime, this one starts none, and its promise never
-   * settles: it ends as a navigation does that a newer one replaced before it started.
+   * the call. Should a later call start its navigation in the meantime, this one starts none, and its promise resolves
+   * to `false`: it ends as a navigation does that a newer one replaced before it started.
    *
    * Examples:
    *
@@ -618,9 +618,9 @@ export class Router {
           }
 
           // While this call waited, a later request has started its navigation. This one starts none, and ends as a
-          // navigation does that a newer one replaced before it started: its promise is left as it is.
+          // navigation does that a newer one replaced before it started: its promise resolves to false.
           // An earlier request is no reason for that, whenever it started: this call is the later one of the two.
-          if (request < this._startedRequest) return new Promise<boolean>(noop);
+          if (request < this._startedRequest) return false;
 
           if (__DEV__) trace(this._logger, Events.rtrLoading, instructions);
 

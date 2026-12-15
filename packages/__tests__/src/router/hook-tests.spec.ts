@@ -1,5 +1,6 @@
-import { Constructable, DI, ILogConfig, LogLevel, Registration, Writable, onResolve, resolve } from '@aurelia/kernel';
+import { Constructable, DI, IContainer, ILogConfig, IRegistry, LogLevel, Registration, Writable, onResolve, resolve } from '@aurelia/kernel';
 import {
+  AppTask,
   CustomElement,
   customElement,
   ICustomElementController,
@@ -507,7 +508,7 @@ async function settled(router: IRouter): Promise<void> {
 
 async function createFixture<T extends Constructable>(
   Component: T,
-  deps: Constructable[] = [],
+  deps: (Constructable | IRegistry)[] = [],
   level: LogLevel = LogLevel.fatal,
   restorePreviousRouteTreeOnError: boolean = true,
 ) {
@@ -2703,6 +2704,140 @@ describe('router/hook-tests.spec.ts', function () {
 
       assert.html.textContent(host, 'a');
       assert.strictEqual(router.isActive('a', null), true, 'a is the active route');
+
+      await tearDown();
+    });
+  });
+
+  describe('navigation that is replaced before it runs', function () {
+    // The promise of such a navigation resolves to false, like that of a navigation that a guard refuses.
+    function pages(loading: { a?: () => void; b?: () => void | Promise<void> } = {}) {
+      @customElement({ name: 'a', template: 'a' })
+      class A {
+        public loading(): void { loading.a?.(); }
+      }
+      @customElement({ name: 'b', template: 'b' })
+      class B {
+        public loading(): void | Promise<void> { return loading.b?.(); }
+      }
+      @customElement({ name: 'c', template: 'c' })
+      class C { }
+      @customElement({ name: 'd', template: 'd' })
+      class D { }
+
+      @route({
+        routes: [
+          { path: ['', 'a'], component: A },
+          { path: 'b', component: B },
+          { path: 'c', component: C },
+          { path: 'd', component: D },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      return { Root, A, B, C, D };
+    }
+
+    it('resolves to false when another navigation is asked for while it waits', async function () {
+      let entered!: () => void;
+      let release!: () => void;
+      const loadingB = new Promise<void>(resolve => { entered = resolve; });
+      const { Root, A, B, C, D } = pages({ b: () => new Promise<void>(resolve => { release = resolve; entered(); }) });
+
+      const { router, host, tearDown } = await createFixture(Root, [A, B, C, D]);
+
+      const toB = router.load('b');
+      await loadingB;
+      const toC = router.load('c');
+      const toD = router.load('d');
+      release();
+
+      assert.deepStrictEqual(await Promise.all([toB, toC, toD]), [true, false, true]);
+      assert.html.textContent(host, 'd');
+
+      await tearDown();
+    });
+
+    it('resolves to false when a subscriber of its start event navigates elsewhere', async function () {
+      const { Root, A, B, C, D } = pages();
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B, C, D]);
+
+      const toC: (boolean | Promise<boolean>)[] = [];
+      container.get(IRouterEvents).subscribe('au:router:navigation-start', () => {
+        if (toC.length === 0) toC.push(router.load('c'));
+      });
+
+      assert.strictEqual(await router.load('d'), false, 'the navigation that was given up');
+      assert.strictEqual(await toC[0], true, 'the navigation of the subscriber');
+      assert.html.textContent(host, 'c');
+
+      await tearDown();
+    });
+
+    it('lets the application start when a subscriber of the first start event navigates elsewhere', async function () {
+      const { Root, A, B, C, D } = pages();
+      let redirected = false;
+      const redirect = AppTask.creating(IContainer, container => {
+        container.get(IRouterEvents).subscribe('au:router:navigation-start', () => {
+          if (redirected) return;
+          redirected = true;
+          void container.get(IRouter).load('c');
+        });
+      });
+
+      // The fixture awaits the start of the application, which awaits the first navigation.
+      const { host, router, tearDown } = await createFixture(Root, [A, B, C, D, redirect]);
+      await settled(router);
+
+      assert.html.textContent(host, 'c');
+
+      await tearDown();
+    });
+
+    for (const restore of [false, true]) {
+      it(`resolves to false when a failure is being handled and another navigation is asked for - ${restore ? 'with recovery' : 'without recovery'}`, async function () {
+        const { Root, A, B, C, D } = pages({ b: () => { throw new Error('error in loading'); } });
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B, C, D], undefined, restore);
+
+        // Two subscribers of the error event, each with a page of its own to show.
+        const events = container.get(IRouterEvents);
+        const asked: (boolean | Promise<boolean>)[] = [];
+        events.subscribe('au:router:navigation-error', () => { asked.push(router.load('c')); });
+        events.subscribe('au:router:navigation-error', () => { asked.push(router.load('d')); });
+
+        await assert.rejects(async () => router.load('b'), /error in loading/);
+
+        assert.deepStrictEqual(await Promise.all(asked), [false, true]);
+        assert.html.textContent(host, 'd');
+
+        await tearDown();
+      });
+    }
+
+    it('resolves to false when the page that is restored after a failure asks for a navigation of its own', async function () {
+      // The restore creates the page again that the failed navigation had unloaded. This time it sends the user on,
+      // and it does so while the restore is being started: before the router puts the navigation of the subscriber back.
+      const toD: (boolean | Promise<boolean>)[] = [];
+      let failed = false;
+      const { Root, A, B, C, D } = pages({
+        a: () => { if (failed) toD.push(router.load('d')); },
+        b: () => { failed = true; throw new Error('error in loading'); },
+      });
+
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B, C, D]);
+
+      const toC: (boolean | Promise<boolean>)[] = [];
+      container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+        if (toC.length === 0) toC.push(router.load('c'));
+      });
+
+      await assert.rejects(async () => router.load('b'), /error in loading/);
+
+      assert.strictEqual(await toC[0], false, 'the navigation of the subscriber, which was asked for first');
+      assert.strictEqual(await toD[0], true, 'the navigation of the restored page');
+      assert.html.textContent(host, 'd');
 
       await tearDown();
     });

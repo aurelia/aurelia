@@ -950,6 +950,8 @@ export class Router {
     // This is an intentional overwrite: if a new transition is scheduled while the currently scheduled transition hasn't even started yet,
     // then the currently scheduled transition is effectively canceled/ignored.
     // This is consistent with the runtime's controller behavior, where if you rapidly call async activate -> deactivate -> activate (for example), then the deactivate is canceled.
+    // Whoever asked for the transition that is replaced gets an answer: it did not happen.
+    this._nextTr?.resolve!(false);
     const nextTr = this._nextTr = Transition._create({
       id: ++this._navigationId,
       trigger,
@@ -1184,6 +1186,7 @@ export class Router {
     // (in which case `this.nextTransition` will NOT be null), we short-circuit here and go straight to processing the next one.
     if (this._nextTr !== null) {
       if (__DEV__) debug(logger, Events.rtrRunCancelled, tr);
+      tr.resolve!(false);
       // What goes wrong from here on is the failure of the navigation that takes over, not of this one.
       // (The cast: the compiler takes the field for still null, as it was set above.)
       const nextTr = this._nextTr as Transition;
@@ -1518,8 +1521,12 @@ export class Router {
    * @internal
    */
   private _requeue(queued: Transition | null): void {
+    if (queued === null) return;
     // Something that was asked for later stays, for example by a hook of the page that is restored.
-    if (queued === null || this._nextTr !== null) return;
+    if (this._nextTr !== null) {
+      queued.resolve!(false);
+      return;
+    }
     // The restore was asked for after it and starts before it. The ids follow the order in which navigations start:
     // the detection of Back and Forward relies on that.
     if (queued.id !== this._navigationId) (queued as Writable<Transition>).id = ++this._navigationId;

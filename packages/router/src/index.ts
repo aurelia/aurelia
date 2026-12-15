@@ -17,6 +17,10 @@ export {
 } from './configuration';
 
 export {
+  LegacyUrlSyntax,
+} from './legacy-url-syntax';
+
+export {
   type IRouteViewModel,
 } from './component-agent';
 

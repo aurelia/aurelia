@@ -1,6 +1,6 @@
 import { IRegistry, LogLevel, LoggerConfiguration, Registration, resolve } from '@aurelia/kernel';
 import { tasksSettled } from '@aurelia/runtime';
-import { AuNavId, HistoryStrategy, ILocationManager, INavigationOptions, IRouter, IRouterEvents, LocationChangeEvent, Params, RouteNode, RouterConfiguration, route } from '@aurelia/router';
+import { AuNavId, HistoryStrategy, ILocationManager, INavigationOptions, IRouter, IRouterEvents, LegacyUrlSyntax, LocationChangeEvent, Params, RouteNode, RouterConfiguration, route } from '@aurelia/router';
 import { Aurelia, customElement, IWindow } from '@aurelia/runtime-html';
 import { assert, TestContext } from '@aurelia/testing';
 
@@ -203,6 +203,8 @@ describe('router/history-state.spec.ts', function () {
       routes: [
         { path: ['', 'home'], component: page('home') },
         { path: 'items', component: page('items') },
+        // Read with the legacy URL syntax, this path is 'items' in a viewport named 'archive'.
+        { path: 'items@archive', component: page('archive') },
         { path: 'detail', component: page('detail') },
         { path: 'fail', component: Fail },
         { path: 'restricted', component: Restricted },
@@ -497,6 +499,18 @@ describe('router/history-state.spec.ts', function () {
           assert.html.textContent(host, 'items');
           assert.strictEqual(browser.location.href, href('items'));
           assert.deepStrictEqual(own(browser.history.state), data);
+        });
+
+        // `LegacyUrlSyntax` reads the URL first. Its reading names a viewport that is not there, so the plain reading
+        // takes over as a navigation of its own, the way the redirect of a guard does, and visits the same entry.
+        it('gives the state to the plain reading that takes over from LegacyUrlSyntax', async function () {
+          const { browser, host, navigations } = await start(useHash, { ...reopened, path: 'items@archive', registrations: [LegacyUrlSyntax] });
+
+          assert.html.textContent(host, 'archive');
+          assert.strictEqual(browser.location.href, href('items@archive'));
+          assert.deepStrictEqual(navigations.map(navigation => own(navigation.state as EntryState)), [data, data]);
+          assert.strictEqual(browser.history.length, 1);
+          assert.deepStrictEqual(browser.history.state, visited);
         });
 
         it('reports nothing for an entry that holds only the navigation id (unchanged)', async function () {

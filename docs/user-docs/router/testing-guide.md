@@ -53,10 +53,10 @@ describe('router', function () {
     // Initial navigation loads the default route (empty path).
     assert.html.textContent(appHost, 'Home');
 
-    await router.load('users/42');
+    await router.load('/users/42');
     assert.html.textContent(appHost, 'User 42');
 
-    // `currentRoute.path` is an instruction path (no leading '/').
+    // `currentRoute.path` is a path without a leading '/'.
     assert.strictEqual(currentRoute.path, 'users/42');
 
     await stop(true);
@@ -70,7 +70,7 @@ Use the same fixture pattern, then navigate and assert the rendered result.
 
 `canLoad` can:
 - return `false` to cancel navigation
-- return a navigation instruction (for example `'login'` or `{ component: 'login' }`) to redirect
+- return a path (for example `'login'`) or an object with a route id (`{ route: 'login' }`) to redirect
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
@@ -105,7 +105,7 @@ describe('guards', function () {
     await startPromise;
 
     const router = container.get(IRouter);
-    await router.load('admin');
+    await router.load('/admin');
     assert.html.textContent(appHost, 'Login');
 
     await stop(true);
@@ -156,7 +156,7 @@ describe('router events', function () {
       log.push(`${e.name}:${e.instructions.toUrl(false, pathUrlParser, true)}`);
     });
 
-    await router.load('about');
+    await router.load('/about');
     assert.deepStrictEqual(log, [
       'au:router:navigation-start:about',
       'au:router:navigation-end:about',

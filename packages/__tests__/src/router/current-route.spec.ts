@@ -638,7 +638,7 @@ describe('router/current-route.spec.ts', function () {
     const router = container.get(IRouter);
 
     assertCurrentRoute(rootVm.currentRoute, {
-      path: '+',
+      path: '',
       url: '',
       title: 'C1 | C1',
       query: new URLSearchParams(),
@@ -658,10 +658,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#0');
 
-    await router.load('c-1+c-2');
+    await router.load(['c-1', 'c-2']);
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-1@vp1+c-2@vp2',
-      url: 'c-1@vp1+c-2@vp2',
+      path: 'c-1',
+      url: 'c-1',
       title: 'C1 | C2',
       query: new URLSearchParams(),
       parameterInformation: [
@@ -680,10 +680,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#1');
 
-    await router.load('c-1@vp2+c-2@vp1');
+    await router.load([{ path: 'c-1', viewport: 'vp2' }, { path: 'c-2', viewport: 'vp1' }]);
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-1@vp2+c-2@vp1',
-      url: 'c-1@vp2+c-2@vp1',
+      path: 'c-2',
+      url: 'c-2',
       title: 'C1 | C2',
       query: new URLSearchParams(),
       parameterInformation: [
@@ -702,10 +702,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#2');
 
-    await router.load('c-2/1@vp1+c-1@vp2');
+    await router.load([{ path: 'c-2/1', viewport: 'vp1' }, { path: 'c-1', viewport: 'vp2' }]);
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-2/1@vp1+c-1@vp2',
-      url: 'c-2/1@vp1+c-1@vp2',
+      path: 'c-2/1',
+      url: 'c-2/1',
       title: 'C2 | C1',
       query: new URLSearchParams(),
       parameterInformation: [
@@ -724,10 +724,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#3');
 
-    await router.load('c-2/1@vp1+c-1/3@vp2');
+    await router.load([{ path: 'c-2/1', viewport: 'vp1' }, { path: 'c-1/3', viewport: 'vp2' }]);
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-2/1@vp1+c-1/3@vp2',
-      url: 'c-2/1@vp1+c-1/3@vp2',
+      path: 'c-2/1',
+      url: 'c-2/1',
       title: 'C2 | C1',
       query: new URLSearchParams(),
       parameterInformation: [
@@ -746,10 +746,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#4');
 
-    await router.load('c-1/2@vp1+c-1/4@vp2');
+    await router.load([{ path: 'c-1/2', viewport: 'vp1' }, { path: 'c-1/4', viewport: 'vp2' }]);
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-1/2@vp1+c-1/4@vp2',
-      url: 'c-1/2@vp1+c-1/4@vp2',
+      path: 'c-1/2',
+      url: 'c-1/2',
       title: 'C1 | C1',
       query: new URLSearchParams(),
       parameterInformation: [
@@ -768,10 +768,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#5');
 
-    await router.load('c-1/2@vp1+c-1/4@vp2?foo=bar');
+    await router.load([{ path: 'c-1/2', viewport: 'vp1' }, { path: 'c-1/4', viewport: 'vp2' }], { queryParams: { foo: 'bar' } });
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-1/2@vp1+c-1/4@vp2',
-      url: 'c-1/2@vp1+c-1/4@vp2?foo=bar',
+      path: 'c-1/2',
+      url: 'c-1/2?foo=bar',
       title: 'C1 | C1',
       query: new URLSearchParams('foo=bar'),
       parameterInformation: [
@@ -836,7 +836,7 @@ describe('router/current-route.spec.ts', function () {
     const router = container.get(IRouter);
 
     assertCurrentRoute(rootVm.currentRoute, {
-      path: '+',
+      path: '',
       url: '',
       title: 'C11 | C1 | C11 | C1',
       query: new URLSearchParams(),
@@ -870,10 +870,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#0');
 
-    await router.load('c-1/c-11+c-2/c-21');
+    await router.load(['c-1/c-11', 'c-2/c-21']);
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-1@vp1/c-11+c-2@vp2/c-21',
-      url: 'c-1@vp1/c-11+c-2@vp2/c-21',
+      path: 'c-1/c-11',
+      url: 'c-1/c-11',
       title: 'C11 | C1 | C21 | C2',
       query: new URLSearchParams(),
       parameterInformation: [
@@ -906,10 +906,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#1');
 
-    await router.load('c-1@vp2/c-12+c-2@vp1/c-22');
+    await router.load([{ path: 'c-1/c-12', viewport: 'vp2' }, { path: 'c-2/c-22', viewport: 'vp1' }]);
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-1@vp2/c-12+c-2@vp1/c-22',
-      url: 'c-1@vp2/c-12+c-2@vp1/c-22',
+      path: 'c-2/c-22',
+      url: 'c-2/c-22',
       title: 'C12 | C1 | C22 | C2',
       query: new URLSearchParams(),
       parameterInformation: [
@@ -942,10 +942,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#2');
 
-    await router.load('c-2@vp1/c-21/1+c-1@vp2/c-12/2');
+    await router.load([{ path: 'c-2/c-21/1', viewport: 'vp1' }, { path: 'c-1/c-12/2', viewport: 'vp2' }]);
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-2@vp1/c-21/1+c-1@vp2/c-12/2',
-      url: 'c-2@vp1/c-21/1+c-1@vp2/c-12/2',
+      path: 'c-2/c-21/1',
+      url: 'c-2/c-21/1',
       title: 'C21 | C2 | C12 | C1',
       query: new URLSearchParams(),
       parameterInformation: [
@@ -978,10 +978,10 @@ describe('router/current-route.spec.ts', function () {
       ]
     }, 'round#3');
 
-    await router.load('c-2@vp1/c-21/1+c-1@vp2/c-12/2?foo=bar');
+    await router.load([{ path: 'c-2/c-21/1', viewport: 'vp1' }, { path: 'c-1/c-12/2', viewport: 'vp2' }], { queryParams: { foo: 'bar' } });
     assertCurrentRoute(rootVm.currentRoute, {
-      path: 'c-2@vp1/c-21/1+c-1@vp2/c-12/2',
-      url: 'c-2@vp1/c-21/1+c-1@vp2/c-12/2?foo=bar',
+      path: 'c-2/c-21/1',
+      url: 'c-2/c-21/1?foo=bar',
       title: 'C21 | C2 | C12 | C1',
       query: new URLSearchParams("foo=bar"),
       parameterInformation: [

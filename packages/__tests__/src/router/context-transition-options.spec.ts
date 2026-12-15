@@ -1,5 +1,5 @@
 import { resolve } from '@aurelia/kernel';
-import { IContextRouter, ICurrentRoute, IRouteViewModel, IRouter, IRouterEvents, Params, RouteNode, route } from '@aurelia/router';
+import { IContextRouter, ICurrentRoute, IRouteViewModel, IRouter, IRouterEvents, NavigationInstruction, Params, RouteNode, route } from '@aurelia/router';
 import { CustomElement, IHistory, customElement } from '@aurelia/runtime-html';
 import { assert, MockBrowserHistoryLocation } from '@aurelia/testing';
 import { start } from './_shared/create-fixture.js';
@@ -103,13 +103,13 @@ describe('router/context-transition-options.spec.ts', function () {
         for (const plan of plans) {
           it(`a navigation from the ${origin} with ${plan ?? 'no plan'} is not affected by an earlier navigation with ${previousPlan ?? 'no plan'}`, async function () {
             const app = await startApp();
-            await app.router.load('workspace/item/1+panel@side', { transitionPlan: previousPlan });
+            await app.router.load(['workspace/item/1', { component: 'panel', viewport: 'side' }], { transitionPlan: previousPlan });
             app.calls.length = 0;
 
             assert.strictEqual(
               await (origin === 'context'
                 ? app.workspace.router.load('item/2', { transitionPlan: plan })
-                : app.router.load('workspace/item/2+panel@side', { transitionPlan: plan })),
+                : app.router.load(['workspace/item/2', { component: 'panel', viewport: 'side' }], { transitionPlan: plan })),
               true,
             );
 
@@ -128,13 +128,13 @@ describe('router/context-transition-options.spec.ts', function () {
       for (const plan of ['invoke-lifecycles', 'replace'] as const) {
         it(`a navigation from the ${origin} to the page that is already shown reloads it when asked with ${plan}`, async function () {
           const app = await startApp();
-          await app.router.load('workspace/item/1/detail+panel@side');
+          await app.router.load(['workspace/item/1/detail', { component: 'panel', viewport: 'side' }]);
           app.calls.length = 0;
 
           assert.strictEqual(
             await (origin === 'context'
               ? app.workspace.router.load('item/1/detail', { transitionPlan: plan })
-              : app.router.load('workspace/item/1/detail+panel@side', { transitionPlan: plan })),
+              : app.router.load(['workspace/item/1/detail', { component: 'panel', viewport: 'side' }], { transitionPlan: plan })),
             true,
           );
 
@@ -177,7 +177,7 @@ describe('router/context-transition-options.spec.ts', function () {
       for (const previousPlan of ['invoke-lifecycles', 'replace'] as const) {
         it(`are left alone after a navigation from the ${previous} with ${previousPlan}`, async function () {
           const app = await startApp();
-          await app.router.load('workspace/item/1+panel@side', previous === 'root' ? { transitionPlan: previousPlan } : void 0);
+          await app.router.load(['workspace/item/1', { component: 'panel', viewport: 'side' }], previous === 'root' ? { transitionPlan: previousPlan } : void 0);
           if (previous === 'context') {
             await app.workspace.router.load('item/1', { transitionPlan: previousPlan });
           }
@@ -197,7 +197,7 @@ describe('router/context-transition-options.spec.ts', function () {
     for (const plan of ['invoke-lifecycles', 'replace'] as const) {
       it(`are left alone when the contextual navigation itself asks for ${plan}`, async function () {
         const app = await startApp();
-        await app.router.load('workspace/item/1+panel@side');
+        await app.router.load(['workspace/item/1', { component: 'panel', viewport: 'side' }]);
         app.calls.length = 0;
 
         assert.strictEqual(await app.router.load('item/2', { context: app.workspace, transitionPlan: plan }), true);
@@ -213,7 +213,7 @@ describe('router/context-transition-options.spec.ts', function () {
     for (const attr of ['load', 'href'] as const) {
       it(`are left alone by a ${attr} link in the workspace after a navigation with replace`, async function () {
         const app = await startApp({ links: `<a ${attr}="item/2"></a>` });
-        await app.router.load('workspace/item/1+panel@side', { transitionPlan: 'replace' });
+        await app.router.load(['workspace/item/1', { component: 'panel', viewport: 'side' }], { transitionPlan: 'replace' });
         app.calls.length = 0;
 
         // A link keeps the promise of its navigation to itself. The router restores the previous page after a failed
@@ -236,7 +236,7 @@ describe('router/context-transition-options.spec.ts', function () {
     for (const itemPlan of [null, 'invoke-lifecycles'] as const) {
       it(`are left alone by a navigation from inside the item after a navigation from the workspace with none - item route plan: ${itemPlan ?? 'not configured'}`, async function () {
         const app = await startApp({ itemPlan });
-        await app.router.load('workspace/item/1+panel@side');
+        await app.router.load(['workspace/item/1', { component: 'panel', viewport: 'side' }]);
         app.calls.length = 0;
 
         // 'none' keeps the item that is shown, still rendering 1, while the address moves to item/2.
@@ -257,12 +257,20 @@ describe('router/context-transition-options.spec.ts', function () {
     }
   });
 
-  function publishesQueryAndFragment(source: string, fromContext: string, fromRoot: string, query: string) {
+  /** `covered` names a combination that another test of this file already makes, so that it is not made twice. */
+  function publishesQueryAndFragment(
+    source: string,
+    fromContext: NavigationInstruction,
+    fromRoot: readonly NavigationInstruction[],
+    query: string,
+    covered: (origin: typeof origins[number], useHash: boolean) => boolean = () => false,
+  ) {
     for (const origin of origins) {
       for (const useHash of [false, true]) {
+        if (covered(origin, useHash)) continue;
         it(`a navigation from the ${origin} publishes the query ${source} and the fragment - useHash: ${useHash}`, async function () {
           const app = await startApp({ useHash });
-          await app.router.load('workspace/item/1+panel@side', { queryParams: { q: '1' }, fragment: 'before' });
+          await app.router.load(['workspace/item/1', { component: 'panel', viewport: 'side' }], { queryParams: { q: '1' }, fragment: 'before' });
 
           const options = { queryParams: { q: '2' }, fragment: 'after' };
           assert.strictEqual(
@@ -270,7 +278,7 @@ describe('router/context-transition-options.spec.ts', function () {
             true,
           );
 
-          const url = `${useHash ? '/#/' : ''}workspace/item/2+panel@side?${query}#after`;
+          const url = `${useHash ? '/#/' : ''}workspace/item/2?${query}#after`;
           const node = app.item.node;
           assert.deepStrictEqual([node.queryParams.toString(), node.fragment], [query, 'after'], 'query and fragment handed to the item');
           assert.strictEqual(app.current.url, url, 'current route');
@@ -283,16 +291,16 @@ describe('router/context-transition-options.spec.ts', function () {
   }
 
   describe('query and fragment given in the options are published (unchanged)', function () {
-    publishesQueryAndFragment('given in the options', 'item/2', 'workspace/item/2+panel@side', 'q=2');
+    publishesQueryAndFragment('given in the options', 'item/2', ['workspace/item/2', { component: 'panel', viewport: 'side' }], 'q=2');
 
     it('an object instruction from the context publishes the query generated from its parameters (unchanged)', async function () {
       const app = await startApp();
-      await app.router.load('workspace/item/1+panel@side', { queryParams: { q: '1' }, fragment: 'before' });
+      await app.router.load(['workspace/item/1', { component: 'panel', viewport: 'side' }], { queryParams: { q: '1' }, fragment: 'before' });
 
       const options = { queryParams: { q: '2' }, fragment: 'after' };
       assert.strictEqual(await app.workspace.router.load({ component: 'item', params: { id: '2', sort: 'name' } }, options), true);
 
-      const url = 'workspace/item/2+panel@side?q=2&sort=name#after';
+      const url = 'workspace/item/2?q=2&sort=name#after';
       const node = app.item.node;
       assert.deepStrictEqual([node.queryParams.toString(), node.fragment], ['q=2&sort=name', 'after'], 'query and fragment handed to the item');
       assert.strictEqual(app.current.url, url, 'current route');
@@ -304,7 +312,15 @@ describe('router/context-transition-options.spec.ts', function () {
 
   describe('query generated from unconsumed parameters', function () {
     // `sort` is not a parameter of `item/:id`, so it belongs in the query string, next to the query from the options.
-    publishesQueryAndFragment('generated from unconsumed parameters', 'item(id=2,sort=name)', 'workspace/item(id=2,sort=name)+panel@side', 'q=2&sort=name');
+    // Only an object hands over such a parameter; a string is a path. From the context without useHash that is the
+    // object instruction of the test above.
+    publishesQueryAndFragment(
+      'generated from unconsumed parameters',
+      { component: 'item', params: { id: '2', sort: 'name' } },
+      [{ component: 'workspace', children: [{ component: 'item', params: { id: '2', sort: 'name' } }] }, { component: 'panel', viewport: 'side' }],
+      'q=2&sort=name',
+      (origin, useHash) => origin === 'context' && !useHash,
+    );
 
     for (const useHash of [false, true]) {
       it(`a navigation from the context publishes the query generated from the parameters of a child object and the fragment - useHash: ${useHash}`, async function () {
@@ -333,9 +349,9 @@ describe('router/context-transition-options.spec.ts', function () {
     for (const origin of origins) {
       it(`a navigation from the ${origin} hands the hooks a node of the route tree that becomes active`, async function () {
         const app = await startApp();
-        await app.router.load('workspace/item/1+panel@side');
+        await app.router.load(['workspace/item/1', { component: 'panel', viewport: 'side' }]);
 
-        await (origin === 'context' ? app.workspace.router.load('item/2') : app.router.load('workspace/item/2+panel@side'));
+        await (origin === 'context' ? app.workspace.router.load('item/2') : app.router.load(['workspace/item/2', { component: 'panel', viewport: 'side' }]));
 
         assert.strictEqual(app.item.node.root === app.router.routeTree.root, true, 'the root of the node is the root of router.routeTree');
 
@@ -344,12 +360,12 @@ describe('router/context-transition-options.spec.ts', function () {
 
       it(`a rejected navigation from the ${origin} does not leave its query and fragment on the active route tree`, async function () {
         const app = await startApp();
-        await app.router.load('workspace/item/1+panel@side', { queryParams: { q: '1' }, fragment: 'before' });
+        await app.router.load(['workspace/item/1', { component: 'panel', viewport: 'side' }], { queryParams: { q: '1' }, fragment: 'before' });
         app.guard.allowItem = false;
 
         const options = { queryParams: { q: '2' }, fragment: 'after' };
         assert.strictEqual(
-          await (origin === 'context' ? app.workspace.router.load('item/2', options) : app.router.load('workspace/item/2+panel@side', options)),
+          await (origin === 'context' ? app.workspace.router.load('item/2', options) : app.router.load(['workspace/item/2', { component: 'panel', viewport: 'side' }], options)),
           false,
         );
 

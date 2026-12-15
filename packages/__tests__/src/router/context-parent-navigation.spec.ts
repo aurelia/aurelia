@@ -127,6 +127,28 @@ describe('router/context-parent-navigation.spec.ts', function () {
         return fixture;
       }
 
+      /**
+       * Asserts that `call` fails because its object names a route by the text `id`, which no route has as its route
+       * id. A prefix that selects a context is part of a path, so the text is looked up as a route id, and the error
+       * says how the same text is written as a path, with the values of the object where it has `params`.
+       */
+      async function assertNoRouteNamed(call: () => unknown, id: string, params: string | null = null): Promise<Error> {
+        let error: Error | null = null;
+        try {
+          await call();
+        } catch (e) {
+          error = e as Error;
+        }
+        const message = String(error?.message);
+        assert.strictEqual(message.startsWith(`AUR3405: No route has the route id '${id}'.`), true, message);
+        const usePath = params === null
+          ? `Use a path (load="${id}" in a template, '${id}' in code).`
+          : `Use a path with its 'params' (load="path: ${id}; params.bind: ${params}" in a template, { path: '${id}', params: ${params} } in code).`;
+        assert.strictEqual(message.includes(`'${id}' looks like a path, and 'route' takes a route id or a component. ${usePath}`), true, message);
+        assert.strictEqual(message.includes('A path names its parameters as segments'), false, message);
+        return error!;
+      }
+
       const unloadPage = ['items.canUnload', 'items.unloading', 'items.detaching'];
       const unloadPageAnd = (parent: string) => [
         'items.canUnload', `${parent}.canUnload`, 'items.unloading', `${parent}.unloading`, 'items.detaching', `${parent}.detaching`,
@@ -192,9 +214,10 @@ describe('router/context-parent-navigation.spec.ts', function () {
       }
 
       // The rendered address is also what "copy link address" and a crawler read, so it is asserted as text: it names the
-      // selected context, and no `..` is left in it for a browser to resolve.
+      // selected context, and no `..` is left in it for a browser to resolve. A link to the parent itself has the
+      // address of the parent, which has no slash behind its route.
       for (const { instruction, appRoute } of [
-        { instruction: '../', appRoute: 'workspace/' },
+        { instruction: '../', appRoute: 'workspace' },
         { instruction: './../reports', appRoute: 'workspace/reports' },
       ]) {
         for (const attr of ['load', 'href']) {
@@ -216,18 +239,35 @@ describe('router/context-parent-navigation.spec.ts', function () {
         Object.freeze(['../']),
       ]) {
         const snapshot = JSON.stringify(instruction);
-        it(`shows "root workspace" after ${snapshot} and leaves the frozen instruction unchanged`, async function () {
-          const { au, host, current, history, page, hooks } = await createFixture();
+        if (Array.isArray(instruction)) {
+          it(`shows "root workspace" after ${snapshot} and leaves the frozen instruction unchanged`, async function () {
+            const { au, host, current, history, page, hooks } = await createFixture();
 
-          assert.strictEqual(await page.contextRouter.load(instruction), true);
-          assert.html.textContent(host, 'root workspace');
-          assert.deepStrictEqual(hooks(), unloadPage);
-          assert.strictEqual(current.path, 'workspace');
-          assert.strictEqual(history.path, address('workspace'));
-          assert.strictEqual(JSON.stringify(instruction), snapshot);
+            assert.strictEqual(await page.contextRouter.load(instruction), true);
+            assert.html.textContent(host, 'root workspace');
+            assert.deepStrictEqual(hooks(), unloadPage);
+            assert.strictEqual(current.path, 'workspace');
+            assert.strictEqual(history.path, address('workspace'));
+            assert.strictEqual(JSON.stringify(instruction), snapshot);
 
-          await au.stop(true);
-        });
+            await au.stop(true);
+          });
+        } else {
+          // An object names a route. What it has under `component` is an id, and a parent prefix is no id of any route:
+          // the call fails before a navigation starts, and the page stays.
+          it(`keeps the page after ${snapshot}, which names no route, and leaves the frozen instruction unchanged`, async function () {
+            const { au, host, current, history, page, hooks } = await createFixture();
+
+            await assertNoRouteNamed(() => page.contextRouter.load(instruction), (instruction as { component: string }).component);
+            assert.html.textContent(host, 'root workspace items');
+            assert.deepStrictEqual(hooks(), []);
+            assert.strictEqual(current.path, 'workspace/items');
+            assert.strictEqual(history.path, address('workspace/items'));
+            assert.strictEqual(JSON.stringify(instruction), snapshot);
+
+            await au.stop(true);
+          });
+        }
       }
 
       it('keeps a query and a fragment that are passed as navigation options', async function () {
@@ -296,6 +336,29 @@ describe('router/context-parent-navigation.spec.ts', function () {
 
       for (const parentDefault of [void 0, 'route'] as const) {
         for (const instruction of ['..', '../', './..', Object.freeze({ component: '../', recognizedRoute: null })]) {
+          if (typeof instruction !== 'string') {
+            // The object names a route, and no route has the id '../': the call fails before any hook is asked, whatever
+            // the hook would answer.
+            it(`keeps the page without asking its canUnload hook for ${JSON.stringify(instruction)}, which names no route${parentDefault === void 0 ? '' : ', also when the parent has a default child'}`, async function () {
+              const { au, host, current, history, page, hooks, allowUnload } = await createFixture({ parentDefault });
+
+              allowUnload(false);
+              await assertNoRouteNamed(() => page.contextRouter.load(instruction), '../');
+              assert.html.textContent(host, 'root workspace items');
+              assert.deepStrictEqual(hooks(), []);
+              assert.strictEqual(current.path, 'workspace/items');
+              assert.strictEqual(history.path, address('workspace/items'));
+
+              allowUnload(true);
+              await assertNoRouteNamed(() => page.contextRouter.load(instruction), '../');
+              assert.html.textContent(host, 'root workspace items');
+              assert.deepStrictEqual(hooks(), []);
+              assert.strictEqual(history.path, address('workspace/items'));
+
+              await au.stop(true);
+            });
+            continue;
+          }
           it(`keeps the page when its canUnload hook refuses ${JSON.stringify(instruction)}${parentDefault === void 0 ? '' : ' and the parent has a default child'}`, async function () {
             const { au, host, current, history, page, hooks, allowUnload } = await createFixture({ parentDefault });
 
@@ -345,6 +408,31 @@ describe('router/context-parent-navigation.spec.ts', function () {
 
       // A generated path is text that the application loads later.
       for (const instruction of ['../', { component: '../', recognizedRoute: null }]) {
+        if (typeof instruction !== 'string') {
+          // An object names a route, also for a path generator, and no route has the id '../': no path is generated.
+          it(`generates no rooted path for ${JSON.stringify(instruction)}, which names no route, and the page stays`, async function () {
+            const { au, host, page, hooks } = await createFixture();
+
+            await assertNoRouteNamed(() => page.routeContext.generateRootedPath(instruction), '../');
+            assert.html.textContent(host, 'root workspace items');
+            assert.deepStrictEqual(hooks(), []);
+
+            await au.stop(true);
+          });
+
+          it(`generates no relative path for ${JSON.stringify(instruction)}, which names no route, and the page stays`, async function () {
+            const { au, host, page, hooks } = await createFixture();
+            const { router, routeContext } = page;
+
+            await assertNoRouteNamed(() => routeContext.generateRelativePath(instruction), '../');
+            await assertNoRouteNamed(() => router.generatePath(instruction, routeContext), '../');
+            assert.html.textContent(host, 'root workspace items');
+            assert.deepStrictEqual(hooks(), []);
+
+            await au.stop(true);
+          });
+          continue;
+        }
         it(`loads the parent from the rooted path that is generated for ${JSON.stringify(instruction)}`, async function () {
           const { au, host, router, page, hooks } = await createFixture();
 
@@ -371,24 +459,48 @@ describe('router/context-parent-navigation.spec.ts', function () {
         });
       }
 
-      // Path generation returns the same text as before for these spellings on purpose (see 'generating' in route-context.ts).
-      for (const { instruction, relative, rooted } of [
-        { instruction: '..', relative: '..', rooted: 'workspace/items/..' },
-        { instruction: './..', relative: '..', rooted: 'workspace/items/..' },
-        { instruction: './../reports', relative: '../reports', rooted: 'workspace/items/../reports' },
-        { instruction: '../..', relative: '..', rooted: 'workspace/..' },
+      // A path generator reads a string as a call reads it: its prefixes select the context, and the generated path is
+      // written from that context, relative to it or from the root. It is written as it is for the same prefixes with
+      // a slash behind them ('../', '../../'): a rooted path to the parent itself is the path of the route of the
+      // parent, as the address has it and as the href of a link to '../' does, and a path that is relative to the
+      // root is written like a rooted one.
+      // `isRouteId` says that what follows the prefixes is the route id of a route where the prefixes lead.
+      for (const { instruction, relative, rooted, selectsRoot, isRouteId } of [
+        { instruction: '..', relative: '', rooted: 'workspace', selectsRoot: false, isRouteId: false },
+        { instruction: './..', relative: '', rooted: 'workspace', selectsRoot: false, isRouteId: false },
+        { instruction: './../reports', relative: 'reports', rooted: 'workspace/reports', selectsRoot: false, isRouteId: true },
+        { instruction: '../..', relative: '', rooted: '', selectsRoot: true, isRouteId: false },
       ]) {
         for (const form of [instruction, { component: instruction, recognizedRoute: null }]) {
-          it(`path generation is unchanged for ${JSON.stringify(form)}`, async function () {
-            const { au, router, page } = await createFixture();
+          // An object names a route. A route id with prefixes before it is still read, in a form that is deprecated:
+          // the prefixes say where the lookup of the route id starts. Here every component has a route `reports`,
+          // and the one that is found is the route of the parent, so the paths are those of the string.
+          if (typeof form === 'string' || isRouteId) {
+            it(`path generation reads ${JSON.stringify(form)} as a call reads it`, async function () {
+              const { au, router, page } = await createFixture();
+              const fromRoot = (path: string) => `${useHash ? '/#/' : ''}${path}`;
+              const relativePath = selectsRoot ? fromRoot(relative) : relative;
 
-            assert.strictEqual(await page.routeContext.generateRelativePath(form), relative);
-            assert.strictEqual(await router.generatePath(form, page.routeContext), relative);
-            assert.strictEqual(await page.contextRouter.generatePath(form), relative);
-            assert.strictEqual(await page.routeContext.generateRootedPath(form), `${useHash ? '/#/' : ''}${rooted}`);
+              assert.strictEqual(await page.routeContext.generateRelativePath(form), relativePath);
+              assert.strictEqual(await router.generatePath(form, page.routeContext), relativePath);
+              assert.strictEqual(await page.contextRouter.generatePath(form), relativePath);
+              assert.strictEqual(await page.routeContext.generateRootedPath(form), fromRoot(rooted));
 
-            await au.stop(true);
-          });
+              await au.stop(true);
+            });
+          } else {
+            // Prefixes with no route id after them are the id of no route.
+            it(`path generation fails for ${JSON.stringify(form)}, which names no route`, async function () {
+              const { au, router, page } = await createFixture();
+
+              await assertNoRouteNamed(() => page.routeContext.generateRelativePath(form), instruction);
+              await assertNoRouteNamed(() => router.generatePath(form, page.routeContext), instruction);
+              await assertNoRouteNamed(() => page.contextRouter.generatePath(form), instruction);
+              await assertNoRouteNamed(() => page.routeContext.generateRootedPath(form), instruction);
+
+              await au.stop(true);
+            });
+          }
         }
       }
 
@@ -434,13 +546,37 @@ describe('router/context-parent-navigation.spec.ts', function () {
         const { au, host, container } = await start({ appRoot: App, useHash, registrations: [windowRegistration] });
         const current = container.get(ICurrentRoute);
         const history = container.get<MockBrowserHistoryLocation>(IHistory);
-        await container.get(IRouter).load('workspace/(items+panel@side)+summary@other');
+        await container.get(IRouter).load([
+          { component: 'workspace', children: ['items', { component: 'panel', viewport: 'side' }] },
+          { component: 'summary', viewport: 'other' },
+        ]);
         assert.html.textContent(host, 'root workspace itemspanelsummary');
 
         return { au, host, current, history, unloaded, page: CustomElement.for<Items>(host.querySelector('items-view')!).viewModel };
       }
 
       for (const instruction of ['..', '../', Object.freeze({ component: '../', recognizedRoute: null })]) {
+        if (typeof instruction !== 'string') {
+          // An object names a route, and no route has the id '../': no viewport is cleared.
+          it(`clears no viewport for ${JSON.stringify(instruction)}, which names no route`, async function () {
+            const { au, host, current, history, unloaded, page } = await createSiblingFixture();
+            const workspace = host.querySelector('workspace-view');
+            const summary = host.querySelector('summary-view');
+            const pathBefore = current.path;
+            const addressBefore = history.path;
+
+            await assertNoRouteNamed(() => page.contextRouter.load(instruction), '../');
+            assert.html.textContent(host, 'root workspace itemspanelsummary');
+            assert.deepStrictEqual(unloaded, []);
+            assert.strictEqual(host.querySelector('workspace-view'), workspace);
+            assert.strictEqual(host.querySelector('summary-view'), summary);
+            assert.strictEqual(current.path, pathBefore);
+            assert.strictEqual(history.path, addressBefore);
+
+            await au.stop(true);
+          });
+          continue;
+        }
         it(`clears the named viewports of the parent but not those of its sibling for ${JSON.stringify(instruction)}`, async function () {
           const { au, host, current, history, unloaded, page } = await createSiblingFixture();
           const workspace = host.querySelector('workspace-view');
@@ -451,8 +587,8 @@ describe('router/context-parent-navigation.spec.ts', function () {
           assert.deepStrictEqual(unloaded.sort(), ['items', 'panel']);
           assert.strictEqual(host.querySelector('workspace-view'), workspace);
           assert.strictEqual(host.querySelector('summary-view'), summary);
-          assert.strictEqual(current.path, 'workspace+summary@other');
-          assert.strictEqual(history.path, address('workspace+summary@other'));
+          assert.strictEqual(current.path, 'workspace');
+          assert.strictEqual(history.path, address('workspace'));
 
           await au.stop(true);
         });
@@ -483,20 +619,19 @@ describe('router/context-parent-navigation.spec.ts', function () {
         });
       }
 
-      // Params do not keep an object out of the parent selection: it reaches the same page, hooks and path as `{ component: '../', params }`.
-      // What becomes of params that the parent's route does not consume is not decided here, so these tests leave the query and the
-      // address alone.
+      // Params do not make an object a path: what `component` holds is a route id, with or without params, and a parent
+      // prefix is the route id of no route. The error spells the text as a path with those params.
       for (const parentDefault of [void 0, 'route'] as const) {
         const below = parentDefault === void 0 ? '' : ' below a parent with a default child';
         for (const component of ['../', '..', './..']) {
           const withParams = Object.freeze({ component, params: { a: '1' }, recognizedRoute: null });
-          it(`unloads the page for ${JSON.stringify(withParams)}${below}`, async function () {
+          it(`keeps the page for ${JSON.stringify(withParams)}, which names no route${below}`, async function () {
             const { au, host, current, page, hooks } = await createFixture({ parentDefault });
 
-            assert.strictEqual(await page.contextRouter.load(withParams), true);
-            assert.html.textContent(host, parentDefault === void 0 ? 'root workspace' : 'root workspace overview');
-            assert.deepStrictEqual(hooks(), unloadPage);
-            assert.strictEqual(current.path, 'workspace');
+            await assertNoRouteNamed(() => page.contextRouter.load(withParams), component, '{ a: \'1\' }');
+            assert.html.textContent(host, 'root workspace items');
+            assert.deepStrictEqual(hooks(), []);
+            assert.strictEqual(current.path, 'workspace/items');
 
             await au.stop(true);
           });
@@ -506,31 +641,32 @@ describe('router/context-parent-navigation.spec.ts', function () {
       it('reads an object with empty children like one without them', async function () {
         const { au, host, current, history, page, hooks } = await createFixture();
 
-        assert.strictEqual(await page.contextRouter.load({ component: '..', children: [], recognizedRoute: null }), true);
-        assert.html.textContent(host, 'root workspace');
-        assert.deepStrictEqual(hooks(), unloadPage);
-        assert.strictEqual(current.path, 'workspace');
-        assert.strictEqual(history.path, address('workspace'));
+        const withoutChildren = await assertNoRouteNamed(() => page.contextRouter.load({ component: '..', recognizedRoute: null }), '..');
+        const withEmptyChildren = await assertNoRouteNamed(() => page.contextRouter.load({ component: '..', children: [], recognizedRoute: null }), '..');
+        assert.strictEqual(withEmptyChildren.message, withoutChildren.message);
+        assert.html.textContent(host, 'root workspace items');
+        assert.deepStrictEqual(hooks(), []);
+        assert.strictEqual(current.path, 'workspace/items');
+        assert.strictEqual(history.path, address('workspace/items'));
 
         await au.stop(true);
       });
 
-      // Unchanged. An object instruction that carries children is not rewritten by this change:
-      // the route tree reads its `..` and resolves the children in the parent. As an empty component
-      // in the parent, the children would be looked up below the parent's default child.
-      describe('unchanged: an object instruction to the parent that carries children', function () {
+      // An object instruction names a route, also when it carries children. A parent prefix under `component` is the id
+      // of no route, so its children are never looked up, and nothing is opened.
+      describe('an object instruction with a parent prefix that carries children', function () {
         for (const parentDefault of [void 0, 'route'] as const) {
           const below = parentDefault === void 0 ? '' : ' below a parent with a default child';
           for (const component of ['..', './..']) {
             const withChildren = Object.freeze({ component, children: ['reports'], recognizedRoute: null });
-            it(`${JSON.stringify(withChildren)} opens workspace/reports${below}`, async function () {
+            it(`${JSON.stringify(withChildren)} names no route and opens nothing${below}`, async function () {
               const { au, host, current, history, page, hooks } = await createFixture({ parentDefault });
 
-              assert.strictEqual(await page.contextRouter.load(withChildren), true);
-              assert.html.textContent(host, 'root workspace reports');
-              assert.deepStrictEqual(hooks(), unloadPage);
-              assert.strictEqual(current.path, 'workspace/reports');
-              assert.strictEqual(history.path, address('workspace/reports'));
+              await assertNoRouteNamed(() => page.contextRouter.load(withChildren), component);
+              assert.html.textContent(host, 'root workspace items');
+              assert.deepStrictEqual(hooks(), []);
+              assert.strictEqual(current.path, 'workspace/items');
+              assert.strictEqual(history.path, address('workspace/items'));
 
               await au.stop(true);
             });

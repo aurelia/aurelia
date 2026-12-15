@@ -13,13 +13,15 @@ Update `src/pages/projects-page.ts`:
 ```typescript
 import { IDisposable, resolve } from '@aurelia/kernel';
 import { IRouterEvents, NavigationEndEvent, route } from '@aurelia/router';
+import { ProjectDetailPage } from './project-detail-page';
 import { ProjectsActivityPage } from './projects-activity-page';
 import { ProjectsOverviewPage } from './projects-overview-page';
 
 @route({
   routes: [
     { path: ['', 'overview'], component: ProjectsOverviewPage, title: 'Overview' },
-    { path: 'activity', component: ProjectsActivityPage, title: 'Activity' }
+    { path: 'activity', component: ProjectsActivityPage, title: 'Activity' },
+    { id: 'project-detail', path: 'detail/:id', component: ProjectDetailPage, title: 'Project Detail' }
   ]
 })
 export class ProjectsPage {
@@ -53,7 +55,7 @@ Update `src/pages/projects-page.html`:
   <a au-slot="actions" load="../dashboard">Back to Dashboard</a>
 
   <nav class="projects-subnav">
-    <a load="./">Overview</a>
+    <a load="overview">Overview</a>
     <a load="activity">Activity</a>
   </nav>
 
@@ -65,6 +67,8 @@ Update `src/pages/projects-page.html`:
 </app-shell>
 ```
 
+The line shows the path of the last navigation, not the URL: it starts at the component whose routes matched the path, and it has no query. Open Projects and it reads `projects`; click a tab and it reads `activity` or `overview`; open the Release prep project and it reads `detail/beta` while the URL is `/projects/detail/beta`. After Share Filter it still reads `overview`.
+
 ## 2. Recap the routing features used
 
 You now have:
@@ -72,7 +76,7 @@ You now have:
 - Root routes and child routes
 - Active navigation styling via `activeClass`
 - Query params synced from the UI
-- Programmatic navigation via `IRouter.load`
+- Programmatic navigation via `IContextRouter.load`
 - Router events via `IRouterEvents`
 - Guards (`canLoad` and `canUnload`) for real-world UX
 

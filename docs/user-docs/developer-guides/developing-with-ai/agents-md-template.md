@@ -6,7 +6,7 @@ description: A starting AGENTS.md for Aurelia 2 apps that works with Claude Code
 
 Copy this into `AGENTS.md` at your repository root, then edit it. Replace the commands with the scripts in your `package.json` and delete any rule that doesn't apply to your project. Rules your project doesn't follow are worse than none, because the agent will apply them anyway.
 
-The file is about 70 lines. Keep yours short: everything in it loads into every agent session.
+The file is about 90 lines. Keep yours short: everything in it loads into every agent session.
 
 ```markdown
 # AGENTS.md
@@ -69,7 +69,34 @@ Run `npm test` and `npm run build` after every change. Do not report a task as d
 ## Routing
 
 - Define routes with `@route` or a static `routes` property. Render them in `<au-viewport>`.
-- Link with `load="users/42"` and navigate in code with `router.load(...)`.
+- A string in `load`, `href` or `router.load(...)` is a path, never a route id: `load="users/42"`.
+  To link to a route by its route id, use `route`: `load="route: user; params.bind: { id: 42 }"`,
+  or `router.load({ route: 'user', params: { id } })` in code.
+- A route id is looked up among the routes of the component that owns the link or the call,
+  then among the routes of each component above it, nearest first. A page of a layout reaches
+  the route `user` of the root with `route: user`.
+- The empty route path of the root is the path `/`: `<a load="/">` leads there from any component.
+- The page that a layout shows first has the empty route path and a name, `path: ['', 'profile']`.
+  A layout at `settings` then shows it at `/settings`, and the URL stays `/settings`.
+- A value of a parameter arrives in `canLoad` and `loading` as a string (`'42'`), also when a
+  link bound the number `42`.
+- A relative path starts at the component that owns the link or the call: a name is looked up
+  among the child routes of that component. In a page without child routes, write `../sibling`
+  or a path that starts with `/` (`/users/42`).
+- In components, inject `IContextRouter` and navigate with `router.load(...)`. In the root
+  component and in services, inject `IRouter` and give it paths that start with `/`:
+  `router.load('/users/42')`.
+- Do not write these forms. A development build logs a message for each:
+  - `load="home"` where `home` is a route id: write `load="route: home"`.
+  - `users(id=42)`: write the path, `users/42`.
+  - `list+details` or `details@side`: write an array, `load.bind="['list', 'details']"`, whose routes
+    fill the viewports in the order of the template; or set `viewport: 'side'` on the route; or name
+    the viewport for one link, `load.bind="{ path: 'details', viewport: 'side' }"`. The URL and the
+    `href` hold only the first route of an array, and a development build says so.
+  - A path in `route` (`route: users/42`): write the path as a string.
+  - `route: ../details` still works and is deprecated: write the route id alone, `route: details`.
+- The `default` of a viewport takes a route path or a route id, and not the name of an element:
+  `<au-viewport name="side" default="details">`.
 - Route hooks are `canLoad`, `loading`, `canUnload`, and `unloading`.
   Aurelia 1's `activate` and `canActivate` do not exist.
 

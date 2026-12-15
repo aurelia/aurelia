@@ -103,7 +103,8 @@ export function configure(aurelia: Aurelia): void {
 {% tab title="Aurelia 2" %}
 ```typescript
 // src/main.ts
-import Aurelia, { RouterConfiguration, LoggerConfiguration, LogLevel } from 'aurelia';
+import Aurelia, { ConsoleSink, LoggerConfiguration, LogLevel } from 'aurelia';
+import { RouterConfiguration } from '@aurelia/router';
 import { MyApp } from './my-app';
 
 // Quick startup (recommended for most apps)
@@ -762,7 +763,8 @@ export class App {
     config.map([
       { route: ['', 'home'], name: 'home', moduleId: 'pages/home', nav: true, title: 'Home' },
       { route: 'users/:id', name: 'user', moduleId: 'pages/user-detail', title: 'User' },
-      { route: 'admin/*path', name: 'admin', moduleId: 'areas/admin/index', title: 'Admin' }
+      { route: 'admin/*path', name: 'admin', moduleId: 'areas/admin/index', title: 'Admin' },
+      { route: 'login', name: 'login', moduleId: 'pages/login', title: 'Login' }
     ]);
 
     this.router = router;
@@ -811,9 +813,11 @@ import { route } from '@aurelia/router';
 
 @route({
   routes: [
-    { path: ['', 'home'], component: HomePage, title: 'Home' },
-    { path: 'users/:id', component: UserDetailPage, title: 'User Details' },
-    { path: 'admin/*', component: AdminArea, title: 'Admin' }
+    // `id` takes the place of the Aurelia 1 route `name`
+    { id: 'home', path: ['', 'home'], component: HomePage, title: 'Home' },
+    { id: 'user', path: 'users/:id', component: UserDetailPage, title: 'User Details' },
+    { id: 'admin', path: 'admin/*', component: AdminArea, title: 'Admin' },
+    { id: 'login', path: 'login', component: LoginPage, title: 'Login' }
   ]
 })
 export class MyApp {
@@ -834,7 +838,11 @@ export class UserDetailPage implements IRouteViewModel {
   ): boolean | NavigationInstruction | Promise<boolean | NavigationInstruction> {
 
     if (!this.authService.isAuthenticated()) {
-      return { component: 'login', parameters: { returnUrl: next.path } };
+      // The route id is looked up among the routes of the root component. `returnUrl` is
+      // not a parameter of the route path `login`, so it goes into the query:
+      // /login?returnUrl=users%2F42 for the URL /users/42.
+      // A path works too: return '/login';
+      return { route: 'login', params: { returnUrl: next.computeAbsolutePath() } };
     }
     return true;
   }
@@ -890,6 +898,291 @@ export class MyApp {
 - **Lazy loading**: Built-in support for code splitting
 - **Enhanced parameters**: Better access to route context and navigation state
 - **Dynamic titles**: Set route node title parts based on loaded data
+{% endtab %}
+{% endtabs %}
+
+In the place of `nav: true` and `router.navigation`, Aurelia 2 has the [navigation model](../../router/navigation-model.md): `resolve(IRouteContext).routeConfigContext.navigationModel` lists the routes of a component with their `id`, `path`, `title` and `isActive`, for a menu. Every route is in it, except a redirect and a route with `nav: false`.
+
+### Navigating
+
+Aurelia 1 kept URLs and route names apart: `router.navigate()` took a URL fragment, and `router.navigateToRoute()` and `route-href` took a route name. Aurelia 2 keeps the same split. A string is always a path. It is never a route id. The **route id** is a name for the route that does not appear in the URL. You navigate to a route by its route id with `route`, and give the values for the parameters of its route path in `params`: `{ route, params }` in code, `load="route: ...; params.bind: ..."` in a template.
+
+{% hint style="info" %}
+If your application already runs on an Aurelia 2 release candidate, see [Migrating the router from a release candidate](router-from-release-candidates.md).
+{% endhint %}
+
+Unless stated otherwise, the examples in this section use the following routes.
+
+{% tabs %}
+{% tab title="Aurelia 1" %}
+```typescript
+// src/app.ts
+export class App {
+  configureRouter(config: RouterConfiguration, router: Router) {
+    config.map([
+      { route: ['', 'home'], name: 'home', moduleId: 'pages/home' },
+      { route: 'about', name: 'about', moduleId: 'pages/about' },
+      { route: 'users', name: 'users', moduleId: 'pages/users/users-layout' }
+    ]);
+  }
+}
+
+// src/pages/users/users-layout.ts - has its own child router
+export class UsersLayout {
+  router: Router;
+
+  configureRouter(config: RouterConfiguration, router: Router) {
+    config.map([
+      { route: ['', 'members'], name: 'members', moduleId: 'pages/users/members' },
+      { route: 'admins', name: 'admins', moduleId: 'pages/users/admins' },
+      { route: ':id', name: 'user', moduleId: 'pages/users/user-detail' }
+    ]);
+
+    this.router = router;
+  }
+}
+```
+{% endtab %}
+
+{% tab title="Aurelia 2" %}
+```typescript
+// src/my-app.ts
+import { route } from '@aurelia/router';
+
+@route({
+  routes: [
+    { id: 'home', path: ['', 'home'], component: Home },
+    { id: 'about', path: 'about', component: About },
+    { id: 'users', path: 'users', component: UsersLayout }
+  ]
+})
+export class MyApp {}
+
+// src/pages/users/users-layout.ts - has its own child routes
+@route({
+  routes: [
+    { id: 'members', path: ['', 'members'], component: Members },
+    { id: 'admins', path: 'admins', component: Admins },
+    { id: 'user', path: ':id', component: UserDetail }
+  ]
+})
+export class UsersLayout {}
+```
+
+`UsersLayout` has child routes and an `<au-viewport>`: it is a layout. `Home`, `About`, `Members`, `Admins` and `UserDetail` have no child routes: they are pages.
+
+The route `members` has the empty route path and an `id`. `{ route: 'members' }` and `load="route: members"` reach it by its route id, and its URL is the URL of `UsersLayout`, `/users`.
+{% endtab %}
+{% endtabs %}
+
+#### Navigating to a Path
+
+{% tabs %}
+{% tab title="Aurelia 1" %}
+```typescript
+import { autoinject } from 'aurelia-framework';
+import { Router } from 'aurelia-router';
+
+// A page without configureRouter is handed the router of the section that shows it
+@autoinject
+export class Members {
+  constructor(private router: Router) {}
+
+  showAdmins() {
+    this.router.navigate('admins');  // /users/admins
+  }
+
+  showAbout() {
+    this.router.navigate('/about');  // /about
+  }
+}
+
+// A component with configureRouter keeps its own child router
+export class UsersLayout {
+  router: Router;
+
+  configureRouter(config: RouterConfiguration, router: Router) {
+    this.router = router;
+    // config.map([...]) as shown above
+  }
+
+  open(id: number) {
+    this.router.navigate(`${id}`);   // /users/42
+  }
+}
+```
+{% endtab %}
+
+{% tab title="Aurelia 2" %}
+```typescript
+import { resolve } from '@aurelia/kernel';
+import { IContextRouter } from '@aurelia/router';
+
+// A page: the path starts at the page itself, so a sibling page is one level up
+export class Members {
+  private readonly router = resolve(IContextRouter);
+
+  showAdmins() {
+    return this.router.load('../admins');  // /users/admins
+  }
+
+  showAbout() {
+    return this.router.load('/about');     // /about
+  }
+}
+
+// A layout: a name is one of its own child routes
+export class UsersLayout {
+  private readonly router = resolve(IContextRouter);
+
+  open(id: number) {
+    return this.router.load(`${id}`);      // /users/42
+  }
+}
+```
+
+**What changes:**
+- **`router.navigate(fragment)` becomes `load(path)` on `IContextRouter`**: A relative path starts at the component that owns it, never at the current URL. In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template.
+- **`IRouter` is not the `Router` that Aurelia 1 injected**: `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
+- **A page writes `../sibling`**: In Aurelia 1, `navigate('admins')` in `Members` went through the router of the `users` section. In Aurelia 2, a name is looked up among the child routes of the component that owns the call. Each `../` at the start goes up one level before the lookup begins, so `Members` reaches `Admins` with `load('../admins')`.
+- **A layout writes the name of its child route**: Because the owning component does not change while you navigate, a link keeps its destination: a link in a layout leads to the same page whichever page the layout shows.
+- **`/x` starts at the root**: A path that starts with `/` starts at the root of your application, wherever you write it, as in Aurelia 1.
+{% endtab %}
+{% endtabs %}
+
+#### Navigating to a Named Route
+
+{% tabs %}
+{% tab title="Aurelia 1" %}
+```typescript
+// In Members or in UsersLayout
+this.router.navigateToRoute('user', { id: 42 });  // /users/42
+```
+
+Aurelia 1 looked the name up in the router that the component was handed, and then in its parent routers.
+{% endtab %}
+
+{% tab title="Aurelia 2" %}
+```typescript
+// In Members or in UsersLayout, through IContextRouter
+this.router.load({ route: 'user', params: { id: '42' } });  // /users/42
+
+// From another branch of the route tree, such as About, or from a service through IRouter:
+// give the chain with children, or use a path
+this.router.load({ route: 'users', children: [{ route: 'user', params: { id: '42' } }] });
+this.router.load('/users/42');
+```
+
+**What changes:**
+- **`name` becomes `id`**: A route that has no `id` is known by its first route path. Without its `id`, the route `path: ['', 'members']` would be known by the empty route path, so `{ route: 'members' }` would find nothing: give such a route an `id`, or navigate to it by its path.
+- **Same lookup order**: A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. The lookup goes up and never down or sideways. A route elsewhere in the application is reached by a path, or through a route that the lookup does find, with `children`. `IRouter` is the router of the application, so a route id that you give to it without the `context` option is looked up among the routes of the root component only.
+- **A route is never read as a path**: An unknown route id, a missing parameter and a route id that two routes of one component declare are errors ([AUR3405](../error-messages/router/aur3405.md), [AUR3166](../error-messages/router/aur3166.md), [AUR3406](../error-messages/router/aur3406.md)). A `fallback` route does not catch them.
+{% endtab %}
+{% endtabs %}
+
+#### Links to Named Routes
+
+{% tabs %}
+{% tab title="Aurelia 1" %}
+```html
+<template>
+  <a route-href="route: user; params.bind: { id: user.id }">${user.name}</a>
+</template>
+```
+{% endtab %}
+
+{% tab title="Aurelia 2" %}
+```html
+<a load="route: user; params.bind: { id: user.id }">${user.name}</a>
+
+<!-- users-layout.html: `active` is true while the admins page is shown -->
+<a load="route: admins; active.bind: isAdminsActive" active.class="isAdminsActive">Admins</a>
+```
+
+**What changes:**
+- **`route-href` becomes `load` with `route:`**: The route id is looked up as in `load({ route })`, starting at the component that owns the link. The first link works in the template of `UsersLayout` and in the templates of its pages, and a number in `user.id` is written into the URL as text (`/users/42`).
+- **Other target attribute**: `load` writes the URL to `href`. Like `route-href`, it has an `attribute` option that names another attribute.
+- **Active state**: A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is. `load` has an `active` bindable, and the router's `activeClass` option adds a CSS class to active links.
+- **The plain value of `load` is a path, not a name**: `load="members"` is the path `members`, resolved like a string passed to `IContextRouter.load()`. An `href` with a path leads where `load` with that path leads.
+- **Unknown routes**: A link whose route cannot be found logs the error and has no `href`.
+{% endtab %}
+{% endtabs %}
+
+#### Viewports
+
+This example stands on its own: a root component with a list and a details pane.
+
+{% tabs %}
+{% tab title="Aurelia 1" %}
+```html
+<!-- src/app.html -->
+<template>
+  <router-view name="list"></router-view>
+  <router-view name="details"></router-view>
+</template>
+```
+
+```typescript
+// src/app.ts - one route fills both view ports
+config.map([
+  {
+    route: 'products/:id',
+    name: 'product',
+    viewPorts: {
+      list: { moduleId: 'pages/products/product-list' },
+      details: { moduleId: 'pages/products/product-details' }
+    }
+  }
+]);
+```
+{% endtab %}
+
+{% tab title="Aurelia 2" %}
+```html
+<!-- src/my-app.html -->
+<au-viewport name="list" default="products"></au-viewport>
+<au-viewport name="details"></au-viewport>
+```
+
+```typescript
+// src/my-app.ts - each route names the viewport that its component is loaded into
+import { route } from '@aurelia/router';
+
+@route({
+  routes: [
+    { id: 'products', path: 'products', component: ProductList, viewport: 'list' },
+    { id: 'product', path: 'products/:id', component: ProductDetails, viewport: 'details' }
+  ]
+})
+export class MyApp {}
+```
+
+```html
+<!-- src/pages/products/product-list.html -->
+<a repeat.for="product of products" load="route: product; params.bind: { id: product.id }">${product.name}</a>
+```
+
+**What changes:**
+- **`<router-view>` becomes `<au-viewport>`**: The `name` attribute keeps its meaning.
+- **No `viewPorts` map**: A route has one `component`. The `viewport` option of a route names the viewport that its component is loaded into.
+- **`default` fills the other viewport**: The `list` viewport shows `products` from the start. The link above loads the `product` route into `details`, and the `list` viewport keeps the list. The URL is `/products/7`, with no viewport name in it, and opening that URL shows both.
+- **Several viewports in one navigation**: Pass an array with one entry for each viewport, `load([...])` in code or `load.bind="[...]"` in a template.
+- **Parts that always appear together**: Use one route whose component places both parts in its own template. No second viewport is needed.
+- **Reload and Back**: Read [Viewports](../../router/viewports.md), and [Sibling viewports and the URL](../../router/viewports.md#sibling-viewports-and-the-url) in particular, before you rely on reloading or sharing a page that fills more than one viewport.
+{% endtab %}
+{% endtabs %}
+
+#### Generating Paths
+
+{% tabs %}
+{% tab title="Aurelia 1" %}
+```typescript
+const href = this.router.generate('user', { id: 42 });
+```
+{% endtab %}
+
+{% tab title="Aurelia 2" %}
+The counterpart of `router.generate()` is `generatePath()`, on `IContextRouter` and on `IRouter`. See [Navigating](../../router/navigating.md) for its arguments and its result.
 {% endtab %}
 {% endtabs %}
 
@@ -1156,6 +1449,10 @@ Use this checklist to ensure you've covered all aspects of your migration:
 - [ ] Update `<router-view>` to `<au-viewport>`
 - [ ] Test navigation and parameter passing
 - [ ] Update any router hooks/guards
+- [ ] Give every route that you navigate to by name an `id`
+- [ ] Replace `route-href` with `load="route: ...; params.bind: ..."`
+- [ ] Replace `router.navigate()` and `router.navigateToRoute()` with `load()`: inject `IContextRouter` in components, and `IRouter` in the root component and in services
+- [ ] Check relative paths in pages without child routes: a sibling page is `../sibling`
 
 ### 💉 **Dependency Injection**
 - [ ] Convert `@autoinject` to `resolve()` or `@inject()`

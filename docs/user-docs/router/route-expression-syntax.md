@@ -1,526 +1,367 @@
 ---
-description: Complete reference for route path expression syntax, including sibling routes, child routes, viewports, and parameters.
+description: How the router reads a path, including paths from the root, relative paths and the component they start at, and query-only and fragment-only strings.
 ---
 
-# Route Expression Syntax
+# Path syntax
 
-The Aurelia router uses a powerful expression syntax for defining navigation paths. This reference documents all available syntax elements and their combinations.
+A string that you navigate with is a path and nothing else. This applies to the plain string value of a `load` attribute, to the value of an `href` attribute that the router handles, and to a string passed to the `load()` method of `IRouter` or `IContextRouter`. A path has no syntax beyond that of a URL: `/` separates segments, `.` and `..` are relative segments, `?` starts the query, and `#` starts the fragment. Only [hash mode](#hash-mode) reads `#` differently. A path is never a route id: see [What a path is not](#what-a-path-is-not).
 
-## Quick Reference
+You write a path without the deployment base (`<base href>` or `basePath`) and, in hash mode, without the leading `/#`. The `href` and `load` attributes give a path the same meaning. Both render the resolved destination as an absolute `href` on the link, and bring it up to date after each navigation that completes.
 
-| Syntax | Meaning | Example |
+An `href` that holds an external URL, such as `https://example.com` or a `mailto:` URL, is not a path. See [Bypassing the `href` custom attribute](./navigating.md#bypassing-the-href-custom-attribute).
+
+## Quick reference
+
+| String | Meaning | Example |
 |--------|---------|---------|
-| `component` | Navigate to component | `products` |
-| `/component` | Absolute navigation | `/dashboard` |
-| `a/b` | Child route (b is child of a) | `users/profile` |
-| `a+b` | Sibling routes (a and b in parallel) | `list+detail` |
-| `+a` | Append to current routes | `+sidebar` |
-| `(a+b)` | Group for precedence | `a/(b+c)` |
-| `@viewport` | Target specific viewport | `products@main` |
-| `(params)` | Inline parameters | `product(id=42)` |
-| `:param` | Path parameter (single segment) | `users/:id` |
-| `*param` | Wildcard parameter (multiple segments) | `files/*path` |
-| `?query` | Query string | `search?q=aurelia` |
-| `#fragment` | URL fragment | `docs#section-1` |
+| `/x` | A path from the root of your application | `/dashboard` |
+| `x`, `./x` | A child route of the component that owns the path | `items`, `./items` |
+| `../x`, `../../x` | A route one level above that component; each further `../` goes up one more level | `../invoice`, `../../reports` |
+| `.`, `./`, and `""` in code | The route of that component itself | `./` |
+| `a/b` | A path with several segments, which can cross levels | `orders/42/items` |
+| `?query` | Keeps the page that is open and replaces its query | `?page=2` |
+| `#fragment` | Keeps the page and its query, and sets the fragment (history mode only) | `#totals` |
 
-## Grammar
+## Where a path starts
 
-The formal grammar for route expressions:
+A path that starts with `/` starts at the root of your application, wherever you write it.
 
-```
-route           := [ '/' ] composite_segment [ '?' query ] [ '#' fragment ]
+Every other path is relative. A relative path starts at the component that owns it, never at the current URL.
+Which component that is depends only on where the path is written:
 
-composite_segment := [ '+' ] scoped_segment { '+' scoped_segment }
+| Where the path is written | The component that owns it |
+|---------------------------|----------------------------|
+| An `href` or `load` attribute | The routed component whose template has the link |
+| A call on `IContextRouter` | The component that injected it |
+| A call that passes the `context` [navigation option](./navigating.md#using-navigation-options) | The component that you pass |
+| A call on `IRouter` without `context` | The root component, so `router.load('reports')` is the same as `router.load('/reports')` |
 
-scoped_segment  := segment_group [ '/' scoped_segment ]
+A custom element that no route loads, such as a menu that a layout uses in its template, owns nothing. Its links,
+and an `IContextRouter` that it injects, belong to the routed component that it sits in, or to the root component
+when there is none.
 
-segment_group   := '(' composite_segment ')' | segment
+Because the owning component does not change while you navigate, a link keeps its destination: a link in a layout
+leads to the same page whichever page the layout shows.
 
-segment         := component [ '@' viewport ] [ '!' ]
-
-component       := component_name [ '(' parameter_list ')' ]
-                 | ':' parameter_name [ '(' parameter_list ')' ]
-                 | '*' parameter_name [ '(' parameter_list ')' ]
-                 | './'
-                 | '../'
-
-viewport        := viewport_name
-
-parameter_list  := parameter { ',' parameter }
-
-parameter       := parameter_name '=' parameter_value
-                 | parameter_value
-
-query           := key '=' value { '&' key '=' value }
-
-fragment        := text
-```
-
-## Basic Navigation
-
-### Component Names
-
-Navigate to a component by its registered name:
-
-```html
-<a href="products">Products</a>
-<a href="about">About</a>
-```
+In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the
+component's template. `IRouter` is the router of the application. Use it in the root component and in code that
+belongs to no component, such as a service, and give it paths that start with `/`.
 
 ```typescript
-router.load('products');
-router.load('about');
+import { resolve } from '@aurelia/kernel';
+import { IContextRouter, IRouter } from '@aurelia/router';
+
+export class OrderLayout {
+  private readonly router = resolve(IContextRouter);
+
+  showItems() {
+    // The same destination as <a href="items"> in the template of OrderLayout
+    return this.router.load('items');
+  }
+}
+
+export class OrderService {
+  private readonly router = resolve(IRouter);
+
+  open(orderId: number) {
+    return this.router.load(`/orders/${orderId}`);
+  }
+}
 ```
 
-### Absolute vs Relative Paths
+A string that a guard such as `canLoad` returns is a path from the root of your application.
 
-Paths starting with `/` are absolute (from root). Paths without `/` are relative to current context.
+## Relative paths
 
-```html
-<!-- Absolute: always navigates from root -->
-<a href="/dashboard">Dashboard</a>
+The root component and every component that a route loads are one level each. A relative path is read from the
+level of the component that owns it:
 
-<!-- Relative: navigates from current route context -->
-<a href="settings">Settings</a>
-```
+- A name, such as `items` or `./items`, is looked up among the child routes of that component.
+- Each `../` at the start goes up one level before the lookup begins. A level counts once, however many segments
+  its route has in the URL: `orders/:orderId` is one level, and so is a layout whose route path is empty. At the
+  root, a further `../` changes nothing.
 
+The examples use these routes. `MyApp` is the root component, the shell of the application. `OrderLayout` is a
+layout: it has child routes and an `<au-viewport>`. `OrderSummary`, `OrderItems` and `OrderInvoice` are pages: they
+have neither.
+
+{% tabs %}
+{% tab title="my-app.ts" %}
 ```typescript
-// Absolute navigation
-router.load('/dashboard');
+import { route } from '@aurelia/router';
 
-// Relative navigation (respects current context)
-router.load('settings', { context: this.routeContext });
-```
-
-## Child Routes (Hierarchical Navigation)
-
-Use `/` to navigate to child routes:
-
-```html
-<!-- users is parent, profile is child -->
-<a href="users/profile">User Profile</a>
-
-<!-- Three levels deep -->
-<a href="admin/users/42/edit">Edit User 42</a>
-```
-
-```typescript
-router.load('users/profile');
-router.load('admin/users/42/edit');
-```
-
-This creates a hierarchical route tree where each segment is a child of the previous one.
-
-## Sibling Routes (Parallel Navigation)
-
-Use `+` to load multiple components in parallel viewports:
-
-```html
-<!-- Load list in one viewport, detail in another -->
-<a href="list+detail">Show Both</a>
-
-<!-- Three siblings -->
-<a href="header+content+footer">Full Layout</a>
-```
-
-```typescript
-router.load('list+detail');
-
-// Equivalent object syntax:
-router.load([
-  { component: 'list', viewport: 'left' },
-  { component: 'detail', viewport: 'right' }
-]);
-```
-
-### Append to Current Routes
-
-Start with `+` to add to existing routes without replacing:
-
-```html
-<!-- Add sidebar to current view -->
-<a href="+sidebar">Show Sidebar</a>
-
-<!-- Add two panels -->
-<a href="+panel1+panel2">Show Panels</a>
-```
-
-## Grouping with Parentheses
-
-Parentheses control precedence when combining `/` and `+`:
-
-Consider this viewport structure:
-```
-viewport-a
-├── viewport-a1
-└── viewport-a2
-viewport-b
-└── viewport-b1
-```
-
-Without grouping, `a/a1+a2+b/b1` would be parsed as:
-```
-a
-└── a1
-a2 (sibling of a, not child)
-b
-└── b1
-```
-
-With grouping, `a/(a1+a2)+b/b1` correctly parses as:
-```
-a
-├── a1
-└── a2
-b
-└── b1
-```
-
-```html
-<!-- Correct: a1 and a2 are both children of a -->
-<a href="a/(a1+a2)+b/b1">Complex Layout</a>
-
-<!-- Nested grouping -->
-<a href="layout/(header+content/(sidebar+main)+footer)">Full App</a>
-```
-
-## Viewport Targeting
-
-Use `@` to specify which viewport should receive the component:
-
-```html
-<!-- Load products into the 'main' viewport -->
-<a href="products@main">Products</a>
-
-<!-- Load different components into different viewports -->
-<a href="products@main+cart@sidebar">Products with Cart</a>
-```
-
-```typescript
-router.load('products@main');
-
-// Equivalent object syntax:
-router.load({ component: 'products', viewport: 'main' });
-```
-
-### Combining with Child Routes
-
-```html
-<!-- Products in main viewport, then details as child -->
-<a href="products@main/details">Product Details</a>
-
-<!-- Complex nested viewport targeting -->
-<a href="dashboard@main/analytics@content+summary@sidebar">Dashboard View</a>
-```
-
-## Inline Parameters
-
-Pass parameters directly in the path using parentheses:
-
-```html
-<!-- Single parameter -->
-<a href="product(id=42)">Product 42</a>
-
-<!-- Multiple parameters -->
-<a href="product(id=42,color=red)">Red Product 42</a>
-
-<!-- Parameter without key (positional) -->
-<a href="product(42)">Product 42</a>
-```
-
-```typescript
-router.load('product(id=42)');
-
-// Equivalent object syntax:
-router.load({ component: 'product', params: { id: '42' } });
-```
-
-### With Viewport Targeting
-
-```html
-<a href="product(id=42)@main">Product in Main</a>
-<a href="product(id=42)@main+cart(items=3)@sidebar">Product and Cart</a>
-```
-
-## Dynamic Path Parameters
-
-### Single-Segment Parameters (`:param`)
-
-Matches exactly one path segment:
-
-```typescript
-// Route configuration
 @route({
   routes: [
-    { path: 'users/:id', component: UserDetail },
-    { path: 'users/:id/posts/:postId', component: PostDetail }
-  ]
+    { path: ['', 'dashboard'], component: Dashboard },
+    { path: 'reports', component: Reports },
+    { id: 'order', path: 'orders/:orderId', component: OrderLayout },
+  ],
 })
+export class MyApp {}
 ```
-
-```html
-<!-- Matches users/123, users/abc, etc. -->
-<a href="users/123">User 123</a>
-
-<!-- Matches users/123/posts/456 -->
-<a href="users/123/posts/456">Post 456</a>
-```
-
-### Multi-Segment Parameters (`*param`)
-
-Matches one or more path segments (wildcard):
-
+{% endtab %}
+{% tab title="order-layout.ts" %}
 ```typescript
-// Route configuration
+import { route } from '@aurelia/router';
+
 @route({
   routes: [
-    { path: 'files/*path', component: FileViewer }
-  ]
+    { path: ['', 'summary'], component: OrderSummary },
+    { path: 'items', component: OrderItems },
+    { path: 'invoice', component: OrderInvoice },
+  ],
 })
+export class OrderLayout {}
 ```
+{% endtab %}
+{% endtabs %}
+
+The comments show where each link leads while order 42 is open.
 
 ```html
-<!-- Matches files/docs, files/docs/readme.md, files/src/app/main.ts -->
-<a href="files/docs/readme.md">View Readme</a>
+<!-- order-layout.html: OrderLayout owns these links -->
+<nav>
+  <a href="items">Items</a>             <!-- /orders/42/items -->
+  <a href="./invoice">Invoice</a>       <!-- /orders/42/invoice -->
+  <a href="./">Summary</a>              <!-- /orders/42 -->
+  <a href="../reports">Reports</a>      <!-- /reports -->
+  <a href="/dashboard">Dashboard</a>    <!-- /dashboard -->
+</nav>
+
+<au-viewport></au-viewport>
 ```
 
-### Optional Parameters (`:param?`)
+- `items` and `./invoice` are child routes of `OrderLayout`.
+- `./` is the layout itself. `OrderLayout` has a child route with an empty route path, so its viewport shows
+  `OrderSummary` there.
+- `../reports` goes up one level, to the root, and finds `reports` among the routes of `MyApp`. The route
+  `orders/:orderId` has two segments in the URL and is one level, so one `../` is enough.
+- A name that is not among the child routes of the layout is not looked up further up: `href="reports"` in this
+  template does not reach the `reports` of the root. A development build tells you the path that does,
+  `../reports`.
 
-Parameters can be made optional in route configuration:
+```html
+<!-- order-items.html: OrderItems owns these links -->
+<a href="../invoice">Invoice</a>        <!-- /orders/42/invoice -->
+<a href="../">Summary</a>               <!-- /orders/42 -->
+<a href="../../reports">Reports</a>     <!-- /reports -->
+```
+
+- One level above the page is `OrderLayout`, so `../invoice` is the page next to it and `../` is the layout itself.
+- Two levels above the page is the root, so `../../reports` is `/reports`.
+
+In code, give the same paths to the `IContextRouter` of the component:
 
 ```typescript
-@route({
-  routes: [
-    { path: 'search/:query?', component: Search }
-  ]
-})
+// In OrderItems
+this.router.load('../invoice');   // /orders/42/invoice
 ```
+
+### Paths with several segments
+
+A path can cross more than one level. Its first part is matched among the child routes of the component that
+owns it, and what that route leaves over is matched among the child routes of the component that it loads.
 
 ```html
-<!-- Both work -->
-<a href="search">Search (no query)</a>
-<a href="search/aurelia">Search for Aurelia</a>
+<!-- my-app.html: the root component owns this link -->
+<a href="orders/42/items">Items of order 42</a>    <!-- /orders/42/items -->
 ```
 
-### Constrained Parameters
+The route `orders/:orderId` of the root takes `orders/42`. What is left, `items`, is a child route of `OrderLayout`.
 
-Use regex constraints in route configuration:
+## Bare names in a page without child routes
 
-```typescript
-@route({
-  routes: [
-    // Only match numeric IDs
-    { path: 'orders/:id{{^\\d+$}}', component: OrderDetail }
-  ]
-})
-```
-
-## Query Strings
-
-Append query parameters with `?`:
+A bare name is a child route of the component that owns it. In a page, a routed component without child routes such as `OrderItems`, you write the page next to it as `../invoice`, or as a path from the root:
 
 ```html
-<a href="search?q=aurelia&page=2">Search Results</a>
-<a href="products?category=electronics&sort=price">Electronics</a>
+<!-- order-items.html: OrderItems owns these links -->
+<a href="../invoice">Invoice</a>            <!-- /orders/42/invoice -->
+<a href="/orders/42/invoice">Invoice</a>    <!-- /orders/42/invoice -->
+```
+
+In code, give the same paths to the `IContextRouter` of the page.
+
+When a path that is written in a page matches no route and the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md), the message of a development build can name the path that does, such as `../invoice`.
+
+## Query strings and fragments
+
+A path can end with a query string, a fragment, or both. In code, the `queryParams` and `fragment` navigation options set the same parts. A `#` in a string starts a fragment in history mode only; see [Hash mode](#hash-mode).
+
+```html
+<!-- my-app.html: the root component owns these links -->
+<a href="reports?year=2024&page=2">Reports for 2024</a>
+<a href="reports#totals">Report totals</a>
+<a href="reports?year=2024#totals">Totals for 2024</a>
+
+<!-- Query on a path with several segments -->
+<a href="orders/42/items?sort=price">Items by price</a>
 ```
 
 ```typescript
 // Using path string
-router.load('search?q=aurelia&page=2');
+router.load('/reports?year=2024&page=2');
 
 // Using options (preferred)
-router.load('search', {
-  queryParams: { q: 'aurelia', page: '2' }
+router.load('/reports', {
+  queryParams: { year: '2024', page: '2' }
+});
+router.load('/reports', {
+  queryParams: { year: '2024' },
+  fragment: 'totals'
 });
 ```
 
-### Combining with Other Syntax
+Where the string and the options both have a query, the query of the string comes first: `router.load('/reports?year=2023', { queryParams: { page: '3' } })` opens `/reports?year=2023&page=3`. Where both have a fragment, the fragment of the string is used.
+
+### Query-only and fragment-only strings
+
+A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
 
 ```html
-<!-- Query with child routes -->
-<a href="users/123/posts?sort=date">User's Posts</a>
-
-<!-- Query with siblings -->
-<a href="list+detail?id=42">List and Detail</a>
-
-<!-- Query with viewports -->
-<a href="products@main?category=books">Books</a>
-```
-
-## URL Fragments
-
-Append hash fragments with `#`:
-
-```html
-<a href="docs#installation">Jump to Installation</a>
-<a href="article/123#comments">Article Comments</a>
+<!-- order-items.html, while /orders/42/items?page=1 is open -->
+<a href="?page=2">Next</a>      <!-- /orders/42/items?page=2 -->
+<a href="?">All</a>             <!-- /orders/42/items -->
 ```
 
 ```typescript
-router.load('docs', { fragment: 'installation' });
+this.router.load('?page=2');    // the same, in code
 ```
 
-### Combining Query and Fragment
+The whole page stays as it is, with everything that its viewports show: no component is created again and no
+`canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query
+from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or
+`IContextRouter`: a query belongs to the URL, not to a level.
+
+Each such navigation adds an entry to the browser history, like any other, so the Back button returns to the
+query before it. One that leaves the URL as it is adds none: it replaces the entry.
+
+The `queryParams` option of a call is added to the query of the string:
+`load('?sort=name', { queryParams: { page: '8' } })` opens `?sort=name&page=8`.
+
+In history mode, a string that starts with `#` does the same for the fragment: `href="#totals"` keeps the page and
+its query, and sets the fragment. A string with both, `?page=4#totals`, sets both.
+
+In hash mode the router keeps its path behind the `#` of the URL, so a `#` in a string starts a path there and not
+a fragment: `#totals` is the path `totals`, and so is what follows the `#` in `?page=4#totals`. A string that starts
+with `?` and has no `#` works as in history mode.
+
+A path with a query is a path: `items?page=2` navigates to `items`, as it does without the query, and `./?page=2`
+is the page itself with that query.
+
+## Hash mode
+
+With [`useUrlFragmentHash: true`](./router-configuration.md#choose-between-hash-and-pushstate-routing-using-useurlfragmenthash), the URL carries the path after `/#`, as in `/#/orders/42/items`. You write paths in the same way as in history mode: `items`, `../invoice`, `/orders/42`.
+
+In hash mode, when a string contains `#`, the router reads only what follows the first `#`, and reads it as a path. `#/orders/42` is therefore the path `/orders/42`, and `?page=2#totals`, written in `OrderLayout`, is the path `totals`.
+
+A URL in hash mode has no fragment that the router reads back. The `fragment` navigation option writes one, as in `/#/orders/42#top`, and when that URL is opened again, by a reload or by the Back button, the router reads `top` as a path and the navigation fails. Leave the fragment out in hash mode.
+
+## Normalization
+
+Before a path that is given as a string or as `{ path }` is matched against any route, the `.` and `..` segments inside it are resolved on the text alone. A string inside an array is taken as it is written, and its `.` and `..` segments stay.
+
+| Written | Read as |
+|---------|---------|
+| `a/./b` | `a/b` |
+| `a/../b` | `b` |
+| `/a/../../b` | `/b`. In a path from the root, a `..` above the root is dropped. |
+| `a/../../b`, in the root component or given to `IRouter` without `context` | `b`. The path starts at the root, so a `..` above the root is dropped as well. |
+| `a/../../b`, in a layout or a page | An error, [AUR3408](../developer-guides/error-messages/router/aur3408.md). Inside a path, a `..` removes the segment before it, and here there is none left to remove. |
+
+A link with such a path has no `href`, and the router logs AUR3408 when the link is bound; the rest of the page opens. A call of `load()` with it is rejected with AUR3408.
+
+Only a `../` at the start of a path moves to another level. To start one level up, begin the path with `../`. A `./` in front of it changes nothing: `./../reports` is `../reports`.
+
+A `../` at the start of a path that `IRouter` gets without `context` changes nothing, and a development build warns about it ([AUR3415](../developer-guides/error-messages/router/aur3415.md)).
+
+## What a path is not
+
+A route has a route path and can have a route id:
+
+```typescript
+{ id: 'order', path: 'orders/:orderId', component: OrderLayout }
+```
+
+The **route path** is what stands in the URL. A path that you navigate with is matched against route paths, level
+by level: `orders/42` matches `orders/:orderId`. A string is always such a path. It is never a route id:
+`router.load('order')` looks for a route with the route path `order`, finds none, and fails, although a route
+has that route id. A development build tells you both ways to write what you meant.
+
+The **route id** is a name for the route that does not appear in the URL. You navigate to a route by its route id
+with `route`, and give the values for the parameters of its route path in `params`:
 
 ```html
-<a href="docs?version=2#api-reference">API Reference for v2</a>
+<a load="route: order; params.bind: { orderId: 42 }">Order 42</a>    <!-- /orders/42 -->
 ```
 
 ```typescript
-router.load('docs', {
-  queryParams: { version: '2' },
-  fragment: 'api-reference'
-});
+this.router.load({ route: 'order', params: { orderId: '42' } });     // /orders/42
 ```
 
-## Relative Navigation
+The router writes the URL from the route path of that route, so the link and the call keep working when you
+change the route path. The values end up in the URL as text, and in TypeScript `params` is typed with string
+values. A value in `params` that no parameter of the route path takes goes into the query:
+`{ route: 'order', params: { orderId: '42', tab: 'notes' } }` opens `/orders/42?tab=notes`. A value that the route
+path needs and `params` does not have is an error.
 
-### Current Directory (`./`)
-
-Navigate relative to current route:
-
-```html
-<a href="./">Current Route</a>
-<a href="./sibling">Sibling Component</a>
-```
-
-### Parent Directory (`../`)
-
-Navigate up one level:
-
-```html
-<a href="../">Parent Route</a>
-<a href="../sibling">Parent's Sibling</a>
-<a href="../../">Grandparent</a>
-```
+`route` also takes the component of the route in place of its route id:
 
 ```typescript
-// Navigate to parent's sibling
-router.load('../settings', { context: this.routeContext });
+this.router.load({ route: OrderLayout, params: { orderId: '42' } }); // /orders/42
 ```
 
-## Scope Modifier (`!`)
+`route` takes nothing else. A path there is an error: write a path as a string, or as `{ path: 'orders/:orderId',
+params: { orderId: '42' } }` when you want its parameters filled from values. (Without `params`, the path of such an
+object is taken as it is written, like a string: `:orderId` would be the value.)
 
-The `!` suffix marks a segment as "unscoped", preventing child routes from inheriting its context:
+A route id with `../` before it is a form of earlier versions. It still works, and a development build warns
+about it ([AUR3418](../developer-guides/error-messages/router/aur3418.md)): write the route id alone.
 
-```html
-<a href="modal!+content">Modal doesn't scope content</a>
-```
+A path has no other syntax. In the path part of a string, the characters `+ @ ( ) ! , ; ' ~ & =` have no meaning: `a+b`, `x@y` and `f(1)` are ordinary path segments. Where a path with `+` between two names, with `@name` at the end of a segment, or with `(key=value)` matches no route, a development build warns ([AUR3414](../developer-guides/error-messages/router/aur3414.md)) and names what to write instead.
 
-This is an advanced feature used in specific multi-viewport scenarios.
+For a route id or a component in `route`, with its parameters, see [Using the `load` custom attribute](./navigating.md#using-the-load-custom-attribute). To fill several viewports in one navigation, see [Sibling viewports](./viewports.md#sibling-viewports).
 
-## Reserved Characters
+The legacy URL syntax, in which some of these characters name viewports and hold the values of parameters, is supported for URLs, not for strings in templates or code. The router reads it when you register `LegacyUrlSyntax`: see [Legacy URL syntax](./router-configuration.md#legacy-url-syntax).
 
-The following characters have special meaning and cannot be used literally in component or viewport names:
+{% hint style="info" %}
+**Forms of earlier versions.** Write the form on the right in place of the one on the left. The [migration guide](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md) has the details.
 
-| Character | Meaning |
-|-----------|---------|
-| `/` | Child route separator |
-| `+` | Sibling route separator |
-| `@` | Viewport separator |
-| `(` `)` | Grouping / parameters |
-| `?` | Query string start |
-| `#` | Fragment start |
-| `=` | Parameter value assignment |
-| `,` | Parameter separator |
-| `!` | Scope modifier |
+| Earlier form | Write instead |
+|--------------|---------------|
+| A route id as a string: `load="order"`, `router.load('order')` | `load="route: order"`, `{ route: 'order' }`, with the values in `params` |
+| A path in `route`: `load="route: orders/42"` | The path as a string: `load="orders/42"` |
+| `load="route: ../order"` | `load="route: order"`. The form with `../` still works, and a development build warns ([AUR3418](../developer-guides/error-messages/router/aur3418.md)) |
+| `a+b` | An array: `load.bind="['a', 'b']"`, `router.load(['a', 'b'])` |
+| `a@side` | `viewport: 'side'` on the route, or `{ path: 'a', viewport: 'side' }` |
+| `a(id=42)`, where `a` is a route id | `{ route: 'a', params: { id: '42' } }` |
+| `a/(b+c)` | `{ route: 'a', children: [{ route: 'b' }, { route: 'c' }] }` |
+| A URL that an earlier version wrote, such as `/a@side` or `/a+b` | Register `LegacyUrlSyntax`: see [Legacy URL syntax](./router-configuration.md#legacy-url-syntax) |
+{% endhint %}
 
-To use these characters in parameter values, URL-encode them:
-- `/` → `%2F`
-- `+` → `%2B`
-- `@` → `%40`
+## Parameter patterns
 
-## Complete Examples
+Patterns such as `:id`, `:id?` and `*rest`, and constraints on them, belong to the route path in a route configuration. A path that you navigate with holds values, not patterns: for a route with the route path `products/:id`, you write `products/42`. To fill the parameters from values, write the route path in an object with `params`, as shown in [What a path is not](#what-a-path-is-not).
 
-### E-commerce Application
-
-```html
-<!-- Product listing with filters -->
-<a href="products?category=electronics&sort=price">Electronics by Price</a>
-
-<!-- Product detail with related products sidebar -->
-<a href="product(id=123)@main+related(productId=123)@sidebar">Product 123</a>
-
-<!-- Checkout flow -->
-<a href="checkout/shipping">Shipping</a>
-<a href="checkout/payment">Payment</a>
-<a href="checkout/review">Review Order</a>
-```
-
-### Dashboard Application
-
-```html
-<!-- Multi-pane dashboard -->
-<a href="dashboard/(metrics+charts)@main+alerts@sidebar">Full Dashboard</a>
-
-<!-- Drill-down from list to detail -->
-<a href="reports/sales/2024/q1">Q1 2024 Sales Report</a>
-
-<!-- Modal over current view -->
-<a href="+settings@modal">Open Settings</a>
-```
-
-### Documentation Site
-
-```html
-<!-- Documentation with section anchor -->
-<a href="docs/router/configuration#base-path">Router Base Path</a>
-
-<!-- API reference with version -->
-<a href="api/router?version=2.0#IRouter">IRouter Interface</a>
-
-<!-- File browser -->
-<a href="files/src/components/app.ts">View App Component</a>
-```
-
-## Programmatic Equivalents
-
-Every path expression can be written as an object or array:
-
-```typescript
-// Path: products(id=42)@main/details
-router.load({
-  component: 'products',
-  params: { id: '42' },
-  viewport: 'main',
-  children: [{ component: 'details' }]
-});
-
-// Path: list+detail
-router.load([
-  { component: 'list' },
-  { component: 'detail' }
-]);
-
-// Path: dashboard/(chart+table)@main
-router.load({
-  component: 'dashboard',
-  viewport: 'main',
-  children: [
-    { component: 'chart' },
-    { component: 'table' }
-  ]
-});
-```
+See [`path` and parameters](./configuring-routes.md#path-and-parameters) for required, optional, wildcard, and constrained parameters.
 
 ## Tips and Best Practices
 
-1. **Use route IDs for complex paths**: Instead of hardcoding paths, use route IDs with the `load` attribute:
+1. **Use route ids for complex paths**: Instead of hardcoding paths, use route ids with the `load` attribute. For a route configured as `{ id: 'product-detail', path: 'products/:id', component: ProductDetail }`:
    ```html
    <a load="route: product-detail; params.bind: { id: item.id }">View</a>
    ```
 
 2. **Prefer object syntax for dynamic navigation**: It's more readable and type-safe:
    ```typescript
-   router.load({ component: ProductDetail, params: { id } });
+   router.load({ route: ProductDetail, params: { id } });
    ```
 
-3. **Use relative navigation in nested routes**: Keeps child routes decoupled from parents:
+3. **Use relative navigation in nested routes**: Keeps child routes decoupled from parents. With the `IContextRouter` of a page:
    ```typescript
-   router.load('../settings', { context: this.routeContext });
+   this.router.load('../settings');
    ```
 
-4. **Validate parameters in `canLoad`**: Don't rely solely on path constraints:
+4. **Validate parameters in `canLoad`**: Don't rely solely on path constraints. `'not-found'` below is `/not-found` wherever the component is loaded, because a string that a guard returns starts at the root (see [Where a path starts](#where-a-path-starts)):
    ```typescript
    canLoad(params) {
      if (!params.id || isNaN(Number(params.id))) {

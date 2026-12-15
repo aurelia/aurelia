@@ -1,7 +1,7 @@
-import { LogLevel, Constructable, kebabCase, ILogConfig, Registration, IModule, inject, resolve, isArray } from '@aurelia/kernel';
+import { LogLevel, Constructable, kebabCase, ILogConfig, IRegistry, Registration, IModule, inject, resolve, isArray } from '@aurelia/kernel';
 import { assert, MockBrowserHistoryLocation, TestContext } from '@aurelia/testing';
 import { tasksSettled } from '@aurelia/runtime';
-import { RouterConfiguration, IRouter, NavigationInstruction, IRouteContext, ICurrentRoute, RouteNode, Params, route, INavigationModel, IRouterOptions, IRouteViewModel, IRouteConfig, Router, HistoryStrategy, IRouterEvents, ITypedNavigationInstruction_string, IViewportInstruction, RouteConfig, Routeable, type RouteType, RouterOptions, RouteContext, ViewportInstruction, INavigationOptions, ILocationManager } from '@aurelia/router';
+import { RouterConfiguration, IRouter, NavigationInstruction, IRouteContext, ICurrentRoute, RouteNode, Params, route, INavigationModel, IRouterOptions, IRouteViewModel, IRouteConfig, Router, HistoryStrategy, IRouterEvents, ITypedNavigationInstruction_string, IViewportInstruction, RouteConfig, Routeable, type RouteType, RouterOptions, RouteContext, ViewportInstruction, INavigationOptions, ILocationManager, LegacyUrlSyntax } from '@aurelia/router';
 import { Aurelia, valueConverter, customElement, CustomElement, ICustomElementViewModel, IHistory, IHydratedController, ILocation, INode, IPlatform, IWindow, watch } from '@aurelia/runtime-html';
 
 import { getLocationChangeHandlerRegistration, TestRouterConfiguration } from './_shared/configuration.js';
@@ -27,7 +27,7 @@ function assertComponentsVisible(host: HTMLElement, spec: CSpec, msg: string = '
 }
 function assertIsActive(
   router: IRouter,
-  instruction: NavigationInstruction,
+  instruction: NavigationInstruction | readonly NavigationInstruction[],
   context: IRouteContext,
   expected: boolean,
   assertId: number,
@@ -314,17 +314,17 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assert.html.textContent(host, '', 'init');
 
-    await router.load('c1+c2');
+    await router.load(['c1', 'c2']);
     assert.html.textContent(host, 'c1 c2', 'init');
 
     const ctx = router.routeTree.root.context;
 
-    assertIsActive(router, 'c1+c2', ctx, true, 1);
-    assertIsActive(router, 'c1@$1+c2@$2', ctx, true, 2);
-    assertIsActive(router, 'c2@$1+c1@$2', ctx, false, 3);
-    assertIsActive(router, 'c1@$2+c2@$1', ctx, false, 4);
-    assertIsActive(router, 'c2+c1', ctx, false, 5);
-    assertIsActive(router, 'c2$2+c1$1', ctx, false, 6); // the contains check is not order-invariant.
+    assertIsActive(router, ['c1', 'c2'], ctx, true, 1);
+    assertIsActive(router, [{ component: 'c1', viewport: '$1' }, { component: 'c2', viewport: '$2' }], ctx, true, 2);
+    assertIsActive(router, [{ component: 'c2', viewport: '$1' }, { component: 'c1', viewport: '$2' }], ctx, false, 3);
+    assertIsActive(router, [{ component: 'c1', viewport: '$2' }, { component: 'c2', viewport: '$1' }], ctx, false, 4);
+    assertIsActive(router, ['c2', 'c1'], ctx, false, 5);
+    assertIsActive(router, ['c2$2', 'c1$1'], ctx, false, 6); // the contains check is not order-invariant.
 
     await au.stop(true);
   });
@@ -461,11 +461,17 @@ describe('router/smoke-tests.spec.ts', function () {
     await tearDown();
   });
 
-  it(`root2 can load a01+a02 as a string`, async function () {
+  it(`root2 reads a01+a02 as a string as one path`, async function () {
     const { router, host, tearDown } = await createFixture(Root2, Z);
 
-    await router.load(`a01+a02`);
-    assertComponentsVisible(host, [Root2, A01, A02]);
+    // '+' has no meaning in a path: the string is one path that matches no route.
+    try {
+      await router.load(`a01+a02`);
+      assert.fail('expected error');
+    } catch (er) {
+      assert.match((er as Error).message, /AUR3401.+'a01\+a02'/);
+    }
+    assertComponentsVisible(host, [Root2]);
 
     await tearDown();
   });
@@ -500,10 +506,10 @@ describe('router/smoke-tests.spec.ts', function () {
   it(`root2 can load a01+a02,a02+a01 in order`, async function () {
     const { router, host, tearDown } = await createFixture(Root2, Z);
 
-    await router.load(`a01+a02`);
+    await router.load([`a01`, `a02`]);
     assertComponentsVisible(host, [Root2, A01, A02]);
 
-    await router.load(`a02+a01`);
+    await router.load([`a02`, `a01`]);
     assertComponentsVisible(host, [Root2, A02, A01]);
 
     await tearDown();
@@ -512,7 +518,7 @@ describe('router/smoke-tests.spec.ts', function () {
   it(`root2 can load a12/a11/a01+a12/a01,a11/a12/a01+a12/a11/a01,a11/a12/a02+a12/a11/a01 in order with context`, async function () {
     const { router, host, tearDown } = await createFixture(Root2, Z);
 
-    await router.load(`a12/a11/a01+a12/a01`);
+    await router.load([`a12/a11/a01`, `a12/a01`]);
     assertComponentsVisible(host, [Root2, [A12, [A11, [A01]]], [A12, [A01]]], '#1');
 
     let context = router.routeTree.root.children[1].context;
@@ -615,7 +621,7 @@ describe('router/smoke-tests.spec.ts', function () {
     it(`root2 can load ${key21}`, async function () {
       const { router, host, tearDown } = await createFixture(Root2, Z);
 
-      await router.load(key21);
+      await router.load(key21.split('+'));
       assertComponentsVisible(host, [Root2, value21]);
 
       await tearDown();
@@ -628,10 +634,10 @@ describe('router/smoke-tests.spec.ts', function () {
       it(`root2 can load ${key21prev},${key21} in order`, async function () {
         const { router, host, tearDown } = await createFixture(Root2, Z);
 
-        await router.load(key21prev);
+        await router.load(key21prev.split('+'));
         assertComponentsVisible(host, [Root2, value21prev]);
 
-        await router.load(key21);
+        await router.load(key21.split('+'));
         assertComponentsVisible(host, [Root2, value21]);
 
         await tearDown();
@@ -640,10 +646,10 @@ describe('router/smoke-tests.spec.ts', function () {
       it(`root2 can load ${key21},${key21prev} in order`, async function () {
         const { router, host, tearDown } = await createFixture(Root2, Z);
 
-        await router.load(key21);
+        await router.load(key21.split('+'));
         assertComponentsVisible(host, [Root2, value21]);
 
-        await router.load(key21prev);
+        await router.load(key21prev.split('+'));
         assertComponentsVisible(host, [Root2, value21prev]);
 
         await tearDown();
@@ -709,7 +715,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A]], '1');
 
-    await router.load('b@b');
+    await router.load({ component: 'b', viewport: 'b' });
 
     assertComponentsVisible(host, [Root, [A, B]], '2');
 
@@ -717,11 +723,11 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A]], '3');
 
-    await router.load('a@a+b@b');
+    await router.load([{ component: 'a', viewport: 'a' }, { component: 'b', viewport: 'b' }]);
 
     assertComponentsVisible(host, [Root, [A, B]], '4');
 
-    await router.load('b@a');
+    await router.load({ component: 'b', viewport: 'a' });
 
     assertComponentsVisible(host, [Root, [B]], '5');
 
@@ -729,7 +735,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A]], '6');
 
-    await router.load('b@a+a@b');
+    await router.load([{ component: 'b', viewport: 'a' }, { component: 'a', viewport: 'b' }]);
 
     assertComponentsVisible(host, [Root, [B, A]], '7');
 
@@ -771,7 +777,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A, [B]]], '1');
 
-    await router.load('a/c@c');
+    await router.load({ component: 'a', children: [{ component: 'c', viewport: 'c' }] });
 
     assertComponentsVisible(host, [Root, [A, [B, C]]], '2');
 
@@ -779,11 +785,11 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A, [B]]], '3');
 
-    await router.load('a/(b@b+c@c)');
+    await router.load({ component: 'a', children: [{ component: 'b', viewport: 'b' }, { component: 'c', viewport: 'c' }] });
 
     assertComponentsVisible(host, [Root, [A, [B, C]]], '4');
 
-    await router.load('a/c@b');
+    await router.load({ component: 'a', children: [{ component: 'c', viewport: 'b' }] });
 
     assertComponentsVisible(host, [Root, [A, [C]]], '5');
 
@@ -791,7 +797,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root, [A, [B]]], '6');
 
-    await router.load('a/(c@b+b@c)');
+    await router.load({ component: 'a', children: [{ component: 'c', viewport: 'b' }, { component: 'b', viewport: 'c' }] });
 
     assertComponentsVisible(host, [Root, [A, [C, B]]], '7');
 
@@ -875,7 +881,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
       assertComponentsVisible(host, [Root]);
 
-      await router.load('b+c');
+      await router.load(['b', 'c']);
 
       assertComponentsVisible(host, [Root, [A, A]]);
 
@@ -1006,15 +1012,15 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root]);
 
-    await router.load('a/ac02+b/u');
+    await router.load(['a/ac02', 'b/u']);
 
     assertComponentsVisible(host, [Root, [A, [Ac02]], [B, [Bc02]]]);
 
-    await router.load('a/u+b/bc01');
+    await router.load(['a/u', 'b/bc01']);
 
     assertComponentsVisible(host, [Root, [A, [Ac01]], [B, [Bc01]]]);
 
-    await router.load('a/u+b/u');
+    await router.load(['a/u', 'b/u']);
 
     assertComponentsVisible(host, [Root, [A, [Ac01]], [B, [Bc02]]]);
 
@@ -1046,7 +1052,8 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assertComponentsVisible(host, [Root]);
 
-    await router.load('u1@1+u2@2');
+    // A fallback answers for a path that matches no route; an object sends such a path to a viewport as { path, viewport }.
+    await router.load([{ path: 'u1', viewport: '1' }, { path: 'u2', viewport: '2' }]);
 
     assertComponentsVisible(host, [Root, [A, B]]);
 
@@ -2240,8 +2247,8 @@ describe('router/smoke-tests.spec.ts', function () {
 
     const { au, container } = await start({ appRoot: Root });
     const router = container.get(IRouter);
-    await router.load('a1/a/b1/b+a2/c/b2/d');
-    await router.load('a1/1/b1/2+a2/3/b2/4');
+    await router.load(['a1/a/b1/b', 'a2/c/b2/d']);
+    await router.load(['a1/1/b1/2', 'a2/3/b2/4']);
 
     assert.deepStrictEqual(
       [
@@ -2951,7 +2958,7 @@ describe('router/smoke-tests.spec.ts', function () {
     await router.load([
       {
         component: 'c1', /* route-id */
-        children: [{ component: 'gc-12' /* path */ }],
+        children: [{ path: 'gc-12' /* path */ }],
         viewport: 'vp2',
       },
       {
@@ -3031,7 +3038,7 @@ describe('router/smoke-tests.spec.ts', function () {
     await au.stop(true);
   });
 
-  it('children are supported as residue as well as structured children array', async function () {
+  it('children are supported as an object with a path as well as an object that names a route', async function () {
     @route('c1')
     @customElement({ name: 'c-1', template: 'c1' })
     class C1 { }
@@ -3057,9 +3064,11 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assert.html.textContent(host, 'p2');
 
+    // An object names its route by its id, and a path in that place is no id. What a path would leave of itself below the
+    // route is written as a child: a { path } next to the structured children.
     await router.load({
-      component: 'p1/c1',
-      children: [{ component: C2, viewport: '$2' }]
+      component: 'p1',
+      children: [{ path: 'c1' }, { component: C2, viewport: '$2' }]
     });
     await tasksSettled();
 
@@ -3147,13 +3156,13 @@ describe('router/smoke-tests.spec.ts', function () {
         await this.router.load({ component: 'a', params: { foo: '42' } }, { fragment: 'foobar' });
       }
       public async redirectFragmentWithVpInstrcRawUrl() {
-        await this.router.load({ component: 'a/42' }, { fragment: 'foobar' });
+        await this.router.load({ path: 'a/42' }, { fragment: 'foobar' });
       }
       public async redirectFragmentSiblingViewport() {
-        await this.router.load([{ component: 'a/42' }, { component: 'a' }], { fragment: 'foobar' });
+        await this.router.load([{ path: 'a/42' }, { component: 'a' }], { fragment: 'foobar' });
       }
       public async redirectSiblingViewport() {
-        await this.router.load([{ component: 'a/42' }, { component: 'a' }], { queryParams: { foo: 'bar' } });
+        await this.router.load([{ path: 'a/42' }, { component: 'a' }], { queryParams: { foo: 'bar' } });
       }
       public async redirectWithQueryAndFragment() {
         await this.router.load({ component: 'a', params: { foo: '42' } }, { queryParams: { foo: 'bar' }, fragment: 'foobar' });
@@ -3173,13 +3182,14 @@ describe('router/smoke-tests.spec.ts', function () {
     @customElement({ name: 'app-root', template: '<au-viewport></au-viewport> <au-viewport default.bind="null"></au-viewport>' })
     class AppRoot { }
 
-    async function start(buildTitle: IRouterOptions['buildTitle'] | null = null) {
+    async function start(buildTitle: IRouterOptions['buildTitle'] | null = null, ...registrations: IRegistry[]) {
       const ctx = TestContext.create();
       const { container } = ctx;
 
       container.register(
         TestRouterConfiguration.for(LogLevel.warn),
         RouterConfiguration.customize({ buildTitle }),
+        ...registrations,
       );
 
       const au = new Aurelia(container);
@@ -3274,7 +3284,8 @@ describe('router/smoke-tests.spec.ts', function () {
     });
 
     it('queryString - #8 - sibling viewports', async function () {
-      const { host, au, container } = await start();
+      // The address has the routes of both viewports only in the syntax of LegacyUrlSyntax.
+      const { host, au, container } = await start(null, LegacyUrlSyntax);
       const vmb = CustomElement.for<VmB>(host.querySelector('vm-b')).viewModel;
 
       await vmb.redirectSiblingViewport();
@@ -3346,7 +3357,8 @@ describe('router/smoke-tests.spec.ts', function () {
     });
 
     it('fragment - #6 - sibling viewport', async function () {
-      const { host, au, container } = await start();
+      // The address has the routes of both viewports only in the syntax of LegacyUrlSyntax.
+      const { host, au, container } = await start(null, LegacyUrlSyntax);
       const vmb = CustomElement.for<VmB>(host.querySelector('vm-b')).viewModel;
 
       await vmb.redirectFragmentSiblingViewport();
@@ -3370,7 +3382,8 @@ describe('router/smoke-tests.spec.ts', function () {
     });
 
     it('query and fragment - sibling viewport', async function () {
-      const { host, au, container } = await start();
+      // The address has the routes of both viewports only in the syntax of LegacyUrlSyntax.
+      const { host, au, container } = await start(null, LegacyUrlSyntax);
       const vmb = CustomElement.for<VmB>(host.querySelector('vm-b')).viewModel;
 
       await vmb.redirectWithQueryAndFragmentSiblingViewport();
@@ -4784,12 +4797,9 @@ describe('router/smoke-tests.spec.ts', function () {
     assert.html.textContent(host, 'p2 21');
     assert.match(location.path, /p2\/21$/);
 
-    try {
-      await router.load('bar');
-      assert.fail('Expected error for non-simple redirect.');
-    } catch (e) {
-      assert.match((e as Error).message, /AUR3502/, 'Expected error due to unexpected path segment.');
-    }
+    // A redirect target is a path: '+' has no meaning in it, so 'p2/43+p2/44' is recognized by 'p2/:id?' with the id '43+p2'.
+    await router.load('bar');
+    assert.html.textContent(host, 'p2 43+p2');
 
     await au.stop(true);
   });
@@ -4881,18 +4891,20 @@ describe('router/smoke-tests.spec.ts', function () {
       assert.match(location.path, /foo\/1\/awesome%2Fpossum$/);
       BaseRouteViewModel.assertAndClear('foo', [{ id: '1', b: 'awesome/possum' }, new URLSearchParams()], 'params4');
 
+      // A route that is named by its id and has no value for a required parameter of any of its paths is an error,
+      // which names the route, the path and the parameter.
       try {
         await router.load({ component: 'bar', params: { x: '1' } });
         assert.fail('expected error1');
       } catch (er) {
-        assert.match((er as Error).message, /AUR3401.+bar/);
+        assert.match((er as Error).message, /AUR3166.+the route 'bar'.+No value for the required parameter 'id' is provided for the path: 'bar\/:id'/);
       }
 
       try {
         await router.load({ component: 'fizz', params: { id: '1' } });
         assert.fail('expected error2');
       } catch (er) {
-        assert.match((er as Error).message, /AUR3401.+fizz/);
+        assert.match((er as Error).message, /AUR3166.+the route 'fizz'.+required parameter 'x'.+path: 'fizz\/:x'.+required parameter 'y'.+path: 'fizz\/:y\/:x'/);
       }
 
       // using component
@@ -4965,34 +4977,36 @@ describe('router/smoke-tests.spec.ts', function () {
 
       // using route-id
       assert.strictEqual(await router.load([{ component: 'foo', params: { id: '1', a: '3' } }, { component: 'bar', params: { id: '1', b: '3' } }]), true);
-      assert.match(location.path, /foo\/1\/faa\/3\+bar\/1\?b=3$/);
+      assert.match(location.path, /foo\/1\/faa\/3\?b=3$/);
       BaseRouteViewModel.assertAndClear('params1', ['foo', [{ id: '1', a: '3' }, new URLSearchParams({ b: '3' })]], ['bar', [{ id: '1' }, new URLSearchParams({ b: '3' })]]);
 
       assert.strictEqual(await router.load([{ component: 'bar', params: { id: '2' } }, { component: 'foo', params: { id: '3' } }]), true);
-      assert.match(location.path, /bar\/2\+foo\/3$/);
+      assert.match(location.path, /bar\/2$/);
       BaseRouteViewModel.assertAndClear('params1', ['bar', [{ id: '2' }, new URLSearchParams()]], ['foo', [{ id: '3' }, new URLSearchParams()]]);
 
+      // A route that is named by its id and has no value for a required parameter of any of its paths is an error,
+      // which names the route, the path and the parameter.
       try {
         await router.load([{ component: 'foo', params: { id: '3' } }, { component: 'bar', params: { x: '1' } }]);
         assert.fail('expected error1');
       } catch (er) {
-        assert.match((er as Error).message, /AUR3401.+bar/);
+        assert.match((er as Error).message, /AUR3166.+the route 'bar'.+No value for the required parameter 'id' is provided for the path: 'bar\/:id'/);
       }
 
       try {
         await router.load([{ component: 'foo', params: { id: '3' } }, { component: 'fizz', params: { id: '1' } }]);
         assert.fail('expected error2');
       } catch (er) {
-        assert.match((er as Error).message, /AUR3401.+fizz/);
+        assert.match((er as Error).message, /AUR3166.+the route 'fizz'.+required parameter 'x'.+path: 'fizz\/:x'.+required parameter 'y'.+path: 'fizz\/:y\/:x'/);
       }
 
       // using component
       assert.strictEqual(await router.load([{ component: Foo, params: { id: '1', a: '3' } }, { component: Bar, params: { id: '1', b: '3' } }]), true);
-      assert.match(location.path, /foo\/1\/faa\/3\+bar\/1\?b=3$/);
+      assert.match(location.path, /foo\/1\/faa\/3\?b=3$/);
       BaseRouteViewModel.assertAndClear('params3', ['foo', [{ id: '1', a: '3' }, new URLSearchParams({ b: '3' })]], ['bar', [{ id: '1' }, new URLSearchParams({ b: '3' })]]);
 
       assert.strictEqual(await router.load([{ component: Bar, params: { id: '2' } }, { component: Foo, params: { id: '3' } }]), true);
-      assert.match(location.path, /bar\/2\+foo\/3$/);
+      assert.match(location.path, /bar\/2$/);
       BaseRouteViewModel.assertAndClear('params4', ['bar', [{ id: '2' }, new URLSearchParams()]], ['foo', [{ id: '3' }, new URLSearchParams()]]);
 
       try {
@@ -5013,7 +5027,7 @@ describe('router/smoke-tests.spec.ts', function () {
       }
 
       // path that cannot be eagerly resolved
-      assert.strictEqual(await router.load('foo/11+bar/21?b=3'), true);
+      assert.strictEqual(await router.load(['foo/11', 'bar/21'], { queryParams: { b: '3' } }), true);
       BaseRouteViewModel.assertAndClear('params5', ['foo', [{ id: '11' }, new URLSearchParams({ b: '3' })]], ['bar', [{ id: '21' }, new URLSearchParams({ b: '3' })]]);
 
       await au.stop(true);
@@ -5097,7 +5111,9 @@ describe('router/smoke-tests.spec.ts', function () {
         }),
         true);
       assert.match(location.path, /12\/1\/24\/2\?a=3&a=4$/);
-      BaseRouteViewModel.assertAndClear('params2', ['cel12', [{ id: '1' }, new URLSearchParams([['a', '3']])]], ['cel24', [{ id: '2' }, new URLSearchParams([['a', '3'], ['a', '4']])]]);
+      // What no route takes goes to the query, and a navigation has one query: the child is looked up with its parent,
+      // so both see the whole query, as they do for the address 12/1/24/2?a=3&a=4 given as a string.
+      BaseRouteViewModel.assertAndClear('params2', ['cel12', [{ id: '1' }, new URLSearchParams([['a', '3'], ['a', '4']])]], ['cel24', [{ id: '2' }, new URLSearchParams([['a', '3'], ['a', '4']])]]);
 
       // using CE class
       assert.strictEqual(
@@ -5118,7 +5134,7 @@ describe('router/smoke-tests.spec.ts', function () {
         }),
         true);
       assert.match(location.path, /12\/1\/24\/2\?a=3&a=4$/);
-      BaseRouteViewModel.assertAndClear('params4', ['cel12', [{ id: '1' }, new URLSearchParams([['a', '3']])]], ['cel24', [{ id: '2' }, new URLSearchParams([['a', '3'], ['a', '4']])]]);
+      BaseRouteViewModel.assertAndClear('params4', ['cel12', [{ id: '1' }, new URLSearchParams([['a', '3'], ['a', '4']])]], ['cel24', [{ id: '2' }, new URLSearchParams([['a', '3'], ['a', '4']])]]);
 
       const el12 = host.querySelector('ce-l12');
       const ce12 = CustomElement.for<CeL12>(el12).viewModel;
@@ -5215,7 +5231,8 @@ describe('router/smoke-tests.spec.ts', function () {
           },
         ]
       })
-      @customElement({ name: 'ro-ot', template: '<a load="ce1@$1+ce2@$2"></a><a load="ce1/2@$1+ce2/1@$2"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
+      // A path goes to a viewport as { path, viewport }.
+      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ path: \'ce1/2\', viewport: \'$1\' }, { path: \'ce2/1\', viewport: \'$2\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
       class Root { }
 
       const { au, host } = await start({ appRoot: Root, registrations: [CeOne] });
@@ -5320,7 +5337,8 @@ describe('router/smoke-tests.spec.ts', function () {
           },
         ]
       })
-      @customElement({ name: 'ro-ot', template: '<a load="ce1@$1+ce2@$2"></a><a load="ce1/2@$1+ce2/1@$2"></a><a load="ce1/2@$2+ce2/1@$1"></a><a load="ce1/3@$2+ce2/1@$1"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
+      // A path goes to a viewport as { path, viewport }.
+      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ path: \'ce1/2\', viewport: \'$1\' }, { path: \'ce2/1\', viewport: \'$2\' }]"></a><a load.bind="[{ path: \'ce1/2\', viewport: \'$2\' }, { path: \'ce2/1\', viewport: \'$1\' }]"></a><a load.bind="[{ path: \'ce1/3\', viewport: \'$2\' }, { path: \'ce2/1\', viewport: \'$1\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
       class Root { }
 
       const { au, host } = await start({ appRoot: Root, registrations: [CeOne] });
@@ -5538,7 +5556,8 @@ describe('router/smoke-tests.spec.ts', function () {
           },
         ]
       })
-      @customElement({ name: 'ro-ot', template: '<a load="ce1@$1+ce2@$2"></a><a load="ce1/2@$1+ce2/1@$2"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
+      // A path goes to a viewport as { path, viewport }.
+      @customElement({ name: 'ro-ot', template: '<a load.bind="[{ component: \'ce1\', viewport: \'$1\' }, { component: \'ce2\', viewport: \'$2\' }]"></a><a load.bind="[{ path: \'ce1/2\', viewport: \'$1\' }, { path: \'ce2/1\', viewport: \'$2\' }]"></a><au-viewport name="$1"></au-viewport> <au-viewport name="$2"></au-viewport>' })
       class Root { }
 
       const { au, container, host } = await start({ appRoot: Root, registrations: [CeOne] });
@@ -6802,10 +6821,10 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assert.html.textContent(host, '', 'init');
 
-    await router.load('c1(id1=1)');
+    await router.load({ component: 'c1', params: { id1: '1' } });
     assert.html.textContent(host, 'c1 1', 'round#1');
 
-    await router.load('c1(id1=2,id2=3)');
+    await router.load({ component: 'c1', params: { id1: '2', id2: '3' } });
     assert.html.textContent(host, 'c1 2 3', 'round#2');
 
     await au.stop(true);
@@ -6906,7 +6925,7 @@ describe('router/smoke-tests.spec.ts', function () {
 
     assert.html.textContent(host, '');
 
-    await router.load('c1(foo%2Fbar=fizzbuzz)');
+    await router.load({ component: 'c1', params: { 'foo%2Fbar': 'fizzbuzz' } });
     assert.html.textContent(host, 'c1 fizzbuzz');
 
     await router.load({ component: 'c1', params: { 'foo%2Fbar': 'awesome possum' } });
@@ -6955,9 +6974,16 @@ describe('router/smoke-tests.spec.ts', function () {
     await tasksSettled();
     assert.html.textContent(host, 'product 42', 'round#3');
 
-    await router.load({ component: 'product', params: { id: 'foo' } });
+    // An object names its route, and a target that names a route is never answered by a fallback. A value that the
+    // constraint of its parameter rejects is an error before a navigation starts, and the page stays.
+    await assert.rejects(
+      async () => router.load({ component: 'product', params: { id: 'foo' } }),
+      (err: Error) => err.message.startsWith('AUR3166: Unable to eagerly generate path for the route \'product\'')
+        && err.message.includes('The value \'foo\' for the parameter \'id\' of the path \'product/:id{{^\\d+$}}\' does not satisfy the pattern \'/^\\d+$/\'.'),
+      'round#4',
+    );
     await tasksSettled();
-    assert.html.textContent(host, 'nf', 'round#4');
+    assert.html.textContent(host, 'product 42', 'round#4');
 
     await au.stop(true);
   });
@@ -6995,9 +7021,9 @@ describe('router/smoke-tests.spec.ts', function () {
     const { au, container, host } = await start({ appRoot: Root });
     const router = container.get(IRouter);
 
-    await assertElement('c1', 'C-1', 'c1');
-    await assertElement('c2', 'C-2', 'c2');
-    await assertElement('c3', 'C-3', 'c3');
+    await assertElement('c-1', 'C-1', 'c1');
+    await assertElement('c-2', 'C-2', 'c2');
+    await assertElement('c-3', 'C-3', 'c3');
 
     await au.stop(true);
     assert.html.innerEqual(host, '');
@@ -7047,14 +7073,14 @@ describe('router/smoke-tests.spec.ts', function () {
     const { au, container, host } = await start({ appRoot: Root });
     const router = container.get(IRouter);
 
-    await assertElement('c1+c2', [['C-1', 'c1'], ['C-2', 'c2']]);
-    await assertElement('c2+c3', [['C-2', 'c2'], ['C-3', 'c3']]);
-    await assertElement('c3+c1', [['C-3', 'c3'], ['C-1', 'c1']]);
+    await assertElement(['c-1', 'c-2'], [['C-1', 'c1'], ['C-2', 'c2']]);
+    await assertElement(['c-2', 'c-3'], [['C-2', 'c2'], ['C-3', 'c3']]);
+    await assertElement(['c-3', 'c-1'], [['C-3', 'c3'], ['C-1', 'c1']]);
 
     await au.stop(true);
     assert.html.innerEqual(host, '');
 
-    async function assertElement(route: string, expectations: [tagName: string, content: string][]): Promise<void> {
+    async function assertElement(route: readonly string[], expectations: [tagName: string, content: string][]): Promise<void> {
       await router.load(route);
 
       const vps = Array.from(host.querySelectorAll('au-viewport'));
@@ -7207,7 +7233,7 @@ describe('router/smoke-tests.spec.ts', function () {
     const router = container.get(IRouter);
 
     await assertElement(
-      'p-1/(c-11+c-12)+p-2/(c-21+c-22)',
+      [{ component: 'p-1', children: ['c-11', 'c-12'] }, { component: 'p-2', children: ['c-21', 'c-22'] }],
       [
         new Expectation(
           'P-1',
@@ -7228,7 +7254,7 @@ describe('router/smoke-tests.spec.ts', function () {
       ]
     );
     await assertElement(
-      'p-2/(c-22+c-21)+p-1/(c-12+c-11)',
+      [{ component: 'p-2', children: ['c-22', 'c-21'] }, { component: 'p-1', children: ['c-12', 'c-11'] }],
       [
         new Expectation(
           'P-2',
@@ -7252,7 +7278,7 @@ describe('router/smoke-tests.spec.ts', function () {
     await au.stop(true);
     assert.html.innerEqual(host, '');
 
-    async function assertElement(route: string, expectations: Expectation[]): Promise<void> {
+    async function assertElement(route: readonly NavigationInstruction[], expectations: Expectation[]): Promise<void> {
       await router.load(route);
 
       const vps = Array.from(host.querySelectorAll(':scope>au-viewport'));

@@ -370,7 +370,7 @@ Aurelia
 ```typescript
 // src/pages/login.ts
 import { resolve } from '@aurelia/kernel';
-import { IRouter } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 import { IAuthService, Credentials } from '../services/auth-service';
 
 export class Login {
@@ -378,7 +378,7 @@ export class Login {
   private error: string = '';
   private loading: boolean = false;
   private auth = resolve(IAuthService);
-  private router = resolve(IRouter);
+  private router = resolve(IContextRouter);
 
   async login() {
     this.error = '';
@@ -433,30 +433,28 @@ Authorization determines what authenticated users can access. Use Aurelia's rout
 
 ### Basic Route Guard with canLoad
 
-The `canLoad` hook runs before navigating to a route. Return `false` or a redirect to prevent access:
+The `canLoad` hook runs before navigating to a route. Return `false` to prevent access, or return the path to redirect to:
 
 ```typescript
 // src/pages/dashboard.ts
 import { resolve } from '@aurelia/kernel';
-import { IRouter } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
 import type { RouteNode, Params } from '@aurelia/router';
 
 export class Dashboard {
   private auth = resolve(IAuthService);
-  private router = resolve(IRouter);
 
   canLoad(params: Params, next: RouteNode, current: RouteNode | null) {
     if (!this.auth.isAuthenticated()) {
       // Redirect to login
-      return this.router.load('/login', {
-        queryParams: { returnUrl: next.computeAbsolutePath() }
-      });
+      return `/login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
     }
     return true;
   }
 }
 ```
+
+A path that `canLoad` returns starts at the root, and its query goes into the URL: a visit to `/dashboard` while signed out ends at `/login?returnUrl=dashboard`. Return the path itself, not the result of `router.load()`: a `canLoad` that returns the promise of a navigation never finishes, and no navigation after it finishes either.
 
 ### Role-Based Authorization
 
@@ -495,21 +493,19 @@ Use role checks in route guards:
 ```typescript
 // src/pages/admin.ts
 import { resolve } from '@aurelia/kernel';
-import { IRouter } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
 
 export class AdminPanel {
   private auth = resolve(IAuthService);
-  private router = resolve(IRouter);
 
   canLoad() {
     if (!this.auth.isAuthenticated()) {
-      return this.router.load('/login');
+      return '/login';
     }
 
     if (!this.auth.hasRole('admin')) {
       // Redirect to forbidden page or home
-      return this.router.load('/forbidden');
+      return '/forbidden';
     }
 
     return true;
@@ -524,7 +520,7 @@ Create a reusable guard for multiple routes:
 ```typescript
 // src/guards/require-auth.ts
 import { DI } from '@aurelia/kernel';
-import { IRouter, RouteNode, Params } from '@aurelia/router';
+import { RouteNode, Params } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
 
 export interface IRequireAuthOptions {
@@ -546,7 +542,6 @@ export interface IRequireAuth {
 
 export class RequireAuth implements IRequireAuth {
   private auth = resolve(IAuthService);
-  private router = resolve(IRouter);
 
   canLoad(
     params: Params,
@@ -558,9 +553,7 @@ export class RequireAuth implements IRequireAuth {
 
     // Check authentication
     if (!this.auth.isAuthenticated()) {
-      return this.router.load(redirectTo, {
-        queryParams: { returnUrl: next.computeAbsolutePath() }
-      });
+      return `${redirectTo}?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
     }
 
     // Check authorization
@@ -570,7 +563,7 @@ export class RequireAuth implements IRequireAuth {
         : this.auth.hasAnyRole(...roles);
 
       if (!hasAccess) {
-        return this.router.load('/forbidden');
+        return '/forbidden';
       }
     }
 
@@ -605,6 +598,9 @@ Apply guards to multiple routes via route configuration:
 ```typescript
 // src/my-app.ts
 import { route } from '@aurelia/router';
+import { Home } from './pages/home';
+import { Login } from './pages/login';
+import { Forbidden } from './pages/forbidden';
 import { Dashboard } from './pages/dashboard';
 import { Reports } from './pages/reports';
 import { AdminPanel } from './pages/admin';
@@ -613,6 +609,7 @@ import { AdminPanel } from './pages/admin';
   routes: [
     { path: '', component: Home },
     { path: 'login', component: Login },
+    { path: 'forbidden', component: Forbidden },
     { path: 'dashboard', component: Dashboard }, // Has its own canLoad
     { path: 'reports', component: Reports },     // Has its own canLoad
     { path: 'admin', component: AdminPanel },    // Has its own canLoad

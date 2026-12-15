@@ -411,18 +411,19 @@ describe('router/resources/href-scope.spec.ts', function () {
 
       // A fragment-only value on a custom element is still resolved, as it is on a link: only built-in elements that
       // are not links keep it as written. In hash mode the fragment is the application path, so `#settings` reads like
-      // `settings`. In history mode it stays a fragment, of the address of the component that renders the element.
+      // `settings`. In history mode it stays a fragment, of the page that is open: the address of that page with
+      // `#settings` behind it.
       for (const { name, tag, registrations } of [
         { name: 'a web component', tag: 'lib-button', registrations: [] },
         { name: 'an Aurelia element without an href bindable', tag: 'ui-button', registrations: [UiButton] },
       ]) {
-        it(`gives ${name} the resolved address for href="#settings" (unchanged) - ${deployment.name}`, async function () {
+        it(`gives ${name} the resolved address for href="#settings" - ${deployment.name}`, async function () {
           const app = await startApp(deployment, { nested: `<${tag} href="#settings"></${tag}>`, registrations });
           try {
             const element = app.find(tag);
             assert.strictEqual(
               element.getAttribute('href'),
-              deployment.hash ? addressOf(deployment, 'workspace/settings') : `${addressOf(deployment, 'workspace')}/#settings`,
+              deployment.hash ? addressOf(deployment, 'workspace/settings') : `${addressOf(deployment, 'workspace')}#settings`,
             );
 
             const canceled = await app.click(element);

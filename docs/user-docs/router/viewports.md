@@ -171,7 +171,7 @@ export class Products {
 {% endtab %}
 {% endtabs %}
 
-The `IProductService` injected to the `Products` is just some service used to populate the product list and has very little relevance to the discussion related to the router.
+The `IProductService` injected to the `Products` is some service used to populate the product list and has very little relevance to the discussion related to the router.
 And the extra style is added to display the list and the details side by side.
 And that's pretty much all you need for a simple hierarchical routing configuration.
 You can see this in action below.
@@ -277,7 +277,7 @@ Although it is not an error per se, with natural use-case in mind, you probably 
 Let us fix this "problem" first.
 
 This is happening due to the default value of the [`default` attribute](#specify-a-default-component-for-a-viewport) of the `<au-viewport>` that is set to `''` (empty string).
-This default value enables loading the component associated with the empty path without any additional configuration.
+This default value enables loading the component associated with the empty route path without any additional configuration.
 This default behavior makes sense as the usage of a single viewport at every routing hierarchy might be prevalent.
 
 However, we need a way to prevent this duplication.
@@ -315,34 +315,134 @@ To this end, we need to [name the viewports](#named-viewports).
 {% endcode %}
 
 Although we name the viewports semantically, it is not necessary, and you are free to choose viewport names, as you like.
-Lastly, we need to use the [`load` attribute](./navigating.md#using-the-load-custom-attribute) in the `Products` component to construct the URL, or more accurately the routing instruction correctly, such that the details of the product is loaded on the `details` viewport.
+Now that the viewports have names, we can configure which route is loaded into which viewport.
+To this end, we use the [`viewport` option](#specifying-a-viewport-name-on-a-route) of the route configuration in the root component.
+
+{% code title="my-app.ts" %}
+```diff
+  @route({
+    routes: [
+      {
+        id: 'products',
+        path: ['', 'products'],
+        component: Products,
++       viewport: 'list',
+      },
+      {
+        id: 'details',
+        path: 'details/:id',
+        component: Product,
++       viewport: 'details',
+      },
+    ],
+  })
+```
+{% endcode %}
+
+Lastly, we need to use the [`load` attribute](./navigating.md#using-the-load-custom-attribute) in the `Products` component to link every product to its details.
 
 {% code title="products.html" %}
 ```diff
   <ul>
     <li repeat.for="item of data">
 -     <a href="#">${item.title}</a>
-+     <a load="route.bind:{component:'details', params: {id: item.id}, viewport:'details'}; context.bind:null">${item.title}</a>
++     <a load="route: details; params.bind: { id: item.id }">${item.title}</a>
     </li>
   </ul>
 ```
 {% endcode %}
 
-Using the `load` attribute we are instructing the router to load the `Product` (using the route-id `details`) component, with the `id` parameter of the route set to the `id` of the current `item` in the repeater, in the `details` viewport.
-With the `context.bind:null`, we are instructing the router to perform this routing instruction on the root routing context (refer [the documentation](./navigating.md#using-the-load-custom-attribute) for the `load` attribute for more details).
+Using the `load` attribute we are instructing the router to load the route with the route id `details`, with the `id` parameter of the route set to the `id` of the current `item` in the repeater.
+The `viewport` option of that route makes the router load the `Product` component into the `details` viewport.
+The link is written in the `Products` component, whereas the `details` route is configured in the root component.
+A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first.
+The router therefore finds the `details` route among the routes of the root component (refer [the documentation](./navigating.md#using-the-load-custom-attribute) for the `load` attribute for more details).
+
+{% hint style="info" %}
+A path can be used for this link as well.
+A relative path starts at the component that owns it, never at the current URL. Here that is `Products`, and the `details` route is one level up, among the routes of the root component.
+Write `load="../details/${item.id}"`, where `../` moves up to the routes of the root component, or the absolute path `load="/details/${item.id}"`.
+Refer to [Path syntax](./route-expression-syntax.md) for the rules.
+{% endhint %}
+
 Now, when someone clicks a product link the associated details are loaded in the `details` viewport.
 You can see this in action below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-sibling-viewport?ctl=1&embed=1&file=src/products.html" %}
 
-If you open the example in a new tab, you can see how the URL paths are constructed.
-For example, when you click a product link, the URL is `/details/42@details+products@list`.
+When you click a product link, the URL is `/details/42`.
+The URL names neither a viewport nor the products' list, and it does not need to.
+When you reload the page or open that URL directly, the `viewport` option of the `details` route puts the product details back into the `details` viewport, and the `list` viewport shows the products' list by `default`.
+
+## Sibling viewports and the URL
+
+By default, the URL that the router writes after a navigation is a plain path.
+It contains no viewport name and no `+`, and of the routes that are loaded side by side in the viewports of one component, it names at most one.
+When the URL is opened again, after a reload, from a bookmark, or when the user goes back to it, everything else has to come from the configuration.
+
+The router leaves out of the URL what the configuration restores:
+
+- By default, a viewport name is not written. A route from the URL is loaded into the viewport that its [`viewport` option](#specifying-a-viewport-name-on-a-route) names. Without that option, it is loaded into the first viewport that accepts it.
+- A component that the [`default`](#specify-a-default-component-for-a-viewport) of its viewport shows is left out in favor of a sibling that a navigation loaded. The `default` shows it again when the URL is opened.
+
+The URL `/details/42` of the example above relies on both.
+A link in the root component that loads both routes, `<a load.bind="['products', 'details/42']">`, gives the same URL.
+
+A plain path has no room for a second sibling that the configuration does not restore.
+Take two viewports without a `default`, the routes `{ path: 'reports', component: ReportsPage }` and `{ path: 'notes', component: NotesPage }`, which name no viewport, and a link that loads one into each viewport:
+
+```html
+<a load.bind="['reports', 'notes']">Reports and notes</a>
+
+<au-viewport name="left"></au-viewport>
+<au-viewport name="right"></au-viewport>
+```
+
+A click shows the reports in `left` and the notes in `right`, and the URL is `/reports`, the route of the first viewport.
+The routes of an array are placed in their order: a route whose `viewport` option or instruction names a viewport goes into that viewport, and any other route goes into the first viewport of the template that no earlier route of the array has taken.
+So with `viewport: 'left'` on the `notes` route, or with `['reports', { path: 'notes', viewport: 'left' }]`, the navigation fails with [AUR3174](../developer-guides/error-messages/router/aur3174.md), because `reports` has already taken `left`; `['notes', 'reports']` shows both.
+After a reload, in a bookmark, or when the user comes back to this page with the Back button, `/reports` shows the reports and an empty `right` viewport.
+
+The same happens to a component that only the instruction puts into its viewport.
+`{ path: 'details/42', viewport: 'details' }`, for a route without a `viewport` option, shows the details in the `details` viewport, and the URL leaves them out where a plain path would load the route into another viewport.
+
+A development build logs a warning that names each viewport that the URL leaves out ([AUR3407](../developer-guides/error-messages/router/aur3407.md)), once for each set of viewports and components. For the link above:
+
+```
+AUR3407: The URL '/reports' does not carry everything that is on screen. What it leaves out is lost after a reload, in a bookmark, or when the user goes back:
+- viewport 'right' of 'my-app', showing 'notes-page': a plain path cannot carry the component. Register LegacyUrlSyntax (an export of '@aurelia/router') along with RouterConfiguration to write the routes of sibling viewports into the URL.
+```
+
+There are two remedies:
+
+- Declare the `viewport` on the route and let the other viewport show its component by `default`, as in the example above. The `default` names a route, by its route path or its route id, and not a component: for `{ path: 'inbox', component: MailList, viewport: 'list' }`, write `<au-viewport name="list" default="inbox">`. Here that is `{ path: 'notes', component: NotesPage, viewport: 'right' }` and `<au-viewport name="right" default="notes">`: the URL `/reports` then shows both viewports, and a link to `reports` alone does too.
+- Register [`LegacyUrlSyntax`](./router-configuration.md#legacy-url-syntax) next to `RouterConfiguration`. It is a supported option, for an application whose URLs have to carry the routes of sibling viewports. The router then writes those routes into the URL with `+`, and with a viewport name where one is needed, and reads them from such a URL: the link above gives `/reports+notes`, and opening `/reports+notes` shows both. A few routes cannot be placed in the URL even then, and a development build still warns for them; the page of AUR3407 names the cases.
+
+{% hint style="warning" %}
+A navigation sets every viewport of the component that it lands in.
+A viewport that the navigation loads nothing into shows its [`default`](#specify-a-default-component-for-a-viewport), and is left empty when it has none; a component that the `default` shows already stays as it is.
+To change two viewports, pass a path for each of them in one array.
+In the component that has the viewports, write `load.bind="['products', 'details/42']"` in the template, or call `load(['products', 'details/42'])` in code.
+By default, the `href` that the router renders on such a link is a plain path as well and has only the first path, so the other viewport is not loaded when the link is opened in a new tab. A development build says so when the link is bound ([AUR3411](../developer-guides/error-messages/router/aur3411.md)).
+{% endhint %}
+
+{% hint style="info" %}
+**Forms of earlier versions.** Earlier versions of the router read viewports and siblings from a string and wrote them into the URL. In a path, `+` and `@` are now ordinary text. Write the form on the right in place of the one on the left. The [migration guide](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md) has the details.
+
+| Earlier form | Write instead |
+|--------------|---------------|
+| `a+b`, as in `load="products+details/3"` | An array: `load.bind="['products', 'details/3']"`, `router.load(['products', 'details/3'])` |
+| `a@name`, as in `load="details/42@details"` | `viewport: 'details'` on the route and `load="details/42"`, or `load.bind="{ path: 'details/42', viewport: 'details' }"` |
+| A URL that an earlier version wrote, such as `/details/42@details+products@list` | Register [`LegacyUrlSyntax`](./router-configuration.md#legacy-url-syntax) to have such URLs read |
+
+A string with `+`, or with `@name` behind a route that takes no parameter, matches no route, and a development build says what to write ([AUR3414](../developer-guides/error-messages/router/aur3414.md)). A `@name` behind a parameter is taken into the value of the parameter without a word: `load="details/42@details"` opens the details of `42@details`, and, while `LegacyUrlSyntax` is not registered, the URL `/details/42@details+products@list` opens the details of `42@details+products@list`.
+{% endhint %}
 
 ## Named viewports
 
 As seen in [the sibling viewports example](#sibling-viewports), viewports can be named.
 It is particularly useful when there are multiple [sibling viewports](#sibling-viewports) present.
-Note that specifying a value for the `name` attribute of viewport is optional, and the default value is simply `'default'`.
+Note that specifying a value for the `name` attribute of viewport is optional, and the default value is `'default'`.
 
 In the following example, we have the `main` viewport for our main content and then another viewport called `sidebar` for our sidebar content.
 
@@ -358,10 +458,10 @@ In the following example, we have the `main` viewport for our main content and t
 ### Using viewport name for routing instructions
 
 The names can be used to instruct the router to load a specific component to a specific named viewport.
-To this end the path syntax is as follows:
+To this end, the instruction is an object with the path and the name of the viewport:
 
-```
-{path}@{viewport-name}
+```typescript
+{ path: 'details/42', viewport: 'details' }
 ```
 
 The live example below shows this.
@@ -371,12 +471,19 @@ The live example below shows this.
 Note the `load` attributes in the `anchor` elements.
 
 ```html
-<a load="products@list+details/${id}@details">Load products@list+details/${id}@details</a>
-<a load="details/${id}@details">Load details/${id}@details</a>
+<a load.bind="[{ path: 'products', viewport: 'list' }, { path: `details/${id}`, viewport: 'details' }]">Load products and details/${id}</a>
+<a load.bind="{ path: `details/${id}`, viewport: 'details' }">Load details/${id}</a>
 ```
 
 In the example, clicking the first anchor loads the `products` component in the `list` viewport and the details of the product with #{`id`} into the `details` viewport.
-The second anchor facilitates loading only the the details of the product with #{`id`} into the `details` viewport.
+To load more than one viewport, bind an array with one instruction for every viewport.
+The second anchor loads the details of the product with #{`id`} into the `details` viewport.
+As it loads nothing into the `list` viewport, that viewport shows its [`default`](#specify-a-default-component-for-a-viewport), and is left empty when it has none.
+
+The URL does not contain viewport names.
+If only the instruction names the viewport, and a plain path would load the component into a different viewport, the component is left out of the URL and is gone after a reload.
+Refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url) for the details.
+To avoid this, [specify the viewport name on the route](#specifying-a-viewport-name-on-a-route).
 
 {% hint style="info" %}
 For more details about navigating and instructions for router, please refer the [documentation](./navigating.md).
@@ -386,7 +493,7 @@ For more details about navigating and instructions for router, please refer the 
 
 By default, the routes/components are loaded into the first available viewport, when there is no viewport instruction is present.
 However, the routes can also be configured, such that a configured route is allowed to be loaded only in a certain viewport.
-This is useful when you know that a certain component needs to be loaded in a certain viewport, because in that case you can use the simple `{path}` instruction instead of the more verbose alternative, the `{path}@{viewport-name}` instruction.
+This is useful when you know that a certain component needs to be loaded in a certain viewport, because in that case a plain path is enough, and a URL can restore the component in its viewport.
 To this end, use the `viewport` option of the [route configuration](./configuring-routes.md).
 
 ```typescript
@@ -414,22 +521,30 @@ export class MyApp {}
 ```
 
 In this example, we are specifying that the `Products` component needs to be loaded into the `list` viewport and the `Product` component need to be loaded into the `details` viewport.
+A path never tries such a route in another viewport, neither at the start nor in an array: when the component has no free viewport of that name, the navigation fails with [AUR3174](../developer-guides/error-messages/router/aur3174.md); only an instruction that names another viewport, or the `default` of another viewport, puts the route there.
 You can also see this in the live example below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-named-viewport-route-config?ctl=1&embed=1&file=src/my-app.ts" %}
 
-Note the `anchor`s in the example that show that the viewport names can now be dropped from the routing instructions.
+Note the `anchor`s in the example that show that the viewport names can now be dropped from the links.
 
 ```html
 <nav>
   <!-- clicking this will load the products into the 'list' viewport -->
   <a load="products">products</a>
   <!-- clicking this will load the products into the 'list' viewport and the details of product #3 into the 'details' viewport -->
-  <a load="products+details/3">products+details/3</a>
-  <!-- same as above; but shows that the sibling order does not matter -->
-  <a load="details/4+products">details/4+products</a>
+  <a load.bind="['products', 'details/3']">products and details/3</a>
 </nav>
+
+<au-viewport name="list"></au-viewport>
+<au-viewport name="details"></au-viewport>
 ```
+
+The order of the paths in the array does not matter, as every route names its viewport.
+
+The second link loads both viewports explicitly, and a URL names only one of them.
+As `list` is the first viewport, the URL is `/products`, and the details of product #3 are gone after a reload (refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url)).
+To get a URL that restores both viewports, let the `list` viewport show the products by `default`: with `<au-viewport name="list" default="products">`, the second link gives the URL `/details/3`, and so does `<a load="details/3">`. Opening `/details/3` shows both viewports.
 
 ## Reserve viewports for components using `used-by`
 
@@ -472,11 +587,14 @@ Note how clicking the links load the components also in the first viewport witho
 When no route is loaded into a viewport, a 'default' route is loaded into the viewport.
 For every viewport, such defaults can be configured using the `default` attribute.
 It is optional to specify a value for this attribute and the empty string (`''`) is used as the default value for this property.
-This explains why the route with empty path (when exists) is loaded into a viewport without the `default` attribute set, as seen in the [sibling viewports example](#sibling-viewports).
+This explains why the route with the empty route path (when exists) is loaded into a viewport without the `default` attribute set, as seen in the [sibling viewports example](#sibling-viewports).
 
 Another path can be used to override the default value of the `default` attribute.
+The value is matched against the route paths of the component that has the viewport; a value that matches no route path is looked up as a route id.
+It names a route, not a component: for `{ path: 'inbox', component: MailList }`, write `default="inbox"`, not the element name `mail-list`.
+When a `default` other than the empty string names no route, every navigation that loads nothing into that viewport fails with [AUR3401](../developer-guides/error-messages/router/aur3401.md), the start of the application included.
 The following example shows four viewports with varied values for the `default` attribute.
-Whereas the first viewport might be the usual viewport with empty path, the other three specifies different default values.
+Whereas the first viewport might be the usual viewport with the empty route path, the other three specifies different default values.
 These components are loaded into the viewport, by default when the application is started.
 
 ```html
@@ -502,9 +620,12 @@ The example below shows this in action.
 {% embed url="https://stackblitz.com/edit/router-lite-viewport-default?ctl=1&embed=1&file=src/my-app.ts" %}
 
 Note that `default` attribute can also be bound to `null`, to instruct the router not to load any component into ths viewport when no component is scheduled (either by explicit instruction of implicit availability check) to be loaded into the viewport.
-This is useful when you have more than one viewports and you want to load the empty path (assuming it is configured) in a particular viewport.
+This is useful when you have more than one viewports and you want to load the route with the empty route path (assuming it is configured) in a particular viewport.
 In that case, you can bind `null` to the `default` attribute of the other viewport.
 To see examples of this, please refer to the [sibling viewport](#sibling-viewports) section.
+
+The `viewport` option of a route does not change this: a route with the empty route path and `viewport: 'list'` is loaded into the `list` viewport and into every other viewport without a `default`.
+To show it once, bind `null` to the `default` of the other viewports, or give the route a route path that is not empty and name it in the `default` of its viewport: with `{ path: 'inbox', component: MailList, viewport: 'list' }` and `<au-viewport name="list" default="inbox">`, no route with the empty route path is needed, and the URL at the start is `/inbox`.
 
 ## Specify a fallback component for a viewport
 
@@ -599,13 +720,13 @@ import { customElement } from '@aurelia/runtime-html';
   name: 'dashboard',
   template: `
     <div class="dashboard-layout">
-      <aside class="sidebar">
-        <au-viewport name="sidebar" default="nav"></au-viewport>
-      </aside>
-
       <main class="main-content">
         <au-viewport name="main" default="overview"></au-viewport>
       </main>
+
+      <aside class="sidebar">
+        <au-viewport name="sidebar" default="nav"></au-viewport>
+      </aside>
 
       <div class="overlay-container">
         <au-viewport name="overlay" fallback=""></au-viewport>
@@ -627,11 +748,15 @@ export class Dashboard {}
 }
 
 .sidebar {
+  grid-column: 1;
+  grid-row: 1;
   background: #f5f5f5;
   border-right: 1px solid #ddd;
 }
 
 .main-content {
+  grid-column: 2;
+  grid-row: 1;
   padding: 1rem;
   overflow-y: auto;
 }
@@ -650,6 +775,10 @@ export class Dashboard {}
   pointer-events: auto;
 }
 ```
+
+The `main` viewport comes first in the template, so that the URL at the start is `/overview`: of the routes that the `default`s show, the URL names the one in the first viewport.
+The grid still puts the sidebar on the left.
+Refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url).
 
 ### Conditional Viewport Rendering
 
@@ -843,6 +972,7 @@ import { route, IRouter } from '@aurelia/router';
   `
 })
 export class WorkspaceApp {
+  // WorkspaceApp is the root component, so IRouter resolves the paths below among its routes.
   private readonly router: IRouter = resolve(IRouter);
   @observable showToolsPanel: boolean = false;
   @observable showSidebarPanel: boolean = false;
@@ -866,6 +996,13 @@ export class WorkspaceApp {
   }
 }
 ```
+
+{% hint style="warning" %}
+A navigation sets every viewport of the component that it lands in.
+Each `router.load()` call in this example loads one route, so it resets the two viewports that the route does not belong to: opening the sidebar empties the `tools` viewport, and the `main` viewport shows its `default` again.
+To keep several of these viewports loaded, pass a path for each of them in one call, for example `this.router.load(['projects', 'project-tools', 'outline'])`.
+The URL names only one of these routes; refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url).
+{% endhint %}
 
 ```css
 /* modal.css */

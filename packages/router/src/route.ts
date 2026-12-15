@@ -14,10 +14,34 @@ import { RecognizedRoute, RESIDUE } from '@aurelia/route-recognizer';
 
 export const noRoutes = emptyArray as RouteConfig['routes'];
 // A convention ID cannot be resolved in _create because @route may initialize before @customElement. Route.getConfig
-// finalizes it once the custom-element definition exists, but membership remains here so child configs and hooks can
-// distinguish the derived ID from an explicit/static one and rederive it when they replace the effective path.
+// finalizes it once the custom-element definition exists, but membership remains here so that a clone has it as well,
+// and so that a hook which replaces the effective path can rederive it.
+// This is not the question that `RouteIdSource` answers. An id that nobody wrote (`RouteIdSource.path`) is mostly
+// known from the start, as the first path that is configured, and is not rederived: only a route without any path
+// of its own is in here.
 // External bookkeeping also preserves id as an own enumerable RouteConfig field.
 const conventionIdConfigs = new WeakSet<RouteConfig>();
+
+_START_CONST_ENUM();
+/**
+ * Where a route id comes from.
+ *
+ * A route is looked up by its route id (`RouteConfigContext._findById`), and the source of an id decides between two
+ * routes of one parent that have the same one. An id that is written names one route: on two routes it is a mistake,
+ * which whoever asks for that id is told. Only the routes of one component that all have the id which the component
+ * declares share it, as one route with several paths. An id that nobody wrote stands back behind one that is written.
+ *
+ * @internal
+ */
+export const enum RouteIdSource {
+  /** Nobody wrote a route id. The route has its first route path as its route id. */
+  path,
+  /** The component of the route declares the route id: with `@route({ id })`, or as a static `id`. */
+  component,
+  /** The route id is written on the route itself, where a parent configures its `routes`. */
+  route,
+}
+_END_CONST_ENUM();
 
 // Every kind of route configurations are normalized to this `RouteConfig` class.
 export class RouteConfig implements IRouteConfig, IChildRouteConfig {
@@ -33,7 +57,24 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
   public get component(): Routeable { return this._getComponent(); }
 
   /** @internal */ public readonly _isNavigationStrategy: boolean;
+  /**
+   * Whether the component of this route can arrive after the route was matched, so that the route takes its viewport
+   * later than the routes that were matched together with it. That is so for a component which is a module to import,
+   * given as a promise or by a factory. It is also so for a navigation strategy: it picks its component when the
+   * route is matched, and can pick such a module.
+   * A URL in the legacy URL syntax has to allow for it (`finalizeChildren` in route-tree.ts).
+   *
+   * @internal
+   */
+  public readonly _isLoadedOnDemand: boolean;
   /** @internal */ private readonly _component: Routeable | NavigationStrategy;
+  /**
+   * The route id under which a route that is loaded on demand was known before its component arrived, where the
+   * component then declared another one. The route keeps answering to both, so that what named it before still finds it.
+   *
+   * @internal
+   */
+  public readonly _idBeforeLoad: string | null = null;
 
   private constructor(
     public readonly id: string,
@@ -49,10 +90,13 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
     public readonly fallback: Routeable | FallbackFunction | null,
     component: Routeable | NavigationStrategy,
     public readonly nav: boolean,
+    /** @internal */
+    public readonly _idSource: RouteIdSource,
   ) {
     if (id === void 0) conventionIdConfigs.add(this);
     this._component = component;
     this._isNavigationStrategy = component instanceof NavigationStrategy;
+    this._isLoadedOnDemand = this._isNavigationStrategy;
   }
 
   /** @internal */
@@ -85,6 +129,7 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
         Type?.fallback ?? null,
         Type as Routeable,
         Type?.nav ?? true,
+        Type?.id == null ? RouteIdSource.path : RouteIdSource.component,
       );
     } else if (typeof configOrPath === 'object') {
       const config = configOrPath;
@@ -118,6 +163,9 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
         config.fallback ?? Type?.fallback ?? null,
         (config as IChildRouteConfig).component ?? Type ?? null,
         config.nav ?? Type?.nav ?? true,
+        // With a type, this is the configuration that the component declares for itself. Without one it is a route
+        // as its parent configures it, such as a redirect.
+        (config.id ?? Type?.id) == null ? RouteIdSource.path : Type === null ? RouteIdSource.route : RouteIdSource.component,
       );
     } else {
       expectType('string, function/class or object', '', configOrPath);
@@ -134,8 +182,12 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
   public _applyChildRouteConfig(config: IChildRouteConfig, parentConfig: RouteConfig | null): RouteConfig {
     validateRouteConfig(config, this.path[0] ?? '');
     const path = ensureArrayOfStrings(config.path ?? this.path);
+    // The id that the parent writes on the route comes first, then the id that the component declares. Without
+    // either, the id is the first path under which the parent mounts the component, whatever paths the component
+    // declares for itself: that is the one id which is the same before and after a component is loaded on demand.
+    const idSource = config.id != null ? RouteIdSource.route : this._idSource;
     const childConfig = new RouteConfig(
-      ensureString(config.id ?? (conventionIdConfigs.has(this) ? path : this.id)),
+      ensureString(config.id ?? (idSource === RouteIdSource.path ? path : this.id)),
       path,
       config.title ?? this.title,
       config.redirectTo ?? this.redirectTo,
@@ -147,6 +199,7 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
       config.fallback ?? this.fallback ?? parentConfig?.fallback ?? null,
       this._component, // The RouteConfig is created using a definitive Type as component; do not overwrite it.
       config.nav ?? this.nav,
+      idSource,
     );
     return finalizeRouteConfigId(childConfig);
   }
@@ -191,6 +244,7 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
         if (value.id != null) {
           conventionIdConfigs.delete(this);
           (this as Writable<RouteConfig>).id = value.id;
+          (this as Writable<RouteConfig>)._idSource = RouteIdSource.component;
         } else {
           finalizeRouteConfigId(this);
         }
@@ -221,6 +275,7 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
       this.fallback,
       this._component,
       this.nav,
+      this._idSource,
     );
     if (conventionIdConfigs.has(this)) conventionIdConfigs.add(clone);
     return finalizeRouteConfigId(clone);
@@ -365,7 +420,12 @@ export function resolveRouteConfiguration(routeable: Routeable, isChild: boolean
     const routeConfig = Route.getConfig(type);
 
     // If the component is used as a child, then apply the child configuration (coming from parent) and return a new RouteConfig with the configuration applied.
-    if (isPartialChildRouteConfig(routeable)) return routeConfig._applyChildRouteConfig(routeable, parent);
+    if (isPartialChildRouteConfig(routeable)) {
+      const childConfig = routeConfig._applyChildRouteConfig(routeable, parent);
+      // A promise is a module to import, whether the route gave it as its component or a factory returned it.
+      (childConfig as Writable<RouteConfig>)._isLoadedOnDemand = instruction.type === NavigationInstructionType.Promise;
+      return childConfig;
+    }
 
     // If the component is used as a child, then return a clone.
     // Rationale: as this component can be used multiple times as child (either under same parent or different parents), we don't want to mutate the original route config for the type.

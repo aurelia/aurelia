@@ -48,10 +48,10 @@ describe('router/navigation-inputs.spec.ts', function () {
 
   describe('instruction arrays', function () {
     const generators: [name: string, generate: (workspace: Workspace, instructions: readonly NavigationInstruction[]) => string | Promise<string>, path: string][] = [
-      ['IRouter.generatePath', (workspace, instructions) => workspace.router.generatePath(instructions, workspace), 'items+detail/1'],
-      ['IContextRouter.generatePath', (workspace, instructions) => workspace.contextRouter.generatePath(instructions), 'items+detail/1'],
-      ['IRouteContext.generateRelativePath', (workspace, instructions) => workspace.context.generateRelativePath(instructions), 'items+detail/1'],
-      ['IRouteContext.generateRootedPath', (workspace, instructions) => workspace.context.generateRootedPath(instructions), 'workspace/items+detail/1'],
+      ['IRouter.generatePath', (workspace, instructions) => workspace.router.generatePath(instructions, workspace), 'items'],
+      ['IContextRouter.generatePath', (workspace, instructions) => workspace.contextRouter.generatePath(instructions), 'items'],
+      ['IRouteContext.generateRelativePath', (workspace, instructions) => workspace.context.generateRelativePath(instructions), 'items'],
+      ['IRouteContext.generateRootedPath', (workspace, instructions) => workspace.context.generateRootedPath(instructions), 'workspace/items'],
     ];
 
     for (const [name, generate, path] of generators) {

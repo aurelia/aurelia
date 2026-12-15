@@ -355,6 +355,51 @@ describe('3-runtime-html/with.spec.ts', function () {
     await fixture.stop(true);
   });
 
+  it('updates explicit parent reads without rebinding the component itself', async function () {
+    let reads = 0;
+    const Child = CustomElement.define({
+      name: 'child-editor',
+      template: '<input value.bind="$parent.code" ref="$parent.editor"><span>${$parent[key]}:${label}:${$parent.alias}</span>',
+    }, class {
+      public key = 'code';
+      public get label() {
+        ++reads;
+        return 'label';
+      }
+    });
+    const first = { code: 'first', editor: null as HTMLInputElement | null };
+    const second = { code: 'second', editor: null as HTMLInputElement | null };
+    const fixture = await createFixture(
+      '<div with.bind="selected"><let alias.bind="code"></let><child-editor></child-editor></div>',
+      class { public selected = first; },
+      [Child],
+    ).started;
+    const input = fixture.getBy('input');
+    const before = reads;
+    assert.strictEqual(first.editor, input);
+    fixture.component.selected = second;
+    await tasksSettled();
+    assert.strictEqual(reads, before);
+    assert.strictEqual(input.value, 'second');
+    fixture.assertText('second:label:second');
+    assert.strictEqual(first.editor, null);
+    assert.strictEqual(second.editor, input);
+
+    fixture.type(input, 'edited');
+    assert.strictEqual(second.code, 'edited');
+    assert.strictEqual(first.code, 'first');
+    await tasksSettled();
+    fixture.assertText('edited:label:edited');
+    const replacement = fixture.ctx.doc.createElement('input');
+    second.editor = replacement;
+    fixture.component.selected = first;
+    await tasksSettled();
+    assert.strictEqual(second.editor, replacement);
+    assert.strictEqual(first.editor, input);
+    await fixture.stop(true);
+    assert.strictEqual(first.editor, null);
+  });
+
   it('does not rebind a branch that has started detaching', async function () {
     let finish!: () => void;
     const gate = new Promise<void>(resolve => { finish = resolve; });

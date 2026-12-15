@@ -1,4 +1,5 @@
-import type { Scope } from '@aurelia/runtime';
+import type { IIndexable } from '@aurelia/kernel';
+import { batch, getObserverLookup, SetterObserver, type Scope } from '@aurelia/runtime';
 import type { IBinding } from '../binding/interfaces-bindings';
 
 interface BindingOwner {
@@ -9,6 +10,7 @@ interface BindingOwner {
 let scopes: WeakMap<Scope, Map<readonly IBinding[], BindingOwner>> | undefined;
 
 export function trackScope(scope: Scope): void {
+  getObserverLookup(scope).bindingContext = new SetterObserver(scope as Scope & IIndexable, 'bindingContext');
   (scopes ??= new WeakMap()).set(scope, new Map());
 }
 
@@ -35,16 +37,25 @@ export function replaceBindingContext(scope: Scope, value: object): void {
       if (!binding._isScopeLocal) binding.unbind();
     }
   }
-  scope.overrideContext = {};
-  scope.bindingContext = value;
-  for (const bindings of previous) {
-    // Rebinding a parent can remove a branch or start detaching it
-    // before we reach its bindings.
-    const owner = groups.get(bindings);
-    if (!owner?.isActive) continue;
-    for (const binding of bindings) {
-      if (!binding.isBound) binding.bind(owner.scope!);
+  const rebind = () => {
+    scope.overrideContext = {};
+    scope.bindingContext = value;
+    for (const bindings of previous) {
+      // Rebinding a parent can remove a branch or start detaching it
+      // before we reach its bindings.
+      const owner = groups.get(bindings);
+      if (!owner?.isActive) continue;
+      for (const binding of bindings) {
+        if (!binding.isBound) binding.bind(owner.scope!);
+      }
     }
+  };
+  // Child bindings can still observe this scope. Notify them only after
+  // `<let>` has restored the aliases they read through `$parent`.
+  if (getObserverLookup<SetterObserver>(scope).bindingContext.subs.count > 0) {
+    batch(rebind);
+  } else {
+    rebind();
   }
 }
 
@@ -52,6 +63,9 @@ export function linkProjection(scope: Scope, outer: Scope): void {
   const groups = scopes?.get(outer);
   if (groups !== void 0) {
     scopes!.set(scope, groups);
+    // The slot keeps its own $host, but the caller owns the binding
+    // context and notifies us when it changes.
+    getObserverLookup(scope).bindingContext = getObserverLookup(outer).bindingContext;
     Object.defineProperty(scope, 'bindingContext', { get: () => outer.bindingContext });
   }
 }

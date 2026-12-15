@@ -38,8 +38,18 @@ Sometimes you don’t want to pass the whole object through — just a few value
 
 ## Updates and lifecycle
 
-- `with` does **not** add/remove DOM like `if` or `repeat`.
-- When the `with` value changes, Aurelia **re-binds** the existing view to the new scope (it does not recreate the view).
+When you replace `user` with a different object, `with` updates the bindings in the existing view. Here, `if` controls whether the email field is visible:
+
+```html
+<section with.bind="user">
+  <h2>${firstName} ${lastName}</h2>
+  <input if.bind="canEdit" aria-label="Email" value.bind="email">
+</section>
+```
+
+If `canEdit` stays true when you switch users, the same input displays the new user’s email. Your next edit updates that user’s `email` property.
+
+A [cached `if`](conditional-rendering.md#caching-behavior) around the whole section keeps the `with` view and its child components. If you switch users while the section is hidden, the editor shows the new user when it reopens.
 
 ## Gotchas
 

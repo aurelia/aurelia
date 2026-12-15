@@ -499,6 +499,12 @@ export interface IComponentSpec {
   hookSpec: HookSpecs;
 }
 
+/** Waits for the navigations that the router starts on its own, such as the restore after a failed navigation. */
+async function settled(router: IRouter): Promise<void> {
+  await tasksSettled();
+  while (router.isNavigating) await new Promise(resolve => setTimeout(resolve));
+}
+
 async function createFixture<T extends Constructable>(
   Component: T,
   deps: Constructable[] = [],
@@ -1768,6 +1774,115 @@ describe('router/hook-tests.spec.ts', function () {
       }
     });
   }
+
+  describe('starting point of a navigation', function () {
+    it('a navigation that waits for another one starts from the page that the other one ends with', async function () {
+      // The parent page is on screen and stays. An application-level navigation to another of its pages still waits
+      // for the page that it leaves when a link in the parent page asks for a third one, in the context of the parent.
+      // The route tree of the first navigation has no node for its own page yet at that time.
+      let entered!: () => void;
+      let release!: () => void;
+      const leavingX = new Promise<void>(resolve => { entered = resolve; });
+      const gate = new Promise<void>(resolve => { release = resolve; });
+
+      @customElement({ name: 'x', template: 'x' })
+      class X {
+        public async canUnload(): Promise<boolean> {
+          entered();
+          await gate;
+          return true;
+        }
+      }
+      @customElement({ name: 'y', template: 'y' })
+      class Y { }
+      @customElement({ name: 'z', template: 'z' })
+      class Z { }
+
+      const parents: Parent[] = [];
+      @route({
+        routes: [
+          { path: 'x', component: X },
+          { path: 'y', component: Y },
+          { path: 'z', component: Z },
+        ]
+      })
+      @customElement({ name: 'parent', template: 'parent <au-viewport></au-viewport>' })
+      class Parent {
+        public constructor() { parents.push(this); }
+      }
+
+      @route({ routes: [{ path: 'parent', component: Parent }] })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { router, host, tearDown } = await createFixture(Root, [X, Y, Z, Parent]);
+      await router.load('parent/x');
+
+      const toY = router.load('parent/y');
+      await leavingX;
+      const toZ = router.load('z', { context: parents[0] });
+      release();
+
+      assert.strictEqual(await toY, true, 'the navigation that was running');
+      assert.strictEqual(await toZ, true, 'the navigation that waited');
+      assert.html.textContent(host, 'parent z');
+      assert.strictEqual(router.isActive('z', parents[0]), true, 'z is the active route in the parent');
+      assert.strictEqual(parents.length, 1, 'parent pages created');
+
+      await tearDown();
+    });
+
+    // What a failed navigation goes back to is the page that is shown. A request that a guard refused never was.
+    // The guard is asked again when the router goes back to the refused request. It lets the request pass then, which
+    // shows the refused page, or still refuses it, which leaves the viewport as the failed navigation left it: empty.
+    // After an unknown route the router goes back with and without recovery.
+    for (const [failure, restore, guardAgain] of [
+      ['an error in loading', true, 'would let it pass'],
+      ['an error in loading', true, 'would still refuse it'],
+      ['an unknown route', true, 'would let it pass'],
+      ['an unknown route', false, 'would let it pass'],
+    ] as const) {
+      it(`${failure} after a navigation that a guard refused and now ${guardAgain}: the page that is shown stays - ${restore ? 'with recovery' : 'without recovery'}`, async function () {
+        let granted = false;
+        @customElement({ name: 'a', template: 'a' })
+        class A { }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public canLoad(): boolean { return granted; }
+        }
+        @customElement({ name: 'c', template: 'c' })
+        class C {
+          public loading(): void { throw new Error('error in loading'); }
+        }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+            { path: 'c', component: C },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, tearDown } = await createFixture(Root, [A, B, C], undefined, restore);
+        await router.load('a');
+        assert.strictEqual(await router.load('b'), false, 'the navigation that the guard refuses');
+        granted = guardAgain === 'would let it pass';
+
+        await assert.rejects(
+          async () => router.load(failure === 'an unknown route' ? 'nowhere' : 'c'),
+          failure === 'an unknown route' ? /AUR3401/ : /error in loading/,
+        );
+        await settled(router);
+
+        assert.html.textContent(host, 'a');
+        assert.strictEqual(router.isActive('a', null), true, 'a is the active route');
+
+        await tearDown();
+      });
+    }
+  });
 
   describe('navigation after an error', function () {
     // Without recovery (`restorePreviousRouteTreeOnError: false`) the router leaves the application where the error

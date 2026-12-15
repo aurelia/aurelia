@@ -847,22 +847,25 @@ describe('router/history-state.spec.ts', function () {
           assert.strictEqual(new Set(ids).size, 4, 'every entry has its own navigation id');
         });
 
-        it('keeps the state of an entry with its page when a navigation fails after a cancelled request', async function () {
-          const { router, browser, access, settled, back } = await start(useHash);
+        it('restores the page that is shown, with the state of its entry, when a navigation fails after a cancelled request', async function () {
+          const { router, browser, host, access, settled, back } = await start(useHash);
           await router.load('items');
           browser.history.replaceState({ ...browser.history.state, filters: 'open' }, '');
           await router.load('detail');
           await back();
+          // In hash mode the entry has lost its data by now (the limit of hash mode, which a test above pins).
+          const items = own(browser.history.state);
+          if (!useHash) assert.deepStrictEqual(items, { filters: 'open' });
           assert.strictEqual(await router.load('restricted'), false);
           access.granted = true;
 
           await assert.rejects(() => router.load('fail'), /items service unavailable/);
           await settled();
 
-          // After a failed navigation the router falls back to the instructions of the request before it, here one
-          // that a guard cancelled. Which page it shows is not decided here; the data in the entry of 'items' must not
-          // reach the entry of another page.
-          assert.strictEqual('filters' in browser.history.state, browser.location.href === href('items'));
+          // Not the page of the request that the guard cancelled, which was never shown.
+          assert.html.textContent(host, 'items');
+          assert.strictEqual(browser.location.href, href('items'));
+          assert.deepStrictEqual(own(browser.history.state), items);
         });
 
         it('restores the previous page when the browser cannot store the state', async function () {

@@ -311,9 +311,8 @@ export class Router {
    * The instructions of the page that is shown: those that the last navigation ended with, which have the path
    * that was written for them. Before a navigation has ended they are those of the start page.
    *
-   * They are set where a navigation ends, and nowhere else: a navigation that is cancelled leaves them as they
-   * are. What such a navigation goes back to is another matter (`Transition.prevInstructions`). That can be the
-   * instructions of a request that a guard refused, which never were on screen.
+   * They are set where a navigation ends, and nowhere else: a navigation that is canceled leaves them as they are.
+   * They are also what a navigation that fails goes back to (`Transition.prevInstructions`).
    *
    * @internal
    */
@@ -948,7 +947,10 @@ export class Router {
       id: ++this._navigationId,
       trigger,
       managedState: state,
-      prevInstructions: lastTr.finalInstructions,
+      // Where it starts from (`prevInstructions`, `previousRouteTree`, `routeTree`) is set when it starts (`_run`).
+      // Until then these three are placeholders. `instructionsChanged` is not part of that: it compares with the
+      // navigation that is current when this one is asked for, as it always did, and nothing in the router reads it.
+      prevInstructions: this._instructions,
       finalInstructions: instructions,
       instructionsChanged: !lastTr.finalInstructions.equals(instructions),
       instructions,
@@ -957,7 +959,7 @@ export class Router {
       resolve,
       reject,
       previousRouteTree: this.routeTree,
-      routeTree: this._routeTree = this.routeTree._clone(),
+      routeTree: this.routeTree,
       guardsResult: true,
       error: void 0,
     });
@@ -988,11 +990,8 @@ export class Router {
       if (__DEV__) debug(logger, Events.rtrTrSucceeded, nextTr);
       return ret;
     }).catch(err => {
-      // The transition that failed is `nextTr`, or the last guard redirect that continued on its promise. Such a
-      // redirect has to restore what `nextTr` would have restored. Its own previous instructions are those of the
-      // cancelled transition, which were never committed: restoring them runs the guard, and so the redirect, again.
+      // The transition that failed is `nextTr`, or the last guard redirect that continued on its promise.
       const tr = this.currentTr.promise === promise ? this.currentTr : nextTr;
-      (tr as Writable<Transition>).prevInstructions = nextTr.prevInstructions;
       error(logger, Events.rtrTrFailed, tr, err);
       if (tr.erredWithUnknownRoute) {
         this._cancelNavigation(tr);
@@ -1002,13 +1001,8 @@ export class Router {
         if (restorePrevRT) {
           this._cancelNavigation(tr);
         } else {
-          const $nextTr = this._nextTr;
           // because the navigation failed it makes sense to restore the previous route-tree so that with next navigation, lifecycle hooks are correctly invoked.
-          if ($nextTr !== null) {
-            ($nextTr as Writable<Transition>).previousRouteTree = tr.previousRouteTree;
-          } else {
-            this._routeTree = tr.previousRouteTree;
-          }
+          this._routeTree = tr.previousRouteTree;
         }
       }
       throw err;
@@ -1139,6 +1133,12 @@ export class Router {
   private _run(tr: Transition): void {
     this.currentTr = tr;
     this._nextTr = null;
+    // A navigation starts from the page that is shown when it starts. If it waited for another navigation, that is not
+    // the page from when it was asked for: the other one has ended, was refused or failed since.
+    const routeTree = this.routeTree;
+    (tr as Writable<Transition>).prevInstructions = this._instructions;
+    (tr as Writable<Transition>).previousRouteTree = routeTree;
+    (tr as Writable<Transition>).routeTree = this._routeTree = routeTree._clone();
 
     /**
      * Future optimization scope:

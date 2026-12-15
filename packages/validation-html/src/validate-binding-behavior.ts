@@ -116,7 +116,6 @@ interface ValidationConnector extends IAstEvaluator, IObserverLocatorBasedConnec
  */
 class ValidationConnector implements ValidationResultsSubscriber {
   private readonly propertyBinding: BindingWithBehavior;
-  private source: unknown;
   private target!: HTMLElement;
   private trigger!: ValidationTrigger;
   private readonly scopedController?: IValidationController;
@@ -213,11 +212,12 @@ class ValidationConnector implements ValidationResultsSubscriber {
     this._processDelta(new ValidateArgumentsDelta(void 0, void 0, this._ensureRules(newValue)));
   }
 
-  public handleSourceChange(newValue: unknown, _previousValue: unknown): void {
-    if(this.source !== newValue) {
-      this.source = newValue;
-      this.bindingInfo.propertyInfo = void 0;
-    }
+  public handleSourceChange(): void {
+    // A shared editor can switch rows without recreating the binding.
+    // The new row must not inherit the previous row's validation state.
+    this.bindingInfo.propertyInfo = void 0;
+    this.validatedOnce = false;
+    this.isDirty = false;
   }
 
   public handleValidationEvent(event: ValidationEvent): void {
@@ -226,10 +226,11 @@ class ValidationConnector implements ValidationResultsSubscriber {
     const triggerEvent = this.triggerEvent;
     if(triggerEvent === null) return;
 
-    const propertyName = this.bindingInfo.propertyInfo?.propertyName;
-    if(propertyName === void 0) return;
+    const property = this.bindingInfo.propertyInfo;
+    if (property === void 0) return;
 
-    this.validatedOnce = event.addedResults.find((r) => r.result.propertyName === propertyName) !== void 0;
+    this.validatedOnce = event.addedResults.some(({ result }) =>
+      result.object === property.object && result.propertyName === property.propertyName);
   }
 
   /** @internal */

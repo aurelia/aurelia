@@ -119,7 +119,9 @@ function isEagerInstruction(val: NavigationInstruction | EagerInstruction): val 
 }
 
 export function createEagerInstructions(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]) {
-  if (!isArray(instructionOrInstructions)) instructionOrInstructions = [instructionOrInstructions];
+  // The loop below replaces every entry with its normalized form. Do that in an array of our own: the caller's
+  // array may be frozen, or be reused afterwards (for example to `load` the instructions a link was generated for).
+  instructionOrInstructions = isArray(instructionOrInstructions) ? instructionOrInstructions.slice() : [instructionOrInstructions];
 
   const numInstr = (instructionOrInstructions as NavigationInstruction[]).length;
   for (let i = 0; i < numInstr; ++i) {
@@ -590,7 +592,7 @@ export class RouteContext {
   /**
    * Generates a path that is relative to the this context.
    */
-  public generateRelativePath(instructionOrInstructions: NavigationInstruction | NavigationInstruction[]): string | Promise<string> {
+  public generateRelativePath(instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]): string | Promise<string> {
     return onResolve(
       this.createViewportInstructions(createEagerInstructions(instructionOrInstructions), null, null, true),
       // Note that even though this method is for generating relative paths, one can still generate a rooted path using this method.
@@ -1273,7 +1275,9 @@ export class RouteConfigContext {
             errors.push(`The value '${value}' for the parameter '${key}' does not satisfy the pattern '${param.pattern}'.`);
             return null;
           }
-          consumed[key] = value;
+          // RecognizedRoute decodes its parameters. Give it what goes into the path: a raw value is decoded once too
+          // often ('100%' throws).
+          consumed[key] = value = encodeURIComponent(value);
         }
 
         const pattern = param.isStar
@@ -1282,7 +1286,7 @@ export class RouteConfigContext {
             ? `:${key}?`
             : `:${key}`;
 
-        path = path.replace(pattern, encodeURIComponent(value));
+        path = path.replace(pattern, value);
       }
       const consumedKeys = Object.keys(consumed);
       const query = Object.fromEntries(Object.entries(params).filter(([key]) => !consumedKeys.includes(key)));

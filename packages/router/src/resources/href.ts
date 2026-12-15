@@ -131,12 +131,13 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
     const treatAsExternal = typeof newValue === 'string' && newValue.charCodeAt(0) === 35 /* # */ && !/^(?:A|a|AREA)$|-/.test(this._el.nodeName)
       || this._resolveIsExternal(newValue);
     this._treatAsExternal = treatAsExternal;
-    // A string is a path. Anything else is taken as it is, as a value bound to `load` (`load.bind`) is, and is looked
-    // up in the same way: that can wait for routes that are still being resolved, and load a route to find a component. Without a
-    // value there is nothing to look up, and the link has no href.
+    // A value that is not left to the browser is looked up: a string as a path, anything else as it is, as a value
+    // bound to `load` (`load.bind`) is. That can wait for routes that are still being resolved, and load a route to
+    // find a component. Without a value there is nothing to look up, and the link has no href.
     if (newValue == null || !treatAsExternal) return this._state._update(newValue != null);
-    // A value that leads out of the application is written as it stands, and the router has nothing more to do
-    // with the link.
+    // What is left to the browser is written as it stands, and the router has nothing more to do with the link:
+    // the fragment above, a value that leads out of the application, and any value when the link is marked external
+    // or `useHref` is `false`.
     this._state._release();
     this._el.setAttribute('href', newValue as string);
   }

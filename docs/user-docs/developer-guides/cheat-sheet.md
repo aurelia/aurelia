@@ -649,7 +649,7 @@ interface IRouteViewModel extends ICustomElementViewModel {
   canUnload(
     next: RouteNode | null,
     current: RouteNode): boolean | Promise<boolean>;
-  unload(
+  unloading(
     next: RouteNode | null,
     current: RouteNode): void | Promise<void>;
 }

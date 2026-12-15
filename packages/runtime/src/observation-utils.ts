@@ -6,11 +6,9 @@ import type {
   IObserver
 } from './interfaces';
 
-/**
- * @internal
- */
-export const getObserverLookup = <T extends IObserver>(instance: object): Record<PropertyKey, T> => {
-  let lookup = (instance as IObservable).$observers as Record<PropertyKey, T>;
+/** Returns the shared observer cache. Reading a key does not create an observer. */
+export const getObserverLookup = <T extends IObserver>(instance: object): Partial<Record<PropertyKey, T>> => {
+  let lookup = (instance as IObservable).$observers as Partial<Record<PropertyKey, T>> | undefined;
   if (lookup === void 0) {
     rtDef(instance, '$observers', { value: lookup = createLookup() });
   }

@@ -1,0 +1,43 @@
+import { Aurelia } from 'aurelia';
+import { LoggerConfiguration, LogLevel, sink } from '@aurelia/kernel';
+import { ConnectableSwitcher, getObserverLookup, ProxyObservable, type IConnectable, type IObserverLocator, type SetterObserver } from '@aurelia/runtime';
+import type { ViewModelKind } from '@aurelia/runtime-html';
+
+new Aurelia().register(LoggerConfiguration.create({ level: LogLevel.none }));
+sink({ handles: [LogLevel.error] });
+// @ts-expect-error none disables logging; it is not a message severity
+sink({ handles: [LogLevel.none] });
+
+const kinds: ViewModelKind[] = ['customElement', 'customAttribute', 'synthetic'];
+// @ts-expect-error only controller kinds are valid
+kinds.push('element');
+
+declare const collector: IConnectable;
+ConnectableSwitcher.enter(collector);
+ConnectableSwitcher.exit(collector);
+// @ts-expect-error entering a collector requires a connectable
+ConnectableSwitcher.enter(15);
+
+const model = { count: 1 };
+const raw: typeof model = ProxyObservable.getRaw(ProxyObservable.getProxy(model));
+const value: number = ProxyObservable.unwrap(ProxyObservable.wrap(raw.count));
+// @ts-expect-error wrapping preserves the input type
+const invalid: number = ProxyObservable.wrap(model);
+// @ts-expect-error getProxy, unlike wrap, requires an object
+ProxyObservable.getProxy(value);
+
+declare const locator: IObserverLocator;
+const descriptor = { get: () => model.count };
+locator.getComputedObserver(model, 'total', descriptor, { flush: 'sync', deps: ['count', () => model.count] });
+// @ts-expect-error only sync and async are supported
+locator.getComputedObserver(model, 'total', descriptor, { flush: 'never' });
+
+const observers = getObserverLookup(model);
+observers.count = locator.getObserver(model, 'count');
+observers.count.getValue();
+// @ts-expect-error an arbitrary key may not have an observer yet
+observers.missing.getValue();
+const cached: SetterObserver | undefined = getObserverLookup<SetterObserver>(model).count;
+cached?.getValue();
+// @ts-expect-error the runtime export returns a lookup
+const notALookup: string = getObserverLookup(model);

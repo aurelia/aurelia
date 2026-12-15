@@ -562,7 +562,13 @@ function wrappedEntries(this: $MapOrSet | unknown[]): IterableIterator<unknown> 
 }
 
 const observeCollection = (connectable: IConnectable | null, collection: Collection) => connectable?.observeCollection(collection);
-export const ProxyObservable = /*@__PURE__*/ rtObjectFreeze({
+export const ProxyObservable: Readonly<{
+  getProxy: <T extends object>(obj: T) => T;
+  getRaw: <T extends object>(obj: T) => T;
+  wrap: <T>(value: T) => T;
+  unwrap: <T>(value: T) => T;
+  rawKey: '__raw__';
+}> = /*@__PURE__*/ rtObjectFreeze({
   getProxy,
   getRaw,
   wrap,

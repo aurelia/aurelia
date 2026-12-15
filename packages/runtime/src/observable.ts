@@ -137,12 +137,12 @@ export const observable = /*@__PURE__*/(() => {
     initialValue: () => unknown,
     set: InterceptorFunc | undefined,
   ): SetterNotifier {
-    const lookup = getObserverLookup(obj);
-    let notifier = lookup[key as string] as SetterNotifier;
+    const lookup = getObserverLookup<SetterNotifier>(obj);
+    let notifier = lookup[key];
     if (notifier == null) {
       const $initialValue = initialValue();
       notifier = new SetterNotifier(obj, callbackKey, set, $initialValue === noValue ? void 0 : $initialValue);
-      lookup[key as string] = notifier;
+      lookup[key] = notifier;
     }
     return notifier;
   }

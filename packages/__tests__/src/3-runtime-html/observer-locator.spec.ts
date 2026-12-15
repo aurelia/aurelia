@@ -1,4 +1,4 @@
-import { CollectionLengthObserver, CollectionSizeObserver, ComputedObserver, DirtyCheckProperty, runTasks, PrimitiveObserver, PropertyAccessor, SetterObserver } from '@aurelia/runtime';
+import { CollectionLengthObserver, CollectionSizeObserver, ComputedObserver, DirtyCheckProperty, getObserverLookup, runTasks, PrimitiveObserver, PropertyAccessor, SetterObserver } from '@aurelia/runtime';
 import {
   AttributeNSAccessor,
   CheckedObserver,
@@ -391,13 +391,24 @@ describe('3-runtime-html/observer-locator.spec.ts', function () {
       assert.strictEqual(v, 2);
     });
 
+    it('shares a sparse observer lookup with the locator', function () {
+      const { sut } = createFixture();
+      const obj = { value: 1 };
+      const lookup = getObserverLookup(obj);
+      assert.strictEqual(lookup.value, void 0);
+
+      const observer = sut.getObserver(obj, 'value');
+      assert.strictEqual(getObserverLookup(obj), lookup);
+      assert.strictEqual(lookup.value, observer);
+    });
+
     it('rediscovers a setter observer from its installed getter', function () {
       const { sut } = createFixture();
       const obj = { value: 1 };
       const observer = sut.getObserver(obj, 'value');
       observer.subscribe({ handleChange() { return; } });
 
-      delete (obj as unknown as { $observers: Record<string, unknown> }).$observers.value;
+      delete getObserverLookup(obj).value;
 
       assert.strictEqual(sut.getObserver(obj, 'value'), observer);
     });

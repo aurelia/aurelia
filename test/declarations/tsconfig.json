@@ -1,0 +1,13 @@
+{
+  // Resolve the packages built by npm run build, not the workspace sources.
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": false,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["*.mts"]
+}

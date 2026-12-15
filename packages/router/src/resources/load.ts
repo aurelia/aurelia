@@ -4,6 +4,7 @@ import {
   INode,
   CustomElement,
   CustomAttribute,
+  IWindow,
 } from '@aurelia/runtime-html';
 
 import { IRouteContext } from '../route-context';
@@ -39,8 +40,27 @@ export class LoadCustomAttribute implements ICustomAttributeViewModel {
 
   public constructor() {
     const el = this._el;
-    // Ensure the element is not explicitly marked as external.
-    this._isEnabled = !el.hasAttribute('external') && !el.hasAttribute('data-external');
+    // The router leaves the click to the browser on an element that is explicitly marked as external, and on a link
+    // that its markup hands to the browser (`download`, or a `target` that opens elsewhere): `load` writes a real
+    // href on a link, and without the click listener the browser follows it by itself.
+    //
+    // The markup is read once, here, as `href` does for its target: a target that a binding sets later is not seen.
+    // Reading the target at the click would change links that work today, because a target bound to a nullish value
+    // is rendered as the text "undefined" or "null", which the browser takes for the name of another window.
+    let isEnabled = !el.hasAttribute('external') && !el.hasAttribute('data-external');
+    // `load` also works on buttons and other elements. `download` and `target` are read only on an HTML `a` element.
+    if (isEnabled && el.nodeName === 'A') {
+      const target = el.getAttribute('target');
+      if (el.hasAttribute('download')) {
+        isEnabled = false;
+      } else if (target && target !== '_self') {
+        // With any other target the link stays in the application's window only if the target names that window, or
+        // is `_top` or `_parent` and the application is not in a frame.
+        const wnd = resolve(IWindow);
+        isEnabled = target === wnd.name || target === '_top' && wnd.top === wnd || target === '_parent' && wnd.parent === wnd;
+      }
+    }
+    this._isEnabled = isEnabled;
     this._activeClass = this._ctxRouter._options.activeClass;
   }
 

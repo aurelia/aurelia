@@ -55,7 +55,9 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
     if (
       this._ctxRouter._options.useHref &&
       // Ensure the element is an anchor
-      this._el.nodeName === 'A'
+      this._el.nodeName === 'A' &&
+      // that the browser is not asked to download
+      !this._el.hasAttribute('download')
     ) {
       const windowName = resolve(IWindow).name;
       // Ensure the anchor targets the current window.
@@ -88,7 +90,11 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
   }
 
   public valueChanged(newValue: unknown): void {
-    const treatAsExternal = this._resolveIsExternal(newValue);
+    // A fragment-only value on an element that is not a link (`<use href="#icon">`, a gradient reference) names something
+    // in the same document. Resolved as a route it points at a page, and in hash mode it even reads as a route, so it is
+    // written back as authored. Links are HTML `<a>`, SVG `<a>` (lower case), `<area>` and custom elements (a hyphen).
+    const treatAsExternal = typeof newValue === 'string' && newValue.charCodeAt(0) === 35 /* # */ && !/^(?:A|a|AREA)$|-/.test(this._el.nodeName)
+      || this._resolveIsExternal(newValue);
     this._treatAsExternal = treatAsExternal;
     if (newValue == null) {
       this._instructions = null;
@@ -127,7 +133,9 @@ export class HrefCustomAttribute implements ICustomAttributeViewModel {
 
   /** @internal */
   private _resolveIsExternal(value: unknown): boolean {
-    if (this._el.hasAttribute('external') || this._el.hasAttribute('data-external')) {
+    // With `useHref: false` the router leaves every `href` to the browser, just as it does for a link marked external:
+    // the value is written as authored, and the click isn't handled.
+    if (!this._ctxRouter._options.useHref || this._el.hasAttribute('external') || this._el.hasAttribute('data-external')) {
       return true;
     }
 

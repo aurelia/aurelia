@@ -432,6 +432,11 @@ To disable/bypass the default handling of router for any particular `href` attri
 - Point the `href` to an absolute or protocol URL such as `https://`, `mailto:`, `tel:`, `ftp:`, or a protocol-relative value like `//cdn.example.com`. The router automatically treats any value that the [`URL`](https://developer.mozilla.org/docs/Web/API/URL/URL) constructor can parse without a base as external, including custom schemes such as `myapp:deep-link`.
 - Using `external` or `data-external` attribute on the `a` tag for any other cases that should bypass the router.
 - Using a non-null value for the `target`, other than the current window name, or `_self`.
+- Using the `download` attribute.
+
+With `target` and with `download` the router leaves the click to the browser. It still resolves the value of the `href` as a route, so a link to a file on the server also needs `external`.
+
+An `a` element with the `load` attribute is left to the browser as well when it has `download`, or a `target` that opens another window or tab. An empty `target`, `_self` and the name of the current window stay with the router, and so do `_top` and `_parent` unless the application runs in a frame. For both attributes `target` and `download` are read from the markup of the link.
 
 Other than that, when clicking the link if either of the `alt`, `ctrl`, `shift`, `meta` key is pressed, the router ignores the routing instruction and the default handling of clicking a link takes place.
 

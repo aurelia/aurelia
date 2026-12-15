@@ -16,6 +16,7 @@ import {
   Params as P,
   RouteNode as RN,
   NavigationInstruction as NI,
+  IRouterEvents,
   RouterConfiguration,
   route,
   Routeable,
@@ -1767,6 +1768,80 @@ describe('router/hook-tests.spec.ts', function () {
       }
     });
   }
+
+  describe('navigation after an error', function () {
+    // Without recovery (`restorePreviousRouteTreeOnError: false`) the router leaves the application where the error
+    // left it, and the application navigates to an error page itself: from its subscriber to
+    // `au:router:navigation-error`, as the docs show, or once the failed `load` rejects. The error comes from a hook
+    // of the page being left or of the page being entered.
+    for (const hookName of [
+      'canUnload',
+      'unloading',
+      'loading',
+    ] as HookName[]) {
+      for (const fromSubscriber of [true, false]) {
+        it(`error in ${hookName}: the error page loads ${fromSubscriber ? 'from the navigation-error subscriber' : 'once the failed load rejects'} - without recovery`, async function () {
+          let thrown = false;
+          function throwOnce(name: HookName): void {
+            if (name === hookName && !thrown) {
+              thrown = true;
+              throw new Error(`error in ${name}`);
+            }
+          }
+
+          @customElement({ name: 'a', template: 'a' })
+          class A {
+            public canUnload(): boolean { throwOnce('canUnload'); return true; }
+            public unloading(): void { throwOnce('unloading'); }
+          }
+          @customElement({ name: 'b', template: 'b' })
+          class B {
+            public loading(): void { throwOnce('loading'); }
+          }
+          @customElement({ name: 'error-page', template: 'error' })
+          class ErrorPage { }
+
+          @route({
+            routes: [
+              { path: 'a', component: A },
+              { path: 'b', component: B },
+              { path: 'error', component: ErrorPage },
+            ]
+          })
+          @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          const { router, host, container, tearDown } = await createFixture(Root, [A, B, ErrorPage], undefined, false);
+          await router.load('a');
+
+          const toErrorPage: (boolean | Promise<boolean>)[] = [];
+          if (fromSubscriber) {
+            container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+              toErrorPage.push(router.load('error'));
+            });
+          }
+
+          let err: Error | undefined = void 0;
+          try {
+            await router.load('b');
+          } catch ($err) {
+            err = $err;
+          }
+          assert.match(err?.message, new RegExp(`error in ${hookName}`), 'the error');
+
+          if (fromSubscriber) {
+            assert.strictEqual(toErrorPage.length, 1, 'navigations that the subscriber started');
+          } else {
+            toErrorPage.push(router.load('error'));
+          }
+          assert.strictEqual(await toErrorPage[0], true, 'the navigation to the error page');
+          assert.html.textContent(host, 'error', 'after the navigation to the error page');
+
+          await tearDown();
+        });
+      }
+    }
+  });
 
   describe('unconfigured route', function () {
     for (const { name, routes, withInitialLoad } of [

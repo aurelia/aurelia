@@ -165,7 +165,8 @@ await new Aurelia(container).app({
 ### AppTask lifecycle hooks and deterministic teardown
 
 ```typescript
-import { Aurelia, AppTask, IWindow, runTasks } from 'aurelia';
+import { Aurelia, AppTask, IWindow } from 'aurelia';
+import { tasksSettled } from '@aurelia/runtime';
 import { IRouter, RouterConfiguration } from '@aurelia/router';
 
 const au = new Aurelia();
@@ -185,7 +186,7 @@ await tasksSettled();
 await au.stop(true);
 ```
 
-`AppTask` is implemented in `packages/runtime-html/src/app-task.ts` and exposes the same lifecycle slots that `RouterConfiguration` uses internally. `tasksSettled` waits for all tasks to be run first, so tests can flush work deterministically.
+`AppTask` is implemented in `packages/runtime-html/src/app-task.ts` and exposes the same lifecycle slots that `RouterConfiguration` uses internally. `tasksSettled` waits for all tasks to be run first, so tests can flush work deterministically. `tasksSettled` is exported by `@aurelia/runtime`, not by `aurelia`.
 
 ### compat-v1 bridge while migrating
 
@@ -304,7 +305,8 @@ export const Ripple = CustomAttribute.define({
 ### With conventions
 
 ```typescript
-import { IViewFactory, IRenderLocation, ISyntheticView, resolve } from 'aurelia';
+import { IViewFactory, IRenderLocation, resolve } from 'aurelia';
+import type { ISyntheticView } from '@aurelia/runtime-html';
 export class NoopTemplateController {
   view: ISyntheticView = resolve(IViewFactory)
     .create()
@@ -315,7 +317,8 @@ export class NoopTemplateController {
 ### Without conventions
 
 ```typescript
-import { templateController, IViewFactory, IRenderLocation, ISyntheticView, resolve } from 'aurelia';
+import { templateController, IViewFactory, IRenderLocation, resolve } from 'aurelia';
+import type { ISyntheticView } from '@aurelia/runtime-html';
 @templateController('noop')
 export class Noop {
   view: ISyntheticView = resolve(IViewFactory)
@@ -812,7 +815,7 @@ export class MyComponent {
       this.loadDataPromise = null;
     });
   }
-  unload() {
+  unloading() {
     return this.loadDataPromise;
   }
 }

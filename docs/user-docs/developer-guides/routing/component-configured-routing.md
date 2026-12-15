@@ -21,7 +21,8 @@ This approach works wonders for situations where you want a section inside your 
 **Your view model might look like the following:**
 
 ```typescript
-import { customElement, IRouteViewModel, Params, IPlatform, route } from 'aurelia';
+import { customElement, IPlatform } from 'aurelia';
+import { IRouteViewModel, Params, route } from '@aurelia/router';
 
 
 import template from './user-profile.html?raw';

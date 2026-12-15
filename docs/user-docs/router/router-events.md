@@ -237,7 +237,7 @@ export class NavigationStateLogger {
 }
 ```
 
-- The `managedState` payload is populated when the browser goes Back or Forward in history mode, with the data you previously stored in `history.state`. With `useUrlFragmentHash`, and for a navigation that `router.load()` starts, it is `null`.
+- The `managedState` payload is populated when the browser goes Back or Forward in history mode, with the data you previously stored in `history.state`. The first navigation after a page reload has that data too, with or without `useUrlFragmentHash`. On Back and Forward with `useUrlFragmentHash`, and for a navigation that `router.load()` starts, it is `null`.
 - The `au-nav-id` key is required—always merge existing state instead of overwriting it.
 - See [Router state management](./router-state-management.md#managed-history-entries-au-nav-id-and-managedstate) for end-to-end scenarios, including persisting filters or scroll depth.
 

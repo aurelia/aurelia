@@ -190,5 +190,5 @@ export class HistoryMetadataService {
 
 On a later Back/Forward navigation, the restored state is surfaced via `NavigationStartEvent.managedState`. With `useUrlFragmentHash` it is `null`.
 
-The state also survives a page reload. When the application starts on an entry that holds such data, the first navigation surfaces it the same way and keeps it in `history.state`.
+The state also survives a page reload, with or without `useUrlFragmentHash`. When the application starts on an entry that holds such data, the first navigation surfaces it the same way and keeps it in `history.state`.
 

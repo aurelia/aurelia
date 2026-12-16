@@ -19,3 +19,8 @@ export {
 export { VirtualRepeat } from './virtual-repeat';
 export { CollectionStrategyLocator } from './collection-strategy';
 export { DefaultDomRenderer } from './virtual-repeat-dom-renderer';
+export {
+  IterateBindingCommand,
+  IterateBindingRenderer,
+  VirtualRepeatForAttributePattern,
+} from './iterate-binding';

@@ -177,7 +177,7 @@ await au
     AppTask.creating(IWindow, (win) => {
       win.console.debug('App booting at', win.location.href);
     }),
-    AppTask.activated(IRouter, (router) => router.load('home')),
+    AppTask.activated(IRouter, (router) => router.load('/home')),
   )
   .app({ host: document.querySelector('app-root')!, component: AppRoot })
   .start();
@@ -867,8 +867,9 @@ import { IRouter, route } from '@aurelia/router';
 @route({
   routes: [
     { path: '', component: () => import('./home'), title: 'Home' },
-    { path: '/products/:id', component: () => import('./product-detail'), title: 'Product' },
-    { path: '/about', component: () => import('./about'), title: 'About' },
+    { path: 'products', component: () => import('./products'), title: 'Products' },
+    { id: 'product', path: 'products/:id', component: () => import('./product-detail'), title: 'Product' },
+    { path: 'about', component: () => import('./about'), title: 'About' },
   ]
 })
 export class AppRoot {
@@ -880,30 +881,36 @@ export class AppRoot {
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IRouter, IRouteContext } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 
 export class MyComponent {
-  private readonly router = resolve(IRouter);
-  private readonly routeContext = resolve(IRouteContext);
+  private readonly router = resolve(IContextRouter);
 
-  // Navigate to a route
+  // Navigate to a path; a leading slash starts at the root of the application
   goToProduct(id: string) {
     return this.router.load(`/products/${id}`);
   }
 
-  // Navigate with parameters
+  // Navigate with a query string
   goToProductWithQuery(id: string) {
     return this.router.load(`/products/${id}`, { queryParams: { tab: 'reviews' } });
   }
 
-  // Check if a route is active relative to this component's context
+  // Navigate by route id; params fill the parameters of its route path
+  goToProductByRoute(id: string) {
+    return this.router.load({ route: 'product', params: { id } });
+  }
+
+  // Check if a path is active, read from this component's routing context
   isActive(path: string): boolean {
-    return this.router.isActive(path, this.routeContext);
+    return this.router.isActive(path);
   }
 }
 ```
 
-`IRouter.isActive` always needs a `RouteContextLike`. Inside routed components you can `resolve(IRouteContext)` as shown above; elsewhere pass the owning element/controller or an explicit `IRouteContext` so the router knows which viewport tree to compare against.
+`IContextRouter` is the router of the component that injects it. Relative paths, including the ones passed to `isActive`, start at that component, exactly like a `load` link in its template. A custom element that no route loads, such as a menu that a layout uses in its template, owns nothing. Its links, and an `IContextRouter` that it injects, belong to the routed component that it sits in, or to the root component when there is none. A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first.
+
+In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`. `IRouter.isActive` takes the routing context to compare against as its second argument.
 
 
 ### Router Viewports
@@ -923,16 +930,20 @@ export class MyComponent {
 ### Router Links in Templates
 
 ```html
-<!-- load triggers router navigation and keeps <a> hrefs in sync automatically -->
+<!-- In the template of AppRoot: a plain value is a path, looked up among the routes of AppRoot -->
 <a load="products">Products</a>
 
-<!-- Supply route params via params.bind (object or array) -->
-<a load="products" params.bind="{ id: product.id }">View Product</a>
+<!-- Link by route id with route: and supply the parameters of its route path with params.bind -->
+<a load="route: product; params.bind: { id: product.id }">View Product</a>
 
 <!-- Highlight active routes by binding to the 'active' property provided by load -->
-<a load="products" active.class="active">Products</a>
+<a load="path: products; active.bind: isProductsActive" active.class="isProductsActive">Products</a>
 ```
-Configure `RouterConfiguration.customize({ activeClass: 'active' })` to have the `load` custom attribute toggle that class automatically, or bind `active.two-way`/`active.class` as above for fine-grained control. Because `load` resolves the element's `href` internally, these links continue to work even without JavaScript and honor the app's `base` URL.
+Configure `RouterConfiguration.customize({ activeClass: 'active' })` to have the `load` custom attribute toggle that class automatically, or bind `active` inside the `load` value as above for fine-grained control. `path` is the default property of `load`; the third link writes it out because its value binds `active` as well. `load` writes an absolute `href` that includes the base of the application.
+
+A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is.
+
+A path that starts with `/` starts at the root of your application, wherever you write it. Every other path is relative. A relative path starts at the component that owns it, never at the current URL. `products` in the template of `AppRoot` is looked up among the routes of `AppRoot`. Each `../` at the start goes up one level before the lookup begins. If the About page has no child routes, the route next to it is `load="../products"`. When the router reports [AUR3401](error-messages/router/aur3401.md) for a link whose path belongs to a route above, the message of a development build names the path that works, such as `../products`.
 
 
 ## Validation

@@ -6,6 +6,8 @@ description: Access information about the active route via ICurrentRoute.
 
 `ICurrentRoute` is a dependency injection token that exposes details of the route that is currently active. The instance is updated whenever navigation finishes so that you can inspect the active path, URL and query information from any component or service.
 
+The instance is created when it is first resolved, and from then on it is updated at the end of each navigation. If nothing resolves it before the first navigation of the application has ended, it is empty until the next navigation ends: `path` and `url` are `''`, and `query` has no entries. Resolve it in the root component, or in the page that the application starts with, and it has the values of the start page.
+
 `ICurrentRoute` has the following shape:
 
 ```ts
@@ -105,6 +107,8 @@ export class AboutPage implements IDisposable {
 }
 ```
 
+For a navigation that starts in a component, the two lines differ. For a path that the call writes from a component, `toPath()` is that path without its leading `./` or `../` and without its query, and `toUrl(false, ...)` is the path from the root, with the query: for `load('../admins')` from the page `members` of the layout `users`, they log `admins` and `users/admins`. For a navigation that opens a route in each of two sibling viewports, both write one route only (`about` for `about` and `notes`), and a development build warns with AUR3411.
+
 **Option 2: Use `navigation-end` event**
 
 ```ts
@@ -166,4 +170,22 @@ export class AboutPage {
 }
 ```
 
-The `parameterInformation` array mirrors the hierarchy of viewport instructions of the current navigation. It allows you to inspect route parameters and nested routes programmatically.
+The `parameterInformation` array mirrors the hierarchy of viewport instructions of the current navigation. It allows you to inspect route parameters and nested routes programmatically. When sibling viewports each show a route, `parameterInformation` has an entry for each viewport, while `path` and `url` hold only the route that the URL carries (see below).
+
+## What `path`, `url` and `query` hold
+
+After `router.load('items/42', { queryParams: { tab: 'notes' }, fragment: 'top' })` opens `/items/42?tab=notes#top`:
+
+| Property | Value |
+|----------|-------|
+| `path` | `'items/42'` |
+| `url` | `'items/42?tab=notes#top'` |
+| `query` | a `URLSearchParams` with `tab=notes` |
+
+- `path` is the path of the URL without its leading `/`, its query and its fragment. At a route with the empty route path it is `''`.
+- `url` is the path with the query and the fragment. With `useUrlFragmentHash`, `url` starts with `/#/` (`'/#/items/42?tab=notes#top'`), and `path` is the same as in history mode.
+- Neither has the name of a viewport: with `<au-viewport name="main">`, `path` is `'items/42'`.
+- When sibling viewports each show a route, the URL carries one of them, and `path` and `url` hold that route: `'about'` while `about` and `notes` are shown side by side. A development build warns with AUR3407 that the URL does not carry the other one. Read `parameterInformation`, or `router.routeTree.root.children`, for what each viewport shows.
+- With `LegacyUrlSyntax` registered, `path` and `url` are written in the legacy URL syntax, as the URL is: `'about+notes'` for `about` and `notes` in two sibling viewports.
+
+A string that starts with `?` names no route. It keeps the page that is open and replaces its query. The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query from `ICurrentRoute`. After `router.load('?page=3')` at `/users/admins`, `path` is `'users/admins'`, `url` is `'users/admins?page=3'`, and `query.get('page')` is `'3'`.

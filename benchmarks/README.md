@@ -15,8 +15,9 @@ test-merge SHA ─ clean install → release build → packed package graph → 
 candidate harness ─────────────────────────────────────────────┴→ interleaved samples
 ```
 
-The candidate is GitHub's test merge of the frozen base and PR head. CircleCI verifies both merge parents before it
-builds anything. An automatic master run compares the current commit with its first parent.
+The candidate is GitHub's test merge of the frozen base and PR head. The base is the commit of `master` that GitHub
+built that merge on, which is not always the tip of `master`. CircleCI verifies both merge parents before it builds
+anything. An automatic master run compares the current commit with its first parent.
 
 An explicit revision comparison selects the two framework commits independently of the harness. The harness comes
 from the current PR test merge, or current master for a standalone run. Its revision is frozen when the run is
@@ -58,7 +59,7 @@ Maintainers can use these commands on a same-repository PR targeting `master`:
 
 | Command | Framework comparison |
 | --- | --- |
-| `/ci bench` | Current master → verified PR test merge |
+| `/ci bench` | Frozen base → verified PR test merge |
 | `/ci bench <base SHA>` | Selected baseline → verified PR test merge |
 | `/ci bench <base SHA> <candidate SHA>` | Selected baseline → selected candidate |
 

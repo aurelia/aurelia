@@ -16,6 +16,7 @@ import {
   Params as P,
   RouteNode as RN,
   NavigationInstruction as NI,
+  IRouterEvents,
   RouterConfiguration,
   route,
   Routeable,
@@ -1240,7 +1241,7 @@ describe('router/hook-tests.spec.ts', function () {
         const phase1 = `('' -> 'a$0+b$1')`;
 
         mgr.setPrefix(phase1);
-        await router.load('a@$0+b@$1');
+        await router.load([{ component: 'a', viewport: '$0' }, { component: 'b', viewport: '$1' }]);
 
         await tearDown();
 
@@ -1518,7 +1519,7 @@ describe('router/hook-tests.spec.ts', function () {
         const phase1 = `('' -> 'a1@$0/a2+b1@$1/b2')`;
 
         mgr.setPrefix(phase1);
-        await router.load('a1@$0/a2+b1@$1/b2');
+        await router.load([{ component: 'a1', viewport: '$0', children: ['a2'] }, { component: 'b1', viewport: '$1', children: ['b2'] }]);
 
         await tearDown();
 
@@ -1767,6 +1768,80 @@ describe('router/hook-tests.spec.ts', function () {
       }
     });
   }
+
+  describe('navigation after an error', function () {
+    // Without recovery (`restorePreviousRouteTreeOnError: false`) the router leaves the application where the error
+    // left it, and the application navigates to an error page itself: from its subscriber to
+    // `au:router:navigation-error`, as the docs show, or once the failed `load` rejects. The error comes from a hook
+    // of the page being left or of the page being entered.
+    for (const hookName of [
+      'canUnload',
+      'unloading',
+      'loading',
+    ] as HookName[]) {
+      for (const fromSubscriber of [true, false]) {
+        it(`error in ${hookName}: the error page loads ${fromSubscriber ? 'from the navigation-error subscriber' : 'once the failed load rejects'} - without recovery`, async function () {
+          let thrown = false;
+          function throwOnce(name: HookName): void {
+            if (name === hookName && !thrown) {
+              thrown = true;
+              throw new Error(`error in ${name}`);
+            }
+          }
+
+          @customElement({ name: 'a', template: 'a' })
+          class A {
+            public canUnload(): boolean { throwOnce('canUnload'); return true; }
+            public unloading(): void { throwOnce('unloading'); }
+          }
+          @customElement({ name: 'b', template: 'b' })
+          class B {
+            public loading(): void { throwOnce('loading'); }
+          }
+          @customElement({ name: 'error-page', template: 'error' })
+          class ErrorPage { }
+
+          @route({
+            routes: [
+              { path: 'a', component: A },
+              { path: 'b', component: B },
+              { path: 'error', component: ErrorPage },
+            ]
+          })
+          @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          const { router, host, container, tearDown } = await createFixture(Root, [A, B, ErrorPage], undefined, false);
+          await router.load('a');
+
+          const toErrorPage: (boolean | Promise<boolean>)[] = [];
+          if (fromSubscriber) {
+            container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+              toErrorPage.push(router.load('error'));
+            });
+          }
+
+          let err: Error | undefined = void 0;
+          try {
+            await router.load('b');
+          } catch ($err) {
+            err = $err;
+          }
+          assert.match(err?.message, new RegExp(`error in ${hookName}`), 'the error');
+
+          if (fromSubscriber) {
+            assert.strictEqual(toErrorPage.length, 1, 'navigations that the subscriber started');
+          } else {
+            toErrorPage.push(router.load('error'));
+          }
+          assert.strictEqual(await toErrorPage[0], true, 'the navigation to the error page');
+          assert.html.textContent(host, 'error', 'after the navigation to the error page');
+
+          await tearDown();
+        });
+      }
+    }
+  });
 
   describe('unconfigured route', function () {
     for (const { name, routes, withInitialLoad } of [
@@ -2063,14 +2138,16 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase1';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await assert.rejects(() => router.load('s1@$1+unconfigured@$2'), /AUR3401.+unconfigured/);
+      // An object names a route by its id. No route has the id 'unconfigured', so the call fails before a navigation
+      // starts, and no hook is called.
+      await assert.rejects(async () => router.load([{ component: 's1', viewport: '$1' }, { component: 'unconfigured', viewport: '$2' }]), /AUR3405.+unconfigured/);
       verifyInvocationsEqual(mgr.fullNotifyHistory, []);
 
       // phase 2: load configured
       mgr.fullNotifyHistory.length = 0;
       phase = 'phase2';
       mgr.setPrefix(phase);
-      await assert.rejects(() => router.load('s1@$1+s2@$2'), /AUR3174/);
+      await assert.rejects(async () => router.load([{ component: 's1', viewport: '$1' }, { component: 's2', viewport: '$2' }]), /AUR3174/);
       verifyInvocationsEqual(mgr.fullNotifyHistory, []);
 
       // stop
@@ -2362,7 +2439,8 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase1';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('s1@$0+unconfigured@$1');
+      // A fallback answers for a path that matches no route; an object sends such a path to a viewport as { path, viewport }.
+      await router.load([{ component: 's1', viewport: '$0' }, { path: 'unconfigured', viewport: '$1' }]);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['s1', 's2'], ticks, 'canLoad'),
         ...$(phase, ['s1', 's2'], ticks, 'loading'),
@@ -2373,7 +2451,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase2';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('unconfigured@$0+s1@$1');
+      await router.load([{ path: 'unconfigured', viewport: '$0' }, { component: 's1', viewport: '$1' }]);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['s1', 's2'], ticks, 'canUnload'),
         ...$(phase, ['s2', 's1'], ticks, 'canLoad'),
@@ -2389,7 +2467,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase3';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('s3@$0+s2@$1');
+      await router.load([{ component: 's3', viewport: '$0' }, { component: 's2', viewport: '$1' }]);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['s2', 's1'], ticks, 'canUnload'),
         ...$(phase, ['s3', 's2'], ticks, 'canLoad'),
@@ -2466,7 +2544,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase1';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('c1/gc12+c2/unconfigured');
+      await router.load(['c1/gc12', 'c2/unconfigured']);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['c1', 'c2'], ticks, 'canLoad'),
         ...$(phase, ['c1', 'c2'], ticks, 'loading'),
@@ -2478,7 +2556,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase2';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('c2/gc21+c1/unconfigured');
+      await router.load(['c2/gc21', 'c1/unconfigured']);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['gc12', 'gc22', 'c1', 'c2'], ticks, 'canUnload'),
         ...$(phase, ['c2', 'c1'], ticks, 'canLoad'),
@@ -2499,7 +2577,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase3';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('c1/gc12+c2/gc21');
+      await router.load(['c1/gc12', 'c2/gc21']);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['gc21', 'gc11', 'c2', 'c1'], ticks, 'canUnload'),
         ...$(phase, ['c1', 'c2'], ticks, 'canLoad'),
@@ -3005,7 +3083,7 @@ describe('router/hook-tests.spec.ts', function () {
         let phase = 'round#1';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('s1@$1+s2@$2');
+        await router.load([{ component: 's1', viewport: '$1' }, { component: 's2', viewport: '$2' }]);
         assert.html.textContent(host, 'root s1s2', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['s1', 's2'], ticks, 'canLoad'),
@@ -3017,10 +3095,10 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#2';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        try {
-          await router.load('s1@$1+unconfigured@$2');
-          assert.fail('expected error');
-        } catch (e) { /* noop */ }
+        // A path that matches no route fails while the navigation runs, and the router recovers from it. An object sends
+        // such a path to a viewport as { path, viewport }; an object that names a route by an id that no route has would
+        // fail before any navigation starts.
+        await assert.rejects(async () => router.load([{ component: 's1', viewport: '$1' }, { path: 'unconfigured', viewport: '$2' }]), /AUR3401.+unconfigured/);
         assert.html.textContent(host, 'root s1s2', `${phase} - text`);
         /**
          * Justification: Because of the reentry behavior set to none (due to the fact the previous instruction tree is queued again), the hooks invocations are skipped.
@@ -3031,7 +3109,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#3';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('s1@$1+s3@$2');
+        await router.load([{ component: 's1', viewport: '$1' }, { component: 's3', viewport: '$2' }]);
         assert.html.textContent(host, 'root s1s3', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, 's2', ticks, 'canUnload'),
@@ -3046,10 +3124,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#4';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        try {
-          await router.load('unconfigured@$1+s2@$2');
-          assert.fail('expected error');
-        } catch (e) { /* noop */ }
+        await assert.rejects(async () => router.load([{ path: 'unconfigured', viewport: '$1' }, { component: 's2', viewport: '$2' }]), /AUR3401.+unconfigured/);
         assert.html.textContent(host, 'root s1s3', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, []);
 
@@ -3057,7 +3132,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#5';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('s3@$1+s2@$2');
+        await router.load([{ component: 's3', viewport: '$1' }, { component: 's2', viewport: '$2' }]);
         assert.html.textContent(host, 'root s3s2', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['s1', 's3'], ticks, 'canUnload'),
@@ -3085,7 +3160,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#7';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('s2@$1+s1@$2');
+        await router.load([{ component: 's2', viewport: '$1' }, { component: 's1', viewport: '$2' }]);
         assert.html.textContent(host, 'root s2s1', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['s3', 's2'], ticks, 'canUnload'),
@@ -3155,7 +3230,7 @@ describe('router/hook-tests.spec.ts', function () {
         let phase = 'round#1';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-22@$2)');
+        await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }]);
         assert.html.textContent(host, 'p1 gc-11gc-12 p2 gc-21gc-22', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['p-1', 'p-2'], ticks, 'canLoad'),
@@ -3196,7 +3271,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#3';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('p2@$1/(gc-22@$1+gc-21@$2)+p1@$2/(gc-12@$1+gc-11@$2)');
+        await router.load([{ component: 'p2', viewport: '$1', children: [{ component: 'gc-22', viewport: '$1' }, { component: 'gc-21', viewport: '$2' }] }, { component: 'p1', viewport: '$2', children: [{ component: 'gc-12', viewport: '$1' }, { component: 'gc-11', viewport: '$2' }] }]);
         assert.html.textContent(host, 'p2 gc-22gc-21 p1 gc-12gc-11', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['gc-11', 'gc-12', 'gc-21', 'gc-22', 'p-1', 'p-2'], ticks, 'canUnload'),
@@ -3223,10 +3298,10 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#4';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        try {
-          await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+unconfigured@$2)');
-          assert.fail(`${phase} - expected error`);
-        } catch { /* noop */ }
+        // A path that matches no route fails while the navigation runs, and the router recovers from it. Below a route,
+        // an object sends such a path to a viewport as { path, viewport }; a child that names a route by an id that no
+        // route has would fail before any navigation starts.
+        await assert.rejects(async () => router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { path: 'unconfigured', viewport: '$2' }] }]), /AUR3401.+unconfigured/);
         await tasksSettled();
         assert.html.textContent(host, 'p2 gc-22gc-21 p1 gc-12gc-11', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
@@ -3261,7 +3336,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#5';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-22@$2)');
+        await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }]);
         assert.html.textContent(host, 'p1 gc-11gc-12 p2 gc-21gc-22', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['gc-22', 'gc-21', 'gc-12', 'gc-11', 'p-2', 'p-1'], ticks, 'canUnload'),
@@ -3288,10 +3363,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#6';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        try {
-          await router.load('p2@$1/(gc-21@$1+gc-22@$2)+unconfigured@$2');
-          assert.fail(`${phase} - expected error`);
-        } catch { /* noop */ }
+        await assert.rejects(async () => router.load([{ component: 'p2', viewport: '$1', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }, { path: 'unconfigured', viewport: '$2' }]), /AUR3401.+unconfigured/);
         await tasksSettled();
         assert.html.textContent(host, 'p1 gc-11gc-12 p2 gc-21gc-22', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
@@ -3302,7 +3374,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#7';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('p2@$1/(gc-22@$1+gc-21@$2)+p1@$2/(gc-12@$1+gc-11@$2)');
+        await router.load([{ component: 'p2', viewport: '$1', children: [{ component: 'gc-22', viewport: '$1' }, { component: 'gc-21', viewport: '$2' }] }, { component: 'p1', viewport: '$2', children: [{ component: 'gc-12', viewport: '$1' }, { component: 'gc-11', viewport: '$2' }] }]);
         assert.html.textContent(host, 'p2 gc-22gc-21 p1 gc-12gc-11', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['gc-11', 'gc-12', 'gc-21', 'gc-22', 'p-1', 'p-2'], ticks, 'canUnload'),
@@ -4216,10 +4288,10 @@ describe('router/hook-tests.spec.ts', function () {
           @customElement({
             name: 'my-app',
             template: `
-            <a href="a+b"></a>
-            <a href="a+c"></a>
-            <a href="b+a"></a>
-            <a href="c+b"></a>
+            <a load.bind="['a', 'b']"></a>
+            <a load.bind="['a', 'c']"></a>
+            <a load.bind="['b', 'a']"></a>
+            <a load.bind="['c', 'b']"></a>
             <au-viewport name="$1"></au-viewport><au-viewport name="$2"></au-viewport>`
           })
           class Root extends TestVM { public constructor() { super(resolve(INotifierManager), resolve(IPlatform), hookSpec); } }
@@ -4949,7 +5021,7 @@ describe('router/hook-tests.spec.ts', function () {
 
             // load p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-22@$2)
             let phase = 'round#1';
-            await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-22@$2)');
+            await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }]);
             assert.html.textContent(host, 'p1 gc-11gc-12 p2 gc-21gc-22', `${phase} - text`);
 
             // load p1@$1/(gc-11@$1+gc-13@$2)+p2@$2/(gc-21@$1+gc-22@$2)
@@ -4957,7 +5029,7 @@ describe('router/hook-tests.spec.ts', function () {
             mgr.fullNotifyHistory.length = 0;
             mgr.setPrefix(phase);
             try {
-              await router.load('p1@$1/(gc-11@$1+gc-13@$2)+p2@$2/(gc-21@$1+gc-22@$2)');
+              await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-13', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }]);
               assert.fail(`${phase} - expected error`);
             } catch { /* noop */ }
             await waitForQueuedTasks();
@@ -4966,7 +5038,7 @@ describe('router/hook-tests.spec.ts', function () {
 
             // load p2@$1/(gc-22@$1+gc-21@$2)+p1@$2/(gc-12@$1+gc-11@$2)
             phase = 'round#3';
-            await router.load('p2@$1/(gc-22@$1+gc-21@$2)+p1@$2/(gc-12@$1+gc-11@$2)');
+            await router.load([{ component: 'p2', viewport: '$1', children: [{ component: 'gc-22', viewport: '$1' }, { component: 'gc-21', viewport: '$2' }] }, { component: 'p1', viewport: '$2', children: [{ component: 'gc-12', viewport: '$1' }, { component: 'gc-11', viewport: '$2' }] }]);
             assert.html.textContent(host, 'p2 gc-22gc-21 p1 gc-12gc-11', `${phase} - text`);
 
             // load p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-23@$2)
@@ -4974,7 +5046,7 @@ describe('router/hook-tests.spec.ts', function () {
             mgr.fullNotifyHistory.length = 0;
             mgr.setPrefix(phase);
             try {
-              await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-23@$2)');
+              await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-23', viewport: '$2' }] }]);
               assert.fail(`${phase} - expected error`);
             } catch { /* noop */ }
             await waitForQueuedTasks();

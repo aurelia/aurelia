@@ -395,7 +395,7 @@ Update `src/components/project-card.html`:
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: ../project-detail; params.bind: { id: project.id }" t="projects.openProject">
+    <a load="route: project-detail; params.bind: { id: project.id }" t="projects.openProject">
       Open project
     </a>
     <button class="project-card__remove" click.trigger="remove()" t="projects.remove">
@@ -413,8 +413,8 @@ Update `src/pages/projects-page.html`:
 
 ```html
 <nav class="sub-nav">
-  <a load="route:overview" t="projects.overview">Overview</a>
-  <a load="route:activity" t="projects.activity">Activity</a>
+  <a load="overview" t="projects.overview">Overview</a>
+  <a load="activity" t="projects.activity">Activity</a>
 </nav>
 
 <au-viewport></au-viewport>
@@ -509,13 +509,12 @@ Update `src/pages/project-detail-page.ts`:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 import { I18N } from '@aurelia/i18n';
 import { Project } from '../models';
 import { PROJECTS } from '../project-data';
 
 export class ProjectDetailPage implements IRouteViewModel {
-  private readonly router = resolve(IRouter);
   private readonly i18n = resolve(I18N);
 
   project?: Project;
@@ -536,7 +535,7 @@ export class ProjectDetailPage implements IRouteViewModel {
     this.savedNotes = this.notes;
   }
 
-  canUnload(): boolean | string {
+  canUnload(): boolean {
     if (this.hasUnsavedChanges) {
       return confirm(this.i18n.tr('detail.unsavedChanges'));
     }

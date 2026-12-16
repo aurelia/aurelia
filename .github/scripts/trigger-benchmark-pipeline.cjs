@@ -18,6 +18,7 @@ module.exports = async function triggerBenchmarkPipeline({
   candidateSha = '',
   fetchImpl = fetch,
   reporter = reportBenchmarkRun,
+  sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
 }) {
   const pullRequest = prNumber === '' || prNumber === undefined ? null : Number(prNumber);
   if (pullRequest !== null && (!Number.isSafeInteger(pullRequest) || pullRequest <= 0)) {
@@ -50,7 +51,9 @@ module.exports = async function triggerBenchmarkPipeline({
     throw new Error('expected_base_sha and expected_head_sha are PR freshness guards and require pr_number.');
   }
 
-  const prComparison = pullRequest === null ? null : await resolveComparison({ github, context, pullRequest, expected });
+  const prComparison = pullRequest === null
+    ? null
+    : await resolveComparison({ github, context, pullRequest, expected, sleep });
   let comparison = prComparison;
   if (baseSelector !== '') {
     // Resolve source selectors once. A later PR check refreshes only its harness/parents, never the
@@ -135,7 +138,9 @@ module.exports = async function triggerBenchmarkPipeline({
     fetchImpl,
     resolveCurrentComparison: async () => {
       if (pullRequest === null) return comparison;
-      const current = await resolveComparison({ github, context, pullRequest, expected: { base: '', head: '' } });
+      const current = await resolveComparison({
+        github, context, pullRequest, expected: { base: '', head: '' }, sleep,
+      });
       return comparison.kind === 'revisions'
         ? { ...comparison, harness: current.candidate, prBase: current.base, head: current.head }
         : current;
@@ -143,12 +148,21 @@ module.exports = async function triggerBenchmarkPipeline({
   });
 };
 
-async function resolveComparison({ github, context, pullRequest, expected }) {
+async function resolveComparison({
+  github,
+  context,
+  pullRequest,
+  expected,
+  sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+}) {
   const repository = `${context.repo.owner}/${context.repo.repo}`.toLowerCase();
   let lastReason = 'GitHub did not produce a current test merge commit';
 
-  // GitHub recalculates test-merge refs asynchronously. A bounded retry handles that normal delay,
-  // while parent validation prevents a stale ref from being treated as the requested comparison.
+  // GitHub recalculates test-merge refs asynchronously. A bounded retry handles that normal delay after a push,
+  // until the test merge is the one for the current head.
+  // The base of the comparison is the commit the test merge was built on, its first parent. pr.base.sha is not
+  // always that commit: it does not follow the base branch, while GitHub may build the test merge on a later
+  // commit of it.
   for (let attempt = 1; attempt <= 10; attempt++) {
     const { data: pr } = await github.rest.pulls.get({
       owner: context.repo.owner,
@@ -157,7 +171,6 @@ async function resolveComparison({ github, context, pullRequest, expected }) {
     });
 
     validatePullRequest(pr, pullRequest, repository, expected);
-    const base = pr.base.sha.toLowerCase();
     const head = pr.head.sha.toLowerCase();
     if (pr.mergeable === false) {
       throw new Error(
@@ -174,10 +187,13 @@ async function resolveComparison({ github, context, pullRequest, expected }) {
           commit_sha: candidate,
         });
         const parents = commit.parents.map(parent => parent.sha.toLowerCase());
-        if (parents.length === 2 && parents[0] === base && parents[1] === head) {
-          return { pullRequest, base, head, candidate };
+        if (parents.length !== 2 || parents[1] !== head) {
+          lastReason = `test merge ${candidate} has parents ${parents.join(', ')}`;
+        } else if (await isOnBranch(github, context, pr.base.ref, parents[0])) {
+          return { pullRequest, base: parents[0], head, candidate };
+        } else {
+          lastReason = `test merge ${candidate} is built on ${parents[0]}, which is not on ${pr.base.ref}`;
         }
-        lastReason = `test merge ${candidate} has parents ${parents.join(', ')}`;
       } catch (error) {
         if (error.status !== 404 && error.status !== 409) throw error;
         lastReason = `test merge ${candidate} is not readable yet`;
@@ -186,13 +202,25 @@ async function resolveComparison({ github, context, pullRequest, expected }) {
       lastReason = 'mergeability is still being calculated';
     }
 
-    if (attempt < 10) await new Promise(resolve => setTimeout(resolve, 2_000));
+    if (attempt < 10) await sleep(2_000);
   }
 
   throw new Error(
     `Unable to resolve an immutable comparison for PR #${pullRequest}: ${lastReason}. `
     + 'Wait for GitHub to refresh the merge ref, then retry.'
   );
+}
+
+// GitHub does not document which commit it builds a test merge on. The base of a comparison has to be a commit of
+// the pull request's base branch.
+async function isOnBranch(github, context, branch, sha) {
+  const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    basehead: `${branch}...${sha}`,
+    per_page: 1,
+  });
+  return comparison.status === 'behind' || comparison.status === 'identical';
 }
 
 function validatePullRequest(pr, pullRequest, repository, expected) {

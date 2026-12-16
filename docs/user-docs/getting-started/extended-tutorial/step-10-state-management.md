@@ -325,7 +325,7 @@ Update `src/pages/projects-overview-page.ts`:
 
 ```typescript
 import { IEventAggregator, IDisposable, resolve } from '@aurelia/kernel';
-import { IRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+import { IContextRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 import { IStore } from '@aurelia/state';
 import { observable } from 'aurelia';
 import { Project } from '../models';
@@ -339,7 +339,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
   recentActivity: string[] = [];
 
   private readonly ea = resolve(IEventAggregator);
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
   private readonly store = resolve<IStore<AppState, AppAction>>(IStore);
   private subscription?: IDisposable;
 
@@ -381,8 +381,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
   }
 
   syncQueryToUrl(): void {
-    void this.router.load('overview', {
-      context: this,
+    void this.router.load('../overview', {
       queryParams: this.searchQuery ? { q: this.searchQuery } : {}
     });
   }
@@ -504,7 +503,7 @@ Update `src/pages/project-form-page.ts`:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IRouter, IRouteViewModel, Params } from '@aurelia/router';
+import { IContextRouter, IRouteViewModel, Params } from '@aurelia/router';
 import { IValidationRules, IValidationController } from '@aurelia/validation-html';
 import { IStore } from '@aurelia/state';
 import { I18N } from '@aurelia/i18n';
@@ -518,7 +517,7 @@ type ProjectFormData = {
 };
 
 export class ProjectFormPage implements IRouteViewModel {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
   private readonly rules = resolve(IValidationRules);
   private readonly controller = resolve(IValidationController);
   private readonly store = resolve<IStore<AppState, AppAction>>(IStore);

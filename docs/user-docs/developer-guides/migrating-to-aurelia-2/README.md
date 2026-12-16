@@ -97,27 +97,36 @@ export class App {
 
 AU2 router config:
 ```typescript
-import { IRoute } from '@aurelia/router';
+import { Routeable } from '@aurelia/router';
 
 export class App {
-  static routes: IRoute[] = [
-    { path: ['', 'home'], component: () => import('./home') }
+  static routes: Routeable[] = [
+    { id: 'home', path: ['', 'home'], component: () => import('./home') }
   ];
 }
 ```
 
+The route `id` takes the place of the AU1 route `name`.
+
 **Navigation in AU2:**
 ```typescript
-import { IRouter, resolve } from 'aurelia';
+import { resolve } from '@aurelia/kernel';
+import { IContextRouter } from '@aurelia/router';
 
 export class MyComponent {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
 
   async navigateToHome() {
-    await this.router.load('home');
+    await this.router.load('/home');
   }
 }
 ```
+
+A string passed to `load()` is a path, never a route id. A path that starts with `/` starts at the root of your application, wherever you write it. To navigate by route id, as `navigateToRoute('home')` did by route name, pass the route id in `route`: `this.router.load({ route: 'home' })`. The route id is looked up among the routes of the component that owns the call, then among the routes of each component above it, nearest first, so `MyComponent` finds the `home` route of `App`.
+
+In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
+
+[Navigating](side-by-side-comparison.md#navigating) in the side-by-side comparison maps `router.navigate()`, `navigateToRoute()`, `route-href` and `viewPorts` to Aurelia 2. If your application already runs on an Aurelia 2 release candidate, see [Migrating the router from a release candidate](router-from-release-candidates.md).
 
 ### Critical Breaking Changes That Require Code Changes
 
@@ -183,7 +192,7 @@ config.map([
 
 **AU2:**
 ```typescript
-static routes: IRoute[] = [
+static routes: Routeable[] = [
   { path: 'users', component: () => import('./pages/users') }
 ];
 ```

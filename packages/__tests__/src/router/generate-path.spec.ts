@@ -1,5 +1,5 @@
 import { resolve } from '@aurelia/kernel';
-import { IRouteContext, IRouter, IRouteViewModel, NavigationInstruction, NavigationStrategy, Params, route, RouteContext, RouteNode } from '@aurelia/router';
+import { IRouteContext, IRouter, IRouteViewModel, LegacyUrlSyntax, NavigationInstruction, NavigationStrategy, Params, route, RouteContext, RouteNode } from '@aurelia/router';
 import { CustomElement, customElement } from '@aurelia/runtime-html';
 import { assert } from '@aurelia/testing';
 import { start } from './_shared/create-fixture.js';
@@ -88,8 +88,9 @@ describe('router/generate-path.spec.ts', function () {
         assert.strictEqual(path, expected, 'round#2 - generatePath({ component: \'bar\', params: { id: 1 } }, rootVm)');
 
         const c2 = CustomElement.for<C1>(host.querySelector('c-2')!).viewModel;
-        path = await c2.generateRelativePath({ component: '../bar', params: { id: 1 } });
-        assert.strictEqual(path, expected, 'round#2 - generatePath({ component: \'../bar\', params: { id: 1 } }, C2)');
+        // A route id is looked up from the owner upward, so the id alone finds the route of the parent.
+        path = await c2.generateRelativePath({ component: 'bar', params: { id: 1 } });
+        assert.strictEqual(path, expected, 'round#2 - generatePath({ component: \'bar\', params: { id: 1 } }, C2)');
 
         path = await c2.generateRelativePath({ component: 'bar', params: { id: 1 } }, c2.routeContext.parent);
         assert.strictEqual(path, expected, 'round#2 - generatePath({ component: \'bar\', params: { id: 1 } }, C2)');
@@ -149,13 +150,13 @@ describe('router/generate-path.spec.ts', function () {
         @customElement({ name: 'gc-2', template: 'gc2 ${params.id} ${query}' })
         class GC2 extends AbstractVm { }
 
-        @customElement({ name: 'c-1', template: 'c1 <a load="route.bind: route; context.bind: context"></a>' })
+        @customElement({ name: 'c-1', template: 'c1 <a load="path.bind: route; context.bind: context"></a>' })
         class C1 extends AbstractVm {
           public route: string;
           public context: IRouteContext;
         }
 
-        @customElement({ name: 'c-2', template: 'c2 <a load="route.bind: route; context.bind: context"></a>' })
+        @customElement({ name: 'c-2', template: 'c2 <a load="path.bind: route; context.bind: context"></a>' })
         class C2 extends AbstractVm {
           public route: string;
           public context: IRouteContext;
@@ -602,7 +603,8 @@ describe('router/generate-path.spec.ts', function () {
         @customElement({ name: 'ro-ot', template: '<au-viewport name="vp1"></au-viewport> <au-viewport name="vp2"></au-viewport>' })
         class Root { }
 
-        const { host, au, container } = await start({ appRoot: Root, registrations: [C1, C2, C3], useHash });
+        // A generated path has every instruction of several only in the syntax of LegacyUrlSyntax.
+        const { host, au, container } = await start({ appRoot: Root, registrations: [C1, C2, C3, LegacyUrlSyntax], useHash });
 
         const router = container.get(IRouter);
 
@@ -611,7 +613,7 @@ describe('router/generate-path.spec.ts', function () {
         let path = await router.generatePath([C2, { component: C3, params: { id: 1 } }]);
         assert.strictEqual(path, expected, 'round#1 - generatePath([C2, { component: C3, params: { id: 1 } }])');
 
-        await router.load(path);
+        await router.load(['c-2', 'foo/1']);
         assert.html.textContent(host, 'c2 c3 1', 'round#1 - load(path)');
 
         // round#2
@@ -619,7 +621,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'bar', params: { id: 2 } }, C1]);
         assert.strictEqual(path, expected, 'round#2 - generatePath([{ component: \'bar\', params: { id: 2 } }, C1])');
 
-        await router.load(path);
+        await router.load(['foo/2', 'c-1']);
         assert.html.textContent(host, 'c3 2 c1', 'round#2 - load(path)');
 
         // round#3 - named viewports
@@ -627,7 +629,8 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'c-2', viewport: 'vp2' }, { component: C3, params: { id: 3 }, viewport: 'vp1' }]);
         assert.strictEqual(path, expected, 'round#3 - generatePath([{ component: C2, viewport: \'vp2\' }, { component: C3, params: { id: 3 }, viewport: \'vp1\' }])');
 
-        await router.load(path);
+        // A path goes to a viewport as { path, viewport }.
+        await router.load([{ component: 'c-2', viewport: 'vp2' }, { path: 'foo/3', viewport: 'vp1' }]);
         assert.html.textContent(host, 'c3 3 c2', 'round#3 - load(path)');
 
         // round#4 - named viewports
@@ -635,7 +638,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'bar', params: { id: 4 }, viewport: 'vp1' }, { component: C1, viewport: 'vp2' }]);
         assert.strictEqual(path, expected, 'round#4 - generatePath([{ component: \'bar\', params: { id: 4 }, viewport: \'vp1\' }, { component: C1, viewport: \'vp2\' }])');
 
-        await router.load(path);
+        await router.load([{ path: 'foo/4', viewport: 'vp1' }, { component: 'c-1', viewport: 'vp2' }]);
         assert.html.textContent(host, 'c3 4 c1', 'round#4 - load(path)');
 
         // round#5 - query string
@@ -643,7 +646,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'bar', params: { id: 5, bar: 'baz' }, viewport: 'vp2' }, { component: C2, viewport: 'vp1', params: { fizz: 'qux' } }]);
         assert.strictEqual(path, expected, 'round#5 - generatePath([{ component: \'bar\', params: { id: 5, bar: \'baz\' }, viewport: \'vp2\' }, { component: C2, viewport: \'vp1\', params: { fizz: \'qux\' } }])');
 
-        await router.load(path);
+        await router.load([{ path: 'foo/5', viewport: 'vp2' }, { component: 'c-2', viewport: 'vp1' }], { queryParams: { bar: 'baz', fizz: 'qux' } });
         assert.html.textContent(host, 'c2 c3 5 bar=baz&fizz=qux', 'round#5 - load(path)');
 
         await au.stop(true);
@@ -678,7 +681,8 @@ describe('router/generate-path.spec.ts', function () {
         @customElement({ name: 'ro-ot', template: '<au-viewport name="vp1"></au-viewport> <au-viewport name="vp2"></au-viewport>' })
         class Root { }
 
-        const { host, au, container } = await start({ appRoot: Root, registrations: [C1, C2, C3, C4, P1, P2], useHash });
+        // A generated path has every instruction of several only in the syntax of LegacyUrlSyntax.
+        const { host, au, container } = await start({ appRoot: Root, registrations: [C1, C2, C3, C4, P1, P2, LegacyUrlSyntax], useHash });
         const router = container.get(IRouter);
 
         // round #1
@@ -686,7 +690,7 @@ describe('router/generate-path.spec.ts', function () {
         let path = await router.generatePath([{ component: P2, viewport: 'vp2' }, { component: P1, viewport: 'vp1' }]);
         assert.strictEqual(path, expected, 'round#1 - generatePath([{ component: P2, viewport: \'vp2\' }, { component: P1, viewport: \'vp1\' }])');
 
-        await router.load(path);
+        await router.load([{ component: 'p2', viewport: 'vp2' }, { component: 'p1', viewport: 'vp1' }]);
         assert.html.textContent(host, 'p1 p2', 'round#1 - load(path)');
 
         // round #2
@@ -694,7 +698,8 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: P1, children: [{ component: 'c3', params: { id: 1 } }], viewport: 'vp1' }, { component: P2, children: ['c2'], viewport: 'vp2' }]);
         assert.strictEqual(path, expected, 'round#2 - generatePath([{ component: P1, children: [{ component: C3, params: { id: 1 } }], viewport: \'vp1\' }, { component: P2, children: [C2], viewport: \'vp2\' }])');
 
-        await router.load(path);
+        // Below a route, a path is a child of its own: { path }.
+        await router.load([{ component: 'p1', viewport: 'vp1', children: [{ path: 'foo/1' }] }, { component: 'p2', viewport: 'vp2', children: ['c2'] }]);
         assert.html.textContent(host, 'p1 c3 1 p2 c2', 'round#2 - load(path)');
 
         // round #3
@@ -702,7 +707,7 @@ describe('router/generate-path.spec.ts', function () {
         path = await router.generatePath([{ component: 'p2', children: [{ component: C4, params: { id1: 2, id2: 3 } }], viewport: 'vp1' }, { component: 'p1', children: [C1], viewport: 'vp2' }]);
         assert.strictEqual(path, expected, 'round#3 - generatePath([{ component: \'p-2\', children: [{ component: C4, params: { id1: 2, id2: 3 } }], viewport: \'vp1\' }, { component: \'p-1\', children: [C1], viewport: \'vp2\' }])');
 
-        await router.load(path);
+        await router.load([{ component: 'p2', viewport: 'vp1', children: [{ path: 'bar/2/3' }] }, { component: 'p1', viewport: 'vp2', children: ['c1'] }]);
         assert.html.textContent(host, 'p2 c4 2 3 p1 c1', 'round#3 - load(path)');
 
         await au.stop(true);
@@ -848,13 +853,13 @@ describe('router/generate-path.spec.ts', function () {
         @customElement({ name: 'gc-2', template: 'gc2 ${params.id} ${query}' })
         class GC2 extends AbstractVm { }
 
-        @customElement({ name: 'c-1', template: 'c1 <a load="route.bind: route; context.bind: context"></a>' })
+        @customElement({ name: 'c-1', template: 'c1 <a load="path.bind: route; context.bind: context"></a>' })
         class C1 extends AbstractVm {
           public route: string;
           public context: IRouteContext;
         }
 
-        @customElement({ name: 'c-2', template: 'c2 <a load="route.bind: route; context.bind: context"></a>' })
+        @customElement({ name: 'c-2', template: 'c2 <a load="path.bind: route; context.bind: context"></a>' })
         class C2 extends AbstractVm {
           public route: string;
           public context: IRouteContext;
@@ -932,11 +937,12 @@ describe('router/generate-path.spec.ts', function () {
         const c1El = host.querySelector('c-1')!;
         const c1 = CustomElement.for<C1>(c1El).viewModel;
 
-        let path = await p1.generateRelativePath({ component: '../p2', children: [{ component: C2 }] });
-        assert.strictEqual(path, expected, 'round#1 - p1.generateRelativePath({ component: \'../p2\', children: [{ component: C2 }] })');
+        // A route id is looked up from the owner upward, so the id alone finds a route of a parent.
+        let path = await p1.generateRelativePath({ component: 'p2', children: [{ component: C2 }] });
+        assert.strictEqual(path, expected, 'round#1 - p1.generateRelativePath({ component: \'p2\', children: [{ component: C2 }] })');
 
-        path = await c1.generateRelativePath({ component: '../../p2', children: [{ component: C2 }] });
-        assert.strictEqual(path, expected, 'round#1 - c1.generateRelativePath({ component: \'../../p2\', children: [{ component: C2 }] })');
+        path = await c1.generateRelativePath({ component: 'p2', children: [{ component: C2 }] });
+        assert.strictEqual(path, expected, 'round#1 - c1.generateRelativePath({ component: \'p2\', children: [{ component: C2 }] })');
         // #endregion
 
         // #region round#2 - create a relative path
@@ -944,8 +950,8 @@ describe('router/generate-path.spec.ts', function () {
         path = await p1.generateRelativePath({ component: C3, params: { id: 1 } });
         assert.strictEqual(path, expected, 'round#2 - p1.generateRelativePath({ component: C3, params: { id: 1 } })');
 
-        path = await c1.generateRelativePath({ component: '../c3', params: { id: 1 } });
-        assert.strictEqual(path, expected, 'round#2 - c1.generateRelativePath({ component: \'../c3\', params: { id: 1 } })');
+        path = await c1.generateRelativePath({ component: 'c3', params: { id: 1 } });
+        assert.strictEqual(path, expected, 'round#2 - c1.generateRelativePath({ component: \'c3\', params: { id: 1 } })');
 
         let anchor = p1El.querySelector('a')!;
         p1.route = expected;
@@ -989,11 +995,11 @@ describe('router/generate-path.spec.ts', function () {
         let c2El = host.querySelector('c-2')!;
         let c2 = CustomElement.for<C2>(c2El).viewModel;
 
-        path = await c2.generateRelativePath({ component: '../../p2', children: [{ component: C4, params: { id3: 2, id4: 3 }, children: [{ component: GC2, params: { id: 4 } }] }] });
-        assert.strictEqual(path, expected, 'round#4 - c2.generateRelativePath({ component: \'../p2\', children: [{ component: C4, params: { id3: 2, id4: 3 }, children: [{ component: GC2, params: { id: 4 } }] }] })');
+        path = await c2.generateRelativePath({ component: 'p2', children: [{ component: C4, params: { id3: 2, id4: 3 }, children: [{ component: GC2, params: { id: 4 } }] }] });
+        assert.strictEqual(path, expected, 'round#4 - c2.generateRelativePath({ component: \'p2\', children: [{ component: C4, params: { id3: 2, id4: 3 }, children: [{ component: GC2, params: { id: 4 } }] }] })');
 
-        path = await c2.generateRelativePath({ component: '../../p2', children: [{ component: 'c4', params: { id3: 2, id4: 3 }, children: [{ component: 'gc2', params: { id: 4 } }] }] });
-        assert.strictEqual(path, expected, 'round#4 - c2.generateRelativePath({ component: \'../p2\', children: [{ component: \'c4\', params: { id3: 2, id4: 3 }, children: [{ component: \'gc2\', params: { id: 4 } }] }] })');
+        path = await c2.generateRelativePath({ component: 'p2', children: [{ component: 'c4', params: { id3: 2, id4: 3 }, children: [{ component: 'gc2', params: { id: 4 } }] }] });
+        assert.strictEqual(path, expected, 'round#4 - c2.generateRelativePath({ component: \'p2\', children: [{ component: \'c4\', params: { id3: 2, id4: 3 }, children: [{ component: \'gc2\', params: { id: 4 } }] }] })');
 
         anchor = c2El.querySelector('a')!;
         c2.route = useHash ? expected.substring(3) : expected;
@@ -1015,8 +1021,8 @@ describe('router/generate-path.spec.ts', function () {
         c2El = host.querySelector('c-2')!;
         c2 = CustomElement.for<C2>(c2El).viewModel;
 
-        path = await c2.generateRelativePath({ component: '../c4', params: { id3: 2, id4: 3 }, children: [{ component: GC2, params: { id: 4 } }] });
-        assert.strictEqual(path, expected, 'round#5 - c2.generateRelativePath({ component: \'../c4\', params: { id3: 2, id4: 3 }, children: [{ component: GC2, params: { id: 4 } }] })');
+        path = await c2.generateRelativePath({ component: 'c4', params: { id3: 2, id4: 3 }, children: [{ component: GC2, params: { id: 4 } }] });
+        assert.strictEqual(path, expected, 'round#5 - c2.generateRelativePath({ component: \'c4\', params: { id3: 2, id4: 3 }, children: [{ component: GC2, params: { id: 4 } }] })');
 
         path = await p2.generateRelativePath({ component: C4, params: { id3: 2, id4: 3 }, children: [{ component: 'gc2', params: { id: 4 } }] });
         assert.strictEqual(path, expected, 'round#5 - p2.generateRelativePath({ component: C4, params: { id3: 2, id4: 3 }, children: [{ component: \'gc2\', params: { id: 4 } }] })');
@@ -1035,7 +1041,7 @@ describe('router/generate-path.spec.ts', function () {
 
       it('rooted path generation with multi-level hierarchy', async function () {
         @route('gc1')
-        @customElement({ name: 'gc-1', template: 'gc1 <a load="route.bind: route; context.bind: context"></a>' })
+        @customElement({ name: 'gc-1', template: 'gc1 <a load="path.bind: route; context.bind: context"></a>' })
         class GC1 extends AbstractVm {
           public route: string;
           public context: IRouteContext = null;
@@ -1046,14 +1052,14 @@ describe('router/generate-path.spec.ts', function () {
         class GC2 extends AbstractVm { }
 
         @route({ id: 'c1', path: 'c1' })
-        @customElement({ name: 'c-1', template: 'c1 <a load="route.bind: route; context.bind: context"></a>' })
+        @customElement({ name: 'c-1', template: 'c1 <a load="path.bind: route; context.bind: context"></a>' })
         class C1 extends AbstractVm {
           public route: string;
           public context: IRouteContext = null;
         }
 
         @route({ id: 'c2', path: 'c2' })
-        @customElement({ name: 'c-2', template: 'c2 <a load="route.bind: route; context.bind: context"></a>' })
+        @customElement({ name: 'c-2', template: 'c2 <a load="path.bind: route; context.bind: context"></a>' })
         class C2 extends AbstractVm {
           public route: string;
           public context: IRouteContext = null;
@@ -1126,8 +1132,9 @@ describe('router/generate-path.spec.ts', function () {
         let path = await p1.generateRootedPath({ component: C3, params: { id: 1 } });
         assert.strictEqual(path, expected, 'round#1 - p1.generateRootedPath({ component: C3 })');
 
-        path = await c1.generateRootedPath({ component: '../c3', params: { id: 1 } });
-        assert.strictEqual(path, expected, 'round#1 - c1.generateRootedPath({ component: \'../c3\', params: { id: 1 } })');
+        // A route id is looked up from the owner upward, so the id alone finds a route of a parent.
+        path = await c1.generateRootedPath({ component: 'c3', params: { id: 1 } });
+        assert.strictEqual(path, expected, 'round#1 - c1.generateRootedPath({ component: \'c3\', params: { id: 1 } })');
 
         let anchor = c1El.querySelector('a')!;
         c1.route = expected;
@@ -1154,8 +1161,8 @@ describe('router/generate-path.spec.ts', function () {
         path = await c4.generateRootedPath({ component: GC2, params: { id: 4 } });
         assert.strictEqual(path, expected, 'round#2 - c4.generateRootedPath({ component: GC2, params: { id: 4 } })');
 
-        path = await gc1.generateRootedPath({ component: '../gc2', params: { id: 4 } });
-        assert.strictEqual(path, expected, 'round#2 - gc1.generateRootedPath({ component: \'../gc2\', params: { id: 4 } })');
+        path = await gc1.generateRootedPath({ component: 'gc2', params: { id: 4 } });
+        assert.strictEqual(path, expected, 'round#2 - gc1.generateRootedPath({ component: \'gc2\', params: { id: 4 } })');
 
         anchor = gc1El.querySelector('a')!;
         gc1.route = expected;

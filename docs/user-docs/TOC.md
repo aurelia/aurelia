@@ -121,6 +121,7 @@
     * [Viewports](router/viewports.md)
   * Navigation
     * [Navigating](router/navigating.md)
+    * [Path syntax](router/route-expression-syntax.md)
     * [Navigation model](router/navigation-model.md)
     * [Current route](router/current-route.md)
   * Lifecycle & Events
@@ -131,6 +132,7 @@
     * [Router state management](router/router-state-management.md)
     * [Transition plans](router/transition-plans.md)
     * [Error handling](router/error-handling.md)
+    * [API reference](router/api-reference.md)
     * [Advanced API reference](router/advanced-api-reference.md)
     * [Outcome Recipes](router/outcome-recipes.md)
   * Support
@@ -489,6 +491,8 @@
     * [AUR3173](developer-guides/error-messages/router/aur3173.md)
     * [AUR3174](developer-guides/error-messages/router/aur3174.md)
     * [AUR3175](developer-guides/error-messages/router/aur3175.md)
+    * [AUR3179](developer-guides/error-messages/router/aur3179.md)
+    * [AUR3180](developer-guides/error-messages/router/aur3180.md)
     * [AUR3270](developer-guides/error-messages/router/aur3270.md)
     * [AUR3271](developer-guides/error-messages/router/aur3271.md)
     * [AUR3272](developer-guides/error-messages/router/aur3272.md)
@@ -501,6 +505,20 @@
     * [AUR3402](developer-guides/error-messages/router/aur3402.md)
     * [AUR3403](developer-guides/error-messages/router/aur3403.md)
     * [AUR3404](developer-guides/error-messages/router/aur3404.md)
+    * [AUR3405](developer-guides/error-messages/router/aur3405.md)
+    * [AUR3406](developer-guides/error-messages/router/aur3406.md)
+    * [AUR3407](developer-guides/error-messages/router/aur3407.md)
+    * [AUR3408](developer-guides/error-messages/router/aur3408.md)
+    * [AUR3409](developer-guides/error-messages/router/aur3409.md)
+    * [AUR3410](developer-guides/error-messages/router/aur3410.md)
+    * [AUR3411](developer-guides/error-messages/router/aur3411.md)
+    * [AUR3412](developer-guides/error-messages/router/aur3412.md)
+    * [AUR3413](developer-guides/error-messages/router/aur3413.md)
+    * [AUR3414](developer-guides/error-messages/router/aur3414.md)
+    * [AUR3415](developer-guides/error-messages/router/aur3415.md)
+    * [AUR3416](developer-guides/error-messages/router/aur3416.md)
+    * [AUR3417](developer-guides/error-messages/router/aur3417.md)
+    * [AUR3418](developer-guides/error-messages/router/aur3418.md)
     * [AUR3450](developer-guides/error-messages/router/aur3450.md)
     * [AUR3500](developer-guides/error-messages/router/aur3500.md)
     * [AUR3501](developer-guides/error-messages/router/aur3501.md)
@@ -622,6 +640,7 @@
 * [Migrating to Aurelia 2](developer-guides/migrating-to-aurelia-2/README.md)
   * [For plugin authors](developer-guides/migrating-to-aurelia-2/for-plugin-authors.md)
   * [Side-by-side comparison](developer-guides/migrating-to-aurelia-2/side-by-side-comparison.md)
+  * [Router: from the 2.0 release candidates](developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md)
 * [Cheat Sheet](developer-guides/cheat-sheet.md)
 
 ## Examples

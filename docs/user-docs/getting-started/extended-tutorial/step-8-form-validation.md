@@ -252,7 +252,7 @@ Create `src/pages/project-form-page.ts`:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IRouter, IRouteViewModel, Params } from '@aurelia/router';
+import { IContextRouter, IRouteViewModel, Params } from '@aurelia/router';
 import { IValidationRules, IValidationController } from '@aurelia/validation-html';
 import { I18N } from '@aurelia/i18n';
 import { Project } from '../models';
@@ -265,7 +265,7 @@ type ProjectFormData = {
 };
 
 export class ProjectFormPage implements IRouteViewModel {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
   private readonly rules = resolve(IValidationRules);
   private readonly controller = resolve(IValidationController);
   private readonly i18n = resolve(I18N);
@@ -458,6 +458,8 @@ import { ProjectsOverviewPage } from './projects-overview-page';
 export class ProjectsPage {}
 ```
 
+Both form routes are children of the Projects layout. That is why the form page returns to the list with `this.router.load('../overview')`: its `IContextRouter` resolves the path from the form page, `../` moves up to the layout, and `overview` is one of the layout's child routes.
+
 ## 5. Add navigation to the form
 
 Update `src/pages/projects-overview-page.html` to replace the inline project creation with a link to the form:
@@ -476,7 +478,7 @@ Update `src/pages/projects-overview-page.html` to replace the inline project cre
   <button if.bind="searchQuery" click.trigger="syncQueryToUrl()" t="projects.shareFilter">
     Share Filter
   </button>
-  <a load="route:../project-create" class="btn" t="projects.addProject">
+  <a load="route: project-create" class="btn" t="projects.addProject">
     Add project
   </a>
 </section>
@@ -501,7 +503,7 @@ Update `src/pages/projects-overview-page.ts` to remove the inline add functional
 
 ```typescript
 import { IEventAggregator, IDisposable, resolve } from '@aurelia/kernel';
-import { IRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+import { IContextRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 import { observable } from 'aurelia';
 import { Project } from '../models';
 import { PROJECTS } from '../project-data';
@@ -514,7 +516,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
   recentActivity: string[] = [];
 
   private readonly ea = resolve(IEventAggregator);
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
   private subscription?: IDisposable;
 
   loading(_params: Params, next: RouteNode): void {
@@ -551,8 +553,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
   }
 
   syncQueryToUrl(): void {
-    void this.router.load('overview', {
-      context: this,
+    void this.router.load('../overview', {
       queryParams: this.searchQuery ? { q: this.searchQuery } : {}
     });
   }
@@ -599,10 +600,10 @@ Update `src/components/project-card.html`:
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: ../project-detail; params.bind: { id: project.id }" t="projects.openProject">
+    <a load="route: project-detail; params.bind: { id: project.id }" t="projects.openProject">
       Open project
     </a>
-    <a load="route: ../project-edit; params.bind: { id: project.id }" t="form.editProject">
+    <a load="route: project-edit; params.bind: { id: project.id }" t="form.editProject">
       Edit
     </a>
     <button class="project-card__remove" click.trigger="remove()" t="projects.remove">

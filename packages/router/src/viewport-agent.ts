@@ -7,10 +7,10 @@ import type { IViewport } from './resources/viewport';
 import type { ComponentAgent } from './component-agent';
 import { type RouteNode, createAndAppendNodes } from './route-tree';
 import type { IRouteContext } from './route-context';
-import type { NavigationOptions, TransitionPlan } from './options';
+import type { TransitionPlan } from './options';
 import type { Transition } from './router';
 import { Batch, mergeDistinct } from './util';
-import { ViewportInstruction, defaultViewportName } from './instructions';
+import { InstructionKind, ViewportInstruction, defaultViewportName } from './instructions';
 import { Events, getMessage, trace } from './events';
 
 export class ViewportRequest {
@@ -140,10 +140,17 @@ export class ViewportAgent {
 
   /** @internal */
   public _handles(req: ViewportRequest): boolean {
-    if (!this._isAvailable()) {
-      return false;
-    }
+    return this._isAvailable() && this._accepts(req);
+  }
 
+  /**
+   * Whether `req` is a request that this viewport takes: one for its name, or for no viewport in particular, and,
+   * where the viewport has `used-by`, for a component that it names. That says nothing about whether the viewport
+   * is free to take it now (`_handles`).
+   *
+   * @internal
+   */
+  public _accepts(req: ViewportRequest): boolean {
     const $vp = this.viewport;
     const reqVp = req.viewportName;
     const vp = $vp.name;
@@ -304,20 +311,7 @@ export class ViewportAgent {
           // belong to the transition, just as in _processDynamicChildren.
           tr._run(() => {
             b1._push();
-            const ctx = next.context;
-            return onResolve(
-              ctx.routeConfigContext.allResolved,
-              () => onResolve(
-                onResolveAll(...next.residue.splice(0).map(vi => createAndAppendNodes(this._logger, next, vi))),
-                () => onResolveAll(...ctx.getAvailableViewportAgents().reduce((acc, vpa) => {
-                  const vp = vpa.viewport;
-                  const component = vp.default;
-                  if (component === null) return acc;
-                  acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction.create({ component, viewport: vp.name, })));
-                  return acc;
-                }, ([] as (void | Promise<void>)[]))),
-              ),
-            );
+            return this._compileResidue(next);
           }, () => { b1._pop(); });
           return;
         }
@@ -343,6 +337,52 @@ export class ViewportAgent {
       if (__DEV__) trace(logger, Events.vpaCanLoadFinished, this);
       b._pop();
     })._start();
+  }
+
+  /**
+   * Creates the nodes below `next`, the node that this viewport is scheduled to show, while the component in the
+   * viewport stays: one for each instruction that `next` still holds, and one for the `default` of each viewport of
+   * the component that is free after that. Each of those nodes is scheduled in its own viewport.
+   *
+   * @internal
+   */
+  private _compileResidue(next: RouteNode): void | Promise<void> {
+    const ctx = next.context;
+    return onResolve(
+      ctx.routeConfigContext.allResolved,
+      () => onResolve(
+        onResolveAll(...next.residue.splice(0).map(vi => createAndAppendNodes(this._logger, next, vi))),
+        () => onResolveAll(...ctx.getAvailableViewportAgents().reduce((acc, vpa) => {
+          const vp = vpa.viewport;
+          const component = vp.default;
+          if (component === null) return acc;
+          acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction._create({ component, viewport: vp.name, }, InstructionKind.viewportDefault)));
+          return acc;
+        }, ([] as (void | Promise<void>)[]))),
+      ),
+    );
+  }
+
+  /**
+   * Schedules everything below the node that this viewport is scheduled to show, down to the last level, before a
+   * hook of the navigation runs. That is for a navigation which keeps the page (`Router._withPage`).
+   *
+   * A navigation normally learns level by level what it changes: the nodes below a component that stays are created
+   * when that component has agreed to load (`_canLoad`). Until then nothing is scheduled for the viewports further
+   * down, and what they show is asked whether it can unload, as something that may be about to go. With everything
+   * scheduled first, a component that stays where it is has a plan that says so, and is asked nothing.
+   *
+   * @internal
+   */
+  public _scheduleBelow(): void | Promise<void> {
+    // What is below a component that is replaced goes with it, and is created anew when the new component is there
+    // (`_processDynamicChildren`).
+    if (this._$plan === 'replace') return;
+    const next = this._nextNode!;
+    return onResolve(
+      this._compileResidue(next),
+      () => onResolveAll(...next.children.map(node => node.context.vpa._scheduleBelow())),
+    );
   }
 
   /** @internal */
@@ -698,7 +738,7 @@ export class ViewportAgent {
                 const vp = vpa.viewport;
                 const component = vp.default;
                 if (component === null) return acc;
-                acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction.create({ component, viewport: vp.name, })));
+                acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction._create({ component, viewport: vp.name, }, InstructionKind.viewportDefault)));
                 return acc;
               }, ([] as (void | Promise<void>)[]))
             ),
@@ -743,7 +783,7 @@ export class ViewportAgent {
   }
 
   /** @internal */
-  public _scheduleUpdate(options: NavigationOptions, next: RouteNode): void {
+  public _scheduleUpdate(transitionPlan: TransitionPlan | null, next: RouteNode): void {
     switch (this._nextState) {
       case State.nextIsEmpty:
         this._nextNode = next;
@@ -768,7 +808,7 @@ export class ViewportAgent {
       this._$plan = 'replace';
     } else {
       // Component is the same, so determine plan based on config and/or convention
-      this._$plan = next.context.routeConfigContext.config._getTransitionPlan(cur, next, options.transitionPlan);
+      this._$plan = next.context.routeConfigContext.config._getTransitionPlan(cur, next, transitionPlan);
     }
 
     if (__DEV__) trace(this._logger, Events.vpaScheduleUpdate, this);

@@ -83,9 +83,6 @@ Create `src/components/project-card.html`:
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: ../project-detail; params.bind: { id: project.id }">
-      Open project
-    </a>
     <button class="project-card__remove" click.trigger="remove()">
       Remove
     </button>
@@ -93,7 +90,7 @@ Create `src/components/project-card.html`:
 </section>
 ```
 
-The `route:` instruction uses a route **id**. Because this link lives inside the Overview child route, we prefix with `../` so the router resolves the id from the parent (Projects) route context.
+You add a link to each card in [Step 4](step-4-project-detail-and-guards.md), together with the route that it opens.
 
 Create `src/components/task-list.ts`:
 
@@ -159,7 +156,7 @@ Update `src/pages/projects-overview-page.ts`:
 
 ```typescript
 import { IEventAggregator, IDisposable, resolve } from '@aurelia/kernel';
-import { IRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+import { IContextRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 import { observable } from 'aurelia';
 import { Project } from '../models';
 import { PROJECTS } from '../project-data';
@@ -173,7 +170,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
   newProjectName = '';
 
   private readonly ea = resolve(IEventAggregator);
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
   private subscription?: IDisposable;
 
   loading(_params: Params, next: RouteNode): void {
@@ -210,8 +207,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
   }
 
   syncQueryToUrl(): void {
-    void this.router.load('overview', {
-      context: this,
+    void this.router.load('../overview', {
       queryParams: this.searchQuery ? { q: this.searchQuery } : {}
     });
   }
@@ -292,7 +288,11 @@ Update `src/pages/projects-overview-page.html`:
 </aside>
 ```
 
-The `loading` hook reads the query params from `next.queryParams`. The Share Filter button uses `IRouter.load()` to update the URL.
+The `loading` hook reads the query params from `next.queryParams`. The Share Filter button uses `IContextRouter.load()` to update the URL.
+
+In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
+
+The `overview` route is a child route of the Projects layout, not of the Overview page, so the path goes up to the layout first: `../overview`. With the filter `release`, Share Filter changes the URL to `/projects/overview?q=release`, and Clear changes it back to `/projects/overview`. The Overview page stays as it is: the `loading` hook reads `q` when the page is opened with it, for example from a shared URL.
 
 ## 4. Replace the Activity page with real data
 

@@ -3112,6 +3112,91 @@ describe('router/route-recognizer.spec.ts', function () {
       assert.deepEqual(results?.[0].params, { id: '88' }, 'round#8.2 - params#2');
     });
 
+    it('relative to a parent, does not return the parent itself', function () {
+      const recognizer = new RouteRecognizer();
+
+      const parentWithTwoPaths = Symbol.for('au:rr:parent:two-paths');
+      recognizer.add({ path: 'pt', handler: parentWithTwoPaths }, true);
+      recognizer.add({ path: 'pt/:id', handler: parentWithTwoPaths }, true);
+
+      const lazyParent = Symbol.for('au:rr:parent:lazy');
+      recognizer.add({ path: 'pl', handler: lazyParent }, true);
+
+      const child = Symbol.for('au:rr:child');
+      recognizer.add({ path: 'child', handler: child }, true, 'pt');
+      recognizer.add({ path: 'child', handler: child }, true, 'pt/:id');
+      recognizer.add({ path: 'child', handler: child }, true, 'pl');
+
+      const parentPath1 = recognizer.recognize('pt');
+      const parentPath2 = recognizer.recognize('pt/42');
+      const parentPath3 = recognizer.recognize('pl');
+      // The router replaces the handler of the endpoint that matched once a lazily imported component is resolved.
+      // The residual endpoint of that route keeps the handler it was added with.
+      parentPath3[0].endpoint.route.handler = Symbol.for('au:rr:parent:lazy:resolved');
+
+      // the residual endpoint of the parent takes the path, and that is the parent itself
+      assert.strictEqual(recognizer.recognize('unknown', parentPath3), null, 'round#1 - residual endpoint, handler replaced');
+      assert.strictEqual(recognizer.recognize('unknown/more', parentPath2), null, 'round#2 - residual endpoint');
+      // the path fits the second path of the parent, and that is the parent itself as well
+      assert.strictEqual(recognizer.recognize('unknown', parentPath1), null, 'round#3 - second path');
+      // nothing is asked for below the parent
+      assert.strictEqual(recognizer.recognize('', parentPath2), null, 'round#4 - empty path');
+
+      // the whole paths are recognized as if the lookups above had not happened
+      let results = recognizer.recognize('pl/unknown');
+      assert.strictEqual(results?.length, 1, 'round#5 - length');
+      assert.equal(results?.[0].endpoint.route.handler, lazyParent, 'round#5 - handler');
+      assert.equal(results?.[0].path, 'pl', 'round#5 - path');
+      assert.deepEqual(results?.[0].params, { [RESIDUE]: 'unknown' }, 'round#5 - params');
+
+      results = recognizer.recognize('pt/unknown');
+      assert.strictEqual(results?.length, 1, 'round#6 - length');
+      assert.equal(results?.[0].endpoint.route.handler, parentWithTwoPaths, 'round#6 - handler');
+      assert.equal(results?.[0].path, 'pt/unknown', 'round#6 - path');
+      assert.deepEqual(results?.[0].params, { id: 'unknown' }, 'round#6 - params');
+
+      // and the answers below the parent do not change now that the whole paths are known
+      assert.strictEqual(recognizer.recognize('unknown', parentPath3), null, 'round#7 - residual endpoint, whole path known');
+      assert.strictEqual(recognizer.recognize('unknown', parentPath1), null, 'round#8 - second path, whole path known');
+
+      // the routes below the parent
+      results = recognizer.recognize('child', parentPath1);
+      assert.strictEqual(results?.length, 1, 'round#9 - length');
+      assert.equal(results?.[0].endpoint.route.handler, child, 'round#9 - handler');
+      assert.equal(results?.[0].path, 'child', 'round#9 - path');
+
+      results = recognizer.recognize('child/more', parentPath3);
+      assert.strictEqual(results?.length, 1, 'round#10 - length');
+      assert.equal(results?.[0].endpoint.route.handler, child, 'round#10 - handler');
+      assert.equal(results?.[0].path, 'child', 'round#10 - path');
+      assert.deepEqual(results?.[0].params, { [RESIDUE]: 'more' }, 'round#10 - params');
+    });
+
+    it('relative to a parent, does not return a child that was added with the handler of its parent', function () {
+      const recognizer = new RouteRecognizer();
+
+      const parentAndChild = Symbol.for('au:rr:parent:shared');
+      recognizer.add({ path: 'ph', handler: parentAndChild }, true);
+      recognizer.add({ path: 'child', handler: parentAndChild }, true, 'ph');
+
+      const childOfItsOwn = Symbol.for('au:rr:child:own');
+      recognizer.add({ path: 'own', handler: childOfItsOwn }, true, 'ph');
+
+      const parentPath = recognizer.recognize('ph');
+
+      // This is the price of identifying the parent by its handler as well as by its endpoints: a child that was added
+      // with the handler object of its parent is taken for the parent itself. The router gives every child route a
+      // configuration of its own as its handler, so it never adds such a child.
+      assert.strictEqual(recognizer.recognize('child', parentPath), null, 'round#1 - child with the handler of its parent');
+      assert.strictEqual(recognizer.recognize('child/more', parentPath), null, 'round#2 - the same child with a residue');
+
+      // a child with a handler of its own is returned
+      const results = recognizer.recognize('own', parentPath);
+      assert.strictEqual(results?.length, 1, 'round#3 - length');
+      assert.equal(results?.[0].endpoint.route.handler, childOfItsOwn, 'round#3 - handler');
+      assert.equal(results?.[0].path, 'own', 'round#3 - path');
+    });
+
     it('sibling with empty route', function () {
       const recognizer = new RouteRecognizer();
 
@@ -3136,6 +3221,59 @@ describe('router/route-recognizer.spec.ts', function () {
       assert.strictEqual(results?.length, 1, 'round#3 - length');
       assert.equal(results?.[0].endpoint.route.handler, sibling1, 'round#3 - handler');
       assert.equal(results?.[0].path, 'sb1', 'round#3 - path');
+    });
+  });
+
+  describe('recognizeUncached', function () {
+    it('answers as recognize does for a path that was not asked for before', function () {
+      const routes = ['', 'a', 'b/:1', 'b/:1/*2', 'c/:1?'];
+      for (const path of ['', 'a', '/a/', 'a/1/2', 'b/1', 'b/1/2/3', 'c', 'c/1', 'd', 'b']) {
+        const kept = new RouteRecognizer();
+        const asked = new RouteRecognizer();
+        for (const route of routes) {
+          kept.add({ path: route, handler: null }, true);
+          asked.add({ path: route, handler: null }, true);
+        }
+
+        assert.deepStrictEqual(asked.recognizeUncached(path), kept.recognize(path), `'${path}'`);
+        assert.deepStrictEqual(asked.recognizeUncached(path), asked.recognizeUncached(path), `'${path}', asked twice`);
+      }
+    });
+
+    it('answers null for a path that names no route', function () {
+      const recognizer = new RouteRecognizer();
+      recognizer.add({ path: 'a', handler: null }, false);
+      recognizer.add({ path: 'b/:1', handler: null }, false);
+
+      assert.strictEqual(recognizer.recognizeUncached(''), null);
+      assert.strictEqual(recognizer.recognizeUncached('c'), null);
+      assert.strictEqual(recognizer.recognizeUncached('b'), null);
+      assert.strictEqual(recognizer.recognizeUncached('a/1'), null);
+    });
+
+    // What `recognize` keeps shows in what it answers later. A lookup that is relative to a parent keeps its answer
+    // for the whole path, with the parent as it was passed in: here as it was matched by its empty path.
+    it('neither keeps its answer nor uses one that was kept', function () {
+      const recognizer = new RouteRecognizer();
+      const parent = { path: ['', 'home'] };
+      recognizer.add({ path: '', handler: parent }, true);
+      recognizer.add({ path: 'home', handler: parent }, true);
+      const child = { path: ['notes'] };
+      recognizer.add({ path: 'notes', handler: child }, true, 'home');
+      const paths = (routes: RecognizedRoute<unknown>[] | null) => routes?.map(route => route.path) ?? null;
+
+      const first = recognizer.recognizeUncached('home/notes');
+      assert.deepStrictEqual(paths(first), ['home', 'notes'], 'round#1 - asked before anything is kept');
+      assert.deepStrictEqual(first?.map(route => route.endpoint.route.handler), [parent, child], 'round#1 - handlers');
+
+      // Had the answer of round#1 been kept, this lookup would have found it, and would have kept nothing itself.
+      const byEmptyPath = recognizer.recognize('');
+      assert.deepStrictEqual(paths(recognizer.recognize('notes', byEmptyPath)), ['notes'], 'round#2 - relative to the parent');
+      assert.deepStrictEqual(paths(recognizer.recognize('home/notes')), ['', 'notes'], 'round#3 - what recognize has kept');
+
+      // And what was kept by now is not what an uncached question gets.
+      assert.deepStrictEqual(paths(recognizer.recognizeUncached('home/notes')), ['home', 'notes'], 'round#4 - asked anew');
+      assert.deepStrictEqual(paths(recognizer.recognize('home/notes')), ['', 'notes'], 'round#5 - and left as it was');
     });
   });
 });

@@ -131,9 +131,9 @@ The complete Capacitor guide covers:
   </main>
 
   <nav class="mobile-nav">
-    <a href="#/home">Home</a>
-    <a href="#/profile">Profile</a>
-    <a href="#/settings">Settings</a>
+    <a href="/home">Home</a>
+    <a href="/profile">Profile</a>
+    <a href="/settings">Settings</a>
   </nav>
 </div>
 ```

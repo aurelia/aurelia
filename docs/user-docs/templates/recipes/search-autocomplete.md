@@ -476,11 +476,11 @@ export class SearchAutocomplete {
 
 ```typescript
 // src/pages/search-page.ts
-import { IRouter } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 export class SearchPage {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
 
   async searchProducts(query: string) {
     const response = await fetch(`/api/products/search?q=${encodeURIComponent(query)}`);
@@ -489,7 +489,7 @@ export class SearchPage {
 
   handleSelect(result: any) {
     console.log('Selected:', result);
-    this.router.load(`products/${result.id}`);
+    this.router.load(`/products/${result.id}`);
   }
 }
 ```

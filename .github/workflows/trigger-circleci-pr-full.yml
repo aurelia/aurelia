@@ -12,7 +12,7 @@ on:
         required: true
         type: number
       expected_base_sha:
-        description: Optional full base SHA; fail if master has moved
+        description: Optional full base SHA; fail if the PR's base.sha differs
         required: false
         type: string
       expected_head_sha:

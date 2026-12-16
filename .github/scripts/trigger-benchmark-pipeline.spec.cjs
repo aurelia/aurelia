@@ -31,6 +31,38 @@ void describe('benchmark revision dispatch', () => {
     });
   }
 
+  void it('takes the base from the test merge, not from the base recorded for the PR', async () => {
+    const run = fixture();
+    run.parents = [newer, head];
+    await run.trigger({ prNumber: '2475', profile: 'smoke' });
+    assert.deepEqual(run.reported.comparison, { pullRequest: 2475, base: newer, head, candidate: merge });
+    assert.equal(run.payload.parameters.benchmark_base_sha, newer);
+    assert.deepEqual(run.compared, [`master...${newer}`]);
+    assert.deepEqual(await run.reported.resolveCurrentComparison(), run.reported.comparison);
+  });
+
+  void it('waits until the test merge is the one for the current head', async () => {
+    const run = fixture();
+    run.parents = [base, older];
+    run.afterWait = () => { run.parents = [base, head]; };
+    await run.trigger({ prNumber: '2475', profile: 'smoke' });
+    assert.deepEqual(run.waits, [2_000]);
+    assert.deepEqual(run.reported.comparison, { pullRequest: 2475, base, head, candidate: merge });
+  });
+
+  for (const status of ['ahead', 'diverged']) {
+    void it(`refuses a test merge that is not built on the base branch (${status})`, async () => {
+      const run = fixture();
+      run.status = status;
+      await assert.rejects(
+        run.trigger({ prNumber: '2475', profile: 'smoke' }),
+        new RegExp(`test merge ${merge} is built on ${base}, which is not on master\\. Wait for GitHub`),
+      );
+      assert.equal(run.waits.length, 9);
+      assert.equal(run.payload, undefined);
+    });
+  }
+
   void it('uses a chosen baseline against the verified PR merge', async () => {
     const run = fixture();
     await run.trigger({ prNumber: '2475', baseSha: ' DDDDDDD ' });
@@ -156,7 +188,7 @@ void describe('/ci bench command', () => {
 });
 
 function fixture() {
-  const run = { lookups: [], outputs: {}, master: base };
+  const run = { lookups: [], compared: [], waits: [], outputs: {}, master: base };
   run.pr = {
     state: 'open', mergeable: true, merge_commit_sha: merge,
     base: { ref: 'master', sha: base, repo: { full_name: 'aurelia/aurelia' } },
@@ -164,13 +196,22 @@ function fixture() {
   };
   run.github = { rest: {
     pulls: { get: async () => ({ data: run.pr }) },
-    git: { getCommit: async () => ({ data: { parents: [{ sha: run.pr.base.sha }, { sha: run.pr.head.sha }] } }) },
-    repos: { getCommit: async ({ ref }) => {
-      run.lookups.push(ref);
-      const sha = ref === 'master' ? run.master : [older, newer].find(value => value.startsWith(ref));
-      assert.ok(sha, `Unexpected revision ${ref}`);
-      return { data: { sha } };
-    } },
+    // By default the test merge is built on the base recorded for the PR.
+    git: { getCommit: async () => ({
+      data: { parents: (run.parents ?? [run.pr.base.sha, run.pr.head.sha]).map(sha => ({ sha })) },
+    }) },
+    repos: {
+      getCommit: async ({ ref }) => {
+        run.lookups.push(ref);
+        const sha = ref === 'master' ? run.master : [older, newer].find(value => value.startsWith(ref));
+        assert.ok(sha, `Unexpected revision ${ref}`);
+        return { data: { sha } };
+      },
+      compareCommitsWithBasehead: async ({ basehead }) => {
+        run.compared.push(basehead);
+        return { data: { status: run.status ?? 'behind' } };
+      },
+    },
   } };
   run.trigger = inputs => trigger({
     github: run.github, context, profile: 'full', circleToken: 'secret',
@@ -180,6 +221,10 @@ function fixture() {
       return { ok: true, text: async () => JSON.stringify(pipeline) };
     },
     reporter: async value => { run.reported = value; },
+    sleep: async milliseconds => {
+      run.waits.push(milliseconds);
+      run.afterWait?.();
+    },
     ...inputs,
   });
   return run;

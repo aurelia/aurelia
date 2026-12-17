@@ -41,6 +41,38 @@ describe('3-runtime-html/collection-observer.spec.ts', function () {
     });
   }
 
+  it('keeps an editor opened mid-batch in sync when the first order returns to its original position', async function () {
+    const original = { code: 'A' };
+    const inserted = { code: 'B' };
+    const orders = [original];
+    const fixture = await createFixture(
+      '<input if.bind="open" value.bind="orders[0].code">',
+      { orders, open: true },
+    ).started;
+    try {
+      fixture.component.open = false;
+      await tasksSettled();
+      batch(() => {
+        orders.unshift(inserted);
+        batch(() => { fixture.component.open = true; });
+        fixture.assertValue('input', 'B');
+        orders.shift();
+      });
+      await tasksSettled();
+      const displayed = fixture.getBy('input').value;
+      fixture.type('input', 'typed');
+      await tasksSettled();
+      orders.unshift(inserted);
+      await tasksSettled();
+      assert.deepStrictEqual(
+        { displayed, original: original.code, inserted: inserted.code, next: fixture.getBy('input').value },
+        { displayed: 'A', original: 'typed', inserted: 'B', next: 'B' },
+      );
+    } finally {
+      await fixture.tearDown();
+    }
+  });
+
   const reloadCases = [
     {
       name: 'array length', count: 'items.length', row: 'item of items',

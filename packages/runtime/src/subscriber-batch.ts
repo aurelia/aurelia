@@ -1,6 +1,8 @@
 import { areEqual } from '@aurelia/kernel';
 import {
   createIndexMap,
+  hasChanges,
+  type ISubscriberCollection,
   type ISubscriberRecord,
   type ICollectionSubscriber,
   type IndexMap,
@@ -14,10 +16,15 @@ type ValueBatchRecord = [
   unknown, // newValue
   unknown, // oldValue
 ];
+interface PendingIndex extends ISubscriberCollection {
+  readonly index: number;
+  notifyIfChanged(): void;
+}
 type CollectionBatchRecord = [
   2,
   ICollectionChangeTracker<Collection>,
   IndexMap,
+  Set<PendingIndex>?,
 ];
 type BatchRecord = ValueBatchRecord | CollectionBatchRecord;
 interface Batch {
@@ -48,9 +55,6 @@ export function batch(fn: () => unknown): void {
       let batchRecord: BatchRecord;
       let observer: ICollectionChangeTracker<Collection>;
       let indexMap: IndexMap;
-      let hasChanges = false;
-      let i: number;
-      let ii: number;
       for (pair of newBatch.records) {
         subs = pair[0];
         batchRecord = pair[1];
@@ -67,24 +71,24 @@ export function batch(fn: () => unknown): void {
           indexMap = batchRecord[2];
           // A preceding subscriber may already have mutated and delivered this
           // collection. Its old batch record must not be delivered twice.
-          if (observer.indexMap !== indexMap) {
-            continue;
-          }
-          // Start the next map before subscribers can mutate the collection again.
-          observer.indexMap = createIndexMap(indexMap.length);
-          hasChanges = false;
-          if (indexMap.deletedIndices.length > 0) {
-            hasChanges = true;
-          } else {
-            for (i = 0, ii = indexMap.length; i < ii; ++i) {
-              if (indexMap[i] !== i) {
-                hasChanges = true;
-                break;
-              }
+          let delivered = observer.indexMap !== indexMap;
+          if (!delivered) {
+            // Start the next map before subscribers can mutate the collection again.
+            observer.indexMap = createIndexMap(indexMap.length);
+            delivered = hasChanges(indexMap);
+            if (delivered) {
+              subs.notifyCollection(observer.collection, indexMap);
             }
           }
-          if (hasChanges) {
-            subs.notifyCollection(observer.collection, indexMap);
+          // An inner flush includes outer changes, so rechecks accumulate on the oldest pending record.
+          const rechecks = previous[3];
+          if (rechecks !== void 0) {
+            // Only revisit indexes skipped by collection delivery: they may have been observed mid-batch.
+            for (const entry of rechecks) {
+              if (entry.subs.count > 0 && (!delivered || indexMap[entry.index] === entry.index)) {
+                entry.notifyIfChanged();
+              }
+            }
           }
         }
       }
@@ -122,7 +126,19 @@ export function addValueBatch(
   }
 }
 
+/** @internal */
+export function addIndexRecheck(subs: ISubscriberRecord<ICollectionSubscriber>, index: PendingIndex): void {
+  const record = findBatchRecord(subs, false);
+  if (record?.[0] === 2) {
+    (record[3] ??= new Set()).add(index);
+  }
+}
+
 export function takeBatchRecord(subs: ISubscriberRecord<IAnySubscriber>): BatchRecord | undefined {
+  return findBatchRecord(subs, true);
+}
+
+function findBatchRecord(subs: ISubscriberRecord<IAnySubscriber>, consume: boolean): BatchRecord | undefined {
   let record: BatchRecord | undefined;
   // An inner delivery includes earlier outer changes. Keep the oldest record
   // so value subscribers receive the original old value.
@@ -130,7 +146,7 @@ export function takeBatchRecord(subs: ISubscriberRecord<IAnySubscriber>): BatchR
     const pending = current.records.get(subs);
     if (pending !== void 0) {
       record = pending;
-      current.records.delete(subs);
+      if (consume) current.records.delete(subs);
     }
   }
   return record;

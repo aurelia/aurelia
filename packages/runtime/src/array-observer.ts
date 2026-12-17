@@ -16,7 +16,7 @@ import {
   subscriberCollection,
 } from './subscriber-collection';
 import { rtDef, rtDefineHiddenProp, rtDefineMetadata, rtGetMetadata } from './utilities';
-import { addCollectionBatch, batching } from './subscriber-batch';
+import { addCollectionBatch, addIndexRecheck, batching, flushing } from './subscriber-batch';
 import { isFunction } from '@aurelia/kernel';
 
 export interface ArrayObserver extends ICollectionObserver<'array'>, ICollectionSubscriberCollection {
@@ -498,11 +498,12 @@ export const {
      * From interface `ICollectionSubscriber`
      */
     public handleCollectionChange(_arr: unknown[], indexMap: IndexMap): void {
-      const index = this.index;
-      const noChange = indexMap[index] === index;
-      if (noChange) {
-        return;
+      if (indexMap[this.index] !== this.index) {
+        this.notifyIfChanged();
       }
+    }
+
+    public notifyIfChanged(): void {
       const prevValue = this.value;
       const currValue = this.value = this.getValue();
       if (prevValue !== currValue) {
@@ -515,6 +516,10 @@ export const {
         // The item may have changed while unobserved. Don't refresh on later
         // subscriptions: existing subscribers may still have a change pending.
         this.value = this.getValue();
+        // A mid-batch subscriber may have seen a different item even if the array ends up in its original order.
+        if ((batching || flushing) && this.owner.indexMap[this.index] !== this.index) {
+          addIndexRecheck(this.owner.subs, this);
+        }
         this.owner.subscribe(this);
       }
       this.subs.add(subscriber);

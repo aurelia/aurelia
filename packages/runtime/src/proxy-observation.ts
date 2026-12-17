@@ -1,12 +1,15 @@
 import { IIndexable, isArray, isFunction, isMap, isObject, isSet, isSymbol } from '@aurelia/kernel';
 import { Collection, IConnectable } from './interfaces';
-import { rtObjectFreeze, rtSafeString } from './utilities';
+import { getProto, hasOwnProp, rtObjectFreeze, rtSafeString } from './utilities';
 import { connecting, currentConnectable, _currentConnectable } from './connectable-switcher';
 import { astTrackableMethodMarker } from './ast.eval';
 
 const R$get = Reflect.get;
 const toStringTag = Object.prototype.toString;
 const proxyMap = new WeakMap<object, object>();
+// The reverse lookup lets us unwrap without reading user fields
+// and doubles as the check for an already wrapped object.
+const rawMap = new WeakMap<object, object>();
 
 type TrackableFunctionOptions = {
   deps?: string[] | ((instance: unknown) => unknown);
@@ -20,11 +23,15 @@ export const nowrapClassKey = '__au_nw__';
 /** @internal */
 export const nowrapPropKey = '__au_nw';
 
+function getPrototypeConstructor(obj: object): IIndexable<() => unknown> | undefined {
+  return (getProto(obj) as object | null)?.constructor as IIndexable<() => unknown> | undefined;
+}
+
 function canWrap(obj: unknown): obj is object {
   switch (toStringTag.call(obj)) {
     case '[object Object]':
       // Null-prototype records have no constructor; ordinary instances retain inherited @nowrap metadata.
-      return ((obj as object).constructor as IIndexable<() => unknown> | undefined)?.[nowrapClassKey] !== true;
+      return getPrototypeConstructor(obj as object)?.[nowrapClassKey] !== true;
     case '[object Array]':
     case '[object Map]':
     case '[object Set]':
@@ -38,6 +45,7 @@ function canWrap(obj: unknown): obj is object {
   }
 }
 
+// Keep proxy[rawKey] for compatibility, but never hide an own __raw__ field.
 /** @internal */
 export const rawKey = '__raw__';
 
@@ -47,34 +55,24 @@ export function wrap<T>(v: T): T {
 }
 /** @internal */
 export function getProxy<T extends object>(obj: T): T {
-  // deepscan-disable-next-line
-  return proxyMap.get(obj) as T ?? createProxy(obj);
+  return proxyMap.get(obj) as T | undefined ?? (rawMap.has(obj) ? obj : createProxy(obj));
 }
 
 /** @internal */
 export function getRaw<T extends object>(obj: T): T {
-  // todo: get in a weakmap if null/undef
-  return (obj as IIndexable)[rawKey] as T ?? obj;
+  return unwrap(obj);
 }
 /** @internal */
 export function unwrap<T>(v: T): T {
-  // eslint-disable-next-line @typescript-eslint/strict-boolean-expressions
-  return canWrap(v) && (v as IIndexable)[rawKey] as T || v;
+  return (rawMap.get(v as object) ?? v) as T;
 }
 
 const builtInSymbols = new Set(Object.getOwnPropertyNames(Symbol).map(k => Symbol[k as keyof typeof Symbol]).filter(s => isSymbol(s) && s !== Symbol.iterator));
 
 function doNotCollect(object: object, key: PropertyKey): boolean {
-  if (key === 'constructor'
-    || key === '__proto__'
-    // probably should revert to v1 naming style for consistency with builtin?
-    // __o__ is shorters & less chance of conflict with other libs as well
-    || key === '$observers'
+  if (key === '$observers'
     || isSymbol(key) && builtInSymbols.has(key)
-    // limit to string first
-    // symbol can be added later
-    // looking up from the constructor means inheritance is supported
-    || (object.constructor as IIndexable<() => unknown> | undefined)?.[`${nowrapPropKey}_${rtSafeString(key)}__`] === true
+    || getPrototypeConstructor(object)?.[`${nowrapPropKey}_${rtSafeString(key)}__`] === true
   ) {
     return true;
   }
@@ -83,7 +81,9 @@ function doNotCollect(object: object, key: PropertyKey): boolean {
   // https://262.ecma-international.org/8.0/#sec-proxy-object-internal-methods-and-internal-slots-get-p-receiver
   const descriptor = Reflect.getOwnPropertyDescriptor(object, key);
 
-  return descriptor?.configurable === false && descriptor.writable === false;
+  return descriptor === void 0
+    ? key === 'constructor' || key === '__proto__'
+    : descriptor.configurable === false && descriptor.writable === false;
 }
 
 function createProxy<T extends object>(obj: T): T {
@@ -95,7 +95,7 @@ function createProxy<T extends object>(obj: T): T {
 
   const proxiedObj = new Proxy(obj, handler);
   proxyMap.set(obj, proxiedObj);
-  proxyMap.set(proxiedObj, proxiedObj);
+  rawMap.set(proxiedObj, obj);
 
   return proxiedObj as T;
 }
@@ -120,8 +120,7 @@ function observeTrackableMethodDependencies(connectable: IConnectable, instance:
 
 const objectHandler: ProxyHandler<object> = {
   get(target: IIndexable, key: PropertyKey, receiver: object): unknown {
-    // maybe use symbol?
-    if (key === rawKey) {
+    if (key === rawKey && !hasOwnProp.call(target, key)) {
       return target;
     }
 
@@ -179,8 +178,7 @@ const objectHandler: ProxyHandler<object> = {
 
 const arrayHandler: ProxyHandler<unknown[]> = {
   get(target: unknown[], key: PropertyKey, receiver: unknown): unknown {
-    // maybe use symbol?
-    if (key === rawKey) {
+    if (key === rawKey && !hasOwnProp.call(target, key)) {
       return target;
     }
 
@@ -391,8 +389,7 @@ function wrappedReduceRight(this: unknown[], cb: (curr: unknown, v: unknown, i: 
 // much thanks to them for working out this
 const collectionHandler: ProxyHandler<$MapOrSet> = {
   get(target: $MapOrSet, key: PropertyKey, receiver?): unknown {
-    // maybe use symbol?
-    if (key === rawKey) {
+    if (key === rawKey && !hasOwnProp.call(target, key)) {
       return target;
     }
 

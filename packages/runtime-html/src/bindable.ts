@@ -2,7 +2,7 @@ import { getPrototypeChain, noop, type Class, createLookup, isString, type Const
 import { ICoercionConfiguration } from '@aurelia/runtime';
 import { defaultMode, toView, twoWay } from './binding/interfaces-bindings';
 import { defineMetadata, getAnnotationKeyFor, getMetadata } from './utilities-metadata';
-import { objectFreeze, objectKeys } from './utilities';
+import { hasOwnProperty, objectFreeze, objectKeys } from './utilities';
 
 import type { InterceptorFunc } from '@aurelia/runtime';
 import { ErrorNames, createMappedError } from './errors';
@@ -95,8 +95,8 @@ export function bindable(
       ? { name: $prop }
       : configOrProp;
 
-    const metadata = (context.metadata[baseName] ??= createLookup()) as Record<string, BindableDefinition>;
-    metadata[$prop] = BindableDefinition.create($prop, config);
+    const bindables = getOwnBindables(context.metadata) ?? (context.metadata[baseName] = createLookup<BindableDefinition>());
+    bindables[$prop] = BindableDefinition.create($prop, config);
   }
 
   if (arguments.length > 1) {
@@ -122,6 +122,18 @@ export function bindable(
 }
 
 const baseName = /*@__PURE__*/getAnnotationKeyFor('bindables');
+
+// Both the constructor and its Symbol.metadata object can inherit from the base.
+// Writing through either inherited reference would change the base's declarations.
+function getOwnBindables(metadata: DecoratorMetadata | null): Record<string, BindableDefinition> | undefined {
+  return metadata != null && hasOwnProperty.call(metadata, baseName)
+    ? metadata[baseName] as Record<string, BindableDefinition>
+    : void 0;
+}
+
+function getDeclaredBindables(Type: Constructable): Record<string, BindableDefinition> | undefined {
+  return hasOwnProperty.call(Type, Symbol.metadata) ? getOwnBindables(Type[Symbol.metadata]) : void 0;
+}
 
 export const Bindable = objectFreeze({
   name: baseName,
@@ -158,18 +170,20 @@ export const Bindable = objectFreeze({
     const prototypeChain = getPrototypeChain(Type);
 
     let iProto = prototypeChain.length;
-    let Class: Constructable;
     while (--iProto >= 0) {
-      Class = prototypeChain[iProto];
-      const bindableMetadata = getMetadata<Record<PropertyKey, BindableDefinition>>(baseName, Class);
+      const bindableMetadata = getDeclaredBindables(prototypeChain[iProto]);
       if (bindableMetadata == null) continue;
       defs.push(...Object.values<BindableDefinition>(bindableMetadata));
     }
     return defs;
   },
-  /** @internal */
+  /**
+   * Read inherited annotations first. Adding a bindable can create an own
+   * Symbol.metadata object that hides those annotations.
+   * @internal
+   */
   _add(bindable: BindableDefinition, Type: Constructable) {
-    let bindables = getMetadata<Record<string, BindableDefinition>>(baseName, Type);
+    let bindables = getDeclaredBindables(Type);
     if (bindables == null) {
       defineMetadata(bindables = createLookup(), Type, baseName);
     }

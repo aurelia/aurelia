@@ -147,10 +147,8 @@ export class CustomAttributeDefinition<T extends Constructable = Constructable> 
       def = nameOrDef;
     }
 
-    for(const bindable of Object.values(Bindable.from(def.bindables))) {
-      Bindable._add(bindable, Type);
-    }
-    return new CustomAttributeDefinition(
+    const bindables = Bindable.from(def.bindables);
+    const definition = new CustomAttributeDefinition(
       Type,
       firstDefined(getAttributeAnnotation(Type, 'name'), name),
       mergeArrays(getAttributeAnnotation(Type, 'aliases'), def.aliases, Type.aliases),
@@ -159,13 +157,17 @@ export class CustomAttributeDefinition<T extends Constructable = Constructable> 
       getAttributeAnnotation(Type, 'linkTarget')
         ?? def.linkTarget
         ?? Type.linkTarget,
-      Bindable.from(...Bindable.getAll(Type), getAttributeAnnotation(Type, 'bindables'), Type.bindables, def.bindables),
+      Bindable.from(...Bindable.getAll(Type), getAttributeAnnotation(Type, 'bindables'), Type.bindables, bindables),
       firstDefined(getAttributeAnnotation(Type, 'noMultiBindings'), def.noMultiBindings, Type.noMultiBindings, false),
       mergeArrays(Watch.getDefinitions(Type), Type.watches),
       mergeArrays(getAttributeAnnotation(Type, 'dependencies'), def.dependencies, Type.dependencies),
       firstDefined(getAttributeAnnotation(Type, 'containerStrategy'), def.containerStrategy, Type.containerStrategy, 'reuse'),
       firstDefined(getAttributeAnnotation(Type, 'defaultProperty'), def.defaultProperty, Type.defaultProperty, 'value'),
     );
+    for (const bindable of Object.values(bindables)) {
+      Bindable._add(bindable, Type);
+    }
+    return definition;
   }
 
   public register(container: IContainer, aliasName?: string | undefined): void {

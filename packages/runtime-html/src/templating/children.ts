@@ -1,6 +1,6 @@
-import { emptyArray, isString, type IContainer, type IServiceLocator, Key, IIndexable } from '@aurelia/kernel';
+import { emptyArray, isString, type IContainer, type IServiceLocator, IIndexable } from '@aurelia/kernel';
 import { subscriberCollection , type ISubscriberCollection } from '@aurelia/runtime';
-import { findElementControllerFor } from '../resources/custom-element';
+import { addContentHook, findElementControllerFor } from '../resources/custom-element';
 import { ILifecycleHooks, lifecycleHooks } from './lifecycle-hooks';
 import { def, objectAssign, safeString } from '../utilities';
 import { instanceRegistration } from '../utilities-di';
@@ -8,7 +8,6 @@ import { type ICustomElementViewModel, type ICustomElementController } from './c
 import { createMutationObserver } from '../utilities-dom';
 
 import { ErrorNames, createMappedError } from '../errors';
-import { getAnnotationKeyFor } from '../utilities-metadata';
 import { IBinding } from '../binding/interfaces-bindings';
 
 /**
@@ -48,41 +47,15 @@ export function children<TThis, TValue, TQuery extends string>(configOrTarget?: 
     subscriberCollection(ChildrenBinding, null!);
     lifecycleHooks()(ChildrenLifecycleHooks, null!);
   }
-  let config: PartialChildrenDefinition;
-
-  const dependenciesKey = getAnnotationKeyFor('dependencies');
   function decorator(_target: undefined, context: ClassFieldDecoratorContext): void {
-    switch (context.kind) {
-      case 'field':
-        config.name = context.name;
-        break;
-    }
-
-    const dependencies = (context.metadata[dependenciesKey] ??= []) as Key[];
-    dependencies.push(new ChildrenLifecycleHooks(config as PartialChildrenDefinition & { name: PropertyKey } ?? {}));
+    const config = isString(configOrTarget) ? { query: configOrTarget } : configOrTarget;
+    addContentHook(context, new ChildrenLifecycleHooks({ ...config, name: context.name }));
   }
 
   if (arguments.length > 1) {
-    // Non invocation:
-    // - @children
-    config = {};
     decorator(configOrTarget as undefined, context!);
     return;
-  } else if (isString(configOrTarget)) {
-    // Direct call:
-    // - @children('div')(Foo)
-    config = {
-      query: configOrTarget,
-      // filter: (node: Node) => isElement(node) && node.matches(configOrTarget),
-      // map: el => el
-    };
-    return decorator;
   }
-
-  // Invocation with or w/o opts:
-  // - @children()
-  // - @children({...opts})
-  config = configOrTarget === void 0 ? {} : configOrTarget;
   return decorator;
 }
 children.mixed = false;

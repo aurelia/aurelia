@@ -1,5 +1,6 @@
 import { assert, createFixture } from '@aurelia/testing';
 import { tasksSettled } from '@aurelia/runtime';
+import { CustomElement } from '@aurelia/runtime-html';
 
 describe('3-runtime-html/with.spec.ts', function () {
   it('works with static scope', async function () {
@@ -106,4 +107,79 @@ describe('3-runtime-html/with.spec.ts', function () {
 
     await tearDown();
   });
+
+  const controls = (record: string) => `<input value.bind="${record}.code">
+    <button click.trigger="${record}.save()">Save</button>
+    <leave-transition></leave-transition>`;
+
+  for (const [location, content, template, closeFirst] of [
+    [
+      'on the editor',
+      '<record-editor if.bind="editable"></record-editor>',
+      controls('$parent'),
+      false,
+    ],
+    [
+      'inside the editor',
+      '<record-editor open.bind="editable"></record-editor>',
+      `<div if.bind="open">${controls('$parent')}</div>`,
+      false,
+    ],
+    [
+      'in a retained row',
+      '<template repeat.for="id of ids"><record-editor if.bind="$parent.editable"></record-editor></template>',
+      controls('$parent.$parent'),
+      true,
+    ],
+  ] as const) {
+    it(`does not send edits or Save to the next record while an if ${location} is detaching`, async function () {
+      let finish!: () => void;
+      const gate = new Promise<void>(resolve => { finish = resolve; });
+      let leaving = false;
+      const Transition = CustomElement.define({ name: 'leave-transition' }, class {
+        public detaching() {
+          leaving = true;
+          return gate;
+        }
+      });
+      const Editor = CustomElement.define({
+        name: 'record-editor',
+        bindables: ['open'],
+        dependencies: [Transition],
+        template,
+      }, class {});
+      const ids = ['item'];
+      const saves: string[] = [];
+      const first = { code: 'A', editable: true, ids, save() { saves.push('A'); } };
+      const second = { code: 'B', editable: false, ids, save() { saves.push('B'); } };
+      const fixture = await createFixture(
+        `<section with.bind="selected">${content}</section>`,
+        class { public selected = first; },
+        [Editor],
+      ).started;
+      const input = fixture.getBy('input');
+      const save = fixture.getBy('button');
+      try {
+        if (closeFirst) {
+          // Start leaving on A so this case doesn't depend on the retained row picking up B's editable flag.
+          first.editable = false;
+          await tasksSettled();
+          assert.strictEqual(leaving, true);
+        }
+        fixture.component.selected = second;
+        await tasksSettled();
+        assert.strictEqual(leaving, true);
+        assert.strictEqual(fixture.getBy('input'), input);
+        assert.strictEqual(input.value, 'A');
+
+        fixture.type(input, 'edited');
+        save.click();
+        await tasksSettled();
+        assert.deepStrictEqual({ code: second.code, saved: saves.includes('B') }, { code: 'B', saved: false });
+      } finally {
+        finish();
+        await fixture.stop(true);
+      }
+    });
+  }
 });

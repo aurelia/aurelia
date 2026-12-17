@@ -139,6 +139,86 @@ describe('3-runtime-html/computed-observer.spec.ts', function () {
     assertText('15');
   });
 
+  it('forwards the depth of flat and observes the source collection', async function () {
+    const standard = { note: 'standard' };
+    const priority = { note: 'priority' };
+    const editor = new class {
+      public groups: (string | string[] | string[][])[] = ['a', [['b']]];
+      public depth = 2;
+      public get selected() {
+        return this.groups.flat(this.depth).includes('b') ? priority : standard;
+      }
+    }();
+    assert.strictEqual(editor.selected, priority);
+    const fixture = await createFixture('<input value.bind="editor.selected.note">', { editor }).started;
+    try {
+      const displayed = fixture.getBy('input').value;
+      fixture.type('input', 'edited');
+      await tasksSettled();
+      assert.deepStrictEqual([displayed, standard.note, priority.note], ['priority', 'standard', 'edited']);
+      editor.depth = 1;
+      await tasksSettled();
+      fixture.assertValue('input', 'standard');
+      editor.groups.push(['b']);
+      await tasksSettled();
+      fixture.assertValue('input', 'edited');
+      editor.depth = 0;
+      await tasksSettled();
+      fixture.assertValue('input', 'standard');
+    } finally {
+      await fixture.tearDown();
+    }
+  });
+
+  it('uses the receiver of the find predicate and observes its properties', async function () {
+    const primary = { id: 1, note: 'primary' };
+    const other = { id: 2, note: 'other' };
+    const editor = new class {
+      public entries = [primary, other];
+      public filter = { id: 1 };
+      public get selected() {
+        return this.entries.find(function (this: { id: number }, entry) {
+          return entry.id === this?.id;
+        }, this.filter) ?? other;
+      }
+    }();
+    assert.strictEqual(editor.selected, primary);
+    const fixture = await createFixture('<input value.bind="editor.selected.note">', { editor }).started;
+    try {
+      const displayed = fixture.getBy('input').value;
+      fixture.type('input', 'edited');
+      await tasksSettled();
+      assert.deepStrictEqual([displayed, primary.note, other.note], ['primary', 'edited', 'other']);
+      editor.filter.id = 2;
+      await tasksSettled();
+      fixture.assertValue('input', 'other');
+      other.id = 3;
+      primary.id = 2;
+      await tasksSettled();
+      fixture.assertValue('input', 'edited');
+      editor.entries.shift();
+      await tasksSettled();
+      fixture.assertValue('input', 'other');
+    } finally {
+      await fixture.tearDown();
+    }
+  });
+
+  it('invokes a find predicate even when it has its own call property', async function () {
+    const predicate = Object.assign((value: number) => value === 2, { call: () => true });
+    const fixture = await createFixture('${match}', class {
+      public values = [1, 2];
+      public get match() {
+        return this.values.find(predicate);
+      }
+    }).started;
+    try {
+      fixture.assertText('2');
+    } finally {
+      await fixture.tearDown();
+    }
+  });
+
   it('observes a null-prototype dictionary through a computed getter across replacement and rebind', async function () {
     let evaluations = 0;
     const fixture = await createFixture(

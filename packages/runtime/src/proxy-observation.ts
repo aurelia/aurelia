@@ -308,17 +308,17 @@ function wrappedArrayFindIndex(this: unknown[], cb: (v: unknown, i: number, arr:
   return res;
 }
 
-function wrappedArrayFind(this: unknown[], cb: (v: unknown, i: number, arr: unknown[]) => boolean, thisArg?: unknown): unknown {
+function wrappedArrayFind(this: unknown[], cb: (v: unknown, i: number, arr: unknown[]) => boolean, thisArg: unknown = void 0): unknown {
   const raw = getRaw(this);
-  const res = raw.find((v, i) => cb(wrap(v), i, this), thisArg);
+  const res = raw.find((v, i) => Reflect.apply(cb, thisArg, [wrap(v), i, this]));
   observeCollection(_currentConnectable, raw);
   return wrap(res);
 }
 
-function wrappedArrayFlat(this: unknown[]): unknown[] {
+function wrappedArrayFlat(this: unknown[], ...args: [depth?: number]): unknown[] {
   const raw = getRaw(this);
   observeCollection(_currentConnectable, raw);
-  return wrap(raw.flat());
+  return wrap(raw.flat(...args));
 }
 function wrappedArrayFlatMap(this: unknown[], cb: (v: unknown, i: number, arr: unknown[]) => unknown, thisArg?: unknown): unknown[] {
   const raw = getRaw(this);

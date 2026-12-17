@@ -24,7 +24,6 @@ type CollectionBatchRecord = [
   2,
   ICollectionChangeTracker<Collection>,
   IndexMap,
-  Set<PendingIndex>?,
 ];
 type BatchRecord = ValueBatchRecord | CollectionBatchRecord;
 interface Batch {
@@ -33,6 +32,7 @@ interface Batch {
 }
 
 let currBatch: Batch | null = null;
+let indexRechecks: WeakMap<ICollectionChangeTracker<Collection>, Set<PendingIndex>> | undefined;
 // eslint-disable-next-line import/no-mutable-exports
 export let batching = false;
 // eslint-disable-next-line import/no-mutable-exports
@@ -69,6 +69,10 @@ export function batch(fn: () => unknown): void {
         } else {
           observer = batchRecord[1];
           indexMap = batchRecord[2];
+          const rechecks = indexRechecks?.get(observer);
+          if (rechecks !== void 0) {
+            indexRechecks!.delete(observer);
+          }
           // A preceding subscriber may already have mutated and delivered this
           // collection. Its old batch record must not be delivered twice.
           let delivered = observer.indexMap !== indexMap;
@@ -80,8 +84,6 @@ export function batch(fn: () => unknown): void {
               subs.notifyCollection(observer.collection, indexMap);
             }
           }
-          // An inner flush includes outer changes, so rechecks accumulate on the oldest pending record.
-          const rechecks = previous[3];
           if (rechecks !== void 0) {
             // Only revisit indexes skipped by collection delivery: they may have been observed mid-batch.
             for (const entry of rechecks) {
@@ -94,6 +96,9 @@ export function batch(fn: () => unknown): void {
       }
     } finally {
       currBatch = prevBatch;
+      if (prevBatch === null) {
+        indexRechecks = void 0;
+      }
       batching = wasBatching;
       flushing = wasFlushing;
     }
@@ -127,18 +132,24 @@ export function addValueBatch(
 }
 
 /** @internal */
-export function addIndexRecheck(subs: ISubscriberRecord<ICollectionSubscriber>, index: PendingIndex): void {
-  const record = findBatchRecord(subs, false);
-  if (record?.[0] === 2) {
-    (record[3] ??= new Set()).add(index);
+export function addIndexRecheck(observer: ICollectionChangeTracker<Collection>, index: PendingIndex): void {
+  const indexMap = observer.indexMap;
+  const i = index.index;
+  if (indexMap[i] === i || (i >= indexMap.length && indexMap.deletedIndices.length === 0)) {
+    return;
   }
+  // Dirty callbacks can subscribe before the collection is queued. Queuing it earlier would
+  // change notification order. Keep rechecks with the observer, since a nested batch can
+  // replace the index map before delivery.
+  const rechecks = indexRechecks ??= new WeakMap();
+  let pending = rechecks.get(observer);
+  if (pending === void 0) {
+    rechecks.set(observer, pending = new Set());
+  }
+  pending.add(index);
 }
 
 export function takeBatchRecord(subs: ISubscriberRecord<IAnySubscriber>): BatchRecord | undefined {
-  return findBatchRecord(subs, true);
-}
-
-function findBatchRecord(subs: ISubscriberRecord<IAnySubscriber>, consume: boolean): BatchRecord | undefined {
   let record: BatchRecord | undefined;
   // An inner delivery includes earlier outer changes. Keep the oldest record
   // so value subscribers receive the original old value.
@@ -146,7 +157,7 @@ function findBatchRecord(subs: ISubscriberRecord<IAnySubscriber>, consume: boole
     const pending = current.records.get(subs);
     if (pending !== void 0) {
       record = pending;
-      if (consume) current.records.delete(subs);
+      current.records.delete(subs);
     }
   }
   return record;

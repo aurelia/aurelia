@@ -116,6 +116,57 @@ describe('2-runtime/array-index-observer.spec.ts', function () {
     assert.strictEqual(owner.subs.count, 0);
   });
 
+  it('rechecks an index joined from the first dirty callback without moving the collection ahead of other work', function () {
+    const items = ['A'];
+    const owner = getCollectionObserver(items);
+    const index = owner.getIndexObserver(0);
+    const events: string[] = [];
+    const marker: string[] = [];
+    const markerObserver = getCollectionObserver(marker);
+    const logMarker = { handleCollectionChange: () => events.push('marker') };
+    const subscriber: ISubscriber = { handleChange: (value, previous) => events.push(`${previous} -> ${value}`) };
+    const listener = {
+      handleDirty() {
+        index.subscribe(subscriber);
+        marker.push('pending');
+      },
+      handleCollectionChange() { events.push('list'); },
+    };
+    markerObserver.subscribe(logMarker);
+    owner.subscribe(listener);
+    batch(() => {
+      items.unshift('B');
+      items.shift();
+      assert.deepStrictEqual(events, []);
+    });
+    owner.unsubscribe(listener);
+    items.unshift('B');
+    assert.deepStrictEqual(events, ['marker', 'B -> A', 'A -> B']);
+    index.unsubscribe(subscriber);
+    markerObserver.unsubscribe(logMarker);
+  });
+
+  it('rechecks at the inner boundary when a dirty callback subscribes and restores the item', function () {
+    const items = ['A'];
+    const owner = getCollectionObserver(items);
+    const index = owner.getIndexObserver(0);
+    const { subscriber, changes } = recordChanges();
+    const length = owner.getLengthObserver();
+    const listener = {
+      handleDirty() {
+        index.subscribe(subscriber);
+        batch(() => items.shift());
+        assert.deepStrictEqual(changes, [['A', 'B']]);
+      },
+      handleChange() { assert.fail('the length was restored'); },
+    };
+    length.subscribe(listener);
+    batch(() => items.unshift('B'));
+    assert.deepStrictEqual(changes, [['A', 'B']]);
+    length.unsubscribe(listener);
+    index.unsubscribe(subscriber);
+  });
+
   it('only notifies indexes that joined during a round trip, at the inner boundary', function () {
     const items = ['A', 'B'];
     const owner = getCollectionObserver(items);
@@ -214,6 +265,34 @@ describe('2-runtime/array-index-observer.spec.ts', function () {
     assert.strictEqual(deliveries, 1);
     assert.deepStrictEqual(changes, [['A', 'B']]);
     index.unsubscribe(subscriber);
+  });
+
+  it('keeps both index rechecks when an earlier subscriber appends and starts another batch', function () {
+    const items = ['A'];
+    const owner = getCollectionObserver(items);
+    const first = owner.getIndexObserver(0);
+    const second = owner.getIndexObserver(1);
+    const { subscriber, changes } = recordChanges();
+    const pending: number[] = [];
+    getCollectionObserver(pending).subscribe({
+      handleCollectionChange() {
+        items.push('tail');
+        batch(() => {
+          items.splice(1, 0, 'temporary');
+          second.subscribe(subscriber);
+          items.splice(1, 1);
+        });
+      },
+    });
+    batch(() => {
+      pending.push(1);
+      items.unshift('B');
+      first.subscribe(subscriber);
+      items.shift();
+    });
+    assert.deepStrictEqual(changes, [['A', 'B'], ['tail', 'temporary']]);
+    first.unsubscribe(subscriber);
+    second.unsubscribe(subscriber);
   });
 
   it('does not read a disconnected index again at the boundary', function () {

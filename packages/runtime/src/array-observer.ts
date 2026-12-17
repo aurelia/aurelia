@@ -517,8 +517,8 @@ export const {
         // subscriptions: existing subscribers may still have a change pending.
         this.value = this.getValue();
         // A mid-batch subscriber may have seen a different item even if the array ends up in its original order.
-        if ((batching || flushing) && this.owner.indexMap[this.index] !== this.index) {
-          addIndexRecheck(this.owner.subs, this);
+        if (batching || flushing) {
+          addIndexRecheck(this.owner, this);
         }
         this.owner.subscribe(this);
       }

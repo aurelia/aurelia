@@ -11,6 +11,66 @@ import {
 import { bindable, BindingMode, customElement } from '@aurelia/runtime-html';
 
 describe('3-runtime-html/computed-observer.spec.ts', function () {
+  for (const key of ['title', 'constructor', '__proto__', '__raw__']) {
+    it(`displays and edits the replacement for the "${key}" field of a JSON record`, async function () {
+      const fields: Record<string, { text: string }> = JSON.parse(`{"${key}":{"text":"original"}}`);
+      const original = fields[key];
+      const replacement = { text: 'replacement' };
+      let reads = 0;
+      const fixture = await createFixture(
+        '<input value.two-way="selected.text"><span>${selected.text}</span>',
+        class {
+          public fields = fields;
+
+          public get selected() {
+            reads++;
+            return this.fields[key];
+          }
+        },
+      ).started;
+      try {
+        fixture.assertValue('input', 'original');
+        fields[key] = replacement;
+        await tasksSettled();
+        const displayed = fixture.getBy('input').value;
+        fixture.type('input', 'edited');
+        await tasksSettled();
+        assert.deepStrictEqual(
+          [displayed, original.text, replacement.text],
+          ['replacement', 'original', 'edited'],
+        );
+        fixture.assertText('span', 'edited');
+        assert.strictEqual(Object.getPrototypeOf(fields), Object.prototype);
+      } finally {
+        await fixture.tearDown();
+      }
+      const afterTeardown = reads;
+      fields[key] = { text: 'another' };
+      await tasksSettled();
+      assert.strictEqual(reads, afterTeardown);
+    });
+  }
+
+  it('uses the same record for an array search and a map lookup when it has a __raw__ field', async function () {
+    const item = { __raw__: { code: 'box' } };
+    const { component, assertText } = createFixture(
+      '<output>${price}</output>',
+      class {
+        public items = [item];
+        public prices = new Map([[item, 12]]);
+
+        public get price() {
+          const index = this.items.indexOf(item);
+          return this.prices.get(this.items[index]);
+        }
+      },
+    );
+    assertText('12');
+    component.prices.set(item, 15);
+    await tasksSettled();
+    assertText('15');
+  });
+
   it('observes a null-prototype dictionary through a computed getter across replacement and rebind', async function () {
     let evaluations = 0;
     const fixture = await createFixture(

@@ -54,6 +54,76 @@ describe('2-runtime/proxy-observable.spec.ts', function () {
     assert.strictEqual(ProxyObservable.wrap(proxied), proxied);
   });
 
+  it('only unwraps proxies, not records that contain a __raw__ value', function () {
+    const record = { __raw__: { id: 2 }, id: 1 };
+    const proxy = ProxyObservable.wrap(record);
+    for (const value of [record, proxy]) {
+      assert.strictEqual(ProxyObservable.getRaw(value), record);
+      assert.strictEqual(ProxyObservable.unwrap(value), record);
+    }
+    assert.strictEqual(proxy.__raw__, record.__raw__);
+  });
+
+  it('preserves rawKey access until an own field shadows it, including frozen data', function () {
+    const key = ProxyObservable.rawKey;
+    assert.strictEqual(key, '__raw__');
+    for (const value of [{}, [], new Map(), new Set()]) {
+      const proxy = ProxyObservable.wrap(value);
+      assert.strictEqual(proxy[key], value);
+      Object.defineProperty(value, key, { value: 0 });
+      assert.strictEqual(proxy[key], 0);
+      assert.strictEqual(ProxyObservable.getRaw(value), value);
+      assert.strictEqual(ProxyObservable.unwrap(proxy), value);
+    }
+  });
+
+  for (const key of ['__raw__', 'constructor', Symbol.toStringTag]) {
+    it(`does not read ${String(key)} when unwrapping`, function () {
+      const record = {};
+      const proxy = ProxyObservable.wrap(record);
+      Object.defineProperty(record, key, {
+        get() { throw new Error('unexpected property read'); },
+      });
+      for (const value of [record, proxy]) {
+        assert.strictEqual(ProxyObservable.getRaw(value), record);
+        assert.strictEqual(ProxyObservable.unwrap(value), record);
+      }
+    });
+  }
+
+  function observedKeys(read: () => void): PropertyKey[] {
+    const keys: PropertyKey[] = [];
+    const connectable = {
+      observe(_obj: object, key: PropertyKey) { keys.push(key); },
+    } as unknown as IConnectable;
+    ConnectableSwitcher.enter(connectable);
+    try {
+      read();
+    } finally {
+      ConnectableSwitcher.exit(connectable);
+    }
+    return keys;
+  }
+
+  it('does not collect inherited or absent prototype keys', function () {
+    for (const record of [{}, Object.create(null)]) {
+      const proxy = ProxyObservable.wrap(record);
+      const keys = observedKeys(() => {
+        assert.strictEqual(proxy.constructor, record.constructor);
+        assert.strictEqual(proxy['__proto__'], record['__proto__']);
+      });
+      assert.deepStrictEqual(keys, []);
+    }
+  });
+
+  it('does not take nowrap metadata from a record field named constructor', function () {
+    const record = { constructor: { __au_nw__: true, __au_nw_stock__: true }, stock: 3 };
+    const proxy = ProxyObservable.wrap(record);
+    assert.notStrictEqual(proxy, record);
+    const keys = observedKeys(() => assert.strictEqual(proxy.stock, 3));
+    assert.deepStrictEqual(keys, ['stock']);
+  });
+
   it('does not wrap object that has been marked as "nowrap"', function () {
     @nowrap
     class MyModel { }
@@ -75,6 +145,8 @@ describe('2-runtime/proxy-observable.spec.ts', function () {
     class MyActualModel extends MyModel { }
 
     const m = new MyActualModel();
+    assert.strictEqual(m, ProxyObservable.wrap(m));
+    Object.defineProperty(m, 'constructor', { value: null });
     assert.strictEqual(m, ProxyObservable.wrap(m));
   });
 
@@ -116,6 +188,21 @@ describe('2-runtime/proxy-observable.spec.ts', function () {
     m.i18n;
     ConnectableSwitcher.exit(connectable);
     assert.strictEqual(count, 0);
+  });
+
+  it('initializes a nowrap field when a base instance already has a constructor field', function () {
+    class Base {
+      public constructor() {
+        Object.defineProperty(this, 'constructor', { value: null });
+      }
+    }
+    class Model extends Base {
+      @nowrap public options = {};
+    }
+    const model = new Model();
+    const proxy = ProxyObservable.wrap(model);
+    const keys = observedKeys(() => assert.strictEqual(proxy.options, model.options));
+    assert.deepStrictEqual(keys, []);
   });
 
   it('does not wrap non-configurable and non-writable properties', function () {

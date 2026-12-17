@@ -133,10 +133,11 @@ Create local variables within templates:
 </div>
 
 <!-- Using let for computed values -->
-<div let="fullName.bind="firstName + ' ' + lastName">
-  <h2>${fullName}</h2>
-</div>
+<let full-name.bind="firstName + ' ' + lastName"></let>
+<h2>${fullName}</h2>
 ```
+Add `to-binding-context` attribute to publish the locals to the view model instead of the local scope.
+
 
 ## What's Next
 

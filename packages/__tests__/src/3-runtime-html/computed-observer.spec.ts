@@ -201,6 +201,84 @@ describe('3-runtime-html/computed-observer.spec.ts', function () {
     assert.strictEqual(evaluations, afterTeardown, 'application teardown releases the dictionary dependencies');
   });
 
+  for (const method of ['reduce', 'reduceRight'] as const) {
+    it(`edits the record selected by ${method} without an initial value and recovers after an empty array`, async function () {
+      const standard = { note: 'standard' };
+      const bulk = { note: 'bulk' };
+      const sum = (a: number, b: number) => a + b;
+      const editor = new class {
+        public quantities = [2, 3];
+        public get selected() {
+          try {
+            return this.quantities[method](sum) >= 5 ? bulk : standard;
+          } catch (error) {
+            if (error instanceof TypeError) return { note: 'empty' };
+            throw error;
+          }
+        }
+        public get seeded() {
+          return String(this.quantities[method](sum, undefined));
+        }
+      }();
+      assert.strictEqual(editor.selected, bulk);
+      editor.quantities = [];
+      const fixture = await createFixture('<input value.bind="editor.selected.note"><output>${editor.seeded}</output>', { editor }).started;
+      try {
+        const empty = fixture.getBy('input').value;
+        editor.quantities.push(2, 3);
+        await tasksSettled();
+        const displayed = fixture.getBy('input').value;
+        fixture.type('input', 'edited');
+        await tasksSettled();
+        assert.deepStrictEqual([empty, displayed, standard.note, bulk.note], ['empty', 'bulk', 'standard', 'edited']);
+        fixture.assertText('output', 'NaN');
+
+        editor.quantities.pop();
+        await tasksSettled();
+        fixture.assertValue('input', 'standard');
+        editor.quantities.pop();
+        await tasksSettled();
+        fixture.assertValue('input', 'empty');
+        editor.quantities.push(5);
+        await tasksSettled();
+        fixture.assertValue('input', 'edited');
+      } finally {
+        await fixture.tearDown();
+      }
+    });
+
+    it(`observes the first present ${method} accumulator and a sparse singleton result`, async function () {
+      const small = { amount: 2 };
+      const large = { amount: 3 };
+      const rows = new Array<typeof small>(5);
+      rows[1] = small;
+      rows[3] = large;
+      const fixture = await createFixture('${total}', class {
+        public rows = rows;
+        public get total() {
+          return this.rows[method]((a, b) => ({ amount: (a?.amount ?? 0) + b.amount })).amount;
+        }
+      }).started;
+      try {
+        fixture.assertText('5');
+        small.amount = 7;
+        await tasksSettled();
+        fixture.assertText('10');
+        large.amount = 5;
+        await tasksSettled();
+        fixture.assertText('12');
+        rows.splice(1, 1);
+        await tasksSettled();
+        fixture.assertText('5');
+        large.amount = 8;
+        await tasksSettled();
+        fixture.assertText('8');
+      } finally {
+        await fixture.tearDown();
+      }
+    });
+  }
+
   interface IComputedObserverTestCase<T extends IApp = IApp> {
     title: string;
     template: string;

@@ -372,18 +372,35 @@ function wrappedArraySlice(this: unknown[], start?: number, end?: number): unkno
   return getProxy(raw.slice(start, end));
 }
 
-function wrappedReduce(this: unknown[], cb: (curr: unknown, v: unknown, i: number, arr: unknown[]) => unknown, initValue: unknown): unknown {
-  const raw = getRaw(this);
-  const res = raw.reduce((curr, v, i) => cb(curr, wrap(v), i, this), initValue);
-  observeCollection(_currentConnectable, raw);
-  return wrap(res);
+type ArrayReducer = (acc: unknown, value: unknown, index: number, array: unknown[]) => unknown;
+
+function wrapReducer(array: unknown[], cb: ArrayReducer, implicitSeed: boolean): ArrayReducer {
+  // Let the native method reject invalid callbacks even if it visits no entries.
+  if (!isFunction(cb)) {
+    return cb;
+  }
+  return (acc, value, index) => {
+    // Only the implicit initial accumulator comes from the array. Observe its properties
+    // without wrapping an explicit initial value or changing the identity of callback results.
+    if (implicitSeed) {
+      acc = wrap(acc);
+      implicitSeed = false;
+    }
+    return cb(acc, wrap(value), index, array);
+  };
 }
 
-function wrappedReduceRight(this: unknown[], cb: (curr: unknown, v: unknown, i: number, arr: unknown[]) => unknown, initValue: unknown): unknown {
+function wrappedReduce(this: unknown[], cb: ArrayReducer, ...args: [initialValue?: unknown]): unknown {
   const raw = getRaw(this);
-  const res = raw.reduceRight((curr, v, i) => cb(curr, wrap(v), i, this), initValue);
+  // Subscribe before reducing so a getter that catches the empty-array error updates when an item is added.
   observeCollection(_currentConnectable, raw);
-  return wrap(res);
+  return wrap(raw.reduce(wrapReducer(this, cb, args.length === 0), ...args));
+}
+
+function wrappedReduceRight(this: unknown[], cb: ArrayReducer, ...args: [initialValue?: unknown]): unknown {
+  const raw = getRaw(this);
+  observeCollection(_currentConnectable, raw);
+  return wrap(raw.reduceRight(wrapReducer(this, cb, args.length === 0), ...args));
 }
 
 // the below logic takes inspiration from Vue, Mobx

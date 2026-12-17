@@ -27,11 +27,11 @@ function getPrototypeConstructor(obj: object): IIndexable<() => unknown> | undef
   return (getProto(obj) as object | null)?.constructor as IIndexable<() => unknown> | undefined;
 }
 
-function canWrap(obj: unknown): obj is object {
+function canWrap(obj: object): boolean {
   switch (toStringTag.call(obj)) {
     case '[object Object]':
       // Null-prototype records have no constructor; ordinary instances retain inherited @nowrap metadata.
-      return getPrototypeConstructor(obj as object)?.[nowrapClassKey] !== true;
+      return getPrototypeConstructor(obj)?.[nowrapClassKey] !== true;
     case '[object Array]':
     case '[object Map]':
     case '[object Set]':
@@ -51,7 +51,7 @@ export const rawKey = '__raw__';
 
 /** @internal */
 export function wrap<T>(v: T): T {
-  return canWrap(v) ? getProxy(v) : v;
+  return isObject(v) && canWrap(v) ? getProxy(v) : v;
 }
 /** @internal */
 export function getProxy<T extends object>(obj: T): T {

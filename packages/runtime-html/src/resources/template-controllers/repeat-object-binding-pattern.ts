@@ -135,10 +135,6 @@ interface RepeatObjectBindingPatternBinding extends IObserverLocatorBasedConnect
  * through to the source object.
  */
 class RepeatObjectBindingPatternBinding implements IBinding, ISubscriber, ICollectionSubscriber {
-  // Rebinding this declaration would overwrite local edits in a
-  // retained row with the original values from the item.
-  /** @internal */ public get _isScopeLocal(): boolean { return true; }
-
   public static mix = /*@__PURE__*/ createPrototypeMixer(() => {
     connectable(RepeatObjectBindingPatternBinding, null!);
   });

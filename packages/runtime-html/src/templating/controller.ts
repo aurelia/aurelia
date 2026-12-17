@@ -54,7 +54,6 @@ import type { IWatchDefinition, IWatcherCallback } from '../watch';
 import type { LifecycleHooksLookup } from './lifecycle-hooks';
 import type { IViewFactory } from './view';
 import { IBinding } from '../binding/interfaces-bindings';
-import { linkBindings } from './scope-bindings';
 
 export class Controller<C extends IViewModel = IViewModel> implements IController<C> {
 
@@ -719,7 +718,6 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     let ret: void | Promise<void> = void 0;
 
     if (this.bindings !== null) {
-      if (this.vmKind === vmkSynth) linkBindings(this, this.bindings, true);
       i = 0;
       ii = this.bindings.length;
       while (ii > i) {
@@ -975,7 +973,6 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     let i = 0;
 
     if (this.bindings !== null) {
-      if (this.vmKind === vmkSynth) linkBindings(this, this.bindings, false);
       for (; i < this.bindings.length; ++i) {
         this.bindings[i].unbind();
       }

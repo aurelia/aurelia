@@ -836,7 +836,6 @@ export const SpreadRenderer = /*@__PURE__*/ renderer(class SpreadRenderer implem
     observerLocator: IObserverLocator,
   ): void {
     SpreadBinding.create(
-      renderingCtrl,
       renderingCtrl.container.get(IHydrationContext),
       target,
       void 0,

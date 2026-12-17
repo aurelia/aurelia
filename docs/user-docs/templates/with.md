@@ -38,18 +38,9 @@ Sometimes you don’t want to pass the whole object through — just a few value
 
 ## Updates and lifecycle
 
-When you replace `user` with a different object, `with` updates the bindings in the existing view. Here, `if` controls whether the email field is visible:
+Suppose you put `<section with.bind="user">` inside a cached `if`. Hide the section, select a different user, then show it again. The heading shows the new user’s name. Aurelia reuses the same view and child components.
 
-```html
-<section with.bind="user">
-  <h2>${firstName} ${lastName}</h2>
-  <input if.bind="canEdit" aria-label="Email" value.bind="email">
-</section>
-```
-
-If `canEdit` stays true when you switch users, the same input displays the new user’s email. Your next edit updates that user’s `email` property.
-
-A [cached `if`](conditional-rendering.md#caching-behavior) around the whole section keeps the `with` view and its child components. If you switch users while the section is hidden, the editor shows the new user when it reopens.
+Whether `with` creates the view or adopts it during hydration, Aurelia disposes of the view when it disposes of the `with` controller.
 
 ## Gotchas
 

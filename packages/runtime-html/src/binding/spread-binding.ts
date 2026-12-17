@@ -20,7 +20,6 @@ import { IRendering } from '../templating/rendering';
 import { createPrototypeMixer, mixinAstEvaluator, mixinUseScope, mixingBindingLimited } from './binding-utils';
 import { IBinding, IBindingController } from './interfaces-bindings';
 import { PropertyBinding } from './property-binding';
-import { linkBindings } from '../templating/scope-bindings';
 
 /**
  * The public methods of this binding emulates the necessary of an IHydratableController,
@@ -34,7 +33,6 @@ export class SpreadBinding implements IBinding, IHasController {
    * from a container
    */
   public static create(
-    owner: IHydratableController,
     hydrationContext: IHydrationContext,
     target: HTMLElement,
     /**
@@ -65,7 +63,7 @@ export class SpreadBinding implements IBinding, IHasController {
     };
     const renderSpreadInstruction = (ancestor: number) => {
       const context = getHydrationContext(ancestor);
-      const spreadBinding = new SpreadBinding(context, owner) as SpreadBinding & IHydratableController;
+      const spreadBinding = new SpreadBinding(context) as SpreadBinding & IHydratableController;
       const instructions = compiler.compileSpread(
         context.controller.definition,
         context.instruction?.captures ?? emptyArray,
@@ -117,18 +115,11 @@ export class SpreadBinding implements IBinding, IHasController {
     return this.$controller.state;
   }
 
-  // Captured expressions use the caller's scope, but the view rendering
-  // the input can start detaching while the component stays active.
-  public get isActive(): boolean {
-    return this._owner.isActive;
-  }
-
   /** @internal */ private readonly _innerBindings: IBinding[] = [];
   /** @internal */ private readonly _hydrationContext: IHydrationContext<object>;
 
   public constructor(
     hydrationContext: IHydrationContext<object>,
-    /** @internal */ private readonly _owner: IHydratableController,
   ) {
     this.locator = (this.$controller = (this._hydrationContext = hydrationContext).controller).container;
   }
@@ -145,12 +136,10 @@ export class SpreadBinding implements IBinding, IHasController {
       throw createMappedError(ErrorNames.no_spread_scope_context_found);
     }
 
-    linkBindings(this, this._innerBindings, true);
     this._innerBindings.forEach(b => b.bind(innerScope));
   }
 
   public unbind(): void {
-    linkBindings(this, this._innerBindings, false);
     this._innerBindings.forEach(b => b.unbind());
     this.isBound = false;
   }

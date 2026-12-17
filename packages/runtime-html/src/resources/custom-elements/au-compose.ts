@@ -444,7 +444,7 @@ export class AuCompose {
         // Though they are meant to be activated (bound)/ deactivated (unbound) together
         // with the custom element controller, so it's practically ok to let the composed
         // custom element manage these bindings
-        this._createSpreadBindings(controller, compositionHost, vmDef, transferedToHostBindingAttrs).forEach(b => controller.addBinding(b));
+        this._createSpreadBindings(compositionHost, vmDef, transferedToHostBindingAttrs).forEach(b => controller.addBinding(b));
 
         return new CompositionController(
           controller,
@@ -479,7 +479,7 @@ export class AuCompose {
         if (compositionLocation == null) {
           // only spread the bindings if there is an actual host
           // otherwise we may accidentally do unnecessary work
-          this._createSpreadBindings(controller, compositionHost, viewFactory.def, aucomposeCapturedAttrs).forEach(b => controller.addBinding(b));
+          this._createSpreadBindings(compositionHost, viewFactory.def, aucomposeCapturedAttrs).forEach(b => controller.addBinding(b));
         } else {
           controller.setLocation(compositionLocation);
         }
@@ -557,14 +557,13 @@ export class AuCompose {
   }
 
   /** @internal */
-  private _createSpreadBindings(owner: ICustomElementController | ISyntheticView, host: HTMLElement, def: CustomElementDefinition, capturedAttrs: AttrSyntax[]) {
+  private _createSpreadBindings(host: HTMLElement, def: CustomElementDefinition, capturedAttrs: AttrSyntax[]) {
     const transferHydrationContext = new HydrationContext(
       this.$controller,
       { projections: null, captures: capturedAttrs },
       this._hydrationContext.parent
     );
     return SpreadBinding.create(
-      owner,
       transferHydrationContext,
       host,
       def,

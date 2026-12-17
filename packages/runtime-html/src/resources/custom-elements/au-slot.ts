@@ -5,7 +5,6 @@ import { IRenderLocation } from '../../dom';
 import { CustomElementDefinition, CustomElementStaticAuDefinition, elementTypeName } from '../custom-element';
 import { IHydrationContext } from '../../templating/controller';
 import { IRendering } from '../../templating/rendering';
-import { linkProjection } from '../../templating/scope-bindings';
 import { registerResolver } from '../../utilities-di';
 import { createMutationObserver, isElement } from '../../utilities-dom';
 
@@ -202,7 +201,6 @@ export class AuSlot implements ICustomElementViewModel, IAuSlot {
       outerScope = this._hdrContext.controller.scope.parent!;
       (this._outerScope = Scope.fromParent(outerScope, outerScope.bindingContext))
         .overrideContext.$host = this.expose ?? host;
-      linkProjection(this._outerScope, outerScope);
     }
   }
 

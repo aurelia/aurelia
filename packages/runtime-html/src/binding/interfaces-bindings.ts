@@ -11,7 +11,6 @@ export interface IBindingController {
 }
 
 export interface IBinding {
-  /** @internal */ readonly _isScopeLocal?: boolean;
   readonly isBound: boolean;
   bind(scope: Scope): void;
   unbind(): void;

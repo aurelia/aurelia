@@ -1,5 +1,4 @@
 import { ErrorNames, createMappedError } from './errors';
-import type { IConnectable, IObservable } from './interfaces';
 
 export interface IBindingContext {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -19,10 +18,7 @@ export class Scope {
     public readonly isBoundary: boolean,
   ) { }
 
-  public static getContext(scope: Scope, name: string, ancestor: number): IBindingContext | IOverrideContext | undefined | null;
-  /** @internal */
-  public static getContext(scope: Scope, name: string, ancestor: number, connectable: IConnectable | null): IBindingContext | IOverrideContext | undefined | null;
-  public static getContext(scope: Scope, name: string, ancestor: number, connectable?: IConnectable | null): IBindingContext | IOverrideContext | undefined | null {
+  public static getContext(scope: Scope, name: string, ancestor: number): IBindingContext | IOverrideContext | undefined | null {
     if (scope == null) {
       throw createMappedError(ErrorNames.null_scope);
     }
@@ -39,10 +35,9 @@ export class Scope {
         }
       }
 
-      const context = readAncestorContext(currentScope, connectable);
       overrideContext = currentScope.overrideContext;
       // Here we are giving benefit of doubt considering the dev has used one or more `$parent` token, and thus should know what s/he is targeting.
-      return name in overrideContext ? overrideContext : context;
+      return name in overrideContext ? overrideContext : currentScope.bindingContext;
     }
 
     // walk the scope hierarchy until
@@ -128,16 +123,6 @@ export class BindingContext implements IBindingContext {
       this[key] = value;
     }
   }
-}
-
-export function readAncestorContext(scope: Scope, connectable?: IConnectable | null): IBindingContext {
-  // Observing `code` on the old object won't tell `$parent.code`
-  // that the parent object changed. Only subscribe where the scope
-  // owner has installed a bindingContext observer.
-  if (connectable != null && (scope as IObservable<Scope>).$observers?.bindingContext !== void 0) {
-    connectable.observe(scope, 'bindingContext');
-  }
-  return scope.bindingContext;
 }
 
 class OverrideContext implements IOverrideContext {

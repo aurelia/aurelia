@@ -464,9 +464,7 @@ export const {
     public constructor(
       public readonly owner: ArrayObserverImpl,
       public readonly index: number
-    ) {
-      this.value = this.getValue();
-    }
+    ) { }
 
     public getValue(): unknown {
       return this.owner.collection[this.index];
@@ -513,9 +511,13 @@ export const {
     }
 
     public subscribe(subscriber: ISubscriber): void {
-      if (this.subs.add(subscriber) && this.subs.count === 1) {
+      if (this.subs.count === 0) {
+        // The item may have changed while unobserved. Don't refresh on later
+        // subscriptions: existing subscribers may still have a change pending.
+        this.value = this.getValue();
         this.owner.subscribe(this);
       }
+      this.subs.add(subscriber);
     }
 
     public unsubscribe(subscriber: ISubscriber): void {

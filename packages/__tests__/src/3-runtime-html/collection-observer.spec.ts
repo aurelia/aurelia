@@ -1,7 +1,46 @@
-import { createFixture } from '@aurelia/testing';
-import { batch, runTasks } from '@aurelia/runtime';
+import { assert, createFixture } from '@aurelia/testing';
+import { batch, runTasks, tasksSettled } from '@aurelia/runtime';
 
 describe('3-runtime-html/collection-observer.spec.ts', function () {
+  for (const hide of [false, true]) {
+    it(`displays and edits the restored first order ${hide ? 'after reopening the editor' : 'with the editor open'}`, async function () {
+      const original = { code: 'A' };
+      const inserted = { code: 'B' };
+      const orders = [original];
+      const fixture = await createFixture(
+        '<input if.bind="open" value.bind="orders[0].code">',
+        { orders, open: true },
+      ).started;
+      try {
+        fixture.assertValue('input', 'A');
+        if (hide) {
+          fixture.component.open = false;
+          await tasksSettled();
+          assert.strictEqual(fixture.queryBy('input'), null);
+        }
+
+        orders.unshift(inserted);
+        fixture.component.open = true;
+        await tasksSettled();
+        fixture.assertValue('input', 'B');
+
+        const editor = fixture.getBy('input');
+        orders.shift();
+        await tasksSettled();
+        assert.strictEqual(fixture.getBy('input'), editor);
+        const displayed = editor.value;
+        fixture.type(editor, 'edited');
+        await tasksSettled();
+        assert.deepStrictEqual(
+          { displayed, original: original.code, inserted: inserted.code },
+          { displayed: 'A', original: 'edited', inserted: 'B' },
+        );
+      } finally {
+        await fixture.tearDown();
+      }
+    });
+  }
+
   const reloadCases = [
     {
       name: 'array length', count: 'items.length', row: 'item of items',

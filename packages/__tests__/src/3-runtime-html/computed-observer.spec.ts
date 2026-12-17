@@ -51,6 +51,74 @@ describe('3-runtime-html/computed-observer.spec.ts', function () {
     });
   }
 
+  for (const method of ['includes', 'indexOf', 'lastIndexOf'] as const) {
+    it(`uses the ${method} offset to display and edit the matching record`, async function () {
+      const preferred = { note: 'preferred' };
+      const fallback = { note: 'fallback' };
+      let reads = 0;
+      const editor = new class {
+        public preferred = preferred;
+        public choices = method === 'lastIndexOf' ? [fallback, preferred] : [preferred, fallback];
+        public from = method === 'lastIndexOf' ? 0 : 1;
+
+        public get selected() {
+          reads++;
+          const match = this.choices[method](this.preferred, this.from);
+          return match === false || match === -1 ? fallback : preferred;
+        }
+      }();
+      assert.strictEqual(editor.selected, fallback);
+      const fixture = await createFixture('<input value.bind="editor.selected.note">', { editor }).started;
+      try {
+        const displayed = fixture.getBy('input').value;
+        fixture.type('input', 'edited');
+        await tasksSettled();
+        assert.deepStrictEqual([displayed, preferred.note, fallback.note], ['fallback', 'preferred', 'edited']);
+
+        editor.choices.reverse();
+        await tasksSettled();
+        fixture.assertValue('input', 'preferred');
+        const retired = editor.choices;
+        editor.choices = [fallback];
+        await tasksSettled();
+        fixture.assertValue('input', 'edited');
+        const afterReplacement = reads;
+        retired.push(preferred);
+        await tasksSettled();
+        assert.strictEqual(reads, afterReplacement);
+      } finally {
+        await fixture.tearDown();
+      }
+      const afterTeardown = reads;
+      editor.choices.push(preferred);
+      await tasksSettled();
+      assert.strictEqual(reads, afterTeardown);
+    });
+  }
+
+  it('distinguishes omitted, undefined and negative search offsets with repeated references', async function () {
+    const item = {};
+    const fixture = await createFixture('${matches}', class {
+      public items = [item, {}, item, {}];
+      public get matches() {
+        const items = this.items;
+        const needle = items[0];
+        return [
+          items.includes(needle, -1), items.indexOf(needle, -2),
+          items.lastIndexOf(needle), items.lastIndexOf(needle, undefined),
+        ].join(',');
+      }
+    }).started;
+    try {
+      fixture.assertText('false,2,2,0');
+      fixture.component.items.pop();
+      await tasksSettled();
+      fixture.assertText('true,2,2,0');
+    } finally {
+      await fixture.tearDown();
+    }
+  });
+
   it('uses the same record for an array search and a map lookup when it has a __raw__ field', async function () {
     const item = { __raw__: { code: 'box' } };
     const { component, assertText } = createFixture(

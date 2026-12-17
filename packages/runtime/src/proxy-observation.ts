@@ -281,22 +281,23 @@ function wrappedArrayFilter(this: unknown[], cb: (v: unknown, i: number, arr: un
   return wrap(res);
 }
 
-function wrappedArrayIncludes(this: unknown[], v: unknown): boolean {
+function wrappedArrayIncludes(this: unknown[], v: unknown, ...args: [fromIndex?: number]): boolean {
   const raw = getRaw(this);
-  const res = raw.includes(unwrap(v));
+  const res = raw.includes(unwrap(v), ...args);
   observeCollection(_currentConnectable, raw);
   return res;
 }
 
-function wrappedArrayIndexOf(this: unknown[], v: unknown): number {
+function wrappedArrayIndexOf(this: unknown[], v: unknown, ...args: [fromIndex?: number]): number {
   const raw = getRaw(this);
-  const res = raw.indexOf(unwrap(v));
+  const res = raw.indexOf(unwrap(v), ...args);
   observeCollection(_currentConnectable, raw);
   return res;
 }
-function wrappedArrayLastIndexOf(this: unknown[], v: unknown): number {
+function wrappedArrayLastIndexOf(this: unknown[], v: unknown, ...args: [fromIndex?: number]): number {
   const raw = getRaw(this);
-  const res = raw.lastIndexOf(unwrap(v));
+  // An omitted offset starts at the end; explicit undefined starts at zero.
+  const res = raw.lastIndexOf(unwrap(v), ...args);
   observeCollection(_currentConnectable, raw);
   return res;
 }

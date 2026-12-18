@@ -152,8 +152,8 @@ export const IKeyMapping = /*@__PURE__*/createInterface<IKeyMapping>('IKeyMappin
   keys: {
     escape: 'Escape',
     enter: 'Enter',
-    space: 'Space',
-    tab: 'tab',
+    space: ' ',
+    tab: 'Tab',
     // by default, maps the key a-z and A-Z to their respective keycodes
     ...Array.from({ length: 26 }).reduce((acc: Record<string, string>, _, idx) => {
       // map keycode of upper case character from A-Z

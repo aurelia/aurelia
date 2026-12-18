@@ -281,7 +281,7 @@ With `viewport` on the route, the URL leads into that viewport. With an array, o
 
 - In a development build, the warning [AUR3414](../error-messages/router/aur3414.md) when the link is clicked or the call is made, not when the link is rendered. It names the form and what to write in its place. Without a `fallback`, AUR3401 follows. A group in parentheses after a segment, as in `p/(c+s@aside)`, gets no warning: AUR3401 names the part in parentheses.
 - In a production build without a `fallback`: `AUR3401:details@side:my-app:default:details@side:my-app`.
-- With a `fallback`, the `fallback` page is shown, and a production build logs nothing.
+- With a `fallback`, the `fallback` page is shown, and a production build logs nothing. A string that starts with a name or with `./` and is written in a page is the exception: no `fallback` is used for it, and the navigation fails with AUR3401 in both builds.
 - Where a route with a parameter takes the text, nothing is logged in any build: with the route `items/:id`, `load="items/42@main"` opens the item with the `id` `42@main`.
 
 **How to find it.**
@@ -298,14 +298,17 @@ A search does not find strings that are put together at run time. Check the code
 
 ## Bare names in pages
 
-**Before and now.** A bare name is a child route of the component that owns the link or the call. A sibling page is one level up: from `Members`, `Admins` is `../admins`.
+**Before and now.** A bare name is a child route of the component that owns the link or the call. A page has no child routes, so a bare name in a page names no route: `load="admins"` in `Members` failed on the release candidates, and it fails now. A sibling page is one level up: from `Members`, `Admins` is `../admins`.
 
 ```html
 <!-- members.html -->
 <a load="../admins">Admins</a>   <!-- /users/admins -->
+<a load="admins">Admins</a>      <!-- AUR3401 when it is clicked -->
 ```
 
-**How it shows up.** Not at all. Such a link leads to the same place as it did on the release candidates.
+No `fallback` is used for a bare name in a page: neither one that the page configures nor one that a component above it configures. If a `fallback` was configured, the release candidates failed with AUR3174. Now the error is always [AUR3401](../error-messages/router/aur3401.md), and in a development build its message names the path that leads to the route: "'admins' matches a route in the routes list of 'users-layout'; from 'members' that route is '../admins'."
+
+**How it shows up.** A `../` link leads to the same place as it did on the release candidates. A bare name in a page fails as it did. Code that expected AUR3174 for it sees AUR3401, in a production build `AUR3401:admins:my-app/users-layout/members:default:admins:members`.
 
 ## What was fixed
 
@@ -363,7 +366,7 @@ A development build reports most of what is on this page. The points below produ
 
 - **The URL of a route that has one of its later route paths as its `id`.** With `{ id: 'overview', path: ['', 'overview'] }`, the string `overview` in a link, in a call or from a guard, and the URL `/users/overview` itself, ended up at `/users`. They now stay at `/users/overview`, and the same page is shown. [A string is a path, never a route id](#a-string-is-a-path-never-a-route-id) has the redirect that keeps the old URL.
 - **The old syntax where a route with a parameter takes the text.** An old URL such as `/items/42@main` or `/users/42(id=42)`, and a string such as `href="details/${id}+products"` with the route `details/:id`: the route takes the whole text as its value, and the page opens with the wrong value. Decide about `LegacyUrlSyntax` from what the application published, not from what the console says, and search the strings for `+`, `@` and `(` with the commands in [the fourth section](#a-string-has-no-syntax-for-viewports-or-parameters).
-- **A `fallback` in a production build.** Where a development build warns about a route id or the old syntax in a string, a production build shows the `fallback` page and logs nothing. So do the click-through in a development build.
+- **A `fallback` in a production build.** Where a development build warns about a route id or the old syntax in a string, a production build shows the `fallback` page and logs nothing. A string that starts with a name or with `./` and is written in a page is the exception: no `fallback` is used for it, and both builds fail with AUR3401. So do the click-through in a development build.
 - **Which links are active.** [What was fixed](#what-was-fixed) has the cases. Look at the menus on the start page and on pages with a parameter, and at the tests that assert an active class or a value of `active.bind`.
 - **`href` values.** A link that uses a route id renders a route path of its route, a link that is only a fragment renders the URL of the page with it, and a path with `../` has no dot segments ([What was fixed](#what-was-fixed)). Look at the tests and selectors that read the `href` of a link.
 - **The history.** Look at the tests that count history entries, or that go back after a navigation that changed only the query.
@@ -394,7 +397,7 @@ These are the errors and warnings that the changes on this page produce most oft
 
 | Code | What it says | Most likely cause after the upgrade |
 | --- | --- | --- |
-| [AUR3401](../error-messages/router/aur3401.md) | No route matches the path | A route id or the old syntax in a string, or an old URL |
+| [AUR3401](../error-messages/router/aur3401.md) | No route matches the path | A route id or the old syntax in a string, a bare name in a page where a `fallback` is configured, or an old URL |
 | [AUR3413](../error-messages/router/aur3413.md) | Warning: the path is a route id | `load="home"` for the route id `home` |
 | [AUR3414](../error-messages/router/aur3414.md) | Warning: the path has the legacy URL syntax | `+`, `@name` or `(key=value)` in a string or in an old URL |
 | [AUR3405](../error-messages/router/aur3405.md) | No route has that route id or component | A path, or a second route path, in `route` |

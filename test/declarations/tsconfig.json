@@ -6,6 +6,8 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "skipLibCheck": false,
+    // Check that TypeScript can name inferred exports without writing fixture files.
+    "declaration": true,
     "noEmit": true,
     "types": []
   },

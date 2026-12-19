@@ -2,7 +2,8 @@ import { DelegateBindingInstruction, ListenerBindingRenderer } from '@aurelia/co
 import type { IRenderer } from '@aurelia/runtime-html';
 import type { IVirtualRepeater, VirtualRepeat } from '@aurelia/ui-virtualization';
 
-declare const renderer: InstanceType<typeof ListenerBindingRenderer>;
+export const delegateRenderer = ListenerBindingRenderer;
+declare const renderer: InstanceType<typeof delegateRenderer>;
 const listener: IRenderer = renderer;
 const target: DelegateBindingInstruction['type'] = renderer.target;
 // @ts-expect-error the event delegator is private

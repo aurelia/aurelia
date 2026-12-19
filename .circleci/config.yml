@@ -253,6 +253,7 @@ jobs:
             equal: [true, << parameters.release >>]
           steps:
             - run: npm run build:release
+            - run: npm run test:declarations
       - when:
           condition:
             equal: [false, << parameters.release >>]

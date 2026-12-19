@@ -4,7 +4,7 @@ import { ConnectableSwitcher, getObserverLookup, ProxyObservable, type IConnecta
 import type { ViewModelKind } from '@aurelia/runtime-html';
 
 new Aurelia().register(LoggerConfiguration.create({ level: LogLevel.none }));
-sink({ handles: [LogLevel.error] });
+export const errorSink = sink({ handles: [LogLevel.error] });
 // @ts-expect-error none disables logging; it is not a message severity
 sink({ handles: [LogLevel.none] });
 
@@ -13,14 +13,19 @@ const kinds: ViewModelKind[] = ['customElement', 'customAttribute', 'synthetic']
 kinds.push('element');
 
 declare const collector: IConnectable;
+export const activeCollector = () => ConnectableSwitcher.current;
 ConnectableSwitcher.enter(collector);
 ConnectableSwitcher.exit(collector);
+// @ts-expect-error current is read-only; use enter and exit
+ConnectableSwitcher.current = collector;
 // @ts-expect-error entering a collector requires a connectable
 ConnectableSwitcher.enter(15);
 
 const model = { count: 1 };
 const raw: typeof model = ProxyObservable.getRaw(ProxyObservable.getProxy(model));
 const value: number = ProxyObservable.unwrap(ProxyObservable.wrap(raw.count));
+// @ts-expect-error the raw key is read-only
+ProxyObservable.rawKey = '__raw__';
 // @ts-expect-error wrapping preserves the input type
 const invalid: number = ProxyObservable.wrap(model);
 // @ts-expect-error getProxy, unlike wrap, requires an object
@@ -32,7 +37,7 @@ locator.getComputedObserver(model, 'total', descriptor, { flush: 'sync', deps: [
 // @ts-expect-error only sync and async are supported
 locator.getComputedObserver(model, 'total', descriptor, { flush: 'never' });
 
-const observers = getObserverLookup(model);
+export const observers = getObserverLookup(model);
 observers.count = locator.getObserver(model, 'count');
 observers.count.getValue();
 // @ts-expect-error an arbitrary key may not have an observer yet

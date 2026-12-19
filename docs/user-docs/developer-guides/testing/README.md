@@ -877,19 +877,20 @@ expect(service).toBeInstanceOf(MyMockService);
 ### How do I verify method calls?
 
 ```typescript
-import { recordCalls, stopRecordingCalls } from '@aurelia/testing';
+import { CallCollection, recordCalls, stopRecordingCalls } from '@aurelia/testing';
 
+const calls = new CallCollection();
+recordCalls(MyService, calls);
 const service = new MyService();
-const calls = recordCalls(service, 'getData');
 
 service.getData('param1');
 service.getData('param2');
 
-stopRecordingCalls(calls);
+stopRecordingCalls(MyService);
 
-expect(calls.length).toBe(2);
-expect(calls[0].args).toEqual(['param1']);
-expect(calls[1].args).toEqual(['param2']);
+expect(calls.calls.length).toBe(2);
+expect(calls.calls[0].args).toEqual(['param1']);
+expect(calls.calls[1].args).toEqual(['param2']);
 ```
 
 ---

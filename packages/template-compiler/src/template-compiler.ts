@@ -58,7 +58,7 @@ import {
   type SpreadValueBindingInstruction,
 } from './instructions';
 import { AttrSyntax, IAttributeParser } from './attribute-pattern';
-import { BindingCommand, BindingCommandInstance, hasBindingCommand } from './binding-command';
+import { BindingCommand, BindingCommandInstance, getOptionalBindingCommand } from './binding-command';
 import { etInterpolation, etIsProperty, tcObjectFreeze, tcCreateInterface, singletonRegistration, definitionTypeElement } from './utilities';
 import { auLocationStart, auLocationEnd, appendManyToTemplate, appendToTemplate, insertBefore, insertManyBefore, isElement, isTextNode } from './utilities-dom';
 
@@ -195,17 +195,19 @@ export class TemplateCompiler implements ITemplateCompiler {
     let attrValue: string;
 
     for (; ii > i; ++i) {
-      attrSyntax = context._resolveAttribute(attrSyntaxs[i]);
-
-      attrTarget = attrSyntax.target;
-      attrValue = attrSyntax.rawValue;
-
-      if (attrTarget === '...$attrs') {
+      attrSyntax = attrSyntaxs[i];
+      if (attrSyntax.target === '...$attrs') {
         instructions.push({ type: itSpreadTransferedBinding } as SpreadTransferedBindingInstruction);
         continue;
       }
 
-      bindingCommand = context._getCommand(attrSyntax);
+      if (attrSyntax._fallback === void 0) {
+        bindingCommand = context._getCommand(attrSyntax);
+      } else {
+        ({ syntax: attrSyntax, command: bindingCommand } = context._resolveAlternative(attrSyntax));
+      }
+      attrTarget = attrSyntax.target;
+      attrValue = attrSyntax.rawValue;
       if (bindingCommand !== null && bindingCommand.ignoreAttr) {
         // when the binding command overrides everything
         // just pass the target as is to the binding command, and treat it as a normal attribute:
@@ -337,7 +339,7 @@ export class TemplateCompiler implements ITemplateCompiler {
     // 1. Validate: surrogates don't support certain attributes
     const attrs = el.attributes;
     for (let i = 0, ii = attrs.length; i < ii; ++i) {
-      const attrSyntax = context._resolveAttribute(context._attrParser.parse(attrs[i].name, attrs[i].value));
+      const attrSyntax = context._attrParser.parse(attrs[i].name, attrs[i].value);
       if (invalidSurrogateAttribute[attrSyntax.target]) {
         throw createMappedError(ErrorNames.compiler_invalid_surrogate_attr, attrs[i].name);
       }
@@ -345,9 +347,9 @@ export class TemplateCompiler implements ITemplateCompiler {
 
     // 2. Classify attributes using the core algorithm
     //    - elDef=null: not a custom element (no bindables, no capture)
-    //    - generateStaticAttrInstructions=true: all attrs must become instructions
+    //    - isSurrogate=true: all attrs must become instructions
     const { tcInstructions, attrInstructions, plainAttrInstructions } =
-      this._classifyAttributes(el, null, emptyArray, context, /* generateStaticAttrInstructions */ true);
+      this._classifyAttributes(el, null, emptyArray, context, /* isSurrogate */ true);
 
     // 3. Surrogates don't support template controllers
     if (tcInstructions != null && tcInstructions.length > 0) {
@@ -723,9 +725,8 @@ export class TemplateCompiler implements ITemplateCompiler {
    * @param elDef - The custom element definition, or null if not a CE
    * @param captures - Array to collect captured attributes (for CE forwarding)
    * @param context - The compilation context
-   * @param generateStaticAttrInstructions - If true, generate Set*AttributeInstruction for
-   * static attrs instead of leaving them in the DOM. Used for surrogates where
-   * attrs must be transferred to the actual host element.
+   * @param isSurrogate - Validate the selected target and generate Set*AttributeInstruction
+   * for static attrs so they transfer to the actual host element.
    * @returns Classification result with instructions grouped by category
    * @internal
    */
@@ -734,7 +735,7 @@ export class TemplateCompiler implements ITemplateCompiler {
     elDef: IElementComponentDefinition | null,
     captures: AttrSyntax[],
     context: CompilationContext,
-    generateStaticAttrInstructions: boolean = false,
+    isSurrogate: boolean = false,
   ): IAttrClassificationResult {
     const isCustomElement = elDef !== null;
     const capture = elDef?.capture;
@@ -788,8 +789,12 @@ export class TemplateCompiler implements ITemplateCompiler {
           continue;
       }
 
-      attrSyntax = context._resolveAttribute(context._attrParser.parse(attrName, attrValue));
-      bindingCommand = context._getCommand(attrSyntax);
+      attrSyntax = context._attrParser.parse(attrName, attrValue);
+      if (attrSyntax._fallback === void 0) {
+        bindingCommand = context._getCommand(attrSyntax);
+      } else {
+        ({ syntax: attrSyntax, command: bindingCommand } = context._resolveAlternative(attrSyntax, isSurrogate));
+      }
       realAttrTarget = attrSyntax.target;
       realAttrValue = attrSyntax.rawValue;
 
@@ -967,7 +972,7 @@ export class TemplateCompiler implements ITemplateCompiler {
             from: expr,
             to: context._attrMapper.map(el, realAttrTarget) ?? camelCase(realAttrTarget)
           } as InterpolationInstruction);
-        } else if (generateStaticAttrInstructions) {
+        } else if (isSurrogate) {
           // For surrogates: generate instruction to transfer static attr to host element
           switch (attrName) {
             case 'class':
@@ -1627,14 +1632,29 @@ class CompilationContext {
   }
 
   /** @internal */
-  public _resolveAttribute(syntax: AttrSyntax): AttrSyntax {
-    const fallback = syntax._fallback;
-    if (fallback === void 0) return syntax;
-    // Keep the interpretation accepted at capture. A spread must not change the
-    // target the filter approved. Raw parser output can still be reused across scopes.
-    return this._commandResolver._hasCommand?.(this.c, syntax.command!) === false
-      ? new AttrSyntax(syntax.rawName, syntax.rawValue, fallback[0], fallback[1], fallback)
-      : new AttrSyntax(syntax.rawName, syntax.rawValue, syntax.target, syntax.command, syntax.parts);
+  public _resolveAlternative(syntax: AttrSyntax, isSurrogate = false): { syntax: AttrSyntax; command: BindingCommandInstance | null } {
+    const resolver = this._commandResolver;
+    const command = resolver._getOptional !== void 0
+      ? resolver._getOptional(this.c, syntax.command!)
+      : resolver.get(this.c, syntax.command!);
+    // Only null means the resolver declined the command. Retrying on an exception
+    // would hide a failure in the command or one of its dependencies.
+    if (command === null) {
+      const fallback = syntax._fallback!;
+      if (isSurrogate && invalidSurrogateAttribute[fallback[0]]) {
+        throw createMappedError(ErrorNames.compiler_invalid_surrogate_attr, syntax.rawName);
+      }
+      return {
+        syntax: new AttrSyntax(syntax.rawName, syntax.rawValue, fallback[0], fallback[1], fallback),
+        command: resolver.get(this.c, fallback[1]),
+      };
+    }
+    // Keep the raw syntax reusable in other containers, but don't copy the alternative.
+    // A spread must preserve the target the filter approved and the command selected at capture.
+    return {
+      syntax: new AttrSyntax(syntax.rawName, syntax.rawValue, syntax.target, syntax.command, syntax.parts),
+      command,
+    };
   }
 
   /**
@@ -1713,20 +1733,25 @@ export const IResourceResolver = /*@__PURE__*/ tcCreateInterface<IResourceResolv
 export interface IBindingCommandResolver {
   get(c: IContainer, name: string): BindingCommandInstance | null;
   /** @internal */
-  _hasCommand?(c: IContainer, name: string): boolean;
+  _getOptional?(c: IContainer, name: string): BindingCommandInstance | null;
 }
 export const IBindingCommandResolver = /*@__PURE__*/ tcCreateInterface<IBindingCommandResolver>('IBindingCommandResolver', x => {
   class DefaultBindingCommandResolver implements IBindingCommandResolver {
     private readonly _cache = new WeakMap<IContainer, Record<string, BindingCommandInstance>>();
-    public get(c: IContainer, name: string): BindingCommandInstance | null {
+    public get(c: IContainer, name: string, optional = false): BindingCommandInstance | null {
       let record = this._cache.get(c);
       if (!record) {
         this._cache.set(c, record = createLookup<BindingCommandInstance>());
       }
-      return name in record ? record[name] : (record[name] = BindingCommand.get(c, name));
+      if (name in record) return record[name];
+      const command = optional ? getOptionalBindingCommand(c, name) : BindingCommand.get(c, name);
+      if (command !== null) record[name] = command;
+      return command;
     }
     /** @internal */
-    public _hasCommand = hasBindingCommand;
+    public _getOptional(c: IContainer, name: string) {
+      return this.get(c, name, true);
+    }
   }
 
   return x.singleton(DefaultBindingCommandResolver);

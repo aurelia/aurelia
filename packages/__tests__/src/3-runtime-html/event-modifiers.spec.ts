@@ -93,11 +93,146 @@ describe('3-runtime-html/event-modifiers.spec.ts', function () {
     });
   });
 
+  describe('custom command resolution', function () {
+    for (const [syntax, expected] of [
+      ['click.trigger:left+stop', ['trigger']],
+      ['click.trigger:left.stop.prevent', ['trigger']],
+      ['click.trigger:left.stop', ['stop', 'trigger']],
+      ['click.trigger:stop:prevent', ['trigger:stop:prevent', 'trigger']],
+      ['@click:left.stop.prevent', ['prevent', 'trigger']],
+    ] as const) {
+      it(`uses the listener in ${syntax} when only trigger resolves`, function () {
+        const calls: string[] = [];
+        const command = new TriggerBindingCommand();
+        const { getBy, ctx, component } = createFixture(
+          `<button ${syntax}="count = count + 1"></button>`,
+          { count: 0 },
+          [ShortHandBindingSyntax, Registration.instance(IBindingCommandResolver, {
+            get(_c, name) {
+              calls.push(name);
+              return name === 'trigger' ? command : null;
+            },
+          })],
+        );
+        const event = new ctx.MouseEvent('click', { bubbles: true, cancelable: true });
+        getBy('button').dispatchEvent(event);
+        assert.strictEqual(component.count, 1);
+        assert.strictEqual(event.defaultPrevented, syntax.includes('prevent'));
+        assert.deepStrictEqual(calls, expected);
+      });
+    }
+
+    it('respects a resolver that declines both commands', function () {
+      const calls: string[] = [];
+      const { getBy, component } = createFixture(
+        '<button click.trigger:left.stop="count = count + 1"></button>',
+        { count: 0 },
+        [Registration.instance(IBindingCommandResolver, {
+          get(_c, name) {
+            calls.push(name);
+            return null;
+          },
+        })],
+      );
+      getBy('button').click();
+      assert.strictEqual(component.count, 0);
+      assert.deepStrictEqual(calls, ['stop', 'trigger']);
+    });
+
+    it('does not retry a command that throws', function () {
+      const failure = new Error('broken command');
+      const ctx = TestContext.create();
+      ctx.container.register(Registration.instance(IBindingCommandResolver, {
+        get(_c, name) {
+          assert.strictEqual(name, 'stop');
+          throw failure;
+        },
+      }));
+      assert.throws(() => ctx.templateCompiler.compile({
+        type: 'custom-element', name: 'test', template: '<button click.trigger:left.stop="save()"></button>',
+      }, ctx.container), (e: unknown) => e === failure);
+    });
+
+    it('resolves a raw spread once per choice without committing the parser result', function () {
+      const ctx = TestContext.create();
+      const syntax = ctx.container.get(IAttributeParser).parse('click.trigger:left.stop', 'save()');
+      const calls: string[] = [];
+      let handlesStop = true;
+      ctx.container.register(Registration.instance(IBindingCommandResolver, {
+        get(_c, name) {
+          calls.push(name);
+          return name === 'stop' && !handlesStop ? null : new TriggerBindingCommand();
+        },
+      }));
+      const spread = () => ctx.templateCompiler.compileSpread(
+        { type: 'custom-element', name: 'test' }, [syntax], ctx.container, ctx.createElement('button'),
+      )[0] as ListenerBindingInstruction;
+      assert.strictEqual(spread().to, 'click.trigger:left');
+      handlesStop = false;
+      assert.strictEqual(spread().modifier, 'left.stop');
+      assert.deepStrictEqual(calls, ['stop', 'stop', 'trigger']);
+    });
+
+    it('validates the selected surrogate target without resolving either command twice', function () {
+      const ctx = TestContext.create();
+      const calls: string[] = [];
+      ctx.container.register(Registration.instance(IBindingCommandResolver, {
+        get(_c, name) {
+          calls.push(name);
+          return name === 'stop' ? null : new TriggerBindingCommand();
+        },
+      }));
+      const compile = (attrs: string) => ctx.templateCompiler.compile({
+        type: 'custom-element', name: 'test', template: `<template ${attrs}></template>`,
+      }, ctx.container);
+      assert.strictEqual(compile('click.trigger:left.stop="save()"').surrogates.length, 1);
+      assert.deepStrictEqual(calls, ['stop', 'trigger']);
+      calls.length = 0;
+      assert.throws(() => compile('id.trigger:left.stop="save()"'), /AUR0702/);
+      assert.deepStrictEqual(calls, ['stop']);
+      calls.length = 0;
+      assert.strictEqual(compile('id.trigger:left.listen="save()"').surrogates.length, 1);
+      assert.deepStrictEqual(calls, ['listen']);
+      calls.length = 0;
+      assert.throws(() => compile('title.bind="label" id'), /AUR0702/);
+      assert.deepStrictEqual(calls, []);
+    });
+
+    it('commits a fallback at capture rather than retrying the original command on the receiver', function () {
+      const calls: string[] = [];
+      const Inner = CustomElement.define({
+        name: 'inner-box',
+        capture: target => target === 'click',
+        template: '<button ...$attrs></button>',
+        dependencies: [Registration.instance(IBindingCommandResolver, {
+          get(_c, name) {
+            calls.push(`inner:${name}`);
+            return new TriggerBindingCommand();
+          },
+        })],
+      });
+      const { getBy, component } = createFixture(
+        '<inner-box click.trigger:left.stop="count = count + 1"></inner-box>',
+        { count: 0 },
+        [Inner, Registration.instance(IBindingCommandResolver, {
+          get(_c, name) {
+            calls.push(`outer:${name}`);
+            return name === 'trigger' ? new TriggerBindingCommand() : null;
+          },
+        })],
+      );
+      getBy('button').click();
+      assert.strictEqual(component.count, 1);
+      assert.deepStrictEqual(calls, ['outer:stop', 'outer:trigger', 'inner:trigger']);
+    });
+  });
+
   it('leaves command-shaped attributes to a custom command resolver', function () {
     const ctx = TestContext.create();
+    const calls: string[] = [];
     ctx.container.register(Registration.instance(IBindingCommandResolver, {
       get(_c, name) {
-        assert.strictEqual(name, 'stop');
+        calls.push(name);
         return new TriggerBindingCommand();
       },
     }));
@@ -105,6 +240,7 @@ describe('3-runtime-html/event-modifiers.spec.ts', function () {
       type: 'custom-element', name: 'test', template: '<div click.trigger:left.stop="save()"></div>',
     }, ctx.container);
     assert.strictEqual((result.instructions[0][0] as ListenerBindingInstruction).to, 'click.trigger:left');
+    assert.deepStrictEqual(calls, ['stop']);
   });
 
   it('does not instantiate custom listener patterns that lost to a dotted command', function () {

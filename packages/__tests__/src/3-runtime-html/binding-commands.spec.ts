@@ -63,6 +63,17 @@ describe('3-runtime-html/binding-commands.spec.ts', function () {
       assert.strictEqual(compile('click.action', ctx, leaf).instructions[0].length, 1);
     });
 
+    it('preserves the error of a resolver that deregisters itself before throwing', function () {
+      const ctx = TestContext.create();
+      const key = BindingCommand.keyFrom('action');
+      const failure = new Error('registration failed');
+      ctx.container.register(Registration.callback(key, c => {
+        c.deregister(key);
+        throw failure;
+      }));
+      assert.throws(() => compile('click.action', ctx), (e: unknown) => e === failure);
+    });
+
     it('allows a custom command resolver to supply a command without a registered resource', function () {
       const ctx = TestContext.create();
       ctx.container.register(Registration.instance(IBindingCommandResolver, {

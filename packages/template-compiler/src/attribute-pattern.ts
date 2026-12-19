@@ -9,6 +9,9 @@ export interface AttributePatternDefinition<T extends string = string> {
 }
 
 export class AttrSyntax {
+  /** @internal */
+  public _eventFallback?: AttrSyntax;
+
   public constructor(
     public rawName: string,
     public rawValue: string,
@@ -249,7 +252,8 @@ export class AttributeParser implements IAttributeParser {
     const pattern = interpretation.pattern;
 
     if (pattern === null) {
-      return new AttrSyntax(name, value, name, null, null);
+      const event = name.includes(':') ? this._parseEventFallback(name, value) : null;
+      return event ?? new AttrSyntax(name, value, name, null, null);
     }
 
     const handlerInfo = this._patternHandlers[pattern];
@@ -257,7 +261,33 @@ export class AttributeParser implements IAttributeParser {
       handlerInfo.instance = this._container.get(handlerInfo.type);
     }
 
-    return handlerInfo.instance[pattern](name, value, interpretation.parts as string[]);
+    const syntax = handlerInfo.instance[pattern](name, value, interpretation.parts);
+    const Type: Constructable = handlerInfo.type;
+    if (Type === DotSeparatedAttributePattern && name.includes(':')) {
+      const event = this._parseEventFallback(name, value);
+      if (event !== null) syntax._eventFallback = event;
+    }
+    return syntax;
+  }
+
+  /** @internal */
+  private _parseEventFallback(name: string, value: string): AttrSyntax | null {
+    // In shorthand, extra colons can be part of a literal custom event name.
+    const shorthand = name.startsWith('@');
+    const match = shorthand
+      ? /^@([^@.:]+):([^@:]+)$/.exec(name)
+      : /^([^@.:]+)\.(trigger|capture):(.+)$/.exec(name);
+    if (match === null) return null;
+
+    const target = match[1];
+    const command = shorthand ? 'trigger' : match[2];
+    const tail = shorthand ? match[2] : match[3];
+    if (/^[:+.]|[:+.]{2}|[:+.]$/.test(tail)) return null;
+
+    const listener = shorthand ? '@PART:PART' : `PART.${command}:PART`;
+    const Type: Constructable = shorthand ? AtPrefixedTriggerAttributePattern : EventAttributePattern;
+    if (this._patternHandlers[listener]?.type !== Type) return null;
+    return new AttrSyntax(name, value, target, command, [target, command, tail]);
   }
 }
 

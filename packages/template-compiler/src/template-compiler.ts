@@ -58,7 +58,7 @@ import {
   type SpreadValueBindingInstruction,
 } from './instructions';
 import { AttrSyntax, IAttributeParser } from './attribute-pattern';
-import { BindingCommand, BindingCommandInstance } from './binding-command';
+import { BindingCommand, BindingCommandInstance, hasBindingCommand } from './binding-command';
 import { etInterpolation, etIsProperty, tcObjectFreeze, tcCreateInterface, singletonRegistration, definitionTypeElement } from './utilities';
 import { auLocationStart, auLocationEnd, appendManyToTemplate, appendToTemplate, insertBefore, insertManyBefore, isElement, isTextNode } from './utilities-dom';
 
@@ -195,7 +195,7 @@ export class TemplateCompiler implements ITemplateCompiler {
     let attrValue: string;
 
     for (; ii > i; ++i) {
-      attrSyntax = attrSyntaxs[i];
+      attrSyntax = context._resolveAttribute(attrSyntaxs[i]);
 
       attrTarget = attrSyntax.target;
       attrValue = attrSyntax.rawValue;
@@ -337,7 +337,7 @@ export class TemplateCompiler implements ITemplateCompiler {
     // 1. Validate: surrogates don't support certain attributes
     const attrs = el.attributes;
     for (let i = 0, ii = attrs.length; i < ii; ++i) {
-      const attrSyntax = context._attrParser.parse(attrs[i].name, attrs[i].value);
+      const attrSyntax = context._resolveAttribute(context._attrParser.parse(attrs[i].name, attrs[i].value));
       if (invalidSurrogateAttribute[attrSyntax.target]) {
         throw createMappedError(ErrorNames.compiler_invalid_surrogate_attr, attrs[i].name);
       }
@@ -788,7 +788,7 @@ export class TemplateCompiler implements ITemplateCompiler {
           continue;
       }
 
-      attrSyntax = context._attrParser.parse(attrName, attrValue);
+      attrSyntax = context._resolveAttribute(context._attrParser.parse(attrName, attrValue));
       bindingCommand = context._getCommand(attrSyntax);
       realAttrTarget = attrSyntax.target;
       realAttrValue = attrSyntax.rawValue;
@@ -1626,6 +1626,15 @@ class CompilationContext {
     return new CompilationContext(this.def, this.c, this, this.root, instructions);
   }
 
+  /** @internal */
+  public _resolveAttribute(syntax: AttrSyntax): AttrSyntax {
+    // The same parsed attribute can be compiled in different containers. A registered
+    // binding command takes precedence over interpreting its name as an event modifier.
+    return syntax._eventFallback !== void 0 && this._commandResolver._hasCommand?.(this.c, syntax.command!) === false
+      ? syntax._eventFallback
+      : syntax;
+  }
+
   /**
    * Retrieve a binding command resource instance.
    *
@@ -1701,6 +1710,8 @@ export const IResourceResolver = /*@__PURE__*/ tcCreateInterface<IResourceResolv
 
 export interface IBindingCommandResolver {
   get(c: IContainer, name: string): BindingCommandInstance | null;
+  /** @internal */
+  _hasCommand?(c: IContainer, name: string): boolean;
 }
 export const IBindingCommandResolver = /*@__PURE__*/ tcCreateInterface<IBindingCommandResolver>('IBindingCommandResolver', x => {
   class DefaultBindingCommandResolver implements IBindingCommandResolver {
@@ -1712,6 +1723,8 @@ export const IBindingCommandResolver = /*@__PURE__*/ tcCreateInterface<IBindingC
       }
       return name in record ? record[name] : (record[name] = BindingCommand.get(c, name));
     }
+    /** @internal */
+    public _hasCommand = hasBindingCommand;
   }
 
   return x.singleton(DefaultBindingCommandResolver);

@@ -589,7 +589,8 @@ class EmptyComponent { }
 
 export interface ICompositionController {
   readonly controller: IHydratedController;
-  readonly context: CompositionContext;
+  // Exposing CompositionContext would also publish the loader's internal change record.
+  readonly context: { readonly id: number };
   activate(initiator?: IHydratedController): void | Promise<void>;
   // AuCompose self-initiates deactivation through the wrapped controller so its
   // structural queue owns an exact local completion result.

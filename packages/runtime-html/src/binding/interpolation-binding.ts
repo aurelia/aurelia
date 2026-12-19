@@ -174,6 +174,7 @@ export class InterpolationPartBinding implements IBinding, ICollectionSubscriber
   // at runtime, mode may be overriden by binding behavior
   // but it wouldn't matter here, just start with something for later check
   public readonly mode: BindingMode = toView;
+  /** @internal */
   public _scope?: Scope;
   public isBound: boolean = false;
 

@@ -3,12 +3,12 @@ import {
   CustomElement,
   customElement,
   AuCompose,
+  type ICompositionController,
   INode,
   IRenderLocation,
   bindable,
 } from '@aurelia/runtime-html';
 import { runTasks, tasksSettled } from '@aurelia/runtime';
-import { ICompositionController } from '@aurelia/runtime-html/dist/types/resources/custom-elements/au-compose';
 import {
   assert,
   createFixture,

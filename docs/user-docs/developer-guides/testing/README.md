@@ -868,8 +868,7 @@ expect(calls[0]).toEqual(['test']);
 ```typescript
 import { MockServiceLocator } from '@aurelia/testing';
 
-const mockLocator = new MockServiceLocator();
-mockLocator.registerService(IMyService, new MyMockService());
+const mockLocator = new MockServiceLocator(new Map([[IMyService, new MyMockService()]]));
 
 const service = mockLocator.get(IMyService);
 expect(service).toBeInstanceOf(MyMockService);

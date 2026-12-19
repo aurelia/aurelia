@@ -3,7 +3,7 @@ import { preprocess, preprocessHtmlTemplate, preprocessOptions, preprocessResour
 declare const host: IFileUnitHost;
 const unit = { path: 'example.html', contents: '<p>Hello</p>' };
 const options = preprocessOptions({});
-const result = preprocess(unit, options, host);
+export const result = preprocess(unit, options, host);
 if (result !== undefined) {
   const code: string = result.code;
   const mappings: string = result.map.mappings;

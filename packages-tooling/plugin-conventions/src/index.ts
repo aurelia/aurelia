@@ -11,6 +11,7 @@ export {
   type IHtmlTransformResult,
   type IOptionalPreprocessOptions,
   type IPreprocessOptions,
+  type IPreprocessResult,
   defaultCssExtensions,
   defaultJsExtensions,
   defaultTemplateExtensions,

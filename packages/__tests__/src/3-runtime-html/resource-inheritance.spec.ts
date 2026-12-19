@@ -45,6 +45,9 @@ describe('3-runtime-html/resource-inheritance.spec.ts', function () {
       assertText('20 EUR B');
       assert.strictEqual((getBy('x-order') as HTMLElement & { currency: string }).currency, 'GBP');
       assert.deepStrictEqual(changes, ['price']);
+
+      // Both inherit price from Quote, but Order's batch mustn't leak into Exchange
+      // or Exchange's currency into Order, regardless of which is defined first.
       assert.deepStrictEqual(Object.keys(CustomElement.getDefinition(Exchange).bindables), ['price', 'currency']);
       assert.deepStrictEqual(Bindable.getAll(Quote).map(b => b.name), ['price']);
       assert.deepStrictEqual(Bindable.getAll(Order).map(b => b.name), ['price', 'batch']);

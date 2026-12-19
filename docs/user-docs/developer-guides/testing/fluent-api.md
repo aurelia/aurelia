@@ -44,7 +44,7 @@ The Fluent API provides the following methods, which can be chained together to 
 - `.config(config: IFixtureConfig)`: Sets fixture configuration options.
 - `.build()`: **Required** - Finalizes the configuration and builds the test fixture. Returns an `IFixture<T>` object.
 
-**Note**: The `.build()` method is required to create the fixture. The fixture starts automatically unless you specify otherwise.
+**Note**: The `.build()` method is required to create the fixture. The fixture starts automatically.
 
 ### Fluent API in Action: Example Test
 

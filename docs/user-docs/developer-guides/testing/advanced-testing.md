@@ -17,7 +17,7 @@ interface IFixture<T> {
   component: T;                   // Root component instance
   container: IContainer;          // DI container for registrations
   platform: IPlatform;           // Platform abstraction
-  testContext: TestContext;       // Test context utilities
+  ctx: TestContext;              // Test context utilities
 
   // Query methods
   getBy<E extends HTMLElement = HTMLElement>(selector: string): E;

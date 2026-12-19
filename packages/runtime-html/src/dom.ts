@@ -285,6 +285,36 @@ function collectMarkerComments(fragment: DocumentFragment): Comment[] {
   return markers;
 }
 
+function collectAdoptedTargets(nodes: ArrayLike<Node>, targets: Node[] = []): Node[] {
+  // The partition includes nodes rendered by nested controllers.
+  // Their views collect their own binding targets, even at this level.
+  let depth = 0;
+  for (let i = 0, ii = nodes.length; i < ii; ++i) {
+    const node = nodes[i];
+    if (node.nodeType === NodeType.Comment) {
+      const text = node.textContent;
+      if (text === 'au-start') {
+        ++depth;
+      } else if (text === 'au-end') {
+        --depth;
+      } else if (text === 'au' && depth === 0) {
+        let target = node.nextSibling!;
+        if (target.nodeType === NodeType.Comment && target.textContent === 'au-start') {
+          const end = findMatchingEndMarker(target);
+          if (end !== null) {
+            (end as IRenderLocation).$start = target;
+            target = end;
+          }
+        }
+        targets.push(target);
+      }
+    } else if (depth === 0 && node.nodeType === NodeType.Element && !(node as Element).tagName.includes('-')) {
+      collectAdoptedTargets(node.childNodes, targets);
+    }
+  }
+  return targets;
+}
+
 export class FragmentNodeSequence implements INodeSequence {
   /** @internal */
   private _firstChild: Node | null;
@@ -365,22 +395,7 @@ export class FragmentNodeSequence implements INodeSequence {
 
   /** Adopt existing DOM children for SSR hydration instead of cloning from a template. */
   public static adoptChildren(platform: IPlatform, host: Element): FragmentNodeSequence {
-    const fragment = platform.document.createDocumentFragment();
-    const seq = new FragmentNodeSequence(platform, fragment);
-
-    const children = host.childNodes;
-    const childArray: Node[] = Array(children.length);
-    for (let i = 0, ii = children.length; ii > i; ++i) {
-      childArray[i] = children[i];
-    }
-
-    seq.childNodes = childArray;
-    seq._firstChild = childArray[0] ?? null;
-    seq._lastChild = childArray[childArray.length - 1] ?? null;
-    seq._isMounted = true;
-    seq.t = seq._collectTargetsFromHost(host);
-
-    return seq;
+    return FragmentNodeSequence.adoptSiblings(platform, Array.from(host.childNodes));
   }
 
   /** Adopt sibling nodes for SSR hydration of TC views (nodes between au-start/au-end). */
@@ -392,177 +407,9 @@ export class FragmentNodeSequence implements INodeSequence {
     seq._firstChild = nodes[0] ?? null;
     seq._lastChild = nodes[nodes.length - 1] ?? null;
     seq._isMounted = true;
-    seq.t = seq._collectTargetsFromSiblings(nodes);
+    seq.t = collectAdoptedTargets(nodes);
 
     return seq;
-  }
-
-  /** @internal */
-  private _collectTargetsFromSiblings(nodes: Node[]): Node[] {
-    const targets: Node[] = [];
-    const markers: Comment[] = [];
-
-    // Collect <!--au--> markers at the current template level.
-    // Skip content between au-start/au-end as that belongs to nested templates.
-    const collectFromChildren = (nodeList: NodeListOf<ChildNode>): void => {
-      let skipDepth = 0;
-      for (let i = 0, ii = nodeList.length; ii > i; ++i) {
-        const node = nodeList[i];
-
-        // Track au-start/au-end depth to skip nested template content
-        if (node.nodeType === 8 /* Comment */) {
-          const text = (node as Comment).textContent;
-          if (text === 'au') {
-            // Only collect marker if not inside au-start/au-end region
-            if (skipDepth === 0) {
-              markers.push(node as Comment);
-            }
-            continue;
-          } else if (text === 'au-start') {
-            skipDepth++;
-            continue;
-          } else if (text === 'au-end') {
-            skipDepth--;
-            continue;
-          }
-        }
-
-        // Skip nodes inside au-start/au-end regions
-        if (skipDepth > 0) continue;
-
-        if (node.nodeType === 1 /* Element */) {
-          const el = node as Element;
-          // Custom elements have their own templates - don't recurse
-          if (el.tagName.includes('-')) {
-            continue;
-          }
-          // Recurse into element's children
-          collectFromChildren(el.childNodes);
-        }
-      }
-    };
-
-    // Collect from the top-level sibling nodes
-    // Top level nodes are already partitioned, so just handle <!--au--> markers
-    // and recurse into elements
-    for (let i = 0, ii = nodes.length; ii > i; ++i) {
-      const node = nodes[i];
-      if (node.nodeType === 8 && (node as Comment).textContent === 'au') {
-        markers.push(node as Comment);
-      } else if (node.nodeType === 1) {
-        const el = node as Element;
-        // Custom elements have their own templates - don't recurse
-        if (!el.tagName.includes('-')) {
-          collectFromChildren(el.childNodes);
-        }
-      }
-    }
-
-    // Process markers in document order (implicit indexing)
-    for (let i = 0, ii = markers.length; ii > i; ++i) {
-      const marker = markers[i];
-      let target: Node | IRenderLocation = marker.nextSibling!;
-
-      // If target is au-start comment, actual target is au-end
-      if (target.nodeType === 8 && (target as Comment).textContent === 'au-start') {
-        const startMarker = target as IRenderLocation;
-        const endMarker = findMatchingEndMarker(target);
-        if (endMarker !== null) {
-          target = endMarker as IRenderLocation;
-          (target as IRenderLocation).$start = startMarker;
-        }
-      }
-
-      targets[i] = target;
-    }
-
-    return targets;
-  }
-
-  /**
-   * Collect targets from existing DOM for SSR adoption.
-   *
-   * Uses `<!--au-->` markers with implicit indexing (document order).
-   * Unlike the constructor, this preserves markers because nested components
-   * still need them for their own hydration.
-   *
-   * IMPORTANT: Only collects markers at the current template level.
-   * Markers inside au-start/au-end regions belong to nested templates
-   * and are NOT collected here - they'll be collected when the nested
-   * template controller processes its own view.
-   *
-   * @param host - The element whose children contain the targets
-   * @returns Array of target nodes in document order
-   *
-   * @internal
-   */
-  private _collectTargetsFromHost(host: Element): Node[] {
-    const targets: Node[] = [];
-    const markers: Comment[] = [];
-
-    // Collect <!--au--> markers at the current template level.
-    // Skip content between au-start/au-end as that belongs to nested templates.
-    const collectSiblings = (nodeList: NodeListOf<ChildNode>): void => {
-      let skipDepth = 0;
-      for (let i = 0, ii = nodeList.length; ii > i; ++i) {
-        const node = nodeList[i];
-
-        // Track au-start/au-end depth to skip nested template content
-        if (node.nodeType === 8 /* Comment */) {
-          const text = (node as Comment).textContent;
-          if (text === 'au') {
-            // Only collect marker if not inside au-start/au-end region
-            if (skipDepth === 0) {
-              markers.push(node as Comment);
-            }
-            continue;
-          } else if (text === 'au-start') {
-            skipDepth++;
-            continue;
-          } else if (text === 'au-end') {
-            skipDepth--;
-            continue;
-          }
-        }
-
-        // Skip nodes inside au-start/au-end regions
-        if (skipDepth > 0) continue;
-
-        if (node.nodeType === 1 /* Element */) {
-          const el = node as Element;
-          // Custom elements have their own templates - don't recurse
-          if (el.tagName.includes('-')) {
-            continue;
-          }
-          // Recurse into element's children
-          collectSiblings(el.childNodes);
-        }
-      }
-    };
-
-    // Start collection from host's children
-    collectSiblings(host.childNodes);
-
-    // Process markers in document order (implicit indexing)
-    // Note: markers are NOT removed - nested components need them for hydration
-    for (let i = 0, ii = markers.length; ii > i; ++i) {
-      const marker = markers[i];
-      let target: Node | IRenderLocation = marker.nextSibling!;
-
-      // If target is au-start comment, actual target is au-end
-      if (target.nodeType === 8 && (target as Comment).textContent === 'au-start') {
-        const startMarker = target as IRenderLocation;
-        const endMarker = findMatchingEndMarker(target);
-        if (endMarker !== null) {
-          target = endMarker as IRenderLocation;
-          (target as IRenderLocation).$start = startMarker;
-        }
-      }
-
-      targets[i] = target;
-    }
-
-    return targets;
   }
 
   public findTargets(): ArrayLike<Node> {

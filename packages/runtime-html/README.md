@@ -21,6 +21,9 @@ This reference is for tools that produce server-rendered Aurelia markup, SSR man
 HTML serialization and parsing can drop empty text nodes and merge adjacent ones. To preserve the boundaries recorded in the SSR manifest:
 
 1. Render with hydration markers and record the manifest from that DOM. When rendering through Aurelia, register `ISSRContext` with `preserveMarkers: true`.
+
+   For each template controller view, record `nodeCount` from the rendered DOM. Count the top-level siblings belonging to that view, including text nodes (even whitespace), comment markers, and any nodes nested controllers render at that same level. Exclude the containing controller’s own `au-start` and `au-end` markers. For `repeat`, record a separate count for each view. A saved `childNodes` snapshot can miss nested output.
+
 2. Call `prepareSSRForSerialization(root)` **after recording the manifest**, immediately before serializing that root. The helper mutates the DOM, so recording node counts afterward would include its extra markers.
 3. Preserve hydration comments and whitespace through serialization, minification, and delivery.
 

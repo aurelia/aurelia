@@ -2,6 +2,6 @@
 "@aurelia/runtime-html": patch
 ---
 
-Importing a sibling class could redirect a binding from the host element to the component. `@bindable`, `@children` and `@slotted` declarations no longer leak into base or sibling classes. Subclasses can still inherit and override individual properties.
+Importing one subclass could make another accept a binding meant for its host element. Bindables, `@children` and `@slotted` no longer leak into base or sibling classes. Redeclaring a child or slot observer on the same field replaces the inherited observer instead of running both.
 
-If you relied on a sibling’s bindable, declare it on the receiving class or a shared base. Closes #2493.
+Declare shared bindables on the base class. Subclasses don't inherit bindables added only to a shallow copy of its custom element definition. Closes #2493.

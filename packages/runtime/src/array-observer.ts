@@ -16,7 +16,7 @@ import {
   subscriberCollection,
 } from './subscriber-collection';
 import { rtDef, rtDefineHiddenProp, rtDefineMetadata, rtGetMetadata } from './utilities';
-import { addCollectionBatch, batching } from './subscriber-batch';
+import { addCollectionBatch, addCollectionRecheck, batching, flushing } from './subscriber-batch';
 import { isFunction } from '@aurelia/kernel';
 
 export interface ArrayObserver extends ICollectionObserver<'array'>, ICollectionSubscriberCollection {
@@ -464,9 +464,7 @@ export const {
     public constructor(
       public readonly owner: ArrayObserverImpl,
       public readonly index: number
-    ) {
-      this.value = this.getValue();
-    }
+    ) { }
 
     public getValue(): unknown {
       return this.owner.collection[this.index];
@@ -500,11 +498,19 @@ export const {
      * From interface `ICollectionSubscriber`
      */
     public handleCollectionChange(_arr: unknown[], indexMap: IndexMap): void {
-      const index = this.index;
-      const noChange = indexMap[index] === index;
-      if (noChange) {
-        return;
+      if (indexMap[this.index] !== this.index) {
+        this.notifyIfChanged();
       }
+    }
+
+    public recheck(delivered: IndexMap | undefined): void {
+      // Only revisit indexes skipped by collection delivery: they may have been observed mid-batch.
+      if (this.subs.count > 0 && (delivered === void 0 || delivered[this.index] === this.index)) {
+        this.notifyIfChanged();
+      }
+    }
+
+    private notifyIfChanged(): void {
       const prevValue = this.value;
       const currValue = this.value = this.getValue();
       if (prevValue !== currValue) {
@@ -513,9 +519,21 @@ export const {
     }
 
     public subscribe(subscriber: ISubscriber): void {
-      if (this.subs.add(subscriber) && this.subs.count === 1) {
+      if (this.subs.count === 0) {
+        // The item may have changed while unobserved. Don't refresh on later
+        // subscriptions: existing subscribers may still have a change pending.
+        this.value = this.getValue();
+        // A mid-batch subscriber may have seen a different item even if the array ends up in its original order.
+        if (batching || flushing) {
+          const indexMap = this.owner.indexMap;
+          const i = this.index;
+          if (indexMap[i] !== i && (i < indexMap.length || indexMap.deletedIndices.length > 0)) {
+            addCollectionRecheck(this.owner, this);
+          }
+        }
         this.owner.subscribe(this);
       }
+      this.subs.add(subscriber);
     }
 
     public unsubscribe(subscriber: ISubscriber): void {

@@ -1,167 +1,200 @@
 # Fluent API for `createFixture`
 
-You can pass a template, a root component and its dependencies to `createFixture` in one call, or supply them one at a time with the fluent API. Both give you the same fixture.
+Aurelia's testing library enhances the developer experience by offering a Fluent API for creating test fixtures. This API provides a more readable, flexible, and chainable way to set up component tests. With the Fluent API, you can incrementally build your test fixture, making the configuration of your tests more intuitive and maintainable.
 
 ## Understanding the Fluent API
 
-Use the [Jest and DOM setup](./README.md). Put all the examples on this page in one spec file, starting with these imports and classes:
+The Fluent API for `createFixture` comprises a series of chainable methods that allow you to configure each aspect of your test fixture in a step-by-step manner. This methodical approach to building test fixtures is particularly beneficial when dealing with complex setups or when you need to express the configuration in a more descriptive way.
+
+Use the [Jest setup](README.md#how-do-i-set-up-my-test-environment), which disposes of fixtures after each test. Put the examples in one spec file, starting with these imports and classes:
 
 ```typescript
+import { bindable, customElement } from 'aurelia';
 import { tasksSettled } from '@aurelia/runtime';
 import { createFixture } from '@aurelia/testing';
-import { bindable, customElement } from 'aurelia';
 
-class Order {
-  status = 'Packed';
+class AppRoot {
+  message = 'Expected content';
 }
 
-@customElement({
-  name: 'order-status',
-  template: '<span>${value}</span>',
-})
-class OrderStatus {
-  @bindable value = '';
+@customElement({ name: 'my-element', template: '<span>${message}</span>' })
+class MyCustomElement {
+  @bindable message = 'Hello';
 }
 ```
-
-`Order` is the fixture's root component. Its template uses the `<order-status>` custom element to display the current status.
 
 ### Legacy Approach vs. Fluent API
 
-The direct call takes the template first, followed by the root component and an array of registrations:
+Previously, creating a test fixture required passing all configuration parameters to the `createFixture` function in a single call, which could become unwieldy as the number of configurations grew:
 
 ```typescript
-it('shows the initial order status', async () => {
-  const fixture = createFixture(
-    '<order-status value.bind="status"></order-status>',
-    Order,
-    [OrderStatus],
-  );
+// Legacy approach - still works
+const direct = () => createFixture(
+  '<my-element></my-element>',
+  AppRoot,
+  [MyCustomElement]
+);
+```
 
-  try {
-    await fixture.startPromise;
-    fixture.assertText('order-status span', 'Packed');
-  } finally {
-    await fixture.stop(true);
+With the introduction of the Fluent API, you can now configure your test fixture using several self-explanatory methods, each responsible for a specific part of the setup:
+
+```typescript
+// Fluent API approach
+const fluent = () => createFixture
+  .component(AppRoot)
+  .deps(MyCustomElement)
+  .html('<my-element></my-element>')
+  .build(); // build() must be called to create the fixture
+
+it('renders the same element either way', async () => {
+  for (const create of [direct, fluent]) {
+    const { appHost, startPromise, stop } = create();
+    await startPromise; // Wait for the fixture to be ready
+    expect(appHost.textContent).toBe('Hello');
+    await stop(true);
   }
 });
 ```
-
-With the fluent API, `.component(Order)` supplies the root and `.deps(OrderStatus)` registers the child. Call `.build()` to create the fixture and start the app. You don't need a separate call to `start()`.
 
 ### Available Fluent API Methods
 
-| Method | What it supplies |
-| --- | --- |
-| `.html(...)` | The root template, as a string or a [tagged template literal](#using-tagged-template-literals). |
-| `.component(...)` | The root class or object you'll access through `fixture.component`. |
-| `.deps(...)` | Registrations, passed as separate arguments. |
-| `.config(...)` | [Options for the app](#with-configuration-options). |
-| `.build()` | The fixture. Await `fixture.startPromise` before checking the DOM. |
+The Fluent API provides the following methods, which can be chained together to configure your test fixture:
+
+- `.component(component)`: Specifies the root component class for the test fixture. The entry point takes one argument. When chained after another method, `.component()` optionally accepts a custom element definition.
+- `.deps(...dependencies: unknown[])`: Registers additional dependencies required by the test or the components under test.
+- `.html(template: string)`: Sets the HTML template for the test as a string.
+- `.html(template: TemplateStringsArray, ...values: TemplateValues<T>[])`: Sets the HTML template using tagged template literals with interpolation.
+- `.config(config: IFixtureConfig)`: Sets fixture configuration options.
+- `.build()`: **Required** - Finalizes the configuration and builds the test fixture. Returns an `IFixture<T>` object.
+
+**Note**: The `.build()` method is required to create the fixture. The fixture starts automatically.
 
 ### Fluent API in Action: Example Test
 
-Change `status` on the order and check the child's `<span>`. Checking `fixture.component.status` would only tell you that your assignment worked.
+Consider the `MyCustomElement` that we registered as a dependency of `AppRoot`. The following example demonstrates how to use the Fluent API to create a test fixture for this component:
 
 ```typescript
-it('updates the displayed status when the order ships', async () => {
-  const fixture = createFixture
-    .deps(OrderStatus)
-    .component(Order)
-    .html('<order-status value.bind="status"></order-status>')
-    .build();
+describe('MyCustomElement', () => {
+  it('renders correctly', async () => {
+    // Incrementally configure the test fixture using the Fluent API
+    const { appHost, component, startPromise, stop } = createFixture
+      .component(AppRoot)
+      .deps(MyCustomElement)
+      .html('<my-element message.bind="message"></my-element>')
+      .build(); // build() is required
 
-  try {
-    await fixture.startPromise;
-    fixture.assertText('order-status span', 'Packed');
+    // Await the startPromise to ensure the component is fully initialized
+    await startPromise;
 
-    fixture.component.status = 'Shipped';
+    // Perform assertions on appHost to verify the correct rendering of MyCustomElement
+    expect(appHost.querySelector('my-element')).not.toBeNull();
+    expect(appHost.textContent).toContain('Expected content');
+
+    component.message = 'Updated content';
     await tasksSettled();
-    fixture.assertText('order-status span', 'Shipped');
-  } finally {
-    await fixture.stop(true);
-  }
+    expect(appHost.textContent).toContain('Updated content');
+
+    // Always clean up
+    await stop(true);
+  });
 });
 ```
 
+In this example, the Fluent API clearly outlines each step of the test fixture setup. It begins by defining the root component, registers the child as a dependency, and sets the HTML template. Finally, the fixture is built and started, and the test awaits the `startPromise` before performing assertions.
+
 ## Advantages of the Fluent API
 
-The direct call works well for a short template and a root class. The chain lets you add options without counting argument positions. For example, you can configure a form with `.config()` and `.html()` alone. In either style, TypeScript infers the type of `fixture.component` from the root you supply.
+The Fluent API offers several advantages over the traditional approach:
+
+- **Readability**: The step-by-step configuration makes the test setup easier to read and understand.
+- **Maintainability**: It's easier to update and maintain tests as configurations can be changed independently without affecting the entire setup.
+- **Flexibility**: The API allows for dynamic adjustments to the test setup, accommodating various testing scenarios.
+- **Type Safety**: The fluent API provides TypeScript support with proper type inference for components.
+- **Template Interpolation**: Support for tagged template literals with component property access.
+
+By employing the Fluent API, developers can write more coherent and expressive tests, enhancing the overall testing experience in Aurelia 2 applications.
 
 ## Advanced Fluent API Examples
 
 ### Using Tagged Template Literals
 
-JavaScript evaluates `${label}` when you call the `.html` tag. Escape the dollar sign in `\${status}` so Aurelia receives `${status}` and binds it to the order. The label stays the same when the status changes.
-
 ```typescript
-it('keeps the label and updates the bound status', async () => {
-  const label = 'Status';
-  const fixture = createFixture
-    .component(Order)
-    .html`<p>${label}: \${status}</p>`
+it('interpolates the component message', async () => {
+  const { appHost, startPromise, stop } = createFixture
+    .component(class App { message = 'Hello'; })
+    .html`<div>\${message} World</div>`
     .build();
 
-  try {
-    await fixture.startPromise;
-    fixture.assertText('p', 'Status: Packed');
-
-    fixture.component.status = 'Shipped';
-    await tasksSettled();
-    fixture.assertText('p', 'Status: Shipped');
-  } finally {
-    await fixture.stop(true);
-  }
+  await startPromise;
+  expect(appHost.textContent).toBe('Hello World');
+  await stop(true);
 });
 ```
 
 ### With Custom Element Definition
 
-To supply a partial definition for the root, start with `.html()` and pass the definition as the second argument to the chained `.component()`. The `createFixture.component(...)` entry point takes only the component.
-
-Here the root declares `OrderStatus` as a dependency, so you can leave out `.deps()`.
-
 ```typescript
-it('finds the child through the root definition', async () => {
-  const fixture = createFixture
-    .html('<order-status value.bind="status"></order-status>')
-    .component(Order, { dependencies: [OrderStatus] })
-    .build();
+it('uses the dependencies in the root definition', async () => {
+  const { assertText } = await createFixture
+    .html('<my-element></my-element>')
+    .component(class MyComponent {}, { dependencies: [MyCustomElement] })
+    .build()
+    .started;
 
-  try {
-    await fixture.startPromise;
-    fixture.assertText('order-status span', 'Packed');
-  } finally {
-    await fixture.stop(true);
-  }
+  assertText('my-element', 'Hello');
 });
 ```
 
 ### With Configuration Options
 
-By default, Aurelia prevents a form without an `action` from submitting. Pass `allowActionlessForm: true` to let the browser handle it. You can test whether Aurelia cancels the event without navigating away.
-
 ```typescript
-it.each([
-  { allowActionlessForm: false, canceled: true },
-  { allowActionlessForm: true, canceled: false },
-])('cancels submit: $canceled', async ({ allowActionlessForm, canceled }) => {
-  const fixture = createFixture
+it.each([false, true])('sets allowActionlessForm to %s', async allowActionlessForm => {
+  const { getBy } = await createFixture
+    .component(class FormComponent {})
     .config({ allowActionlessForm })
-    .html('<form></form>')
-    .build();
+    .html('<form><button type="submit">Submit</button></form>')
+    .build()
+    .started;
 
-  try {
-    await fixture.startPromise;
-    const event = new Event('submit', { bubbles: true, cancelable: true });
-    fixture.getBy('form').dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(canceled);
-  } finally {
-    await fixture.stop(true);
-  }
+  const event = new Event('submit', { bubbles: true, cancelable: true });
+  getBy('form').dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(!allowActionlessForm);
 });
 ```
 
 ### Alternative Entry Points
 
-You can start the chain with `.deps()`, `.component()`, `.html()` or `.config()`, as the examples above do. Only `.html()` and `.build()` are required. If you omit `.component()`, Aurelia supplies an empty root component, as in the form test.
+The fluent API can be started from different methods:
+
+```typescript
+// Start with HTML
+const fixture1 = () => createFixture
+  .html('<div>Test</div>')
+  .component(AppRoot)
+  .build();
+
+// Start with component
+const fixture2 = () => createFixture
+  .component(AppRoot)
+  .html('<div>${message}</div>')
+  .build();
+
+// Start with dependencies
+const fixture3 = () => createFixture
+  .deps(MyCustomElement)
+  .component(AppRoot)
+  .html('<my-element></my-element>')
+  .build();
+
+it('renders each fixture', async () => {
+  const { appHost: first } = await fixture1().started;
+  const { appHost: second } = await fixture2().started;
+  const { appHost: third } = await fixture3().started;
+
+  expect(first.textContent).toBe('Test');
+  expect(second.textContent).toBe('Expected content');
+  expect(third.textContent).toBe('Hello');
+});
+```
+
+**Important**: You must call `.html()` and `.build()` to create a valid fixture. Other methods are optional and can appear in any order.

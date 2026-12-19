@@ -1,696 +1,2118 @@
 # How to Mock, Stub, and Spy on DI Dependencies
 
-A stock check fails. Should the customer see **Sold out**? A test that checks only whether you called the inventory service can pass even if the page treats a failed request as a stock count of zero.
+Testing in Aurelia often involves testing components that have dependencies injected into them. Using dependency injection (DI) simplifies the process of replacing these dependencies with mocks, stubs, or spies during testing. This can be particularly useful when you need to isolate the component under test from external concerns like API calls or complex logic.
 
-Use dependency injection (DI) to give the component a different answer in each test. Start with a count of zero, then [reject the request and retry it](#testing-error-scenarios). Check both the product code the component sends and the result it displays.
+Use the [Jest and JSDOM setup](README.md#how-do-i-set-up-my-test-environment), including the `afterEach` hook that disposes fixtures if a test fails. The TypeScript blocks below form **one spec file, in order**. Install the Aurelia packages imported below at matching versions (RC.2 here), including `@aurelia/router` for the first example.
 
 ## Understanding Mocks, Stubs, and Spies
 
-- **Stub** a method to control its answer. Return zero to exercise the sold-out case.
-- **Mock** a dependency to check how the component uses it. Did it request the right product?
-- **Spy** on a method to record calls. If the result matters, make sure the spy still calls the implementation.
-
-If you're testing an Aurelia feature itself, [use the real package](#testing-with-official-aurelia-packages) and control its inputs instead.
+- **Mocks** are objects that replace real implementations with fake methods and properties that you define. They are useful for simulating complex behavior without relying on the actual implementation.
+- **Stubs** are like mocks but typically focus on replacing specific methods or properties rather than entire objects. They are useful when you want to control the behavior of a dependency for a particular test case.
+- **Spies** allow you to wrap existing methods so that you can record information about their calls, such as the number of times they were called or the arguments they received.
 
 ## Using Sinon for Mocking, Stubbing, and Spying
 
+Sinon is a popular library for creating mocks, stubs, and spies in JavaScript tests. It provides a rich API for controlling your test environment and can significantly simplify the process of testing components with dependencies.
+
 ### Installing Sinon
 
-Start with the [Jest and JSDOM setup](README.md#how-do-i-set-up-my-test-environment). The Sinon examples use Jest 29, TypeScript compiled to CommonJS and `@types/node` for `require`. Here are the versions of Sinon and its types used below:
+To make use of Sinon in your Aurelia project, you need to install it along with its type definitions for TypeScript support:
 
 ```shell
 npm install -D --save-exact sinon@19.0.5 @types/sinon@17.0.4
 ```
 
 {% hint style="warning" %}
-If you're using JavaScript, omit `@types/sinon`.
+If you are not using TypeScript, you can omit the `@types/sinon`.
 {% endhint %}
 
 ### Using Sinon in Your Tests
 
-The TypeScript blocks on this page go in **one Jest spec file, in order**. Start with this shared setup. The package examples at the end include their own additional imports, so you can omit those sections if you don't use the packages.
+After installing Sinon, import it in your test files to access its functionality. Let's look at how to apply Sinon to mock, stub, and spy on dependencies in Aurelia components.
 
-Under JSDOM, Jest can select Sinon's browser ES module and fail on `export`. The `require` line below loads Sinon's bundled script instead. If you're only using Jest or Aurelia's built-in spy, omit that line and the two Sinon tests.
+These examples use Jest 29, TypeScript compiled to CommonJS and `@types/node`. Under JSDOM, Jest can select Sinon's browser ES module and fail on `export`. The `require` below loads Sinon's bundled script for this spec.
 
-{% code title="stock.spec.ts" %}
+{% code title="my-component.spec.ts" %}
 ```typescript
-import { DI, ILogger, Registration, factory, inject, lazy, optional, resolve } from '@aurelia/kernel';
+import { IRouter, RouterConfiguration } from '@aurelia/router';
+import { customElement } from 'aurelia';
+import { DI, ILogger, Registration, inject, lazy, optional, resolve } from '@aurelia/kernel';
 import { tasksSettled } from '@aurelia/runtime';
-import { createFixture, createSpy } from '@aurelia/testing';
+import { createFixture } from '@aurelia/testing';
 
-const { spy, stub }: typeof import('sinon') = require('sinon/pkg/sinon.js');
+const sinon: typeof import('sinon') = require('sinon/pkg/sinon.js');
 
-interface Inventory {
-  available(sku: string): Promise<number>;
-}
+afterEach(() => {
+    sinon.restore();
+    jest.restoreAllMocks();
+});
 
-const IInventory = DI.createInterface<Inventory>('IInventory');
+@customElement('my-component')
+export class MyComponent {
+    constructor(private router: Pick<IRouter, 'load'> = resolve(IRouter)) {}
 
-class StockPanel {
-  sku = '';
-  status = 'Not checked';
-
-  constructor(private readonly inventory: Inventory = resolve(IInventory)) {}
-
-  async check() {
-    try {
-      const count = await this.inventory.available(this.sku);
-      this.status = count === 0 ? 'Sold out' : `${count} available`;
-    } catch {
-      this.status = 'Try again';
+    navigate(path: string) {
+        return this.router.load(path);
     }
-  }
-}
-
-const stockView = '<input value.bind="sku"><output>${status}</output>';
-
-function createPanel(inventory: Inventory) {
-  return createFixture(
-    stockView,
-    StockPanel,
-    [Registration.instance(IInventory, inventory)],
-  );
 }
 ```
 {% endcode %}
 
-`StockPanel` is the second argument to `createFixture`, so `fixture.component` is the panel. If you mounted a parent with `<stock-panel>` in its template, `fixture.component` would be the parent.
-
-Put registrations in the **third** argument so Aurelia can resolve the inventory when it constructs the panel. The fourth argument, `autoStart`, controls startup.
-
-The next helper enters `P4` through the input binding and calls the panel's `check()` method. Await the method to finish the lookup, then use `tasksSettled()` to let Aurelia update the DOM.
-
-{% code title="stock.spec.ts" %}
-```typescript
-async function expectStock(inventory: Inventory, expected: string) {
-  const fixture = createPanel(inventory);
-  try {
-    await fixture.started;
-    fixture.assertText('output', 'Not checked');
-    fixture.type('input', 'P4');
-    await fixture.component.check();
-    await tasksSettled();
-    fixture.assertText('output', expected);
-  } finally {
-    await fixture.stop(true);
-  }
-}
-
-class Warehouse implements Inventory {
-  constructor(private readonly counts: Map<string, number>) {}
-
-  async available(sku: string) {
-    return this.counts.get(sku) ?? 0;
-  }
-}
-```
-{% endcode %}
+In this example, the `MyComponent` class has a dependency on `IRouter` and a method `navigate` that delegates to the router's `load` method.
 
 ### Stubbing Individual Methods
 
-Suppose the warehouse has three units left. Stub just `available` to see what the panel displays when the last unit sells.
+The second argument to `createFixture` is the root component. If you mounted `class App {}` with a `<my-component>` child, `component` would be the parent. Put registrations in the third argument, before Aurelia constructs the root. The fourth controls automatic startup. The setup above restores Sinon stubs and Jest spies even if an assertion fails.
+
+`IRouter.load` returns a promise for a boolean, not the path you passed in.
+
+To stub the `load` method of the router, use Sinon's `stub` method:
 
 ```typescript
-it('shows Sold out when the warehouse returns zero', async () => {
-  const warehouse = new Warehouse(new Map([['P4', 3]]));
-  const available = stub(warehouse, 'available').resolves(0);
-  try {
-    await expectStock(warehouse, 'Sold out');
-    expect(available.calledOnceWithExactly('P4')).toBe(true);
-  } finally {
-    available.restore();
-  }
+describe('MyComponent', () => {
+    it('should stub the load method of the router', async () => {
+        const { startPromise, component, container, stop } = createFixture(
+            '<au-viewport></au-viewport>',
+            MyComponent,
+            [RouterConfiguration.customize({ historyStrategy: 'none' })]
+        );
+
+        await startPromise;
+
+        // Get the router instance from the container
+        const router = container.get(IRouter);
+        const stub = sinon.stub(router, 'load').resolves(false);
+
+        // Test the component method that uses the router
+        expect(await component.navigate('nowhere')).toBe(false);
+        expect(stub.calledOnceWithExactly('nowhere')).toBe(true);
+
+        await stop(true);
+    });
 });
 ```
 
 ### Mocking an Entire Dependency
 
-If you don't need the warehouse at all, pass an object that implements the panel's `Inventory` interface. `Registration.instance` in `createPanel` gives the panel that exact object, so you can inspect its calls afterward.
+When you need to replace the entire dependency, create a mock object and register it in place of the real one:
 
 ```typescript
-it('asks for the selected product', async () => {
-  const inventory: Inventory = { available: jest.fn().mockResolvedValue(2) };
-  await expectStock(inventory, '2 available');
-  expect(inventory.available).toHaveBeenCalledWith('P4');
+const mockRouter = {
+    load: jest.fn().mockResolvedValue(true)
+};
+
+describe('MyComponent', () => {
+    it('should use a mock router', async () => {
+        const { startPromise, component, stop } = createFixture(
+            '',
+            MyComponent,
+            [Registration.instance(IRouter, mockRouter)]
+        );
+
+        await startPromise;
+
+        expect(await component.navigate('nowhere')).toBe(true);
+        expect(mockRouter.load).toHaveBeenCalledWith('nowhere');
+
+        await stop(true);
+    });
 });
 ```
 
+By using `Registration.instance`, we can ensure that `MyComponent` will receive our mock implementation when asking for the `IRouter` dependency.
+
 ### Spying on Methods
 
-A Sinon spy records the arguments and still calls the original method. Put a second product in the warehouse so the result depends on the code the panel sends.
+To observe and assert the behavior of methods, use Sinon's spies:
 
-{% code title="stock.spec.ts" %}
+{% code title="my-component.spec.ts" %}
 ```typescript
-it('shows the count for P4, not the first product on the shelf', async () => {
-  const warehouse = new Warehouse(new Map([['A1', 9], ['P4', 3]]));
-  const available = spy(warehouse, 'available');
-  try {
-    await expectStock(warehouse, '3 available');
-    expect(available.calledOnceWithExactly('P4')).toBe(true);
-  } finally {
-    available.restore();
-  }
+@customElement('magic-button')
+export class MagicButton {
+    callbackFunction(event: Event, id: number) {
+        return this.save(event, id);
+    }
+
+    save(event: Event, id: number) {
+        // Pretend to call an API or perform some action...
+        return `${id}__special`;
+    }
+}
+```
+{% endcode %}
+
+To test that the `save` method is called correctly, wrap it with a spy:
+
+{% code title="my-component.spec.ts" %}
+```typescript
+describe('MagicButton', () => {
+    it('calls save when callbackFunction is invoked', async () => {
+        const { startPromise, component, getBy, stop } = createFixture(
+            '<button click.trigger="callbackFunction($event, 123)">Save</button>',
+            MagicButton
+        );
+
+        await startPromise;
+
+        const spy = sinon.spy(component, 'save');
+        const testEvent = new MouseEvent('click', { bubbles: true });
+        getBy('button')!.dispatchEvent(testEvent);
+
+        expect(spy.calledOnceWithExactly(testEvent, 123)).toBeTruthy();
+
+        expect(spy.returnValues[0]).toBe('123__special');
+        await stop(true);
+    });
 });
 ```
 {% endcode %}
 
 ## Mocking Dependencies Directly in the Constructor
 
-You can skip the fixture when you only need to test a method. `StockPanel` accepts an inventory in its constructor, so passing one explicitly bypasses the default `resolve(IInventory)` call.
+Unit tests may require you to instantiate classes manually rather than using Aurelia's `createFixture`. In such cases, you can mock dependencies directly in the constructor:
 
-{% code title="stock.spec.ts" %}
+{% code title="my-component.spec.ts" %}
 ```typescript
-it('can check a different product without mounting the view', async () => {
-  const panel = new StockPanel(new Warehouse(new Map([['A1', 9]])));
-  panel.sku = 'A1';
-  await panel.check();
-  expect(panel.status).toBe('9 available');
+describe('MyComponent', () => {
+    const mockRouter = {
+        load: jest.fn().mockResolvedValue(true)
+    };
+
+    it('should navigate using the mock router', async () => {
+        const component = new MyComponent(mockRouter);
+
+        expect(await component.navigate('somewhere')).toBe(true);
+        expect(mockRouter.load).toHaveBeenCalledWith('somewhere');
+    });
 });
 ```
 {% endcode %}
 
-Don't call `new StockPanel()` without an argument in a standalone test. `resolve` needs an active container.
+In this test, we directly provide a mock router object when creating an instance of `MyComponent`. This technique is useful for more traditional unit testing where you want to test methods in isolation.
+
+## Conclusion
+
+Mocking, stubbing, and spying are powerful techniques that can help you write more effective and isolated tests for your Aurelia components. By leveraging tools like Sinon and Aurelia's dependency injection system, you can create test environments that are both flexible and easy to control. Whether you're writing unit tests or integration tests, these methods will enable you to test your components' behavior accurately and with confidence.
 
 ## Comprehensive Dependency Injection Mocking
 
 ### Testing Components with `@inject` Decorator
 
-If you're testing an existing class with `@inject`, register the keys listed on the class just as you would for `resolve`. This component takes its inventory through the constructor and resolves the logger in a field initializer.
+Modern Aurelia 2 supports both constructor injection and the `resolve()` function. Here's how to test both patterns:
 
 ```typescript
-@inject(IInventory)
-class StockAudit {
-  private readonly logger = resolve(ILogger);
+import { IHttpClient } from '@aurelia/fetch-client';
 
-  constructor(private readonly inventory: Inventory) {}
+// Component using @inject decorator (traditional pattern)
+@inject(ILogger, IHttpClient)
+export class UserService {
+  constructor(
+    private logger: ILogger,
+    private http: IHttpClient
+  ) {}
 
-  async record(sku: string) {
-    const count = await this.inventory.available(sku);
-    this.logger.info('Stock checked', sku, count);
+  async getUser(id: number) {
+    this.logger.info(`Fetching user ${id}`);
+    const response = await this.http.fetch(`/api/users/${id}`);
+    return response.json();
+  }
+}
+
+// Component using resolve() function (modern pattern)
+export class ProfileComponent {
+  private userService = resolve(UserService);
+  private logger = resolve(ILogger);
+
+  async loadProfile(userId: number) {
+    this.logger.debug('Loading profile');
+    return this.userService.getUser(userId);
   }
 }
 ```
 
-### Testing Mixed DI Patterns
+**Testing the @inject pattern:**
 
-Don't replace `ILogger` with just `{ info: jest.fn() }`. Aurelia uses that logger too, and development builds can read `logger.root.config` while starting the app. Spy on the method of the actual logger instead.
+Keep the fixture's real `ILogger` and spy on its methods. A partial replacement like `{ info: jest.fn() }` also replaces the logger Aurelia uses at startup. In a development build, Aurelia can read `logger.root.config` before your test even calls the service.
 
 ```typescript
-it('logs the result of the inventory lookup', async () => {
-  const fixture = createFixture('', StockAudit, [
-    Registration.instance(IInventory, new Warehouse(new Map([['P4', 3]]))),
-  ]);
-  try {
-    await fixture.started;
-    const logger = fixture.container.get(ILogger);
-    const info = jest.spyOn(logger, 'info');
-    try {
-      await fixture.component.record('P4');
-      expect(info).toHaveBeenCalledWith('Stock checked', 'P4', 3);
-    } finally {
-      info.mockRestore();
-    }
-  } finally {
-    await fixture.stop(true);
-  }
+describe('UserService with @inject', () => {
+  it('uses injected dependencies correctly', async () => {
+    const mockHttpClient = {
+      fetch: jest.fn().mockResolvedValue({
+        json: async () => ({ id: 1, name: 'John' })
+      })
+    };
+
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      UserService,
+      [Registration.instance(IHttpClient, mockHttpClient)]
+    );
+
+    await startPromise;
+    const mockLogger = container.get(ILogger);
+    jest.spyOn(mockLogger, 'info');
+
+    const result = await component.getUser(1);
+
+    expect(mockLogger.info).toHaveBeenCalledWith('Fetching user 1');
+    expect(mockHttpClient.fetch).toHaveBeenCalledWith('/api/users/1');
+    expect(result).toEqual({ id: 1, name: 'John' });
+
+    await stop(true);
+  });
+});
+```
+
+**Testing the resolve() pattern:**
+
+```typescript
+describe('ProfileComponent with resolve()', () => {
+  it('resolves dependencies correctly', async () => {
+    const mockUserService = {
+      getUser: jest.fn().mockResolvedValue({ id: 1, name: 'John' })
+    };
+
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      ProfileComponent,
+      [Registration.instance(UserService, mockUserService)]
+    );
+
+    await startPromise;
+    const mockLogger = container.get(ILogger);
+    jest.spyOn(mockLogger, 'debug');
+
+    const result = await component.loadProfile(1);
+
+    expect(mockLogger.debug).toHaveBeenCalledWith('Loading profile');
+    expect(mockUserService.getUser).toHaveBeenCalledWith(1);
+    expect(result).toEqual({ id: 1, name: 'John' });
+
+    await stop(true);
+  });
 });
 ```
 
 ### Testing Interface-Based Dependency Injection
 
-`Inventory` is a TypeScript interface. `IInventory` is the key used at runtime. Import the same key as the component. Creating another key with the same description won't replace it.
+When using interface tokens (the recommended Aurelia 2 pattern):
 
 ```typescript
-it('resolves by key, not by the label on the key', () => {
-  const container = DI.createContainer();
-  try {
-    const warehouse = new Warehouse(new Map());
-    const otherKey = DI.createInterface<Inventory>('IInventory');
-    container.register(Registration.instance(IInventory, warehouse));
-    expect(container.get(IInventory)).toBe(warehouse);
-    expect(container.get(optional(otherKey))).toBeUndefined();
-  } finally {
-    container.dispose();
+// Define interface and token
+export interface IDataService {
+  fetchData(id: string): Promise<{ id: string; data: string }>;
+  saveData(data: { id: string; data: string }): Promise<void>;
+}
+
+export const IDataService = DI.createInterface<IDataService>('IDataService', x => x.singleton(DataServiceImpl));
+
+// Implementation
+export class DataServiceImpl implements IDataService {
+  private readonly records = new Map<string, string>();
+
+  async fetchData(id: string) {
+    return { id, data: this.records.get(id) ?? '' };
   }
+
+  async saveData(data: { id: string; data: string }) {
+    this.records.set(data.id, data.data);
+  }
+}
+
+// Component using the interface
+export class DataComponent {
+  private dataService = resolve(IDataService);
+
+  async load(id: string) {
+    return this.dataService.fetchData(id);
+  }
+}
+```
+
+**Testing interface-based injection:**
+
+Use the same key as the component. Creating another key with the same description won't find the registration.
+
+```typescript
+describe('Interface-based DI testing', () => {
+  it('mocks interface implementations', async () => {
+    // Create a complete mock implementing the interface
+    const mockDataService: IDataService = {
+      fetchData: jest.fn().mockResolvedValue({ id: '1', data: 'test' }),
+      saveData: jest.fn().mockResolvedValue(undefined)
+    };
+
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      DataComponent,
+      [Registration.instance(IDataService, mockDataService)]
+    );
+
+    await startPromise;
+    expect(container.get(IDataService)).toBe(mockDataService);
+    const otherKey = DI.createInterface<IDataService>('IDataService');
+    expect(container.get(optional(otherKey))).toBeUndefined();
+
+    const result = await component.load('1');
+
+    expect(mockDataService.fetchData).toHaveBeenCalledWith('1');
+    expect(result).toEqual({ id: '1', data: 'test' });
+
+    await stop(true);
+  });
 });
 ```
 
 ### Testing Optional Dependencies
 
-Test both the missing registration and a present registration that returns zero. The difference matters to the customer.
+For services with optional dependencies:
 
 ```typescript
-class StockBadge {
-  private readonly inventory = resolve(optional(IInventory));
+const ICacheService = DI.createInterface<{
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+}>('ICacheService');
 
-  async label() {
-    if (!this.inventory) return 'Stock not tracked';
-    return `In stock: ${await this.inventory.available('P4')}`;
+export class OptionalDependencyComponent {
+  private cacheService = resolve(optional(ICacheService));
+  private logger = resolve(ILogger);
+
+  async fetchFromApi(key: string) {
+    const response = await fetch('/api/data/' + encodeURIComponent(key));
+    return response.json();
+  }
+
+  async loadData(key: string) {
+    let data: unknown;
+
+    // Use cache if available
+    if (this.cacheService) {
+      data = await this.cacheService.get(key);
+      if (data != null) {
+        this.logger.info('Data loaded from cache');
+        return data;
+      }
+    }
+
+    data = await this.fetchFromApi(key);
+    this.logger.info('Data loaded from API');
+
+    return data;
   }
 }
-
-it('distinguishes an absent inventory from an empty warehouse', async () => {
-  const container = DI.createContainer();
-  try {
-    const untracked = container.invoke(StockBadge);
-    container.register(Registration.instance(IInventory, new Warehouse(new Map())));
-    const tracked = container.invoke(StockBadge);
-
-    expect(await untracked.label()).toBe('Stock not tracked');
-    expect(await tracked.label()).toBe('In stock: 0');
-  } finally {
-    container.dispose();
-  }
-});
 ```
 
-### Testing Conditional DI and Dynamic Registration
-
-The first badge stays untracked even after you register the warehouse. Its field initializer ran when you created it. If your app chooses a registration based on configuration, make that choice **before** creating the component. To compare two configurations without changing the first one, use separate containers.
-
-### Testing Scoped/Hierarchical DI
-
-Register an override in a child container and request the same key from both containers. If you ask only the child, a test can pass even when you accidentally changed the parent.
+**Testing with and without the optional dependency:**
 
 ```typescript
-it('uses a different warehouse in the branch office', async () => {
-  const parent = DI.createContainer();
-  const branch = parent.createChild();
-  try {
-    parent.register(Registration.instance(IInventory, new Warehouse(new Map([['P4', 9]]))));
-    branch.register(Registration.instance(IInventory, new Warehouse(new Map([['P4', 1]]))));
+describe('Optional dependencies', () => {
+  it('uses cache when available', async () => {
+    const mockCacheService = {
+      get: jest.fn().mockResolvedValue({ cached: true }),
+      set: jest.fn()
+    };
 
-    expect(await branch.invoke(StockBadge).label()).toBe('In stock: 1');
-    expect(await parent.invoke(StockBadge).label()).toBe('In stock: 9');
-  } finally {
-    branch.dispose();
-    parent.dispose();
-  }
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      OptionalDependencyComponent,
+      [Registration.instance(ICacheService, mockCacheService)]
+    );
+
+    await startPromise;
+    const mockLogger = container.get(ILogger);
+    jest.spyOn(mockLogger, 'info');
+    const fetchFromApi = jest.spyOn(component, 'fetchFromApi').mockResolvedValue({ fromApi: true });
+
+    const result = await component.loadData('test-key');
+
+    expect(mockCacheService.get).toHaveBeenCalledWith('test-key');
+    expect(mockLogger.info).toHaveBeenCalledWith('Data loaded from cache');
+    expect(fetchFromApi).not.toHaveBeenCalled();
+    expect(result).toEqual({ cached: true });
+
+    await stop(true);
+  });
+
+  it('falls back when cache unavailable', async () => {
+    // Don't register ICacheService - it will be undefined
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      OptionalDependencyComponent
+    );
+
+    await startPromise;
+    const mockLogger = container.get(ILogger);
+    jest.spyOn(mockLogger, 'info');
+
+    // Mock the fetchFromApi method
+    jest.spyOn(component, 'fetchFromApi').mockResolvedValue({ fromApi: true });
+
+    const result = await component.loadData('test-key');
+
+    expect(component.fetchFromApi).toHaveBeenCalledWith('test-key');
+    expect(mockLogger.info).toHaveBeenCalledWith('Data loaded from API');
+    expect(result).toEqual({ fromApi: true });
+
+    await stop(true);
+  });
 });
 ```
 
 ### Testing Service Dependency Chains
 
-How much of the chain do you want to exercise? If one unit stays on the showroom floor, the panel should show **two** available when the warehouse has three. Replacing the whole inventory with a stub that returns two would skip the calculation.
+When Service A depends on Service B which depends on Service C:
 
 ```typescript
-class SaleableStock implements Inventory {
-  private readonly warehouse = resolve(Warehouse);
+// Service C (leaf dependency)
+export interface DatabaseService {
+  query(sql: string, params: number[]): Promise<{ id: number; name: string }[]>;
+}
 
-  async available(sku: string) {
-    return Math.max(0, await this.warehouse.available(sku) - 1);
+export const DatabaseService = DI.createInterface<DatabaseService>('DatabaseService');
+
+// Service B (middle dependency)
+export class RepositoryService {
+  private db = resolve(DatabaseService);
+
+  async findUser(id: number) {
+    const rows = await this.db.query('SELECT * FROM users WHERE id = ?', [id]);
+    return rows[0];
   }
 }
 
-it('keeps the display unit out of the available stock', async () => {
-  const warehouse = new Warehouse(new Map([['P4', 3]]));
-  const fixture = createFixture(stockView, StockPanel, [
-    Registration.singleton(IInventory, SaleableStock),
-    Registration.instance(Warehouse, warehouse),
-  ]);
-  try {
-    await fixture.started;
-    fixture.type('input', 'P4');
-    await fixture.component.check();
-    await tasksSettled();
-    fixture.assertText('output', '2 available');
-  } finally {
-    await fixture.stop(true);
+// Service A (top-level dependency)
+export class UserLookupService {
+  private repository = resolve(RepositoryService);
+  private logger = resolve(ILogger);
+
+  async getUser(id: number) {
+    this.logger.info(`Getting user ${id}`);
+    return this.repository.findUser(id);
   }
+}
+
+// Component using Service A
+export class UserComponent {
+  private userService = resolve(UserLookupService);
+
+  async loadUser(id: number) {
+    return this.userService.getUser(id);
+  }
+}
+```
+
+**Testing the entire chain:**
+
+```typescript
+describe('Service dependency chains', () => {
+  it('mocks the database and keeps the rest of the chain', async () => {
+    // Mock the leaf dependency
+    const mockDatabaseService = {
+      query: jest.fn().mockResolvedValue([{ id: 1, name: 'John' }])
+    };
+
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      UserComponent,
+      [UserLookupService, RepositoryService, // Let middle services be real
+        Registration.instance(DatabaseService, mockDatabaseService)
+      ]
+    );
+
+    await startPromise;
+    const mockLogger = container.get(ILogger);
+    jest.spyOn(mockLogger, 'info');
+
+    const result = await component.loadUser(1);
+
+    expect(mockLogger.info).toHaveBeenCalledWith('Getting user 1');
+    expect(mockDatabaseService.query).toHaveBeenCalledWith('SELECT * FROM users WHERE id = ?', [1]);
+    expect(result).toEqual({ id: 1, name: 'John' });
+
+    await stop(true);
+  });
+
+  it('mocks individual layers for isolation', async () => {
+    // Mock only the repository layer to test UserLookupService in isolation
+    const mockRepository = {
+      findUser: jest.fn().mockResolvedValue({ id: 1, name: 'John' })
+    };
+
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      UserComponent,
+      [UserLookupService, // Don't include RepositoryService
+        Registration.instance(RepositoryService, mockRepository)
+      ]
+    );
+
+    await startPromise;
+    const mockLogger = container.get(ILogger);
+    jest.spyOn(mockLogger, 'info');
+
+    const result = await component.loadUser(1);
+
+    expect(mockLogger.info).toHaveBeenCalledWith('Getting user 1');
+    expect(mockRepository.findUser).toHaveBeenCalledWith(1);
+    expect(result).toEqual({ id: 1, name: 'John' });
+
+    await stop(true);
+  });
+});
+```
+
+### Testing Mixed DI Patterns
+
+Components that use both `@inject` in constructor and `resolve()` for some dependencies:
+
+```typescript
+const IApiService = DI.createInterface<{
+  process(data: unknown): Promise<{ processed: boolean }>;
+}>('IApiService');
+
+@inject(ILogger)
+export class MixedDIComponent {
+  private apiService = resolve(IApiService); // resolved dependency
+  private cacheService = resolve(optional(ICacheService)); // optional resolved dependency
+
+  constructor(
+    private logger: ILogger // injected dependency
+  ) {}
+
+  async processData(data: any) {
+    this.logger.info('Processing data');
+
+    // Use cache if available
+    if (this.cacheService) {
+      await this.cacheService.set('data', data);
+    }
+
+    return this.apiService.process(data);
+  }
+}
+```
+
+**Testing mixed patterns:**
+
+```typescript
+describe('Mixed DI patterns', () => {
+  it('handles both inject and resolve patterns', async () => {
+    const mockApiService = {
+      process: jest.fn().mockResolvedValue({ processed: true })
+    };
+
+    const mockCacheService = {
+      get: jest.fn(),
+      set: jest.fn().mockResolvedValue(undefined)
+    };
+
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      MixedDIComponent,
+      [
+        Registration.instance(IApiService, mockApiService), // For resolve()
+        Registration.instance(ICacheService, mockCacheService) // For optional resolve()
+      ]
+    );
+
+    await startPromise;
+    const mockLogger = container.get(ILogger);
+    jest.spyOn(mockLogger, 'info');
+
+    const result = await component.processData({ test: 'data' });
+
+    expect(mockLogger.info).toHaveBeenCalledWith('Processing data');
+    expect(mockCacheService.set).toHaveBeenCalledWith('data', { test: 'data' });
+    expect(mockApiService.process).toHaveBeenCalledWith({ test: 'data' });
+    expect(result).toEqual({ processed: true });
+
+    await stop(true);
+  });
 });
 ```
 
 ### Testing Factory and Transient Dependencies
 
-When two pickers need separate lists, test what happens after one of them adds an item. Two empty lists can look identical even if both pickers have the same object.
+When services are registered as transient (new instance each time) or factories:
 
 ```typescript
-class PickList {
-  items: string[] = [];
+import { transient } from 'aurelia';
+
+// Transient service - new instance each time
+@transient
+export class TransientService {
+  private id = Math.random();
+
+  getId() {
+    return this.id;
+  }
 }
 
-it('starts each picker with a separate list', () => {
-  const container = DI.createContainer();
-  try {
-    container.register(Registration.transient(PickList, PickList));
-    const first = container.get(PickList);
-    const second = container.get(PickList);
-    first.items.push('P4');
-    expect(second.items).toEqual([]);
-  } finally {
-    container.dispose();
+export class TransientUsingComponent {
+  private resolveService = resolve(lazy(TransientService));
+
+  getService() {
+    return this.resolveService();
   }
-});
+}
+
+// Factory service
+export interface INotification {
+  send(message: string): Promise<{ sent: boolean; via: string }>;
+}
+
+export interface INotificationFactory {
+  createNotification(type: string): INotification;
+}
+
+export const INotificationFactory = DI.createInterface<INotificationFactory>('INotificationFactory');
+
+// Component using factory
+export class NotificationComponent {
+  private notificationFactory = resolve(INotificationFactory);
+
+  async sendNotification(type: string, message: string) {
+    const notification = this.notificationFactory.createNotification(type);
+    return notification.send(message);
+  }
+}
 ```
 
-Replacing `transient` with `singleton` would make this test fail. A transient gives you a new instance **per resolution**, not every time you read a field. If one component needs to start several lists, inject a factory and call it for each list.
+**Testing factory patterns:**
+
+Here `lazy(TransientService)` defers the lookup until you call `getService()`. The singleton test expects the same instance twice. The transient test expects two different instances.
 
 ```typescript
-it('lets one picker start a second list', () => {
-  class Picker {
-    readonly startList = resolve(factory(PickList));
-  }
+describe('Factory and transient testing', () => {
+  it('mocks factory methods', async () => {
+    const mockEmailNotification = {
+      send: jest.fn().mockResolvedValue({ sent: true, via: 'email' })
+    };
 
-  const container = DI.createContainer();
-  try {
-    const picker = container.invoke(Picker);
-    const first = picker.startList();
-    first.items.push('P4');
-    expect(picker.startList().items).toEqual([]);
-  } finally {
-    container.dispose();
-  }
+    const mockSmsNotification = {
+      send: jest.fn().mockResolvedValue({ sent: true, via: 'sms' })
+    };
+
+    const mockNotificationFactory = {
+      createNotification: jest.fn().mockImplementation((type: string) => {
+        return type === 'email' ? mockEmailNotification : mockSmsNotification;
+      })
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      NotificationComponent,
+      [Registration.instance(INotificationFactory, mockNotificationFactory)]
+    );
+
+    await startPromise;
+
+    const result = await component.sendNotification('email', 'Test message');
+
+    expect(mockNotificationFactory.createNotification).toHaveBeenCalledWith('email');
+    expect(mockEmailNotification.send).toHaveBeenCalledWith('Test message');
+    expect(mockSmsNotification.send).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: true, via: 'email' });
+
+    await stop(true);
+  });
+
+  it('reuses a singleton across the same two requests', async () => {
+    const { component } = await createFixture(
+      '',
+      TransientUsingComponent,
+      [Registration.singleton(TransientService, TransientService)]
+    ).started;
+
+    expect(component.getService()).toBe(component.getService());
+  });
+
+  it('handles transient services', async () => {
+    // For transient services, you might want to mock the class itself
+    const mockTransientService = jest.fn().mockImplementation(() => ({
+      getId: jest.fn().mockReturnValue('mocked-id')
+    }));
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      TransientUsingComponent,
+      [Registration.transient(TransientService, mockTransientService)]
+    );
+
+    await startPromise;
+
+    // Test that each resolve creates a new mocked instance
+    const service1 = component.getService();
+    const service2 = component.getService();
+
+    expect(mockTransientService).toHaveBeenCalledTimes(2);
+    expect(service1).not.toBe(service2);
+    expect(service1.getId()).toBe('mocked-id');
+    expect(service2.getId()).toBe('mocked-id');
+
+    await stop(true);
+  });
 });
 ```
 
 ### Testing Circular Dependencies and Complex DI Scenarios
 
-If two services depend on each other, replacing both with mocks won't tell you whether Aurelia can construct them. Here the list requests its summary only after the list itself exists. Resolve the real pair and check that the summary reads the same list.
+When you have complex DI scenarios with potential circular dependencies:
 
 ```typescript
-it('defers the lookup until the list is ready', () => {
-  class List extends PickList {
-    readonly getSummary = resolve(lazy(Summary));
+// Service A depends on Service B
+export class ServiceA {
+  private getServiceB = resolve(lazy(ServiceB)); // Lazy resolve to handle circularity
+
+  processA(data: string): string {
+    return this.getServiceB().processB(`A:${data}`);
   }
+}
 
-  class Summary {
-    private readonly list = resolve(List);
+// Service B depends on Service A
+export class ServiceB {
+  private serviceA = resolve(ServiceA);
 
-    get count(): number {
-      return this.list.items.length;
+  processB(data: string): string {
+    if (data === 'A:recursive') {
+      return this.serviceA.processA('recursive-handled');
     }
+    return `B:${data}`;
   }
+}
 
-  const container = DI.createContainer();
-  try {
-    container.register(Registration.singleton(List, List));
-    const list = container.get(List);
-    list.items.push('P4');
-    expect(list.getSummary().count).toBe(1);
-  } finally {
-    container.dispose();
+// Component using both services
+export class CircularDependencyComponent {
+  private serviceA = resolve(ServiceA);
+
+  process(data: string) {
+    return this.serviceA.processA(data);
   }
+}
+```
+
+**Testing circular dependencies:**
+
+```typescript
+describe('Circular dependency testing', () => {
+  it('constructs the real services before following the circular reference', async () => {
+    const { component } = await createFixture('', CircularDependencyComponent, [
+      Registration.singleton(ServiceA, ServiceA),
+      Registration.singleton(ServiceB, ServiceB)
+    ]).started;
+
+    expect(component.process('recursive')).toBe('B:A:recursive-handled');
+  });
+
+  it('mocks circular dependencies', async () => {
+    // Create mocks that can reference each other
+    const mockServiceA = {
+      processA: jest.fn()
+    };
+
+    const mockServiceB = {
+      processB: jest.fn().mockImplementation((data: string) => {
+        if (data === 'A:recursive') {
+          return mockServiceA.processA('recursive-handled');
+        }
+        return `B:${data}`;
+      })
+    };
+
+    // Set up the circular reference in the mock
+    mockServiceA.processA.mockImplementation((data: any) => {
+      return mockServiceB.processB(`A:${data}`);
+    });
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      CircularDependencyComponent,
+      [
+        Registration.instance(ServiceA, mockServiceA),
+        Registration.instance(ServiceB, mockServiceB)
+      ]
+    );
+
+    await startPromise;
+
+    const result = component.process('test');
+
+    expect(mockServiceA.processA).toHaveBeenCalledWith('test');
+    expect(mockServiceB.processB).toHaveBeenCalledWith('A:test');
+    expect(result).toBe('B:A:test');
+
+    await stop(true);
+  });
 });
 ```
 
-Pass the key to `lazy`, not a function returning the key. Calling `getSummary()` in the list's constructor would bring back the circular lookup.
+### Testing Scoped/Hierarchical DI
+
+When you have child containers or scoped dependencies:
+
+```typescript
+import { IContainer } from '@aurelia/kernel';
+
+// Parent service
+export class ParentService {
+  getParentData() {
+    return 'parent-data';
+  }
+}
+
+// Child service that might override parent
+export class ChildService extends ParentService {
+  getParentData() {
+    return 'child-override-data';
+  }
+
+  getChildData() {
+    return 'child-specific-data';
+  }
+}
+
+// Component that creates child scopes
+export class ScopedComponent {
+  private parentService = resolve(ParentService);
+  private parent = resolve(IContainer);
+
+  createChildScope() {
+    const child = this.parent.createChild();
+    child.register(Registration.aliasTo(ChildService, ParentService));
+    return {
+      child,
+      parentData: this.parentService.getParentData(),
+      childService: child.get(ChildService)
+    };
+  }
+}
+```
+
+**Testing hierarchical DI:**
+
+```typescript
+describe('Hierarchical DI testing', () => {
+  it('handles parent-child service relationships', async () => {
+    const mockParentService = {
+      getParentData: jest.fn().mockReturnValue('mocked-parent')
+    };
+
+    const mockChildService = {
+      getParentData: jest.fn().mockReturnValue('mocked-child-override'),
+      getChildData: jest.fn().mockReturnValue('mocked-child-specific')
+    };
+
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      ScopedComponent,
+      [
+        Registration.instance(ParentService, mockParentService),
+        Registration.instance(ChildService, mockChildService)
+      ]
+    );
+
+    await startPromise;
+
+    const scope = component.createChildScope();
+    try {
+      expect(mockParentService.getParentData).toHaveBeenCalled();
+      expect(scope.parentData).toBe('mocked-parent');
+      expect(scope.childService.getChildData()).toBe('mocked-child-specific');
+      expect(scope.child.get(ParentService).getParentData()).toBe('mocked-child-override');
+      expect(container.get(ParentService)).toBe(mockParentService);
+    } finally {
+      scope.child.dispose();
+    }
+
+    await stop(true);
+  });
+});
+```
+
+### Testing Conditional DI and Dynamic Registration
+
+When services are conditionally registered or resolved based on runtime conditions:
+
+```typescript
+const IAppConfig = DI.createInterface<{ useCache: boolean }>('IAppConfig');
+
+interface DataSource {
+  getData(id: string): Promise<unknown>;
+}
+
+const ICachedDataService = DI.createInterface<DataSource>('ICachedDataService');
+const IDirectDataService = DI.createInterface<DataSource>('IDirectDataService');
+
+// Configuration-based service resolution
+export class ConfigurableComponent {
+  private config = resolve(IAppConfig);
+  private dataService: DataSource;
+
+  constructor() {
+    // Conditional resolution based on configuration
+    if (this.config.useCache) {
+      this.dataService = resolve(ICachedDataService);
+    } else {
+      this.dataService = resolve(IDirectDataService);
+    }
+  }
+
+  async loadData(id: string) {
+    return this.dataService.getData(id);
+  }
+}
+```
+
+**Testing conditional DI:**
+
+```typescript
+describe('Conditional DI testing', () => {
+  it('resolves cached service when cache is enabled', async () => {
+    const mockConfig = {
+      useCache: true,
+      apiEndpoint: 'http://test.api'
+    };
+
+    const mockCachedDataService = {
+      getData: jest.fn().mockResolvedValue({ cached: true, data: 'test' })
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      ConfigurableComponent,
+      [
+        Registration.instance(IAppConfig, mockConfig),
+        Registration.instance(ICachedDataService, mockCachedDataService)
+      ]
+    );
+
+    await startPromise;
+
+    const result = await component.loadData('test-id');
+
+    expect(mockCachedDataService.getData).toHaveBeenCalledWith('test-id');
+    expect(result).toEqual({ cached: true, data: 'test' });
+
+    await stop(true);
+  });
+
+  it('resolves direct service when cache is disabled', async () => {
+    const mockConfig = {
+      useCache: false,
+      apiEndpoint: 'http://test.api'
+    };
+
+    const mockDirectDataService = {
+      getData: jest.fn().mockResolvedValue({ direct: true, data: 'test' })
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      ConfigurableComponent,
+      [
+        Registration.instance(IAppConfig, mockConfig),
+        Registration.instance(IDirectDataService, mockDirectDataService)
+      ]
+    );
+
+    await startPromise;
+
+    const result = await component.loadData('test-id');
+
+    expect(mockDirectDataService.getData).toHaveBeenCalledWith('test-id');
+    expect(result).toEqual({ direct: true, data: 'test' });
+
+    await stop(true);
+  });
+});
+```
 
 ## Advanced Mocking Patterns
 
 ### Testing with Aurelia's Built-in Testing Utilities
 
-Aurelia's `createSpy` records an array of arguments for each call. Use it when you need a record of the calls but don't need a mocking library.
+Aurelia provides built-in testing utilities for common scenarios:
 
 ```typescript
-it('records each product lookup', async () => {
-  const record = createSpy();
-  const inventory: Inventory = {
-    async available(sku) {
-      record(sku);
-      return 6;
-    },
-  };
-  await expectStock(inventory, '6 available');
-  expect(record.calls).toEqual([['P4']]);
+import { createSpy } from '@aurelia/testing';
+const ProcessingService = DI.createInterface<{ process(value: string): void }>('ProcessingService');
+
+class ProcessingComponent {
+  private service = resolve(ProcessingService);
+
+  processData(value: string) {
+    this.service.process(value);
+  }
+}
+
+describe('Component with built-in spy', () => {
+  it('tracks method calls', async () => {
+    const spy = createSpy();
+    const mockService = {
+      process: spy
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      ProcessingComponent,
+      [Registration.instance(ProcessingService, mockService)]
+    );
+
+    await startPromise;
+
+    component.processData('test');
+
+    expect(spy.calls.length).toBe(1);
+    expect(spy.calls[0]).toEqual(['test']);
+
+    await stop(true);
+  });
 });
 ```
 
 ### Mocking Complex Dependencies
 
-Keep the contract as small as the component needs. Our panel only asks for `available`. A warehouse might also handle receiving and returns, but a stock lookup test doesn't need to implement either.
+For services with multiple methods and properties:
+
+```typescript
+const IUserApi = DI.createInterface<{
+  currentUser: { id: number; name: string };
+  get(path: string): Promise<{ data: string }>;
+}>('IUserApi');
+
+class ApiComponent {
+  private api = resolve(IUserApi);
+  userData?: { data: string };
+
+  async loadUserData() {
+    this.userData = await this.api.get(`/user/${this.api.currentUser.id}`);
+  }
+}
+
+describe('Complex service mocking', () => {
+  it('mocks a complex service', async () => {
+    const mockApiService = {
+      baseUrl: 'http://test-api.com',
+      get: jest.fn().mockResolvedValue({ data: 'test' }),
+      post: jest.fn().mockResolvedValue({ success: true }),
+      isAuthenticated: jest.fn().mockReturnValue(true),
+      currentUser: { id: 1, name: 'Test User' }
+    };
+
+    const { component, assertText, startPromise, stop } = createFixture(
+      '<output>${userData?.data}</output>',
+      ApiComponent,
+      [Registration.instance(IUserApi, mockApiService)]
+    );
+
+    await startPromise;
+
+    await component.loadUserData();
+
+    expect(mockApiService.get).toHaveBeenCalledWith('/user/1');
+    expect(component.userData).toEqual({ data: 'test' });
+    await tasksSettled();
+    assertText('output', 'test');
+
+    await stop(true);
+  });
+});
+```
 
 ### Mocking Multiple Related Services
 
-The [stock audit](#testing-mixed-di-patterns) controls the inventory and observes the logger. If the test replaced the audit itself, it could check that someone requested an audit but not that the log contained the right count.
+```typescript
+const AuthService = DI.createInterface<{ isLoggedIn(): boolean }>('AuthService');
+const PermissionService = DI.createInterface<{ hasPermission(name: string): boolean }>('PermissionService');
+
+class AdminPanel {
+  private auth = resolve(AuthService);
+  private permissions = resolve(PermissionService);
+  private logger = resolve(ILogger);
+
+  performAdminAction() {
+    if (this.auth.isLoggedIn() && this.permissions.hasPermission('admin')) {
+      this.logger.info('Admin action performed');
+    }
+  }
+}
+
+describe('Multiple service mocking', () => {
+  it('mocks multiple interdependent services', async () => {
+    const mockAuthService = {
+      isLoggedIn: jest.fn().mockReturnValue(true),
+      getCurrentUser: jest.fn().mockReturnValue({ id: 1, role: 'admin' })
+    };
+
+    const mockPermissionService = {
+      hasPermission: jest.fn().mockReturnValue(true),
+      getUserPermissions: jest.fn().mockReturnValue(['read', 'write'])
+    };
+
+    const { component, container, startPromise, stop } = createFixture(
+      '',
+      AdminPanel,
+      [
+        Registration.instance(AuthService, mockAuthService),
+        Registration.instance(PermissionService, mockPermissionService)
+      ]
+    );
+
+    await startPromise;
+    const mockLogger = container.get(ILogger);
+    jest.spyOn(mockLogger, 'info');
+
+    component.performAdminAction();
+
+    expect(mockAuthService.isLoggedIn).toHaveBeenCalled();
+    expect(mockPermissionService.hasPermission).toHaveBeenCalledWith('admin');
+    expect(mockLogger.info).toHaveBeenCalledWith('Admin action performed');
+
+    mockPermissionService.hasPermission.mockReturnValue(false);
+    component.performAdminAction();
+    expect(mockLogger.info).toHaveBeenCalledTimes(1);
+
+    await stop(true);
+  });
+});
+```
 
 ### Testing Error Scenarios
 
-A failed request isn't the same as a successful response with no stock. Use the same panel for the retry so you also check that the error disappears.
-
 ```typescript
-it('offers a retry instead of reporting a failed lookup as sold out', async () => {
-  const available = jest.fn(async (_sku: string) => 4)
-    .mockRejectedValueOnce(new Error('Offline'));
-  const fixture = createPanel({ available });
-  try {
-    await fixture.started;
-    fixture.type('input', 'P4');
-    await fixture.component.check();
-    await tasksSettled();
-    fixture.assertText('output', 'Try again');
+class ErrorHandlingComponent {
+  private dataService = resolve(IDataService);
+  errorMessage = '';
+  data = '';
 
-    await fixture.component.check();
-    await tasksSettled();
-    fixture.assertText('output', '4 available');
-    expect(available.mock.calls).toEqual([['P4'], ['P4']]);
-  } finally {
-    await fixture.stop(true);
+  async loadData() {
+    try {
+      const result = await this.dataService.fetchData('1');
+      this.data = result.data;
+      this.errorMessage = '';
+    } catch {
+      this.errorMessage = 'Failed to load data';
+    }
   }
+}
+
+describe('Error handling', () => {
+  it('handles service errors gracefully', async () => {
+    const mockService = {
+      fetchData: jest.fn().mockRejectedValueOnce(new Error('Network error'))
+        .mockResolvedValue({ id: '1', data: 'Ready' })
+    };
+
+    const { component, appHost, assertText, startPromise, stop } = createFixture(
+      '<p if.bind="errorMessage" class="error-display">${errorMessage}</p><output>${data}</output>',
+      ErrorHandlingComponent,
+      [Registration.instance(IDataService, mockService)]
+    );
+
+    await startPromise;
+
+    // Trigger the error scenario
+    await component.loadData();
+
+    await tasksSettled();
+    // Verify error handling
+    expect(component.errorMessage).toBe('Failed to load data');
+    expect(appHost.querySelector('.error-display')?.textContent).toBe('Failed to load data');
+    expect(mockService.fetchData).toHaveBeenCalledWith('1');
+
+    // Retry on the same component
+    await component.loadData();
+    await tasksSettled();
+    expect(appHost.querySelector('.error-display')).toBeNull();
+    assertText('output', 'Ready');
+    expect(mockService.fetchData.mock.calls).toEqual([['1'], ['1']]);
+
+    await stop(true);
+  });
 });
 ```
 
 ### Spy Verification Patterns
 
-`toHaveBeenCalledWith('P4')` would pass after the first request. The assertion on `mock.calls` checks that the panel retried exactly once **and** requested the same product. If the order matters, check the calls in order rather than just counting them.
+```typescript
+interface User {
+  id: number;
+  name: string;
+  email: string;
+}
+
+const IUserEditor = DI.createInterface<{ updateUser(user: User): void }>('IUserEditor');
+
+class UserEditor {
+  private service = resolve(IUserEditor);
+
+  saveUser(user: User) {
+    this.service.updateUser(user);
+  }
+}
+
+describe('Spy verification patterns', () => {
+  it('verifies method calls with complex arguments', async () => {
+    const mockService = {
+      updateUser: jest.fn()
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      UserEditor,
+      [Registration.instance(IUserEditor, mockService)]
+    );
+
+    await startPromise;
+
+    component.saveUser({ id: 1, name: 'John', email: 'john@example.com' });
+
+    // Verify selected properties of the argument
+    expect(mockService.updateUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 1,
+        name: 'John',
+        email: 'john@example.com'
+      })
+    );
+
+    // Verify call count
+    expect(mockService.updateUser).toHaveBeenCalledTimes(1);
+
+    // Verify call order (if multiple calls)
+    component.saveUser({ id: 2, name: 'Jane', email: 'jane@example.com' });
+    expect(mockService.updateUser).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 1 }));
+    expect(mockService.updateUser).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 2 }));
+
+    await stop(true);
+  });
+});
+```
 
 ## Testing with Official Aurelia Packages
 
-Use the packages your app uses, at matching versions. The following examples target Aurelia 2 RC.2. Each section adds its imports to the same spec file. The router, dialog and fetch tests replace only the methods the component calls. The validation, state and translation tests use real package registrations.
+When your application uses official Aurelia packages, you'll need specific testing strategies for each package. Here's comprehensive guidance for testing with the most commonly used Aurelia packages.
 
 ### Testing with @aurelia/validation
 
-If you want to test a required field, don't stub `validate()` to return an error. Register the rule and check both sides: the same form should pass after the user supplies a product code. The rules come from `@aurelia/validation` and the [controller](../../aurelia-packages/validation/validation-controller.md) from `@aurelia/validation-html`.
+The validation package provides form validation capabilities. Here's how to test components that use validation:
 
 ```typescript
-import { newInstanceForScope } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController, ValidationHtmlConfiguration } from '@aurelia/validation-html';
+import { newInstanceForScope } from '@aurelia/kernel';
 
-it('requires a product code', async () => {
-  class OrderForm {
-    sku = '';
-    readonly controller = resolve(newInstanceForScope(IValidationController));
+// Component using validation with @inject decorator and newInstanceForScope
+@inject(newInstanceForScope(IValidationController))
+export class UserForm {
+  firstName = '';
+  lastName = '';
+  email = '';
 
-    constructor() {
-      resolve(IValidationRules).on(this).ensure('sku').required();
-      this.controller.addObject(this);
+  constructor(private validationController: IValidationController) {
+    resolve(IValidationRules).on(this)
+      .ensure('firstName').required()
+      .ensure('lastName').required()
+      .ensure('email').required().email();
+    this.validationController.addObject(this);
+  }
+
+  async submit() {
+    const result = await this.validationController.validate();
+    if (result.valid) {
+      // Submit form
+      return { success: true };
     }
+    return { success: false, errors: result.results.filter(error => !error.valid) };
+  }
+}
+
+// Alternative using resolve() function with newInstanceForScope (modern Aurelia 2 pattern)
+export class UserFormModern {
+  firstName = '';
+  lastName = '';
+  email = '';
+
+  private validationController = resolve(newInstanceForScope(IValidationController));
+
+  constructor() {
+    resolve(IValidationRules).on(this)
+      .ensure('firstName').required()
+      .ensure('lastName').required()
+      .ensure('email').required().email();
+    this.validationController.addObject(this);
   }
 
-  const fixture = createFixture('<input value.bind="sku">', OrderForm, [
-    ValidationHtmlConfiguration,
-  ]);
-  try {
-    await fixture.started;
-    const { controller } = fixture.component;
-    expect((await controller.validate()).valid).toBe(false);
-
-    fixture.type('input', 'P4');
-    await tasksSettled();
-    expect((await controller.validate()).valid).toBe(true);
-  } finally {
-    await fixture.stop(true);
+  async submit() {
+    const result = await this.validationController.validate();
+    if (result.valid) {
+      return { success: true };
+    }
+    return { success: false, errors: result.results.filter(error => !error.valid) };
   }
+}
+```
+
+**Testing validation behavior:**
+
+Use the real [validation controller](../../aurelia-packages/validation/validation-controller.md). Both components request a new controller for their scope. Supplying a fixed result wouldn't exercise the rules.
+
+```typescript
+describe('UserForm with validation', () => {
+  it('validates required fields', async () => {
+
+    const { component, type, startPromise, stop } = createFixture(
+      '<input value.bind="lastName">',
+      UserForm,
+      [ValidationHtmlConfiguration]
+    );
+
+    await startPromise;
+
+    type('input', 'Doe');
+    const result = await component.submit();
+
+    expect(result.success).toBe(false);
+    expect(result.errors).toHaveLength(2);
+    expect(result.errors?.map(error => error.propertyName).sort()).toEqual(['email', 'firstName']);
+
+    await stop(true);
+  });
+
+  it('submits when validation passes', async () => {
+    const { component, startPromise, stop } = createFixture(
+      '',
+      UserFormModern,
+      [ValidationHtmlConfiguration]
+    );
+
+    await startPromise;
+
+    component.firstName = 'John';
+    component.lastName = 'Doe';
+    component.email = 'john@example.com';
+
+    const result = await component.submit();
+
+    expect(result.success).toBe(true);
+
+    await stop(true);
+  });
 });
 ```
 
 ### Testing with @aurelia/router
 
-To check the path and navigation options a button sends, register a mock with the `IRouter` key. `load` returns a promise for a boolean, not the path you passed in.
+The router package handles navigation and routing. Here's how to test router-dependent components:
 
 ```typescript
-import { IRouter } from '@aurelia/router';
+import type { Params } from '@aurelia/router';
 
-it('requests the product page with the search term in navigation state', async () => {
-  class ProductLink {
-    private readonly router = resolve(IRouter);
+// Component using router with @inject decorator
+@inject(IRouter)
+export class NavigationComponent {
+  hasUnsavedChanges = false;
 
-    open() {
-      return this.router.load('/products/P4', { state: { search: 'paper' } });
-    }
+  constructor(private router: IRouter) {}
+
+  async navigateToUser(userId: number) {
+    return this.router.load(`/users/${userId}`);
   }
 
-  const load = jest.fn().mockResolvedValue(true);
-  const fixture = createFixture('<button click.trigger="open()">Details</button>', ProductLink, [
-    Registration.instance(IRouter, { load }),
-  ]);
-  try {
-    await fixture.started;
-    fixture.trigger.click('button');
-    expect(load).toHaveBeenCalledWith('/products/P4', { state: { search: 'paper' } });
-  } finally {
-    await fixture.stop(true);
-  }
-});
-```
-
-This checks the request, not the history entry or destination. For a route parameter, a `canUnload` guard or the component that appears in the viewport, [start the router with real routes](../../router/testing-guide.md).
-
-### Testing with @aurelia/state
-
-To see whether a binding follows the store, dispatch an action rather than calling a change callback yourself. `StateDefaultConfiguration.init` registers the store and the binding behavior. Get the store after startup.
-
-```typescript
-import { IStore, StateDefaultConfiguration } from '@aurelia/state';
-
-it('shows the remaining quantity after a reservation', async () => {
-  const state = StateDefaultConfiguration.init(
-    { quantity: 3 },
-    (current, action) => action === 'reserve'
-      ? { quantity: current.quantity - 1 }
-      : current,
-  );
-  const fixture = createFixture('<output>${quantity & state}</output>', class App {}, [state]);
-  try {
-    await fixture.started;
-    fixture.assertText('output', '3');
-    await fixture.container.get(IStore).dispatch('reserve');
-    await tasksSettled();
-    fixture.assertText('output', '2');
-  } finally {
-    await fixture.stop(true);
-  }
-});
-```
-
-See [State](../../aurelia-packages/state.md) for binding to a named store.
-
-### Testing with @aurelia/dialog
-
-When you're testing a dialog's buttons, check which operation the component requests. You don't need to open a dialog to do this. Give the fixture the two methods it uses on `IDialogController`.
-
-```typescript
-import { DialogCloseResult, IDialogController } from '@aurelia/dialog';
-
-class ConfirmOrder {
-  private readonly dialog = resolve(IDialogController);
-
-  confirm() {
-    return this.dialog.ok('P4');
+  async navigateWithState(path: string, state: any) {
+    return this.router.load(path, { state });
   }
 
-  cancel() {
-    return this.dialog.cancel();
+  canUnload(): boolean {
+    // Navigation guard logic
+    return this.hasUnsavedChanges === false;
   }
 }
 
-it.each(['confirm', 'cancel'])('handles the %s button', async button => {
-  const controller = {
-    ok: jest.fn(async (value?: unknown) => DialogCloseResult.create('ok', value)),
-    cancel: jest.fn(async () => DialogCloseResult.create('cancel')),
-  } satisfies Pick<IDialogController, 'ok' | 'cancel'>;
-  const fixture = createFixture(
-    '<button id="confirm" click.trigger="confirm()">Order</button>' +
-    '<button id="cancel" click.trigger="cancel()">Cancel</button>',
-    ConfirmOrder,
-    [Registration.instance(IDialogController, controller)],
-  );
-  try {
-    await fixture.started;
-    fixture.trigger.click('#' + button);
-    if (button === 'confirm') {
-      expect(controller.ok).toHaveBeenCalledWith('P4');
-      expect(controller.cancel).not.toHaveBeenCalled();
-    } else {
-      expect(controller.cancel).toHaveBeenCalledTimes(1);
-      expect(controller.ok).not.toHaveBeenCalled();
-    }
-  } finally {
-    await fixture.stop(true);
+// Alternative using resolve() function
+export class NavigationComponentModern {
+  hasUnsavedChanges = false;
+  private router = resolve(IRouter);
+
+  async navigateToUser(userId: number) {
+    return this.router.load(`/users/${userId}`);
   }
+
+  async navigateWithState(path: string, state: any) {
+    return this.router.load(path, { state });
+  }
+
+  canUnload(): boolean {
+    return this.hasUnsavedChanges === false;
+  }
+}
+```
+
+**Testing router interactions:**
+
+The mock records the navigation request, not the page that opens. Use [the router testing guide](../../router/testing-guide.md) to check a real navigation or whether the router calls a guard.
+
+```typescript
+describe('NavigationComponent with router', () => {
+  it('requests the user page', async () => {
+    const mockRouter = {
+      load: jest.fn().mockResolvedValue(true)
+    };
+
+    const { trigger, startPromise, stop } = createFixture(
+      '<button click.trigger="navigateToUser(123)">Details</button>',
+      NavigationComponent,
+      [Registration.instance(IRouter, mockRouter)]
+    );
+
+    await startPromise;
+
+    trigger.click('button');
+
+    expect(mockRouter.load).toHaveBeenCalledWith('/users/123');
+
+    await stop(true);
+  });
+
+  it('navigates with state', async () => {
+    const mockRouter = {
+      load: jest.fn().mockResolvedValue(true)
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      NavigationComponentModern,
+      [Registration.instance(IRouter, mockRouter)]
+    );
+
+    await startPromise;
+
+    const testState = { previousPage: 'dashboard' };
+    expect(await component.navigateWithState('/profile', testState)).toBe(true);
+
+    expect(mockRouter.load).toHaveBeenCalledWith('/profile', { state: testState });
+
+    await stop(true);
+  });
+
+  it('checks the canUnload guard directly', async () => {
+    const { component, startPromise, stop } = createFixture(
+      '',
+      NavigationComponent,
+      [Registration.instance(IRouter, { load: jest.fn() })]
+    );
+
+    await startPromise;
+
+    // Test guard when changes exist
+    component.hasUnsavedChanges = true;
+    expect(component.canUnload()).toBe(false);
+
+    // Test guard when no changes
+    component.hasUnsavedChanges = false;
+    expect(component.canUnload()).toBe(true);
+
+    await stop(true);
+  });
 });
 ```
 
-For the opener, distinguish opening from closing. Use the real [dialog service](../../aurelia-packages/dialog.md) to test activation with a model and await `open(...).whenClosed()` to check the final status and value.
+**Testing route parameters:**
+
+```typescript
+// The router passes route parameters to loading().
+export class UserDetailComponent {
+  userId = '';
+  user?: { id: string; name: string };
+
+  loading(params: Params) {
+    this.userId = params.id ?? '';
+    return this.loadUser();
+  }
+
+  async loadUser() {
+    // Load user logic
+    this.user = { id: this.userId, name: 'Test User' };
+  }
+}
+```
+
+```typescript
+describe('UserDetailComponent route params', () => {
+  it('loads user from route parameters', async () => {
+    const { component, assertText, startPromise, stop } = createFixture(
+      '<output>${userId}</output>',
+      UserDetailComponent
+    );
+
+    await startPromise;
+
+    await component.loading({ id: '456' });
+    await tasksSettled();
+    assertText('output', '456');
+
+    expect(component.userId).toBe('456');
+    expect(component.user).toEqual({ id: '456', name: 'Test User' });
+
+    await stop(true);
+  });
+});
+```
+
+### Testing with @aurelia/state
+
+The state package provides state management capabilities. Here's how to test state-connected components:
+
+```typescript
+import { IStore, StateDefaultConfiguration, fromState } from '@aurelia/state';
+
+interface Profile {
+  id: number;
+  name: string;
+}
+
+// Actions
+export const updateUser = (user: Profile) => ({ type: 'UPDATE_USER', user });
+
+// Component connected to state using @inject
+@customElement({ name: 'user-profile-component', template: '<output>${user.name}</output>' })
+@inject(IStore)
+export class UserProfileComponent {
+  @fromState((state: { user: Profile }) => state.user) user!: Profile;
+
+  constructor(private store: IStore<object>) {}
+
+  updateProfile(userData: Profile) {
+    return this.store.dispatch(updateUser(userData));
+  }
+}
+
+// To test dispatch alone, the component only needs the store's dispatch method.
+export class UserProfileComponentModern {
+  private store = resolve(IStore);
+
+  updateProfile(userData: Profile) {
+    return this.store.dispatch(updateUser(userData));
+  }
+}
+```
+
+**Testing state connections:**
+
+Use the [state plugin](../../aurelia-packages/state.md) for the first test. It creates the default store during startup, so mount the profile as a child. Dispatch an action instead of calling a change handler yourself.
+
+```typescript
+describe('UserProfileComponent with state', () => {
+  it('updates when state changes', async () => {
+    const state = StateDefaultConfiguration.init(
+      { user: { id: 1, name: 'John' } },
+      (current, action) => action === 'rename'
+        ? { user: { ...current.user, name: 'Jane' } }
+        : current
+    );
+
+    const { container, assertText, startPromise, stop } = createFixture(
+      '<user-profile-component></user-profile-component>',
+      class App {},
+      [UserProfileComponent, state]
+    );
+
+    await startPromise;
+
+    assertText('output', 'John');
+    await container.get(IStore).dispatch('rename');
+    await tasksSettled();
+    assertText('output', 'Jane');
+
+    await stop(true);
+  });
+
+  it('dispatches actions correctly', async () => {
+    const mockStore = {
+      dispatch: jest.fn()
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      UserProfileComponentModern,
+      [Registration.instance(IStore, mockStore)]
+    );
+
+    await startPromise;
+
+    const newUserData = { id: 2, name: 'Bob' };
+    await component.updateProfile(newUserData);
+
+    expect(mockStore.dispatch).toHaveBeenCalledWith({
+      type: 'UPDATE_USER',
+      user: newUserData
+    });
+
+    await stop(true);
+  });
+});
+```
+
+### Testing with @aurelia/dialog
+
+The dialog package provides modal dialog functionality:
+
+```typescript
+import { DialogCloseResult, IDialogService, IDialogController } from '@aurelia/dialog';
+
+// Component that opens dialogs using @inject
+@inject(IDialogService)
+export class DialogOpenerComponent {
+  constructor(private dialogService: IDialogService) {}
+
+  async openConfirmDialog(message: string) {
+    const result = await this.dialogService.open({
+      component: () => ConfirmDialog,
+      model: { message }
+    }).whenClosed();
+    return result.status === 'cancel';
+  }
+}
+
+// Alternative using resolve() function
+export class DialogOpenerComponentModern {
+  private dialogService = resolve(IDialogService);
+
+  async openConfirmDialog(message: string) {
+    const result = await this.dialogService.open({
+      component: () => ConfirmDialogModern,
+      model: { message }
+    }).whenClosed();
+    return result.status === 'cancel';
+  }
+}
+
+// Dialog component using @inject
+@customElement({ name: 'confirm-dialog', template: '<p>${message}</p><button click.trigger="confirm()">Confirm</button><button click.trigger="cancel()">Cancel</button>' })
+@inject(IDialogController)
+export class ConfirmDialog {
+  message = '';
+
+  constructor(private dialogController: IDialogController) {}
+
+  activate(model: any) {
+    this.message = model.message;
+  }
+
+  confirm() {
+    return this.dialogController.ok('confirmed');
+  }
+
+  cancel() {
+    return this.dialogController.cancel('cancelled');
+  }
+}
+
+// Alternative dialog using resolve()
+@customElement({ name: 'confirm-dialog-modern', template: '<p>${message}</p><button click.trigger="confirm()">Confirm</button><button click.trigger="cancel()">Cancel</button>' })
+export class ConfirmDialogModern {
+  message = '';
+  private dialogController = resolve(IDialogController);
+
+  activate(model: any) {
+    this.message = model.message;
+  }
+
+  confirm() {
+    return this.dialogController.ok('confirmed');
+  }
+
+  cancel() {
+    return this.dialogController.cancel('cancelled');
+  }
+}
+```
+
+**Testing dialog interactions:**
+
+Awaiting `open()` tells you whether the dialog opened. To check the user's decision, use `open(...).whenClosed()`. The following tests stub just that part of the [dialog service](../../aurelia-packages/dialog.md); they don't open a modal.
+
+```typescript
+describe('DialogOpenerComponent', () => {
+  it('requests a confirmation dialog', async () => {
+    const mockDialogResult = DialogCloseResult.create('ok', 'confirmed');
+
+    const mockDialogService = {
+      open: jest.fn().mockReturnValue({
+        whenClosed: jest.fn().mockResolvedValue(mockDialogResult)
+      })
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      DialogOpenerComponent,
+      [Registration.instance(IDialogService, mockDialogService)]
+    );
+
+    await startPromise;
+
+    const wasCancelled = await component.openConfirmDialog('Are you sure?');
+
+    expect(mockDialogService.open).toHaveBeenCalledWith({
+      component: expect.any(Function),
+      model: { message: 'Are you sure?' }
+    });
+    expect(wasCancelled).toBe(false);
+
+    await stop(true);
+  });
+
+  it('handles dialog cancellation', async () => {
+    const mockDialogResult = DialogCloseResult.create('cancel', 'cancelled');
+
+    const mockDialogService = {
+      open: jest.fn().mockReturnValue({
+        whenClosed: jest.fn().mockResolvedValue(mockDialogResult)
+      })
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      DialogOpenerComponentModern,
+      [Registration.instance(IDialogService, mockDialogService)]
+    );
+
+    await startPromise;
+
+    const wasCancelled = await component.openConfirmDialog('Delete item?');
+
+    expect(wasCancelled).toBe(true);
+
+    await stop(true);
+  });
+});
+
+describe('ConfirmDialog component', () => {
+  it('activates with model data', async () => {
+    const mockDialogController = {
+      ok: jest.fn(),
+      cancel: jest.fn(),
+      error: jest.fn()
+    };
+
+    const { component, assertText, startPromise, stop } = createFixture(
+      '<p>${message}</p>',
+      ConfirmDialog,
+      [Registration.instance(IDialogController, mockDialogController)]
+    );
+
+    await startPromise;
+
+    component.activate({ message: 'Test message' });
+
+    expect(component.message).toBe('Test message');
+    await tasksSettled();
+    assertText('p', 'Test message');
+
+    await stop(true);
+  });
+
+  it.each(['confirm', 'cancel'])('handles the %s button', async button => {
+    const mockDialogController = {
+      ok: jest.fn(async (value?: unknown) => DialogCloseResult.create('ok', value)),
+      cancel: jest.fn(async (value?: unknown) => DialogCloseResult.create('cancel', value))
+    };
+
+    const { trigger, startPromise, stop } = createFixture(
+      '<button id="confirm" click.trigger="confirm()">Confirm</button><button id="cancel" click.trigger="cancel()">Cancel</button>',
+      ConfirmDialogModern,
+      [Registration.instance(IDialogController, mockDialogController)]
+    );
+
+    await startPromise;
+
+    trigger.click('#' + button);
+    if (button === 'confirm') {
+      expect(mockDialogController.ok).toHaveBeenCalledWith('confirmed');
+      expect(mockDialogController.cancel).not.toHaveBeenCalled();
+    } else {
+      expect(mockDialogController.cancel).toHaveBeenCalledWith('cancelled');
+      expect(mockDialogController.ok).not.toHaveBeenCalled();
+    }
+
+    await stop(true);
+  });
+});
+```
 
 ### Testing with @aurelia/fetch-client
 
-A failed request and a response with an HTTP error status are different cases. This test simulates a rejected request. It doesn't need a network connection or a pretend response object.
+The fetch client provides HTTP request capabilities:
 
 ```typescript
-import { IHttpClient } from '@aurelia/fetch-client';
+import { HttpClient } from '@aurelia/fetch-client';
 
-it('reports a network failure when submitting an order', async () => {
-  class OrderSubmission {
-    private readonly http = resolve(IHttpClient);
-    status = 'Ready';
+// Using @inject decorator
+@inject(HttpClient)
+export class ApiService {
+  constructor(private http: Pick<HttpClient, 'fetch'>) {}
 
-    async submit() {
-      try {
-        const response = await this.http.fetch('/orders', {
-          method: 'POST',
-          body: JSON.stringify({ sku: 'P4' }),
-        });
-        this.status = response.ok ? 'Submitted' : 'Order rejected';
-      } catch {
-        this.status = 'Could not reach the server';
-      }
-    }
+  async getUsers() {
+    const response = await this.http.fetch('/api/users');
+    return response.json();
   }
 
-  const fetch = jest.fn().mockRejectedValue(new Error('Offline'));
-  const fixture = createFixture('<output>${status}</output>', OrderSubmission, [
-    Registration.instance(IHttpClient, { fetch }),
-  ]);
-  try {
-    await fixture.started;
-    await fixture.component.submit();
-    await tasksSettled();
-    expect(fetch).toHaveBeenCalledWith('/orders', {
+  async createUser(userData: any) {
+    const response = await this.http.fetch('/api/users', {
       method: 'POST',
-      body: JSON.stringify({ sku: 'P4' }),
+      body: JSON.stringify(userData),
+      headers: { 'Content-Type': 'application/json' }
     });
-    fixture.assertText('output', 'Could not reach the server');
-  } finally {
-    await fixture.stop(true);
+    return response.json();
   }
+}
+
+// Alternative using resolve() function
+export class ApiServiceModern {
+  private http = resolve(HttpClient);
+
+  async getUsers() {
+    const response = await this.http.fetch('/api/users');
+    return response.json();
+  }
+
+  async createUser(userData: any) {
+    const response = await this.http.fetch('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(userData),
+      headers: { 'Content-Type': 'application/json' }
+    });
+    return response.json();
+  }
+}
+```
+
+**Testing HTTP operations:**
+
+The mocks return just the response method the service uses. They bypass the [client's interceptors](../../aurelia-packages/fetch-client/interceptors.md). A rejected request is different from an HTTP error response.
+
+```typescript
+describe('ApiService', () => {
+  it('fetches users from API', async () => {
+    const mockResponse = {
+      json: jest.fn().mockResolvedValue([{ id: 1, name: 'John' }])
+    };
+
+    const mockHttpClient = {
+      fetch: jest.fn().mockResolvedValue(mockResponse)
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      ApiServiceModern,
+      [Registration.instance(HttpClient, mockHttpClient)]
+    );
+
+    await startPromise;
+
+    const users = await component.getUsers();
+
+    expect(mockHttpClient.fetch).toHaveBeenCalledWith('/api/users');
+    expect(users).toEqual([{ id: 1, name: 'John' }]);
+
+    mockHttpClient.fetch.mockRejectedValueOnce(new Error('Offline'));
+    await expect(component.getUsers()).rejects.toThrow('Offline');
+    await stop(true);
+  });
+
+  it('creates user via API', async () => {
+    const mockResponse = {
+      json: jest.fn().mockResolvedValue({ id: 2, name: 'Jane' })
+    };
+
+    const mockHttpClient = {
+      fetch: jest.fn().mockResolvedValue(mockResponse)
+    };
+
+    const service = new ApiService(mockHttpClient);
+    const userData = { name: 'Jane', email: 'jane@example.com' };
+
+    const result = await service.createUser(userData);
+
+    expect(mockHttpClient.fetch).toHaveBeenCalledWith('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(userData),
+      headers: { 'Content-Type': 'application/json' }
+    });
+    expect(result).toEqual({ id: 2, name: 'Jane' });
+  });
 });
 ```
 
-Replacing the client bypasses its [interceptors](../../aurelia-packages/fetch-client/interceptors.md). If those are what you're testing, keep the configured client.
-
 ### Testing with @aurelia/i18n
 
-A spy on `setLocale` can tell you which language the user requested. It can't tell you whether the text changed. Give the [i18n plugin](../../aurelia-packages/internationalization.md) two translations and read the same element before and after the switch.
+The internationalization package provides translation capabilities:
 
 ```typescript
 import { I18N, I18nConfiguration } from '@aurelia/i18n';
 
-it('translates the existing button when the locale changes', async () => {
-  const i18n = I18nConfiguration.customize(options => {
-    options.initOptions = {
-      lng: 'en',
-      resources: {
-        en: { translation: { order: 'Order' } },
-        es: { translation: { order: 'Pedir' } },
-      },
-    };
-  });
-  const fixture = createFixture('<button t="order"></button>', class App {}, [i18n]);
-  try {
-    await fixture.started;
-    fixture.assertText('button', 'Order');
-    await fixture.container.get(I18N).setLocale('es');
-    await tasksSettled();
-    fixture.assertText('button', 'Pedir');
-  } finally {
-    await fixture.stop(true);
+// Using @inject decorator
+@inject(I18N)
+export class LocalizedComponent {
+  userName = '';
+
+  constructor(private i18n: I18N) {}
+
+  get welcomeMessage() {
+    return this.i18n.tr('welcome.message', { name: this.userName });
   }
+
+  changeLanguage(locale: string) {
+    return this.i18n.setLocale(locale);
+  }
+}
+
+// Alternative using resolve() function
+export class LocalizedComponentModern {
+  userName = '';
+  private i18n = resolve(I18N);
+
+  get welcomeMessage() {
+    return this.i18n.tr('welcome.message', { name: this.userName });
+  }
+
+  changeLanguage(locale: string) {
+    return this.i18n.setLocale(locale);
+  }
+}
+```
+
+**Testing i18n functionality:**
+
+The first two tests check calls. The last uses the [i18n plugin](../../aurelia-packages/internationalization.md) to check the translation on screen.
+
+```typescript
+describe('LocalizedComponent', () => {
+  it('requests the translation with the user name', async () => {
+    const mockI18N = {
+      tr: jest.fn().mockReturnValue('Welcome, John!'),
+      setLocale: jest.fn().mockResolvedValue(undefined)
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      LocalizedComponent,
+      [Registration.instance(I18N, mockI18N)]
+    );
+
+    await startPromise;
+
+    component.userName = 'John';
+    const message = component.welcomeMessage;
+
+    expect(mockI18N.tr).toHaveBeenCalledWith('welcome.message', { name: 'John' });
+    expect(message).toBe('Welcome, John!');
+
+    await stop(true);
+  });
+
+  it('requests the new locale', async () => {
+    const mockI18N = {
+      tr: jest.fn(),
+      setLocale: jest.fn().mockResolvedValue(undefined)
+    };
+
+    const { component, startPromise, stop } = createFixture(
+      '',
+      LocalizedComponentModern,
+      [Registration.instance(I18N, mockI18N)]
+    );
+
+    await startPromise;
+
+    await component.changeLanguage('es');
+
+    expect(mockI18N.setLocale).toHaveBeenCalledWith('es');
+
+    await stop(true);
+  });
+
+  it('updates the displayed text when the locale changes', async () => {
+    const i18n = I18nConfiguration.customize(options => {
+      options.initOptions = {
+        lng: 'en',
+        resources: {
+          en: { translation: { welcome: 'Welcome' } },
+          es: { translation: { welcome: 'Bienvenido' } }
+        }
+      };
+    });
+    const { assertText, container } = await createFixture(
+      '<span t="welcome"></span>',
+      class App {},
+      [i18n]
+    ).started;
+
+    assertText('span', 'Welcome');
+    await container.get(I18N).setLocale('es');
+    await tasksSettled();
+    assertText('span', 'Bienvenido');
+  });
 });
 ```
 
 ### Testing Package Integration Best Practices
 
-Choose the test by what you want to learn. If the component sends the wrong product code, inspect the call. If the right code reaches the router but opens the wrong page, replacing `IRouter` hides the failure.
+1. **Mock Package Services**: Mock the methods your component calls. Use the actual package when testing its behavior.
+2. **Test Package-Specific Behavior**: Focus on how your components interact with package APIs
+3. **Verify Method Calls**: Use spies to ensure package methods are called with correct parameters
+4. **Test Error Scenarios**: Mock package errors to test error handling
+5. **Integration Testing**: Test the full flow of package interactions when needed
 
 ### Common Package Testing Patterns
 
-| Question | Keep real | Control |
-| --- | --- | --- |
-| What did the component request? | The component and its event binding | The method it calls |
-| What happens when a request fails? | The component's error handling and view | The rejected promise |
-| Did the package update the view? | The plugin and the binding | The store action or locale change |
+This last example uses an application-defined service. The component calls `initialize` when it binds and `cleanup` when it unbinds.
 
-## Conclusion
+```typescript
+const IPackageService = DI.createInterface<{
+  initialize(): void;
+  cleanup(): void;
+}>('IPackageService');
 
-Try changing the stock panel's `catch` block to display **Sold out**. The test for zero stock should still pass, but the retry test should fail before the second lookup. If both pass, check that you're reading the rendered result, not just the spy's call history.
+class PackageComponent {
+  private service = resolve(IPackageService);
+  binding() { this.service.initialize(); }
+  unbinding() { this.service.cleanup(); }
+}
+
+// Pattern for testing package initialization
+describe('Package integration', () => {
+  beforeEach(() => {
+    // Reset mocks before each test
+    jest.clearAllMocks();
+  });
+
+  it('initializes and cleans up the package service', async () => {
+    const packageMock = createPackageMock();
+
+    const { startPromise, stop } = createFixture(
+      '',
+      PackageComponent,
+      [Registration.instance(IPackageService, packageMock)]
+    );
+
+    await startPromise;
+
+    // Verify package was initialized
+    expect(packageMock.initialize).toHaveBeenCalled();
+    expect(packageMock.cleanup).not.toHaveBeenCalled();
+
+    await stop(true);
+    expect(packageMock.cleanup).toHaveBeenCalledTimes(1);
+  });
+});
+
+function createPackageMock() {
+  return {
+    initialize: jest.fn(),
+    process: jest.fn(),
+    cleanup: jest.fn()
+  };
+}
+```

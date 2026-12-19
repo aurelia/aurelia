@@ -16,11 +16,18 @@ interface IFixture<T> {
   stop: (dispose?: boolean) => Promise<void>; // Cleanup function
   component: T;                   // Root component instance
   container: IContainer;          // DI container for registrations
-  platform: IPlatform;           // Platform abstraction
-  ctx: TestContext;              // Test context utilities
+  platform: IPlatform;            // Platform abstraction
+  ctx: TestContext;               // Test context utilities
+  testHost: HTMLElement;          // Wrapper element in the document body holding the app host
+  au: Aurelia;                    // The Aurelia instance
+  observerLocator: IObserverLocator; // Observer locator of the test context
+  logger: ILogger;                // Logger resolved from the container
+  torn: boolean;                  // Whether the fixture has been torn down
+  start(): void | Promise<void>;  // Starts the app if it was not auto-started
+  started: Promise<IFixture<T>>;  // Resolves with the fixture once the app has started
 
   // Query methods
-  getBy<E extends HTMLElement = HTMLElement>(selector: string): E;
+  getBy<E extends HTMLElement = HTMLElement>(selector: string): E | null;
   getAllBy<E extends HTMLElement = HTMLElement>(selector: string): E[];
   queryBy<E extends HTMLElement = HTMLElement>(selector: string): E | null;
 

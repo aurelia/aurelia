@@ -6,9 +6,22 @@ import { ErrorNames, createMappedError } from './errors';
 export interface AttributePatternDefinition<T extends string = string> {
   pattern: T;
   symbols: string;
+  /** @internal */ allowCommandFallback?: boolean;
+  /** @internal */ commandFallback?: CommandFallback;
 }
 
+interface CommandFallback {
+  readonly command: string;
+  readonly symbols: string;
+  readonly tail: RegExp;
+}
+
+type CommandParts = readonly [target: string, command: string, tail: string];
+
 export class AttrSyntax {
+  /** @internal */
+  public _fallback?: CommandParts;
+
   public constructor(
     public rawName: string,
     public rawValue: string,
@@ -91,12 +104,18 @@ class CompiledPattern {
   /** @internal */ public readonly _tokens: Token[];
   /** @internal */ public readonly _score: PatternScore;
   /** @internal */ public readonly _symbolSet: Set<string>;
+  /** @internal */ public readonly _tailSeparator?: string;
 
-  public constructor(public readonly def: AttributePatternDefinition) {
-    const { tokens, score } = compilePattern(def.pattern, def.symbols);
+  public constructor(public readonly def: AttributePatternDefinition, public readonly fallback?: CommandFallback) {
+    const symbols = fallback?.symbols ?? def.symbols;
+    const { tokens, score } = compilePattern(def.pattern, symbols);
     this._tokens = tokens;
     this._score = score;
-    this._symbolSet = createSymbolSet(def.symbols);
+    this._symbolSet = createSymbolSet(symbols);
+    const separator = tokens[tokens.length - 2];
+    if (fallback !== void 0 && separator?.kind === TOKEN_LIT) {
+      this._tailSeparator = separator.value;
+    }
   }
 
   /**
@@ -130,6 +149,13 @@ class CompiledPattern {
           }
         }
         pos += value.length;
+      } else if (this.fallback !== void 0 && t === tokens.length - 1) {
+        // A custom handler may give the separators their own meaning. Validate the
+        // last PART as a whole so the handler gets the original text.
+        const tail = input.slice(pos);
+        if (tail.search(this.fallback.tail) !== 0) return null;
+        parts.push(tail);
+        return parts;
       } else {
         // PART: consume non-symbol chars
         const start = pos;
@@ -153,15 +179,23 @@ function isBetterScore(a: PatternScore, b: PatternScore): boolean {
 export class Interpretation {
   public parts: readonly string[] = emptyArray;
   /** @internal */ private _pattern: string | null = null;
+  /** @internal */ public _fallback?: CommandParts;
 
   public get pattern(): string | null { return this._pattern; }
   public set pattern(value: string | null) { this._pattern = value; }
 
   /** @internal */
-  public _set(pattern: string | null, parts: readonly string[]): void {
-    this._pattern = pattern;
-    this.parts = parts;
+  public _set(match: PatternMatch): void {
+    this._pattern = match.pattern;
+    this.parts = match.parts;
+    this._fallback = match.fallback;
   }
+}
+
+interface PatternMatch {
+  pattern: string | null;
+  parts: readonly string[];
+  fallback?: CommandParts;
 }
 
 export interface ISyntaxInterpreter {
@@ -172,28 +206,52 @@ export const ISyntaxInterpreter = /*@__PURE__*/tcCreateInterface<ISyntaxInterpre
 
 export class SyntaxInterpreter implements ISyntaxInterpreter {
   /** @internal */ private readonly _patterns: CompiledPattern[] = [];
-  /** @internal */ private readonly _cache = new Map<string, { pattern: string | null; parts: readonly string[] }>();
+  /** @internal */ private readonly _fallbacks: CompiledPattern[] = [];
+  /** @internal */ private readonly _cache = new Map<string, PatternMatch>();
 
   public add(defs: AttributePatternDefinition[]): void {
+    if (defs.length === 0) return;
+    this._cache.clear();
     for (const def of defs) {
       this._patterns.push(new CompiledPattern(def));
+      if (def.commandFallback !== void 0) {
+        this._fallbacks.push(new CompiledPattern(def, def.commandFallback));
+      }
     }
   }
 
   public interpret(name: string): Interpretation {
     const interpretation = new Interpretation();
 
-    const cached = this._cache.get(name);
-    if (cached !== void 0) {
-      interpretation._set(cached.pattern, cached.parts);
-      return interpretation;
+    let match = this._cache.get(name);
+    if (match === void 0) {
+      const primary = this._match(name, this._patterns);
+      match = { pattern: primary?.def.pattern ?? null, parts: primary?.parts ?? emptyArray };
+      // Ordinary patterns compete on syntax alone. In `click.trigger:left.stop`,
+      // `stop` may be a command registered only in the consuming container.
+      // Cache the possible readings, not a choice made in one container.
+      // Trying the alternative's handler could construct a resource we never use.
+      if (primary === null || primary.def.allowCommandFallback === true) {
+        const alternative = this._match(name, this._fallbacks);
+        if (alternative !== null) {
+          const { def, parts } = alternative;
+          match.fallback = [parts[0], def.commandFallback!.command, parts[parts.length - 1]];
+        }
+      }
+      this._cache.set(name, match);
     }
+    interpretation._set(match);
+    return interpretation;
+  }
 
+  /** @internal */
+  private _match(name: string, patterns: readonly CompiledPattern[]) {
     let bestPattern: CompiledPattern | null = null;
     let bestParts: string[] | null = null;
 
-    for (let i = 0; i < this._patterns.length; i++) {
-      const pattern = this._patterns[i];
+    for (let i = 0; i < patterns.length; i++) {
+      const pattern = patterns[i];
+      if (pattern._tailSeparator !== void 0 && !name.includes(pattern._tailSeparator)) continue;
       const parts = pattern._tryMatch(name);
       if (parts !== null) {
         if (bestPattern === null || isBetterScore(pattern._score, bestPattern._score)) {
@@ -203,15 +261,7 @@ export class SyntaxInterpreter implements ISyntaxInterpreter {
       }
     }
 
-    if (bestPattern !== null) {
-      const result = { pattern: bestPattern.def.pattern, parts: bestParts! };
-      this._cache.set(name, result);
-      interpretation._set(result.pattern, result.parts);
-    } else {
-      this._cache.set(name, { pattern: null, parts: emptyArray });
-    }
-
-    return interpretation;
+    return bestPattern === null ? null : { def: bestPattern.def, parts: bestParts! };
   }
 }
 
@@ -247,9 +297,12 @@ export class AttributeParser implements IAttributeParser {
 
     const interpretation = this._interpreter.interpret(name);
     const pattern = interpretation.pattern;
+    const fallback = interpretation._fallback;
 
     if (pattern === null) {
-      return new AttrSyntax(name, value, name, null, null);
+      return fallback === void 0
+        ? new AttrSyntax(name, value, name, null)
+        : new AttrSyntax(name, value, fallback[0], fallback[1], fallback);
     }
 
     const handlerInfo = this._patternHandlers[pattern];
@@ -257,7 +310,9 @@ export class AttributeParser implements IAttributeParser {
       handlerInfo.instance = this._container.get(handlerInfo.type);
     }
 
-    return handlerInfo.instance[pattern](name, value, interpretation.parts as string[]);
+    const syntax = handlerInfo.instance[pattern](name, value, interpretation.parts);
+    if (fallback !== void 0) syntax._fallback = fallback;
+    return syntax;
   }
 }
 
@@ -290,7 +345,10 @@ export const AttributePattern = /*@__PURE__*/ tcObjectFreeze<AttributePatternKin
 export class DotSeparatedAttributePattern {
   public static [Symbol.metadata] = {
     [registrableMetadataKey]: /*@__PURE__*/AttributePattern.create(
-      [{ pattern: 'PART.PART', symbols: '.' }, { pattern: 'PART.PART.PART', symbols: '.' }],
+      [
+        { pattern: 'PART.PART', symbols: '.', allowCommandFallback: true },
+        { pattern: 'PART.PART.PART', symbols: '.', allowCommandFallback: true },
+      ],
       DotSeparatedAttributePattern
     )
   };
@@ -329,10 +387,17 @@ export class RefAttributePattern {
   }
 }
 
+// After .trigger: or .capture: the event name is unambiguous, so another colon
+// can separate modifiers. Don't turn a typo like left..stop into a live listener.
+const modifierList = /^[^:+.]+(?:[:+.][^:+.]+)*$/;
+
 export class EventAttributePattern {
   public static [Symbol.metadata] = {
     [registrableMetadataKey]: /*@__PURE__*/AttributePattern.create(
-      [{ pattern: 'PART.trigger:PART', symbols: '.:' }, { pattern: 'PART.capture:PART', symbols: '.:' }],
+      [
+        { pattern: 'PART.trigger:PART', symbols: '.:', commandFallback: { command: 'trigger', symbols: '@.:', tail: modifierList } },
+        { pattern: 'PART.capture:PART', symbols: '.:', commandFallback: { command: 'capture', symbols: '@.:', tail: modifierList } },
+      ],
       EventAttributePattern
     )
   };
@@ -362,7 +427,12 @@ export class ColonPrefixedBindAttributePattern {
 export class AtPrefixedTriggerAttributePattern {
   public static [Symbol.metadata] = {
     [registrableMetadataKey]: /*@__PURE__*/AttributePattern.create(
-      [{ pattern: '@PART', symbols: '@' }, { pattern: '@PART:PART', symbols: '@:' }],
+      [
+        { pattern: '@PART', symbols: '@' },
+        // Don't reuse the longhand list here: @order:line:changed must still listen
+        // for the literal event order:line:changed, not for order with two modifiers.
+        { pattern: '@PART:PART', symbols: '@:', commandFallback: { command: 'trigger', symbols: '@.:', tail: /^[^@:+.]+(?:[+.][^@:+.]+)*$/ } },
+      ],
       AtPrefixedTriggerAttributePattern
     )
   };

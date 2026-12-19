@@ -1,5 +1,5 @@
 import { IExpressionParser } from '@aurelia/expression-parser';
-import { Protocol, camelCase, emptyArray, firstDefined, getResourceKeyFor, mergeArrays, resolve, resource, resourceBaseName, isString } from '@aurelia/kernel';
+import { Protocol, camelCase, emptyArray, firstDefined, getResourceKeyFor, mergeArrays, optionalResource, resolve, resourceBaseName, isString } from '@aurelia/kernel';
 import { defineMetadata, getMetadata } from './utilities-metadata';
 import { IAttrMapper } from './attribute-mapper';
 import {
@@ -147,6 +147,11 @@ export class BindingCommandDefinition<T extends Constructable = Constructable> i
 const bindingCommandTypeName = 'binding-command';
 const cmdBaseName = /*@__PURE__*/getResourceKeyFor(bindingCommandTypeName);
 const getCommandKeyFrom = (name: string): string => `${cmdBaseName}:${name}`;
+/** @internal */
+export function getOptionalBindingCommand(container: IServiceLocator, name: string): BindingCommandInstance | null {
+  return container.get<BindingCommandInstance>(optionalResource(getCommandKeyFrom(name))) ?? null;
+}
+
 const getCommandAnnotation = <K extends keyof PartialBindingCommandDefinition>(
   Type: Constructable,
   prop: K,
@@ -195,16 +200,9 @@ export const BindingCommand = /*@__PURE__*/ (() => {
         : getMetadata<BindingCommandDefinition>(cmdBaseName, Type) ?? getDefinitionFromStaticAu<BindingCommandDefinition, BindingCommandType>(Type, bindingCommandTypeName, BindingCommandDefinition.create) ?? null;
     },
     get(container, name) {
-      if (__DEV__) {
-        try {
-          return container.get<BindingCommandInstance>(resource(getCommandKeyFrom(name)));
-        } catch (ex) {
-          // eslint-disable-next-line no-console
-          console.log(`\n\n\n[DEV:aurelia] Cannot retrieve binding command with name\n\n\n\n\n`, name);
-          throw ex;
-        }
-      }
-      return container.get<BindingCommandInstance>(resource(getCommandKeyFrom(name)));
+      const command = getOptionalBindingCommand(container, name);
+      if (command === null) throw createMappedError(ErrorNames.compiler_unknown_binding_command, name);
+      return command;
     },
   });
 })();

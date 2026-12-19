@@ -23,7 +23,10 @@ import { BindingMode } from './binding-mode';
  * 120-139: @aurelia/state (itStateBinding, itDispatchBinding)
  * 140-159: @aurelia/compat-v1 (itCall, itDelegate)
  * 160-199: Reserved for future official plugins
- * 200+: Third-party plugins
+ * 200: @aurelia/ui-virtualization (itIterateBinding)
+ *
+ * Each instruction type needs a unique numeric ID across the entire app.
+ * Check the IDs used by Aurelia and every plugin before choosing one.
  */
 
 // Hydration instructions (0-9)
@@ -63,9 +66,9 @@ export interface IInstruction {
 }
 export const IInstruction = /*@__PURE__*/tcCreateInterface<IInstruction>('Instruction');
 
+/** Checks for a numeric `type`. A match doesn't validate the rest of the instruction or mean a renderer is registered. */
 export function isInstruction(value: unknown): value is IInstruction {
-  const type = (value as { type?: number }).type;
-  return typeof type === 'number' && type >= 0 && type < 100;
+  return typeof (value as { type?: unknown } | null)?.type === 'number';
 }
 
 export interface InterpolationInstruction extends IInstruction {

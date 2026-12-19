@@ -395,7 +395,7 @@ Aurelia provides built-in modifiers for common event handling scenarios, and you
 | `prevent` | Any event | Calls `event.preventDefault()` before running your handler. |
 | `stop` | Any event | Calls `event.stopPropagation()` before running your handler. |
 | `ctrl`, `alt`, `shift`, `meta` | Keyboard/Mouse events | Ensures the corresponding meta key is pressed. Multiple keys can be chained (`:ctrl+enter`). |
-| Named keys (`enter`, `escape`, `tab`, `a`, `ArrowUp`, etc.) | Keyboard events | Only invokes your handler when the pressed key matches. |
+| Named keys (`enter`, `escape`, `space`, `tab`, `a`-`z`) | Keyboard events | Only invokes your handler when `event.key` matches. Letters are case-sensitive: `:a` matches only lowercase `a`. |
 | `left`, `middle`, `right` | Mouse events | Filters mouse buttons. |
 
 ```html

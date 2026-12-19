@@ -22,10 +22,10 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "./src/**/*.ts",
-        "./rollup.config.js",
+        "./rollup.config.mjs",
         "../global.d.ts",
-        "../mangle-namecache.js",
-        "../rollup-utils.js",
+        "../mangle-namecache.mjs",
+        "../rollup-utils.mjs",
         "../tsconfig-build.json",
         "../tsconfig.json"
       ],
@@ -38,10 +38,10 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "./src/**/*.ts",
-        "./rollup.config.js",
+        "./rollup.config.mjs",
         "../global.d.ts",
-        "../mangle-namecache.js",
-        "../rollup-utils.js",
+        "../mangle-namecache.mjs",
+        "../rollup-utils.mjs",
         "../tsconfig-build.json",
         "../tsconfig.json"
       ],
@@ -54,10 +54,10 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "./src/**/*.ts",
-        "./rollup.config.js",
+        "./rollup.config.mjs",
         "../global.d.ts",
-        "../mangle-namecache.js",
-        "../rollup-utils.js",
+        "../mangle-namecache.mjs",
+        "../rollup-utils.mjs",
         "../tsconfig-build.json",
         "../tsconfig.json"
       ],

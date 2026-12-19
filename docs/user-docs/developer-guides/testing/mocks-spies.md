@@ -101,8 +101,7 @@ describe('MyComponent', () => {
         const { startPromise, component, stop } = createFixture(
             `<my-component></my-component>`,
             class App {},
-            [MyComponent],
-            [Registration.instance(IRouter, mockRouter)]
+            [MyComponent, Registration.instance(IRouter, mockRouter)]
         );
 
         await startPromise;
@@ -255,8 +254,7 @@ describe('UserService with @inject', () => {
     const { component, startPromise, stop } = createFixture(
       '<user-display></user-display>',
       class App {},
-      [UserService, UserDisplayComponent],
-      [
+      [UserService, UserDisplayComponent,
         Registration.instance(ILogger, mockLogger),
         Registration.instance(IHttpClient, mockHttpClient)
       ]
@@ -292,8 +290,7 @@ describe('ProfileComponent with resolve()', () => {
     const { component, startPromise, stop } = createFixture(
       '<profile-component></profile-component>',
       class App {},
-      [ProfileComponent],
-      [
+      [ProfileComponent,
         Registration.instance(UserService, mockUserService),
         Registration.instance(ILogger, mockLogger)
       ]
@@ -361,8 +358,7 @@ describe('Interface-based DI testing', () => {
     const { component, startPromise, stop } = createFixture(
       '<data-component></data-component>',
       class App {},
-      [DataComponent],
-      [Registration.instance(IDataService, mockDataService)]
+      [DataComponent, Registration.instance(IDataService, mockDataService)]
     );
 
     await startPromise;
@@ -424,8 +420,7 @@ describe('Optional dependencies', () => {
     const { component, startPromise, stop } = createFixture(
       '<optional-dependency-component></optional-dependency-component>',
       class App {},
-      [OptionalDependencyComponent],
-      [
+      [OptionalDependencyComponent,
         Registration.instance(ICacheService, mockCacheService),
         Registration.instance(ILogger, mockLogger)
       ]
@@ -451,8 +446,7 @@ describe('Optional dependencies', () => {
     const { component, startPromise, stop } = createFixture(
       '<optional-dependency-component></optional-dependency-component>',
       class App {},
-      [OptionalDependencyComponent],
-      [Registration.instance(ILogger, mockLogger)]
+      [OptionalDependencyComponent, Registration.instance(ILogger, mockLogger)]
     );
 
     await startPromise;
@@ -531,8 +525,7 @@ describe('Service dependency chains', () => {
     const { component, startPromise, stop } = createFixture(
       '<user-component></user-component>',
       class App {},
-      [UserComponent, UserService, RepositoryService], // Let middle services be real
-      [
+      [UserComponent, UserService, RepositoryService, // Let middle services be real
         Registration.instance(DatabaseService, mockDatabaseService),
         Registration.instance(ILogger, mockLogger)
       ]
@@ -562,8 +555,7 @@ describe('Service dependency chains', () => {
     const { component, startPromise, stop } = createFixture(
       '<user-component></user-component>',
       class App {},
-      [UserComponent, UserService], // Don't include RepositoryService
-      [
+      [UserComponent, UserService, // Don't include RepositoryService
         Registration.instance(RepositoryService, mockRepository),
         Registration.instance(ILogger, mockLogger)
       ]
@@ -630,8 +622,7 @@ describe('Mixed DI patterns', () => {
     const { component, startPromise, stop } = createFixture(
       '<mixed-di-component></mixed-di-component>',
       class App {},
-      [MixedDIComponent],
-      [
+      [MixedDIComponent,
         Registration.instance(ILogger, mockLogger), // For @inject
         Registration.instance(IApiService, mockApiService), // For resolve()
         Registration.instance(ICacheService, mockCacheService) // For optional resolve()
@@ -719,8 +710,7 @@ describe('Factory and transient testing', () => {
     const { component, startPromise, stop } = createFixture(
       '<notification-component></notification-component>',
       class App {},
-      [NotificationComponent],
-      [Registration.instance(INotificationFactory, mockNotificationFactory)]
+      [NotificationComponent, Registration.instance(INotificationFactory, mockNotificationFactory)]
     );
 
     await startPromise;
@@ -743,8 +733,7 @@ describe('Factory and transient testing', () => {
     const { component, startPromise, stop } = createFixture(
       '<transient-using-component></transient-using-component>',
       class App {},
-      [TransientUsingComponent],
-      [Registration.singleton(TransientService, mockTransientService)]
+      [TransientUsingComponent, Registration.singleton(TransientService, mockTransientService)]
     );
 
     await startPromise;
@@ -825,8 +814,7 @@ describe('Circular dependency testing', () => {
     const { component, startPromise, stop } = createFixture(
       '<circular-dependency-component></circular-dependency-component>',
       class App {},
-      [CircularDependencyComponent],
-      [
+      [CircularDependencyComponent,
         Registration.instance(ServiceA, mockServiceA),
         Registration.instance(ServiceB, mockServiceB)
       ]
@@ -900,8 +888,7 @@ describe('Hierarchical DI testing', () => {
     const { component, startPromise, stop } = createFixture(
       '<scoped-component></scoped-component>',
       class App {},
-      [ScopedComponent],
-      [
+      [ScopedComponent,
         Registration.instance(ParentService, mockParentService),
         Registration.instance(ChildService, mockChildService)
       ]
@@ -962,8 +949,7 @@ describe('Conditional DI testing', () => {
     const { component, startPromise, stop } = createFixture(
       '<configurable-component></configurable-component>',
       class App {},
-      [ConfigurableComponent],
-      [
+      [ConfigurableComponent,
         Registration.instance(IAppConfig, mockConfig),
         Registration.instance(ICachedDataService, mockCachedDataService)
       ]
@@ -992,8 +978,7 @@ describe('Conditional DI testing', () => {
     const { component, startPromise, stop } = createFixture(
       '<configurable-component></configurable-component>',
       class App {},
-      [ConfigurableComponent],
-      [
+      [ConfigurableComponent,
         Registration.instance(IAppConfig, mockConfig),
         Registration.instance(IDirectDataService, mockDirectDataService)
       ]
@@ -1031,8 +1016,7 @@ describe('Component with built-in spy', () => {
     const { component, startPromise, stop } = createFixture(
       '<my-component></my-component>',
       class App {},
-      [MyComponent],
-      [Registration.instance(ProcessingService, mockService)]
+      [MyComponent, Registration.instance(ProcessingService, mockService)]
     );
 
     await startPromise;
@@ -1067,8 +1051,7 @@ describe('Complex service mocking', () => {
     const { component, startPromise, stop } = createFixture(
       '<api-component></api-component>',
       class App {},
-      [ApiComponent],
-      [Registration.instance(ApiService, mockApiService)]
+      [ApiComponent, Registration.instance(ApiService, mockApiService)]
     );
 
     await startPromise;
@@ -1107,8 +1090,7 @@ describe('Multiple service mocking', () => {
     const { component, startPromise, stop } = createFixture(
       '<admin-panel></admin-panel>',
       class App {},
-      [AdminPanel],
-      [
+      [AdminPanel,
         Registration.instance(AuthService, mockAuthService),
         Registration.instance(PermissionService, mockPermissionService),
         Registration.instance(ILogger, mockLogger)
@@ -1140,8 +1122,7 @@ describe('Error handling', () => {
     const { component, appHost, startPromise, stop } = createFixture(
       '<error-handling-component></error-handling-component>',
       class App {},
-      [ErrorHandlingComponent],
-      [Registration.instance(DataService, mockService)]
+      [ErrorHandlingComponent, Registration.instance(DataService, mockService)]
     );
 
     await startPromise;
@@ -1171,8 +1152,7 @@ describe('Spy verification patterns', () => {
     const { component, startPromise, stop } = createFixture(
       '<user-editor></user-editor>',
       class App {},
-      [UserEditor],
-      [Registration.instance(UserService, mockService)]
+      [UserEditor, Registration.instance(UserService, mockService)]
     );
 
     await startPromise;
@@ -1283,8 +1263,7 @@ describe('UserForm with validation', () => {
     const { component, startPromise, stop } = createFixture(
       '<user-form></user-form>',
       class App {},
-      [UserForm],
-      [Registration.instance(IValidationController, mockValidationController)]
+      [UserForm, Registration.instance(IValidationController, mockValidationController)]
     );
 
     await startPromise;
@@ -1308,8 +1287,7 @@ describe('UserForm with validation', () => {
     const { component, startPromise, stop } = createFixture(
       '<user-form></user-form>',
       class App {},
-      [UserForm],
-      [Registration.instance(IValidationController, mockValidationController)]
+      [UserForm, Registration.instance(IValidationController, mockValidationController)]
     );
 
     await startPromise;
@@ -1390,8 +1368,7 @@ describe('NavigationComponent with router', () => {
     const { component, startPromise, stop } = createFixture(
       '<navigation-component></navigation-component>',
       class App {},
-      [NavigationComponent],
-      [Registration.instance(IRouter, mockRouter)]
+      [NavigationComponent, Registration.instance(IRouter, mockRouter)]
     );
 
     await startPromise;
@@ -1413,8 +1390,7 @@ describe('NavigationComponent with router', () => {
     const { component, startPromise, stop } = createFixture(
       '<navigation-component></navigation-component>',
       class App {},
-      [NavigationComponent],
-      [Registration.instance(IRouter, mockRouter)]
+      [NavigationComponent, Registration.instance(IRouter, mockRouter)]
     );
 
     await startPromise;
@@ -1503,8 +1479,7 @@ describe('UserDetailComponent route params', () => {
     const { component, startPromise, stop } = createFixture(
       '<user-detail-component></user-detail-component>',
       class App {},
-      [UserDetailComponent],
-      [Registration.instance(IRouteContext, mockRouteContext)]
+      [UserDetailComponent, Registration.instance(IRouteContext, mockRouteContext)]
     );
 
     await startPromise;
@@ -1578,8 +1553,7 @@ describe('UserProfileComponent with state', () => {
     const { component, startPromise, stop } = createFixture(
       '<user-profile-component></user-profile-component>',
       class App {},
-      [UserProfileComponent],
-      [Registration.instance(Store, mockStore)]
+      [UserProfileComponent, Registration.instance(Store, mockStore)]
     );
 
     await startPromise;
@@ -1603,8 +1577,7 @@ describe('UserProfileComponent with state', () => {
     const { component, startPromise, stop } = createFixture(
       '<user-profile-component></user-profile-component>',
       class App {},
-      [UserProfileComponent],
-      [Registration.instance(Store, mockStore)]
+      [UserProfileComponent, Registration.instance(Store, mockStore)]
     );
 
     await startPromise;
@@ -1713,8 +1686,7 @@ describe('DialogOpenerComponent', () => {
     const { component, startPromise, stop } = createFixture(
       '<dialog-opener-component></dialog-opener-component>',
       class App {},
-      [DialogOpenerComponent],
-      [Registration.instance(IDialogService, mockDialogService)]
+      [DialogOpenerComponent, Registration.instance(IDialogService, mockDialogService)]
     );
 
     await startPromise;
@@ -1743,8 +1715,7 @@ describe('DialogOpenerComponent', () => {
     const { component, startPromise, stop } = createFixture(
       '<dialog-opener-component></dialog-opener-component>',
       class App {},
-      [DialogOpenerComponent],
-      [Registration.instance(IDialogService, mockDialogService)]
+      [DialogOpenerComponent, Registration.instance(IDialogService, mockDialogService)]
     );
 
     await startPromise;
@@ -1768,8 +1739,7 @@ describe('ConfirmDialog component', () => {
     const { component, startPromise, stop } = createFixture(
       '<confirm-dialog></confirm-dialog>',
       class App {},
-      [ConfirmDialog],
-      [Registration.instance(IDialogController, mockDialogController)]
+      [ConfirmDialog, Registration.instance(IDialogController, mockDialogController)]
     );
 
     await startPromise;
@@ -1790,8 +1760,7 @@ describe('ConfirmDialog component', () => {
     const { component, startPromise, stop } = createFixture(
       '<confirm-dialog></confirm-dialog>',
       class App {},
-      [ConfirmDialog],
-      [Registration.instance(IDialogController, mockDialogController)]
+      [ConfirmDialog, Registration.instance(IDialogController, mockDialogController)]
     );
 
     await startPromise;
@@ -1869,8 +1838,7 @@ describe('ApiService', () => {
     const { component, startPromise, stop } = createFixture(
       '<api-component></api-component>',
       class App {},
-      [ApiService, ApiComponent],
-      [Registration.instance(HttpClient, mockHttpClient)]
+      [ApiService, ApiComponent, Registration.instance(HttpClient, mockHttpClient)]
     );
 
     await startPromise;
@@ -1959,8 +1927,7 @@ describe('LocalizedComponent', () => {
     const { component, startPromise, stop } = createFixture(
       '<localized-component></localized-component>',
       class App {},
-      [LocalizedComponent],
-      [Registration.instance(I18N, mockI18N)]
+      [LocalizedComponent, Registration.instance(I18N, mockI18N)]
     );
 
     await startPromise;
@@ -1983,8 +1950,7 @@ describe('LocalizedComponent', () => {
     const { component, startPromise, stop } = createFixture(
       '<localized-component></localized-component>',
       class App {},
-      [LocalizedComponent],
-      [Registration.instance(I18N, mockI18N)]
+      [LocalizedComponent, Registration.instance(I18N, mockI18N)]
     );
 
     await startPromise;
@@ -2022,8 +1988,7 @@ describe('Package integration', () => {
     const { startPromise, stop } = createFixture(
       '<my-component></my-component>',
       class App {},
-      [MyComponent],
-      [Registration.instance(IPackageService, packageMock)]
+      [MyComponent, Registration.instance(IPackageService, packageMock)]
     );
 
     await startPromise;

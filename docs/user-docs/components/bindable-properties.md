@@ -72,6 +72,14 @@ export class NameComponent {
 
 You can then use the component in this way,\``<name-component first-name="John" last-name="Smith"></name-component>`
 
+## Inheriting bindable properties
+
+If `CustomerName` and `EmployeeName` extend `NameComponent`, both inherit `firstName` and `lastName`. Adding `@bindable middleName = ''` to `CustomerName` doesn't make `middleName` bindable on `EmployeeName`. To support `middle-name.bind` on both components, declare `middleName` on `NameComponent` instead.
+
+Subclasses also inherit bindables you declare on the base class through `@customElement`, `@customAttribute`, or a `bindables` annotation. If you define the resource in code, declare shared inputs in a fresh definition passed to `CustomElement.define` or `CustomAttribute.define`.
+
+If you use `static bindables`, a subclass's own static list replaces the base class's static list. Aurelia doesn't merge the two lists.
+
 ## Calling a change function when bindable is modified
 
 By default, Aurelia will call a change callback (if it exists) which takes the bindable property name followed by `Changed` added to the end. For example, `firstNameChanged(newVal, previousVal)` would fire every time the `firstName` bindable property is changed.

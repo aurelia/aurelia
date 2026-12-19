@@ -98,7 +98,7 @@ By employing the Fluent API, developers can write more coherent and expressive t
 ```typescript
 const { appHost, startPromise, stop } = createFixture
   .component(class App { message = 'Hello'; })
-  .html`<div>${vm => vm.message} World</div>`
+  .html`<div>\${message} World</div>`
   .build();
 
 await startPromise;

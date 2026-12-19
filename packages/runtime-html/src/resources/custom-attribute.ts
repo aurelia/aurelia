@@ -1,5 +1,5 @@
 import { mergeArrays, firstDefined, Key, resourceBaseName, getResourceKeyFor, isFunction, isString } from '@aurelia/kernel';
-import { Bindable } from '../bindable';
+import { Bindable, addBindable } from '../bindable';
 import { Watch } from '../watch';
 import { getEffectiveParentNode } from '../dom';
 import { INode, refs } from '../dom.node';
@@ -148,7 +148,7 @@ export class CustomAttributeDefinition<T extends Constructable = Constructable> 
     }
 
     for(const bindable of Object.values(Bindable.from(def.bindables))) {
-      Bindable._add(bindable, Type);
+      addBindable(bindable, Type);
     }
     return new CustomAttributeDefinition(
       Type,

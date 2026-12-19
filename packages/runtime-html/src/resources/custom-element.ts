@@ -11,7 +11,7 @@ import {
   isString,
   isSymbol,
 } from '@aurelia/kernel';
-import { Bindable } from '../bindable';
+import { Bindable, addBindable } from '../bindable';
 import { getEffectiveParentNode } from '../dom';
 import { refs } from '../dom.node';
 import { Watch } from '../watch';
@@ -272,7 +272,7 @@ export class CustomElementDefinition<C extends Constructable = Constructable> im
       }
 
       for(const bindable of Object.values(Bindable.from(def.bindables))) {
-        Bindable._add(bindable, Type);
+        addBindable(bindable, Type);
       }
       return new CustomElementDefinition(
         Type,
@@ -338,7 +338,7 @@ export class CustomElementDefinition<C extends Constructable = Constructable> im
     const name = fromDefinitionOrDefault('name', nameOrDef, generateElementName);
 
     for(const bindable of Object.values(Bindable.from(nameOrDef.bindables))) {
-      Bindable._add(bindable, Type);
+      addBindable(bindable, Type);
     }
     return new CustomElementDefinition(
       Type,

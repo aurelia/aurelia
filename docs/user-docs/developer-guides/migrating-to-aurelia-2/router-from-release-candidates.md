@@ -358,7 +358,7 @@ Few applications run into these. Each row says what changed and what to write.
 | `generatePath()` for a route that lacks a value, or for a name that no route has | It returned a string that opened nothing, such as `'item(id=undefined)'`. It now throws AUR3166 or AUR3405 | Catch the error |
 | `load()` in a `try` without `await`: `try { router.load({ component: this.page }); } catch (e) { ... }` | An invalid target or option, such as `{ component: undefined }` or a `context` of the wrong type, made `load()` throw, and the `catch` ran. `load()` no longer throws: it returns a promise that rejects, and the `catch` does not run. If nothing handles that promise, the rejection is reported as unhandled | `try { await router.load(target); } catch (e) { ... }` |
 | A function or a DOM node in the `state` option of a call | The value was silently dropped. The navigation now fails with a `DataCloneError` when the history entry is written, and the previous page is shown again | A `state` that the browser can clone |
-| `router.load(import('./about-page'))`, and another call before the module has arrived | Both navigations ran, in the order of the calls. Now the later call decides what is shown, and the promise of the earlier one never settles. Nothing is logged | `await` the first call, or name the route: `{ route: 'about' }` |
+| `router.load(import('./about-page'))`, and another call before the module has arrived | Both navigations ran, in the order of the calls. Now the later call decides what is shown, and the earlier one resolves to `false`. Nothing is logged | `await` the first call, or name the route: `{ route: 'about' }` |
 
 ## What the console does not report
 

@@ -60,8 +60,8 @@ export class ContextRouter {
    *
    * The route of the component is looked up as it is for a ViewportInstruction. Where no known route has the
    * component, the routes that are loaded on demand are loaded to find it, so the navigation can start later than
-   * the call. Should a later call start its navigation in the meantime, this one starts none, and its promise never
-   * settles: it ends as a navigation does that a newer one replaced before it started.
+   * the call. Should a later call start its navigation in the meantime, this one starts none, and its promise resolves
+   * to `false`: it ends as a navigation does that a newer one replaced before it started.
    *
    * Examples:
    *

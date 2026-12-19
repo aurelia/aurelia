@@ -1514,8 +1514,8 @@ describe('router/route-identity.spec.ts', function () {
           app.navigations.length = 0;
 
           // The class can only be found once its route is loaded.
-          let settled = false;
-          void (app.router.load(Slow) as Promise<boolean>).then(() => { settled = true; }, () => { settled = true; });
+          let answer: unknown = 'pending';
+          void (app.router.load(Slow) as Promise<boolean>).then(ok => { answer = ok; }, () => { answer = 'rejected'; });
           assert.strictEqual(await app.router.load('about-us'), true);
           assert.strictEqual(app.page, 'about');
 
@@ -1526,12 +1526,11 @@ describe('router/route-identity.spec.ts', function () {
           assert.strictEqual(app.page, 'about', 'the later call is what the application shows');
           assert.strictEqual(app.tab.href, address('about-us'));
           assert.deepStrictEqual(app.navigations, ['start', 'end'], 'one navigation');
-          assert.strictEqual(settled, false, 'the earlier call ends like a navigation that a newer one replaced');
+          assert.strictEqual(answer, false, 'the earlier call ends like a navigation that a newer one replaced');
 
-          // Nor does it start one afterwards: the next navigation is the second, and the call is still not answered.
+          // Nor does it start one afterwards: the next navigation is the second.
           assert.strictEqual(await app.router.load(''), true);
           assert.deepStrictEqual(app.navigations, ['start', 'end', 'start', 'end']);
-          assert.strictEqual(settled, false);
         });
 
         for (const first of ['earlier', 'later'] as const) {
@@ -1582,7 +1581,7 @@ describe('router/route-identity.spec.ts', function () {
 
               await arrived('earlier');
               assert.deepStrictEqual(app.navigations, ['start', 'end'], 'the earlier call starts no navigation');
-              assert.strictEqual(answered.earlier, void 0, 'the earlier call ends like a navigation that a newer one replaced');
+              assert.strictEqual(answered.earlier, false, 'the earlier call ends like a navigation that a newer one replaced');
             }
 
             assert.strictEqual(app.page, 'contact');

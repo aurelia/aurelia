@@ -450,6 +450,7 @@ assertText('Loaded');
 
 ```typescript
 import { IPlatform } from '@aurelia/runtime-html';
+import { queueTask, tasksSettled } from '@aurelia/runtime';
 
 const { component, platform, assertText } = await createFixture
   .component(class {

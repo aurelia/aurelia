@@ -22,7 +22,7 @@ Aurelia ships two routers. They share the same navigation primitives such as vie
 
 - You want a centrally managed route tree that mirrors Angular’s configured router or Aurelia 1’s classic router.
 - Your layout uses multiple named viewports or nested shells that need to coordinate transitions.
-- You rely on the navigation model (`IRouter.navigation`) to generate menus or breadcrumbs.
+- You rely on the navigation model (`resolve(IRouteContext).routeConfigContext.navigationModel`) to generate menus or breadcrumbs.
 - You need to orchestrate error recovery or state restoration across feature areas; see [Router state management](../../router/router-state-management.md).
 - You prefer to co-locate child route definitions with feature modules via the `@route` decorator while still driving a parent route table.
 

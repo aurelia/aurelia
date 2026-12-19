@@ -413,7 +413,7 @@ export class AuthHook {
     { path: 'about', component: About },
     { path: 'not-found', component: NotFound }
   ],
-  fallback: 'not-found'  // Shown for a path that no route matches
+  fallback: 'not-found'  // Shown for a path that no route matches; a path that starts with a name in a page is AUR3401
 })
 export class MyApp {}
 ```

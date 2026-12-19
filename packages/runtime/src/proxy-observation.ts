@@ -281,22 +281,23 @@ function wrappedArrayFilter(this: unknown[], cb: (v: unknown, i: number, arr: un
   return wrap(res);
 }
 
-function wrappedArrayIncludes(this: unknown[], v: unknown): boolean {
+function wrappedArrayIncludes(this: unknown[], v: unknown, ...args: [fromIndex?: number]): boolean {
   const raw = getRaw(this);
-  const res = raw.includes(unwrap(v));
+  const res = raw.includes(unwrap(v), ...args);
   observeCollection(_currentConnectable, raw);
   return res;
 }
 
-function wrappedArrayIndexOf(this: unknown[], v: unknown): number {
+function wrappedArrayIndexOf(this: unknown[], v: unknown, ...args: [fromIndex?: number]): number {
   const raw = getRaw(this);
-  const res = raw.indexOf(unwrap(v));
+  const res = raw.indexOf(unwrap(v), ...args);
   observeCollection(_currentConnectable, raw);
   return res;
 }
-function wrappedArrayLastIndexOf(this: unknown[], v: unknown): number {
+function wrappedArrayLastIndexOf(this: unknown[], v: unknown, ...args: [fromIndex?: number]): number {
   const raw = getRaw(this);
-  const res = raw.lastIndexOf(unwrap(v));
+  // An omitted offset starts at the end; explicit undefined starts at zero.
+  const res = raw.lastIndexOf(unwrap(v), ...args);
   observeCollection(_currentConnectable, raw);
   return res;
 }
@@ -307,17 +308,17 @@ function wrappedArrayFindIndex(this: unknown[], cb: (v: unknown, i: number, arr:
   return res;
 }
 
-function wrappedArrayFind(this: unknown[], cb: (v: unknown, i: number, arr: unknown[]) => boolean, thisArg?: unknown): unknown {
+function wrappedArrayFind(this: unknown[], cb: (v: unknown, i: number, arr: unknown[]) => boolean, thisArg: unknown = void 0): unknown {
   const raw = getRaw(this);
-  const res = raw.find((v, i) => cb(wrap(v), i, this), thisArg);
+  const res = raw.find((v, i) => Reflect.apply(cb, thisArg, [wrap(v), i, this]));
   observeCollection(_currentConnectable, raw);
   return wrap(res);
 }
 
-function wrappedArrayFlat(this: unknown[]): unknown[] {
+function wrappedArrayFlat(this: unknown[], ...args: [depth?: number]): unknown[] {
   const raw = getRaw(this);
   observeCollection(_currentConnectable, raw);
-  return wrap(raw.flat());
+  return wrap(raw.flat(...args));
 }
 function wrappedArrayFlatMap(this: unknown[], cb: (v: unknown, i: number, arr: unknown[]) => unknown, thisArg?: unknown): unknown[] {
   const raw = getRaw(this);
@@ -371,18 +372,35 @@ function wrappedArraySlice(this: unknown[], start?: number, end?: number): unkno
   return getProxy(raw.slice(start, end));
 }
 
-function wrappedReduce(this: unknown[], cb: (curr: unknown, v: unknown, i: number, arr: unknown[]) => unknown, initValue: unknown): unknown {
-  const raw = getRaw(this);
-  const res = raw.reduce((curr, v, i) => cb(curr, wrap(v), i, this), initValue);
-  observeCollection(_currentConnectable, raw);
-  return wrap(res);
+type ArrayReducer = (acc: unknown, value: unknown, index: number, array: unknown[]) => unknown;
+
+function wrapReducer(array: unknown[], cb: ArrayReducer, implicitSeed: boolean): ArrayReducer {
+  // Let the native method reject invalid callbacks even if it visits no entries.
+  if (!isFunction(cb)) {
+    return cb;
+  }
+  return (acc, value, index) => {
+    // Only the implicit initial accumulator comes from the array. Observe its properties
+    // without wrapping an explicit initial value or changing the identity of callback results.
+    if (implicitSeed) {
+      acc = wrap(acc);
+      implicitSeed = false;
+    }
+    return cb(acc, wrap(value), index, array);
+  };
 }
 
-function wrappedReduceRight(this: unknown[], cb: (curr: unknown, v: unknown, i: number, arr: unknown[]) => unknown, initValue: unknown): unknown {
+function wrappedReduce(this: unknown[], cb: ArrayReducer, ...args: [initialValue?: unknown]): unknown {
   const raw = getRaw(this);
-  const res = raw.reduceRight((curr, v, i) => cb(curr, wrap(v), i, this), initValue);
+  // Subscribe before reducing so a getter that catches the empty-array error updates when an item is added.
   observeCollection(_currentConnectable, raw);
-  return wrap(res);
+  return wrap(raw.reduce(wrapReducer(this, cb, args.length === 0), ...args));
+}
+
+function wrappedReduceRight(this: unknown[], cb: ArrayReducer, ...args: [initialValue?: unknown]): unknown {
+  const raw = getRaw(this);
+  observeCollection(_currentConnectable, raw);
+  return wrap(raw.reduceRight(wrapReducer(this, cb, args.length === 0), ...args));
 }
 
 // the below logic takes inspiration from Vue, Mobx

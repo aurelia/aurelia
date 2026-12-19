@@ -95,6 +95,7 @@ describe('2-runtime/proxy-observable.spec.ts', function () {
     const keys: PropertyKey[] = [];
     const connectable = {
       observe(_obj: object, key: PropertyKey) { keys.push(key); },
+      observeCollection() {},
     } as unknown as IConnectable;
     ConnectableSwitcher.enter(connectable);
     try {
@@ -103,6 +104,39 @@ describe('2-runtime/proxy-observable.spec.ts', function () {
       ConnectableSwitcher.exit(connectable);
     }
     return keys;
+  }
+
+  for (const method of ['reduce', 'reduceRight'] as const) {
+    it(`preserves the identity of the explicit ${method} seed and callback results`, function () {
+      const items = ProxyObservable.wrap([{}, {}, {}]);
+      const seed = {};
+      const next = {};
+      const seen: object[] = [];
+      function step(acc: object, value: object, index: number, array: object[]) {
+        assert.strictEqual(array, items);
+        assert.strictEqual(value, items[index]);
+        seen.push(acc);
+        return next;
+      }
+      observedKeys(() => {
+        items[method](step, seed);
+        assert.strictEqual(seen.length, 3);
+        assert.strictEqual(seen[0], seed);
+        assert.strictEqual(seen[1], next);
+        seen.length = 0;
+        items[method](step);
+        assert.strictEqual(seen.length, 2);
+        assert.strictEqual(seen[0], items[method === 'reduce' ? 0 : 2]);
+        assert.strictEqual(seen[1], next);
+      });
+    });
+
+    it(`rejects an invalid ${method} callback even when it would not be called`, function () {
+      observedKeys(() => {
+        assert.throws(() => ProxyObservable.wrap([1])[method](null), TypeError);
+        assert.throws(() => ProxyObservable.wrap([])[method](null, 0), TypeError);
+      });
+    });
   }
 
   it('does not collect inherited or absent prototype keys', function () {

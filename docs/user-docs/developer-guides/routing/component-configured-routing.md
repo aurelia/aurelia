@@ -61,4 +61,3 @@ Notice how we import the `route` decorator and supply an object containing a `ro
 One line of code of notable interest is our first route has an empty path, denoted by the empty single quotes, `path: ''` this tells the router that this is our default route for this view. We are loading the user info component if no other route is specified.
 
 Both links name a route by its route id, with `route`. `info` is the `id` of the first route. A route that has no `id` is known by its first route path, so `route: items` finds the second route. Without `route`, the value of `load` is a path. A path that you navigate with is matched against route paths, level by level: `load="items"` reaches the same route. A string is always such a path. It is never a route id: `load="info"` looks for a route with the route path `info`, finds none, and fails, although a route has that route id. A development build tells you both ways to write what you meant.
-

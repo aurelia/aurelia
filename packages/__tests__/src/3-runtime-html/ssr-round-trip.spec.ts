@@ -50,10 +50,12 @@ describe('3-runtime-html/ssr-round-trip.spec.ts', function () {
     const clientCtx = TestContext.create();
     const host = clientCtx.doc.body.appendChild(clientCtx.createElement(name));
     host.innerHTML = markup;
+    const parsedElements = host.querySelectorAll('*');
     const au = new Aurelia(clientCtx.container);
     const root = await au.hydrate({ host, component: Component, ssrScope });
     return {
       host,
+      parsedElements,
       markup,
       vm: root.controller.viewModel as T,
       async dispose() {
@@ -269,6 +271,150 @@ describe('3-runtime-html/ssr-round-trip.spec.ts', function () {
     } finally {
       await dispose();
     }
+  });
+
+  // https://github.com/aurelia/aurelia/issues/2527
+  describe('nested template controllers', function () {
+    const markers = 3; // <!--au--><!--au-start-->…<!--au-end-->
+
+    function activeIf(nodeCount: number, children: ISSRScope['children'] = []) {
+      return { type: 'if', state: { value: true }, views: [{ nodeCount, children }] };
+    }
+
+    it('updates a nested if and the following paragraph independently', async function () {
+      const { host, parsedElements, vm, dispose } = await roundTrip(
+        'rt-nested-if',
+        '<main><template if.bind="visible"><div if.bind="open"><span>${detail}</span></div><p>${summary}</p></template></main>',
+        () => ({ visible: true, open: true, detail: 1, summary: 1 }),
+        { name: 'rt-nested-if', children: [activeIf(markers + 2, [activeIf(1)])] },
+      );
+      try {
+        const span = host.querySelector('span');
+        const p = host.querySelector('p');
+        assert.strictEqual(span, parsedElements[2]);
+        assert.strictEqual(p, parsedElements[3]);
+
+        vm.summary = 2;
+        await tasksSettled();
+        assert.strictEqual(p.textContent, '2');
+        assert.strictEqual(span.textContent, '1');
+
+        vm.detail = 3;
+        await tasksSettled();
+        assert.strictEqual(span.textContent, '3');
+        assert.strictEqual(p.textContent, '2');
+
+        vm.visible = false;
+        await tasksSettled();
+        assert.strictEqual(host.textContent, '');
+        vm.visible = true;
+        await tasksSettled();
+        assert.strictEqual(host.querySelector('p'), p);
+        assert.strictEqual(host.textContent, '32');
+      } finally {
+        await dispose();
+      }
+    });
+
+    it('keeps two-way edits separate across an if inside a with view', async function () {
+      const { host, parsedElements, vm, dispose } = await roundTrip(
+        'rt-with-inputs',
+        '<form><template with.bind="order">' +
+          '<input if.bind="ship" aria-label="Delivery" value="North" value.bind="delivery.region">' +
+          '<input aria-label="Billing" value="North" value.bind="billing.region">' +
+        '</template></form>',
+        () => ({ order: { ship: true, delivery: { region: 'North' }, billing: { region: 'North' } } }),
+        { name: 'rt-with-inputs', children: [{ type: 'with', views: [{ nodeCount: markers + 2 + 2, children: [activeIf(2)] }] }] },
+      );
+      try {
+        const [delivery, billing] = Array.from(host.querySelectorAll('input'));
+        assert.strictEqual(delivery, parsedElements[1]);
+        assert.strictEqual(billing, parsedElements[2]);
+        assert.deepStrictEqual([delivery.value, billing.value], ['North', 'North']);
+
+        const { Event } = host.ownerDocument.defaultView;
+        const regions = () => [vm.order.delivery.region, vm.order.billing.region];
+        billing.value = 'South';
+        billing.dispatchEvent(new Event('input'));
+        await tasksSettled();
+        const afterBilling = regions();
+
+        delivery.value = 'West';
+        delivery.dispatchEvent(new Event('input'));
+        await tasksSettled();
+        assert.deepStrictEqual([afterBilling, regions()], [['North', 'South'], ['West', 'South']]);
+
+        vm.order.billing.region = 'East';
+        await tasksSettled();
+        assert.deepStrictEqual([delivery.value, billing.value], ['West', 'East']);
+      } finally {
+        await dispose();
+      }
+    });
+
+    it('keeps row and summary targets separate when reordering a repeat inside an if', async function () {
+      const open = { nodeCount: markers + 2, children: [activeIf(1)] };
+      const closed = { nodeCount: markers + 1, children: [{ type: 'if', state: { value: false }, views: [] }] };
+      const repeat = { type: 'repeat', views: [open, closed] };
+      const { host, vm, dispose } = await roundTrip(
+        'rt-nested-repeat',
+        '<main><template if.bind="visible"><template repeat.for="row of rows">' +
+          '<span if.bind="row.open">${row.detail}</span><b>${row.name}</b>' +
+        '</template><p>${summary}</p></template></main>',
+        () => ({
+          visible: true,
+          rows: [{ open: true, detail: 'A', name: 'A' }, { open: false, detail: 'B', name: 'B' }],
+          summary: 'A',
+        }),
+        { name: 'rt-nested-repeat', children: [activeIf(markers + open.nodeCount + closed.nodeCount + 1, [repeat])] },
+      );
+      try {
+        const [first, second] = Array.from(host.querySelectorAll('b'));
+        vm.rows[0].name = 'First';
+        vm.summary = 'Total';
+        await tasksSettled();
+        const texts = () => Array.from(host.querySelectorAll('span, b, p'), el => el.textContent);
+        assert.deepStrictEqual(texts(), ['A', 'First', 'B', 'Total']);
+
+        vm.rows.reverse();
+        await tasksSettled();
+        const labels = host.querySelectorAll('b');
+        assert.strictEqual(labels[0], second);
+        assert.strictEqual(labels[1], first);
+        assert.deepStrictEqual(texts(), ['B', 'A', 'First', 'Total']);
+      } finally {
+        await dispose();
+      }
+    });
+
+    it('updates the adopted switch case and swaps to later cases and back', async function () {
+      const cases = [
+        { type: 'case', views: [{ nodeCount: 1, children: [] }] },
+        { type: 'case', views: [] },
+        { type: 'default-case', views: [] },
+      ];
+      const view = { nodeCount: cases.length * markers + 1, children: cases };
+      const { host, parsedElements, vm, dispose } = await roundTrip(
+        'rt-switch',
+        '<div><template switch.bind="choice"><span case="a">A ${n}</span><span case="b">B</span><span default-case>D</span></template></div>',
+        () => ({ choice: 'a', n: 1 }),
+        { name: 'rt-switch', children: [{ type: 'switch', views: [view] }] },
+      );
+      try {
+        assert.strictEqual(host.querySelector('span'), parsedElements[1]);
+        assert.strictEqual(host.textContent, 'A 1');
+        vm.n = 2;
+        await tasksSettled();
+        assert.strictEqual(host.textContent, 'A 2');
+        for (const [choice, expected] of [['b', 'B'], ['other', 'D'], ['a', 'A 2']]) {
+          vm.choice = choice;
+          await tasksSettled();
+          assert.strictEqual(host.textContent, expected);
+        }
+      } finally {
+        await dispose();
+      }
+    });
   });
 
   it('warns in dev when the markup has no integrity marker', async function () {

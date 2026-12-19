@@ -456,6 +456,7 @@ You can see this action below.
 
 We can instruct the router to redirect the users to a different configured path, whenever it sees any unknown/un-configured paths.
 To this end, we can use the `fallback` configuration option.
+A path that starts with a name and is written in a page, a routed component that has no child routes and no `<au-viewport>`, is the exception: no `fallback` is asked for it, not the page's own and not one inherited from a component above it, and the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md).
 Following example shows how to use this configuration option.
 
 {% embed url="https://stackblitz.com/edit/router-lite-redirect-multiple-paths-ecrbxz?ctl=1&embed=1&file=src/my-app.ts" %}

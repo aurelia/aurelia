@@ -38,7 +38,7 @@ Every other path is relative. A relative path starts at the component that owns 
 | A call that passes the `context` [navigation option](../../router/navigating.md#using-navigation-options) | The component that you pass |
 | A call on `IRouter` without `context` | The root component, so `router.load('reports')` is the same as `router.load('/reports')` |
 
-**Note:** The link `../projects` is in the template of the Dashboard page, so the Dashboard page owns it. `../` goes up one level, to the root component, and `projects` is a route of the root component, which you add at the end of this step.
+**Note:** The link `../projects` is in the template of the Dashboard page, so the Dashboard page owns it. `../` goes up one level, to the root component, and `projects` is a route of the root component, which you add at the end of this step. Without `../`, `projects` would be looked up among the routes of the Dashboard page, which has none: the click logs the error [AUR3401](../../developer-guides/error-messages/router/aur3401.md), whose message names `../projects`.
 
 ## 2. Create placeholder child pages
 

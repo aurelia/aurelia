@@ -614,7 +614,6 @@ interface ICustomElementViewModel {
 
 interface ICustomAttributeViewModel {
   link(
-    flags: LifecycleFlags,
     controller: IHydratableController,
     childController: ICustomAttributeController,
     target: INode,
@@ -1214,8 +1213,8 @@ export class MyCard {}
       <thead>
         <tr>
           <th repeat.for="column of columns">
-            <au-slot name="header" model.bind="column">
-              ${column.title}
+            <au-slot name="header">
+              \${column.title}
             </au-slot>
           </th>
         </tr>
@@ -1223,8 +1222,8 @@ export class MyCard {}
       <tbody>
         <tr repeat.for="row of rows">
           <td repeat.for="column of columns">
-            <au-slot name="cell" model.bind="{ row, column }">
-              ${row[column.key]}
+            <au-slot name="cell">
+              \${row[column.key]}
             </au-slot>
           </td>
         </tr>
@@ -1282,22 +1281,22 @@ export class VirtualList {
 ### Component Testing
 
 ```typescript
-import { TestContext } from '@aurelia/testing';
+import { createFixture } from '@aurelia/testing';
 import { MyComponent } from './my-component';
 
 describe('MyComponent', () => {
   it('should render correctly', async () => {
-    const { startPromise, tearDown, component } = TestContext.create(
+    const { assertText, startPromise, stop } = createFixture(
       '<my-component name.bind="name"></my-component>',
-      MyComponent,
-      { name: 'Test' }
+      class App { name = 'Test'; },
+      [MyComponent],
     );
 
     await startPromise;
 
-    expect(component.name).toBe('Test');
+    assertText('my-component', 'Test');
 
-    await tearDown();
+    await stop(true);
   });
 });
 ```
@@ -1305,27 +1304,28 @@ describe('MyComponent', () => {
 ### Integration Testing
 
 ```typescript
-import { TestContext } from '@aurelia/testing';
-import { IRouter, IRouteContext } from '@aurelia/router';
+import { createFixture } from '@aurelia/testing';
+import { IRouter, IRouteContext, RouterConfiguration } from '@aurelia/router';
 import { AppRoot } from './app-root';
 
 describe('App Integration', () => {
   it('should navigate between routes', async () => {
-    const { startPromise, tearDown, app } = TestContext.create(
-      '<app-root></app-root>',
-      AppRoot
+    const { container, startPromise, stop } = createFixture(
+      '<au-viewport></au-viewport>',
+      AppRoot,
+      [RouterConfiguration],
     );
 
     await startPromise;
 
     // Test navigation
-    const router = app.container.get(IRouter);
-    const routeContext = app.container.get(IRouteContext);
+    const router = container.get(IRouter);
+    const routeContext = container.get(IRouteContext);
     await router.load('/products');
 
     expect(router.isActive('/products', routeContext)).toBe(true);
 
-    await tearDown();
+    await stop(true);
   });
 });
 ```
@@ -1457,13 +1457,13 @@ export class MyComponent {
   constructor(private dialogService: IDialogService = resolve(IDialogService)) {}
 
   async openDialog() {
-    const result = await this.dialogService.open({
-      component: () => import('./my-dialog'),
+    const { status, value } = await this.dialogService.open({
+      component: () => import('./my-dialog').then(m => m.MyDialog),
       model: { title: 'Confirm Action' }
-    });
+    }).whenClosed();
 
-    if (!result.wasCancelled) {
-      console.log('Dialog result:', result.output);
+    if (status === 'ok') {
+      console.log('Dialog result:', value);
     }
   }
 }
@@ -1514,12 +1514,12 @@ export class ApiService {
   constructor(private http: IHttpClient = resolve(IHttpClient)) {}
 
   async getUsers(): Promise<User[]> {
-    const response = await this.http.fetch('/api/users');
+    const response = await this.http.fetch('/users');
     return response.json();
   }
 
   async createUser(user: User): Promise<User> {
-    const response = await this.http.fetch('/api/users', {
+    const response = await this.http.fetch('/users', {
       method: 'POST',
       body: JSON.stringify(user),
       headers: { 'Content-Type': 'application/json' }
@@ -1559,35 +1559,32 @@ export class UserManager {
 ### HTTP Client Configuration
 
 ```typescript
-import { HttpClientConfiguration } from '@aurelia/fetch-client';
+import { Aurelia, AppTask } from 'aurelia';
+import { IHttpClient } from '@aurelia/fetch-client';
 
-export const HttpConfig = {
-  register(container: IContainer) {
-    container.register(
-      HttpClientConfiguration.customize(config => {
-        config
-          .useStandardConfiguration()
-          .withBaseUrl('/api')
-          .withDefaults({
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json'
-            }
-          })
-          .withInterceptor({
-            request(request) {
-              console.log('Request:', request);
-              return request;
-            },
-            response(response) {
-              console.log('Response:', response);
-              return response;
-            }
-          });
+Aurelia.register(
+  AppTask.creating(IHttpClient, http => {
+    http.configure(config => config
+      .useStandardConfiguration()
+      .withBaseUrl('/api')
+      .withDefaults({
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
       })
-    );
-  }
-};
+      .withInterceptor({
+        request(request) {
+          console.log('Request:', request);
+          return request;
+        },
+        response(response) {
+          console.log('Response:', response);
+          return response;
+        },
+      }));
+  }),
+).app(AppRoot).start();
 ```
 
 ## Integration (plugins, shared components, etc)

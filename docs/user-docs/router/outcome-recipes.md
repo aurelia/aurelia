@@ -694,7 +694,7 @@ These recipes solve complex routing challenges like authentication flows, data p
        const queryString = new URLSearchParams(params).toString();
 
        // Keep the page and replace its query; a bare `?` removes the query.
-       // Replace the current history entry instead of adding one per filter change.
+       // Replace the current history entry instead of pushing one per filter change.
        await this.router.load(`?${queryString}`, { historyStrategy: 'replace' });
      }
 

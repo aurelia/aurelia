@@ -270,19 +270,23 @@ export class AttributeParser implements IAttributeParser {
     return syntax;
   }
 
-  /** @internal */
+  /**
+   * An ordinary attribute pattern can't tell whether `stop` in `click.trigger:left.stop`
+   * is a command registered where the attribute is spread. Keep both readings until
+   * compilation, but recognize otherwise unmatched listeners here so the template
+   * type checker and other direct parser consumers see them too.
+   *
+   * @internal
+   */
   private _parseEventFallback(name: string, value: string): AttrSyntax | null {
-    // In shorthand, extra colons can be part of a literal custom event name.
     const shorthand = name.startsWith('@');
-    const match = shorthand
-      ? /^@([^@.:]+):([^@:]+)$/.exec(name)
-      : /^([^@.:]+)\.(trigger|capture):(.+)$/.exec(name);
+    const match = (shorthand ? shorthandEventPattern : longhandEventPattern).exec(name);
     if (match === null) return null;
 
     const target = match[1];
     const command = shorthand ? 'trigger' : match[2];
     const tail = shorthand ? match[2] : match[3];
-    if (/^[:+.]|[:+.]{2}|[:+.]$/.test(tail)) return null;
+    if (invalidModifierSeparators.test(tail)) return null;
 
     const listener = shorthand ? '@PART:PART' : `PART.${command}:PART`;
     const Type: Constructable = shorthand ? AtPrefixedTriggerAttributePattern : EventAttributePattern;
@@ -316,6 +320,11 @@ export const AttributePattern = /*@__PURE__*/ tcObjectFreeze<AttributePatternKin
 });
 
 // Built-in patterns
+
+// In shorthand, extra colons can be part of a literal custom event name.
+const shorthandEventPattern = /^@([^@.:]+):([^@:]+)$/;
+const longhandEventPattern = /^([^@.:]+)\.(trigger|capture):(.+)$/;
+const invalidModifierSeparators = /^[:+.]|[:+.]{2}|[:+.]$/;
 
 export class DotSeparatedAttributePattern {
   public static [Symbol.metadata] = {

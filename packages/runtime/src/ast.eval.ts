@@ -8,7 +8,7 @@ import {
 } from '@aurelia/expression-parser';
 import { type AnyFunction, type IIndexable, isArrayIndex, isArray, isFunction, isObjectOrFunction, Constructable } from '@aurelia/kernel';
 import { type IConnectable, type IObservable } from './interfaces';
-import { Scope, type IOverrideContext } from './scope';
+import { Scope, readAncestorContext, type IOverrideContext } from './scope';
 import { ErrorNames, createMappedError } from './errors';
 import { rtSafeString as safeString } from './utilities';
 import { wrap } from './proxy-observation';
@@ -160,7 +160,7 @@ export const {
           currentScope = currentScope!.parent;
           oc = currentScope?.overrideContext ?? null;
         }
-        return i < 1 && currentScope ? currentScope.bindingContext : void 0;
+        return i < 1 && currentScope ? readAncestorContext(currentScope, c) : void 0;
       }
       case ekAccessBoundary: {
         let currentScope: Scope | null = s;
@@ -174,7 +174,7 @@ export const {
         return currentScope ? currentScope.bindingContext : void 0;
       }
       case ekAccessScope: {
-        const obj = getContext(s, ast.name, ast.ancestor);
+        const obj = getContext(s, ast.name, ast.ancestor, c);
         if (obj == null) {
           if (e?.strict && !isMissingScopeGuarded(s, ast.ancestor, ast.optionalAncestor)) {
             throw createMappedError(ErrorNames.ast_nullish_member_access, ast.name, obj);
@@ -258,7 +258,7 @@ export const {
         }
       }
       case ekCallScope: {
-        const context = getContext(s, ast.name, ast.ancestor)!;
+        const context = getContext(s, ast.name, ast.ancestor, c)!;
         if (context == null) {
           if (e?.strict && !isMissingScopeGuarded(s, ast.ancestor, ast.optionalAncestor)) {
             throw createMappedError(ErrorNames.ast_nullish_member_access, ast.name, context);
@@ -565,7 +565,7 @@ export const {
         if (ast.name === '$host') {
           throw createMappedError(ErrorNames.ast_no_assign_$host);
         }
-        const obj = getContext(s, ast.name, ast.ancestor) as IObservable;
+        const obj = getContext(s, ast.name, ast.ancestor, c) as IObservable;
         return obj[ast.name] = val;
       }
       case ekAccessMember: {

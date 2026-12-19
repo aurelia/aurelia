@@ -1,4 +1,4 @@
-import { DI, IContainer } from '@aurelia/kernel';
+import { DI, IContainer, Registration } from '@aurelia/kernel';
 import { IExpressionParser } from '@aurelia/expression-parser';
 import {
   alias,
@@ -13,12 +13,83 @@ import {
   ICommandBuildInfo,
   IAttrMapper,
   BindingCommand,
+  IBindingCommandResolver,
+  TriggerBindingCommand,
   isInstruction,
   IInstruction,
 } from '@aurelia/template-compiler';
-import { assert, createFixture } from '@aurelia/testing';
+import { assert, createFixture, TestContext } from '@aurelia/testing';
 
 describe('3-runtime-html/binding-commands.spec.ts', function () {
+  describe('missing commands', function () {
+    function compile(attr: string, ctx: TestContext, container = ctx.container) {
+      return ctx.templateCompiler.compile({
+        type: 'custom-element', name: 'test', template: `<input ${attr}="message">`,
+      }, container);
+    }
+
+    for (const attr of ['value.bnd', 'click.action', 'value.constructor', 'value.x', 'value.xy']) {
+      it(`reports the missing command in ${attr}`, function () {
+        assert.throws(() => compile(attr, TestContext.create()), (e: Error) =>
+          e.message.startsWith('AUR0713:') && e.message.includes(attr.split('.')[1]) && !e.message.includes('{{'));
+      });
+    }
+
+    it('includes migration help for removed commands in development', function () {
+      assert.throws(() => compile('click.delegate', TestContext.create()), /AUR0713:(?:delegate$|.*"delegate".*\n.*\.trigger)/);
+      assert.throws(() => compile('value.call', TestContext.create()), /AUR0713:(?:call$|.*"call".*\n.*lambda)/);
+    });
+
+    it('does not mask a command constructor or dependency failure', function () {
+      const ctx = TestContext.create();
+      const failure = new Error('command failed');
+      @bindingCommand('broken')
+      class Broken {
+        constructor() { throw failure; }
+      }
+      @bindingCommand('requires')
+      class Requires {
+        static inject = ['missing-service'];
+      }
+      ctx.container.register(Broken, Requires);
+      assert.throws(() => compile('value.broken', ctx), (e: unknown) => e === failure);
+      assert.throws(() => compile('value.requires', ctx), /AUR0009.*missing-service/);
+    });
+
+    it('only considers commands in the leaf and root, not intermediate containers', function () {
+      const ctx = TestContext.create();
+      const parent = ctx.container.createChild();
+      const leaf = parent.createChild();
+      const key = BindingCommand.keyFrom('action');
+      parent.register(Registration.instance(key, new TriggerBindingCommand()));
+      assert.throws(() => compile('click.action', ctx, leaf), /AUR0713.*action/);
+      leaf.register(Registration.instance(key, new TriggerBindingCommand()));
+      assert.strictEqual(compile('click.action', ctx, leaf).instructions[0].length, 1);
+    });
+
+    it('preserves the error of a resolver that deregisters itself before throwing', function () {
+      const ctx = TestContext.create();
+      const key = BindingCommand.keyFrom('action');
+      const failure = new Error('registration failed');
+      ctx.container.register(Registration.callback(key, c => {
+        c.deregister(key);
+        throw failure;
+      }));
+      assert.throws(() => compile('click.action', ctx), (e: unknown) => e === failure);
+    });
+
+    it('allows a custom command resolver to supply a command without a registered resource', function () {
+      const ctx = TestContext.create();
+      ctx.container.register(Registration.instance(IBindingCommandResolver, {
+        get(_c, name) {
+          assert.strictEqual(name, 'action');
+          return new TriggerBindingCommand();
+        },
+      }));
+      assert.strictEqual(compile('click.action', ctx).instructions[0].length, 1);
+    });
+  });
+
   it('distinguishes a plugin instruction from a literal attribute value', function () {
     interface Label extends IInstruction {
       readonly type: 237;

@@ -16,7 +16,7 @@ import {
   subscriberCollection,
 } from './subscriber-collection';
 import { rtDef, rtDefineHiddenProp, rtDefineMetadata, rtGetMetadata } from './utilities';
-import { addCollectionBatch, addIndexRecheck, batching, flushing } from './subscriber-batch';
+import { addCollectionBatch, addCollectionRecheck, batching, flushing } from './subscriber-batch';
 import { isFunction } from '@aurelia/kernel';
 
 export interface ArrayObserver extends ICollectionObserver<'array'>, ICollectionSubscriberCollection {
@@ -503,7 +503,14 @@ export const {
       }
     }
 
-    public notifyIfChanged(): void {
+    public recheck(delivered: IndexMap | undefined): void {
+      // Only revisit indexes skipped by collection delivery: they may have been observed mid-batch.
+      if (this.subs.count > 0 && (delivered === void 0 || delivered[this.index] === this.index)) {
+        this.notifyIfChanged();
+      }
+    }
+
+    private notifyIfChanged(): void {
       const prevValue = this.value;
       const currValue = this.value = this.getValue();
       if (prevValue !== currValue) {
@@ -518,7 +525,11 @@ export const {
         this.value = this.getValue();
         // A mid-batch subscriber may have seen a different item even if the array ends up in its original order.
         if (batching || flushing) {
-          addIndexRecheck(this.owner, this);
+          const indexMap = this.owner.indexMap;
+          const i = this.index;
+          if (indexMap[i] !== i && (i < indexMap.length || indexMap.deletedIndices.length > 0)) {
+            addCollectionRecheck(this.owner, this);
+          }
         }
         this.owner.subscribe(this);
       }

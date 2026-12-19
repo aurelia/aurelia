@@ -2,7 +2,6 @@ import { areEqual } from '@aurelia/kernel';
 import {
   createIndexMap,
   hasChanges,
-  type ISubscriberCollection,
   type ISubscriberRecord,
   type ICollectionSubscriber,
   type IndexMap,
@@ -16,23 +15,22 @@ type ValueBatchRecord = [
   unknown, // newValue
   unknown, // oldValue
 ];
-interface PendingIndex extends ISubscriberCollection {
-  readonly index: number;
-  notifyIfChanged(): void;
-}
 type CollectionBatchRecord = [
   2,
   ICollectionChangeTracker<Collection>,
   IndexMap,
 ];
 type BatchRecord = ValueBatchRecord | CollectionBatchRecord;
+interface CollectionRecheck {
+  recheck(delivered: IndexMap | undefined): void;
+}
 interface Batch {
   records: Map<ISubscriberRecord<IAnySubscriber>, BatchRecord>;
   parent: Batch | null;
 }
 
 let currBatch: Batch | null = null;
-let indexRechecks: WeakMap<ICollectionChangeTracker<Collection>, Set<PendingIndex>> | undefined;
+let collectionRechecks: WeakMap<ICollectionChangeTracker<Collection>, Set<CollectionRecheck>> | undefined;
 // eslint-disable-next-line import/no-mutable-exports
 export let batching = false;
 // eslint-disable-next-line import/no-mutable-exports
@@ -54,7 +52,7 @@ export function batch(fn: () => unknown): void {
       let subs: ISubscriberRecord<IAnySubscriber>;
       let batchRecord: BatchRecord;
       let observer: ICollectionChangeTracker<Collection>;
-      let indexMap: IndexMap;
+      let indexMap: IndexMap | undefined;
       for (pair of newBatch.records) {
         subs = pair[0];
         batchRecord = pair[1];
@@ -69,27 +67,24 @@ export function batch(fn: () => unknown): void {
         } else {
           observer = batchRecord[1];
           indexMap = batchRecord[2];
-          const rechecks = indexRechecks?.get(observer);
+          const rechecks = collectionRechecks?.get(observer);
           if (rechecks !== void 0) {
-            indexRechecks!.delete(observer);
+            collectionRechecks!.delete(observer);
           }
           // A preceding subscriber may already have mutated and delivered this
           // collection. Its old batch record must not be delivered twice.
-          let delivered = observer.indexMap !== indexMap;
-          if (!delivered) {
+          if (observer.indexMap === indexMap) {
             // Start the next map before subscribers can mutate the collection again.
             observer.indexMap = createIndexMap(indexMap.length);
-            delivered = hasChanges(indexMap);
-            if (delivered) {
+            if (hasChanges(indexMap)) {
               subs.notifyCollection(observer.collection, indexMap);
+            } else {
+              indexMap = void 0;
             }
           }
           if (rechecks !== void 0) {
-            // Only revisit indexes skipped by collection delivery: they may have been observed mid-batch.
             for (const entry of rechecks) {
-              if (entry.subs.count > 0 && (!delivered || indexMap[entry.index] === entry.index)) {
-                entry.notifyIfChanged();
-              }
+              entry.recheck(indexMap);
             }
           }
         }
@@ -97,7 +92,7 @@ export function batch(fn: () => unknown): void {
     } finally {
       currBatch = prevBatch;
       if (prevBatch === null) {
-        indexRechecks = void 0;
+        collectionRechecks = void 0;
       }
       batching = wasBatching;
       flushing = wasFlushing;
@@ -132,21 +127,16 @@ export function addValueBatch(
 }
 
 /** @internal */
-export function addIndexRecheck(observer: ICollectionChangeTracker<Collection>, index: PendingIndex): void {
-  const indexMap = observer.indexMap;
-  const i = index.index;
-  if (indexMap[i] === i || (i >= indexMap.length && indexMap.deletedIndices.length === 0)) {
-    return;
-  }
+export function addCollectionRecheck(observer: ICollectionChangeTracker<Collection>, entry: CollectionRecheck): void {
   // Dirty callbacks can subscribe before the collection is queued. Queuing it earlier would
   // change notification order. Keep rechecks with the observer, since a nested batch can
   // replace the index map before delivery.
-  const rechecks = indexRechecks ??= new WeakMap();
+  const rechecks = collectionRechecks ??= new WeakMap();
   let pending = rechecks.get(observer);
   if (pending === void 0) {
     rechecks.set(observer, pending = new Set());
   }
-  pending.add(index);
+  pending.add(entry);
 }
 
 export function takeBatchRecord(subs: ISubscriberRecord<IAnySubscriber>): BatchRecord | undefined {

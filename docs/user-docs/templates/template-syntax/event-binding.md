@@ -478,35 +478,42 @@ Aurelia provides default key mappings for lowercase letters 'a' through 'z' (bot
 
 #### Extending modifier handling
 
-The runtime registers `EventModifier`, `IModifiedEventHandlerCreator`, and a set of default creators (mouse, keyboard, generic) inside `EventModifierRegistration`. If you need custom semantics—gestures, wheel direction checks, or application-specific shortcuts—add your own creator and register it with the container:
+A trackpad can send both horizontal and vertical movement in a single `wheel` event. This custom `vertical` modifier runs the binding only when the movement is mostly vertical.
+
+The standard configuration in `aurelia` already includes event modifier support. Register your handler creator when you start the app:
 
 ```typescript
-import { EventModifierRegistration, IModifiedEventHandlerCreator } from '@aurelia/runtime-html';
-import { Registration } from '@aurelia/kernel';
+import Aurelia, { IModifiedEventHandlerCreator, Registration } from 'aurelia';
+import { MyApp } from './my-app';
 
-class WheelModifier implements IModifiedEventHandlerCreator {
-  public readonly type = 'wheel';
-  public getHandler(modifier: string) {
-    const parts = modifier.split('.');
-    return (event: WheelEvent) => {
-      if (parts.includes('vertical') && Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
-        return false; // Ignore horizontal scrolls
-      }
-      if (parts.includes('invert')) {
-        event.deltaY *= -1;
-      }
-      return true;
-    };
+const wheelModifier: IModifiedEventHandlerCreator = {
+  type: 'wheel',
+  getHandler(modifier) {
+    if (modifier !== 'vertical') {
+      throw new Error(`Unknown wheel modifier: ${modifier}`);
+    }
+    return (event: Event) => event instanceof WheelEvent
+      && Math.abs(event.deltaY) > Math.abs(event.deltaX);
   }
-}
+};
 
-Aurelia.register(
-  EventModifierRegistration,
-  Registration.singleton(IModifiedEventHandlerCreator, WheelModifier)
-);
+Aurelia
+  .register(Registration.instance(IModifiedEventHandlerCreator, wheelModifier))
+  .app(MyApp)
+  .start();
 ```
 
-After registration you can bind to `@wheel:vertical.invert="onScroll($event)"`. Returning `false` from the handler vetoes the event (your view-model method will not be called), while returning `true` allows the binding to proceed.
+Add `lastDelta = 0;` to `MyApp` and use the modifier in its template:
+
+```html
+<div wheel.trigger:vertical="lastDelta = $event.deltaY">
+  Last vertical delta: ${lastDelta}
+</div>
+```
+
+For example, if `deltaX` is `2` and `deltaY` is `-10`, the display updates to `-10`. If the next event has `deltaX` of `8` and `deltaY` of `1`, the handler returns `false` and the display stays at `-10`. Skipping the assignment doesn't cancel scrolling.
+
+For `wheel` events, your creator replaces the generic modifier handler. `getHandler` receives the entire string after the colon, so this example accepts `vertical` but not `vertical+prevent`.
 
 ## Common Pitfalls and Troubleshooting
 

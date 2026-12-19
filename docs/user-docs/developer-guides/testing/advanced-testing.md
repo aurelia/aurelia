@@ -40,7 +40,7 @@ interface IFixture<T> {
   assertChecked(selector: string, expectedChecked: boolean): void;
 
   // Event methods
-  trigger: IEventTrigger;
+  trigger: ITrigger;
   type(selector: string | HTMLElement, text: string): void;
   scrollBy(selector: string | HTMLElement, options: number | ScrollOptions): void;
 
@@ -54,39 +54,27 @@ interface IFixture<T> {
 ### Event Triggering Interface
 
 ```typescript
-interface IEventTrigger {
+type ITrigger = {
   // Generic event triggering
-  (selector: string | HTMLElement, eventType: string, init?: EventInit): void;
+  (selector: string, event: 'keydown' | 'keyup' | 'keypress', init?: KeyboardEventInit, overrides?: Record<string, unknown>): void;
+  (selector: string, event: 'click' | 'mousedown' | 'mouseup' | 'mousemove' | 'dbclick' | 'contextmenu', init?: MouseEventInit, overrides?: Record<string, unknown>): void;
+  (selector: string, event: string, init?: CustomEventInit, overrides?: Record<string, unknown>): void;
   
   // Specific event methods
-  click(selector: string | HTMLElement, init?: MouseEventInit): void;
-  dblclick(selector: string | HTMLElement, init?: MouseEventInit): void;
-  mousedown(selector: string | HTMLElement, init?: MouseEventInit): void;
-  mouseup(selector: string | HTMLElement, init?: MouseEventInit): void;
-  mousemove(selector: string | HTMLElement, init?: MouseEventInit): void;
-  mouseover(selector: string | HTMLElement, init?: MouseEventInit): void;
-  mouseout(selector: string | HTMLElement, init?: MouseEventInit): void;
-  mouseenter(selector: string | HTMLElement, init?: MouseEventInit): void;
-  mouseleave(selector: string | HTMLElement, init?: MouseEventInit): void;
+  click(selector: string, init?: MouseEventInit, overrides?: Record<string, unknown>): void;
+  mousedown(selector: string, init?: MouseEventInit, overrides?: Record<string, unknown>): void;
+  mouseup(selector: string, init?: MouseEventInit, overrides?: Record<string, unknown>): void;
+  mousemove(selector: string, init?: MouseEventInit, overrides?: Record<string, unknown>): void;
+  dbclick(selector: string, init?: MouseEventInit, overrides?: Record<string, unknown>): void;
+  contextmenu(selector: string, init?: MouseEventInit, overrides?: Record<string, unknown>): void;
   
-  keydown(selector: string | HTMLElement, init?: KeyboardEventInit): void;
-  keyup(selector: string | HTMLElement, init?: KeyboardEventInit): void;
-  keypress(selector: string | HTMLElement, init?: KeyboardEventInit): void;
+  keydown(selector: string, init?: KeyboardEventInit, overrides?: Record<string, unknown>): void;
+  keyup(selector: string, init?: KeyboardEventInit, overrides?: Record<string, unknown>): void;
+  keypress(selector: string, init?: KeyboardEventInit, overrides?: Record<string, unknown>): void;
   
-  focus(selector: string | HTMLElement, init?: FocusEventInit): void;
-  blur(selector: string | HTMLElement, init?: FocusEventInit): void;
-  
-  change(selector: string | HTMLElement, init?: EventInit): void;
-  input(selector: string | HTMLElement, init?: EventInit): void;
-  submit(selector: string | HTMLElement, init?: SubmitEventInit): void;
-  
-  scroll(selector: string | HTMLElement, init?: EventInit): void;
-  resize(selector: string | HTMLElement, init?: UIEventInit): void;
-  
-  dragstart(selector: string | HTMLElement, init?: DragEventInit): void;
-  drag(selector: string | HTMLElement, init?: DragEventInit): void;
-  dragend(selector: string | HTMLElement, init?: DragEventInit): void;
-  drop(selector: string | HTMLElement, init?: DragEventInit): void;
+  change(selector: string, init?: CustomEventInit, overrides?: Record<string, unknown>): void;
+  input(selector: string, init?: CustomEventInit, overrides?: Record<string, unknown>): void;
+  scroll(selector: string, init?: CustomEventInit, overrides?: Record<string, unknown>): void;
 }
 ```
 

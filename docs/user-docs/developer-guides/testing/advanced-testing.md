@@ -117,8 +117,7 @@ describe('Component with Bindings', () => {
     const { startPromise, stop } = createFixture(
       '<my-component></my-component>',
       class App {},
-      [MyComponent],
-      [Registration.instance(IBinding, mockBinding)]
+      [MyComponent, Registration.instance(IBinding, mockBinding)]
     );
 
     await startPromise;

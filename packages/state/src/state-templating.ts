@@ -104,7 +104,14 @@ export class DispatchBindingInstruction {
   ) {}
 }
 
-export const StateBindingInstructionRenderer = /*@__PURE__*/ renderer(class StateBindingInstructionRenderer implements IRenderer {
+// Production builds can rename injected fields. A replacement needs the
+// renderer's target and render signature, not its private service fields.
+type BuiltInRenderer = <T extends IRenderer>(target: new () => T, context: ClassDecoratorContext) => new () => {
+  readonly target: T['target'];
+  render(...args: Parameters<T['render']>): void;
+};
+
+export const StateBindingInstructionRenderer = /*@__PURE__*/ (renderer as BuiltInRenderer)(class StateBindingInstructionRenderer implements IRenderer {
   public readonly target = itStateBinding;
 
   /** @internal */ public readonly _stateContainer = resolve(IStore);
@@ -133,7 +140,7 @@ export const StateBindingInstructionRenderer = /*@__PURE__*/ renderer(class Stat
   }
 }, null!);
 
-export const DispatchBindingInstructionRenderer = /*@__PURE__*/ renderer(class DispatchBindingInstructionRenderer implements IRenderer {
+export const DispatchBindingInstructionRenderer = /*@__PURE__*/ (renderer as BuiltInRenderer)(class DispatchBindingInstructionRenderer implements IRenderer {
 
   public readonly target = itDispatchBinding;
   /** @internal */ public readonly _stateContainer = resolve(IStore);

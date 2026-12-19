@@ -10,7 +10,7 @@ import type { IRouteContext } from './route-context';
 import type { TransitionPlan } from './options';
 import type { Transition } from './router';
 import { Batch, mergeDistinct } from './util';
-import { ViewportInstruction, defaultViewportName } from './instructions';
+import { InstructionKind, ViewportInstruction, defaultViewportName } from './instructions';
 import { Events, getMessage, trace } from './events';
 
 export class ViewportRequest {
@@ -140,10 +140,17 @@ export class ViewportAgent {
 
   /** @internal */
   public _handles(req: ViewportRequest): boolean {
-    if (!this._isAvailable()) {
-      return false;
-    }
+    return this._isAvailable() && this._accepts(req);
+  }
 
+  /**
+   * Whether `req` is a request that this viewport takes: one for its name, or for no viewport in particular, and,
+   * where the viewport has `used-by`, for a component that it names. That says nothing about whether the viewport
+   * is free to take it now (`_handles`).
+   *
+   * @internal
+   */
+  public _accepts(req: ViewportRequest): boolean {
     const $vp = this.viewport;
     const reqVp = req.viewportName;
     const vp = $vp.name;
@@ -304,20 +311,7 @@ export class ViewportAgent {
           // belong to the transition, just as in _processDynamicChildren.
           tr._run(() => {
             b1._push();
-            const ctx = next.context;
-            return onResolve(
-              ctx.routeConfigContext.allResolved,
-              () => onResolve(
-                onResolveAll(...next.residue.splice(0).map(vi => createAndAppendNodes(this._logger, next, vi))),
-                () => onResolveAll(...ctx.getAvailableViewportAgents().reduce((acc, vpa) => {
-                  const vp = vpa.viewport;
-                  const component = vp.default;
-                  if (component === null) return acc;
-                  acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction.create({ component, viewport: vp.name, })));
-                  return acc;
-                }, ([] as (void | Promise<void>)[]))),
-              ),
-            );
+            return this._compileResidue(next);
           }, () => { b1._pop(); });
           return;
         }
@@ -343,6 +337,52 @@ export class ViewportAgent {
       if (__DEV__) trace(logger, Events.vpaCanLoadFinished, this);
       b._pop();
     })._start();
+  }
+
+  /**
+   * Creates the nodes below `next`, the node that this viewport is scheduled to show, while the component in the
+   * viewport stays: one for each instruction that `next` still holds, and one for the `default` of each viewport of
+   * the component that is free after that. Each of those nodes is scheduled in its own viewport.
+   *
+   * @internal
+   */
+  private _compileResidue(next: RouteNode): void | Promise<void> {
+    const ctx = next.context;
+    return onResolve(
+      ctx.routeConfigContext.allResolved,
+      () => onResolve(
+        onResolveAll(...next.residue.splice(0).map(vi => createAndAppendNodes(this._logger, next, vi))),
+        () => onResolveAll(...ctx.getAvailableViewportAgents().reduce((acc, vpa) => {
+          const vp = vpa.viewport;
+          const component = vp.default;
+          if (component === null) return acc;
+          acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction._create({ component, viewport: vp.name, }, InstructionKind.viewportDefault)));
+          return acc;
+        }, ([] as (void | Promise<void>)[]))),
+      ),
+    );
+  }
+
+  /**
+   * Schedules everything below the node that this viewport is scheduled to show, down to the last level, before a
+   * hook of the navigation runs. That is for a navigation which keeps the page (`Router._withPage`).
+   *
+   * A navigation normally learns level by level what it changes: the nodes below a component that stays are created
+   * when that component has agreed to load (`_canLoad`). Until then nothing is scheduled for the viewports further
+   * down, and what they show is asked whether it can unload, as something that may be about to go. With everything
+   * scheduled first, a component that stays where it is has a plan that says so, and is asked nothing.
+   *
+   * @internal
+   */
+  public _scheduleBelow(): void | Promise<void> {
+    // What is below a component that is replaced goes with it, and is created anew when the new component is there
+    // (`_processDynamicChildren`).
+    if (this._$plan === 'replace') return;
+    const next = this._nextNode!;
+    return onResolve(
+      this._compileResidue(next),
+      () => onResolveAll(...next.children.map(node => node.context.vpa._scheduleBelow())),
+    );
   }
 
   /** @internal */
@@ -698,7 +738,7 @@ export class ViewportAgent {
                 const vp = vpa.viewport;
                 const component = vp.default;
                 if (component === null) return acc;
-                acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction.create({ component, viewport: vp.name, })));
+                acc.push(createAndAppendNodes(this._logger, next, ViewportInstruction._create({ component, viewport: vp.name, }, InstructionKind.viewportDefault)));
                 return acc;
               }, ([] as (void | Promise<void>)[]))
             ),
@@ -774,24 +814,52 @@ export class ViewportAgent {
     if (__DEV__) trace(this._logger, Events.vpaScheduleUpdate, this);
   }
 
-  /** @internal */
-  public _cancelUpdate(b: Batch | null): void {
+  /**
+   * Cancels what this agent and the agents in its components are in the middle of.
+   *
+   * @param keepInPlace - Whether a component that the navigation left as it was (plan 'none') stays. It has to when
+   * nothing restores the previous route tree afterwards. A restore creates it again.
+   * @returns What is still being deactivated because of that, when a component does not deactivate synchronously.
+   *
+   * @internal
+   */
+  public _cancelUpdate(b: Batch | null, keepInPlace: boolean = false): void | Promise<void> {
     // route tree does not have an easy access to a Batch.
-    // Hence we allow passing null here.
-    // If need be, we can later think about creating a Batch from route-tree or provide it with one.
+    // Hence we allow passing null here. A caller without a Batch can wait for the promise that is returned.
     b?._push();
+    let pending: void | Promise<void> = void 0;
     if (this._currNode !== null) {
       this._currNode.children.forEach(function (node) {
-        node.context.vpa._cancelUpdate(b);
+        pending = onResolveAll(pending, node.context.vpa._cancelUpdate(b, keepInPlace));
       });
     }
     if (this._nextNode !== null) {
       this._nextNode.children.forEach(function (node) {
-        node.context.vpa._cancelUpdate(b);
+        pending = onResolveAll(pending, node.context.vpa._cancelUpdate(b, keepInPlace));
       });
     }
 
     if(__DEV__) trace(this._logger, Events.vpaCancelUpdate, this._nextNode);
+
+    // The agents in the components first: a component is deactivated after what is in its viewports.
+    return onResolve(pending, () => this._cancelOwnUpdate(b, keepInPlace));
+  }
+
+  /** @internal */
+  private _cancelOwnUpdate(b: Batch | null, keepInPlace: boolean): void | Promise<void> {
+    // The navigation asked nothing of a component that it left as it was, in whichever state its agent is by now.
+    // Only the bookkeeping of the agent is undone ('replace' is the plan of an agent that has nothing scheduled).
+    // A component whose hooks it invoked again ('invoke-lifecycles') goes like one that it was replacing: what those
+    // hooks did with the parameters of the failed navigation is not known here.
+    if (keepInPlace && this._$plan === 'none' && this._nextState !== State.nextIsEmpty) {
+      this._currState = State.currIsActive;
+      this._nextState = State.nextIsEmpty;
+      this._nextNode = null;
+      this._$plan = 'replace';
+      this._currTransition = null;
+      b?._pop();
+      return;
+    }
 
     let currentDeactivationPromise: void | Promise<void> | null = null;
     let nextDeactivationPromise: void | Promise<void> | null = null;
@@ -843,7 +911,7 @@ export class ViewportAgent {
       return;
     }
 
-    void onResolve(onResolveAll(currentDeactivationPromise, nextDeactivationPromise), () => {
+    return onResolve(onResolveAll(currentDeactivationPromise, nextDeactivationPromise), () => {
       this._currTransition = null;
       b?._pop();
     });

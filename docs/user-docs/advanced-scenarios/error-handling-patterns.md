@@ -289,7 +289,7 @@ These patterns show you how to handle errors gracefully across different layers 
        try {
          // Validate navigation requirements
          if (next.data?.requiresAuth && !this.isAuthenticated()) {
-           this.router.load('/login', { replace: true });
+           this.router.load('/login', { historyStrategy: 'replace' });
            return false;
          }
 
@@ -352,6 +352,11 @@ These patterns show you how to handle errors gracefully across different layers 
          data: { requiresAuth: true }
        },
        {
+         path: 'login',
+         component: () => import('./pages/login'),
+         title: 'Sign in'
+       },
+       {
          path: 'error',
          component: () => import('./pages/error'),
          title: 'Error'
@@ -373,11 +378,25 @@ These patterns show you how to handle errors gracefully across different layers 
            new Error(`Navigation failed: ${event.error.message}`),
            'Router'
          );
-         this.router.load('/error', { replace: true });
+         this.router.load('/error', { historyStrategy: 'replace' });
        });
      }
    }
    ```
+
+   This works with the default configuration: the router first puts back the page that was shown before the failed navigation, and then loads `/error`. To go to `/error` without putting that page back first, register the router with `restorePreviousRouteTreeOnError: false`:
+   ```typescript
+   import Aurelia from 'aurelia';
+   import { RouterConfiguration } from '@aurelia/router';
+   import { MyApp } from './my-app';
+
+   Aurelia
+     .register(RouterConfiguration.customize({ restorePreviousRouteTreeOnError: false }))
+     .app(MyApp)
+     .start();
+   ```
+
+   The router publishes `au:router:navigation-error` for an error during a navigation, such as a hook that throws. A call that the router cannot read publishes no event: `load({ route: 'reports' })` with no route of that route id rejects with AUR3405, so handle that rejection where you call `load()`. [Router events](../router/router-events.md) lists the events of a failed navigation in order.
 
 3. Create an error page with helpful actions:
    ```typescript

@@ -1,5 +1,13 @@
-import { assert } from '@aurelia/testing';
+import { Registration } from '@aurelia/kernel';
+import { Aurelia, CustomElement } from '@aurelia/runtime-html';
+import { assert, TestContext } from '@aurelia/testing';
 import {
+  ILocationManager,
+  IRouteContext,
+  IRouter,
+  LegacyUrlSyntax,
+  RouterConfiguration,
+  ServerLocationManager,
   RouteExpression,
   CompositeSegmentExpression,
   ScopedSegmentExpression,
@@ -88,7 +96,7 @@ describe('router/ast.spec.ts', function () {
           ),
           emptyQuerystring,
           null,
-        ), `(${url})`];
+        ), url];
 
         specs[`/${raw}/${raw}`] = [new RouteExpression(
           true,
@@ -157,26 +165,26 @@ describe('router/ast.spec.ts', function () {
   x['+c'] = [new CompositeSegmentExpression([x['c'][0]]), 'c'];
   x['+d'] = [new CompositeSegmentExpression([x['d'][0]]), 'd'];
 
-  x['(a)'] = [new SegmentGroupExpression(x['a'][0]), '(a)'];
-  x['(b)'] = [new SegmentGroupExpression(x['b'][0]), '(b)'];
-  x['(c)'] = [new SegmentGroupExpression(x['c'][0]), '(c)'];
-  x['(d)'] = [new SegmentGroupExpression(x['d'][0]), '(d)'];
+  x['(a)'] = [new SegmentGroupExpression(x['a'][0]), 'a'];
+  x['(b)'] = [new SegmentGroupExpression(x['b'][0]), 'b'];
+  x['(c)'] = [new SegmentGroupExpression(x['c'][0]), 'c'];
+  x['(d)'] = [new SegmentGroupExpression(x['d'][0]), 'd'];
 
-  x['(+a)'] = [new SegmentGroupExpression(x['+a'][0]), '(a)'];
-  x['(+b)'] = [new SegmentGroupExpression(x['+b'][0]), '(b)'];
-  x['(+c)'] = [new SegmentGroupExpression(x['+c'][0]), '(c)'];
-  x['(+d)'] = [new SegmentGroupExpression(x['+d'][0]), '(d)'];
+  x['(+a)'] = [new SegmentGroupExpression(x['+a'][0]), 'a'];
+  x['(+b)'] = [new SegmentGroupExpression(x['+b'][0]), 'b'];
+  x['(+c)'] = [new SegmentGroupExpression(x['+c'][0]), 'c'];
+  x['(+d)'] = [new SegmentGroupExpression(x['+d'][0]), 'd'];
 
-  x['+(a)'] = [new CompositeSegmentExpression([x['(a)'][0]]), '(a)'];
-  x['+(b)'] = [new CompositeSegmentExpression([x['(b)'][0]]), '(b)'];
-  x['+(c)'] = [new CompositeSegmentExpression([x['(c)'][0]]), '(c)'];
-  x['+(d)'] = [new CompositeSegmentExpression([x['(d)'][0]]), '(d)'];
+  x['+(a)'] = [new CompositeSegmentExpression([x['(a)'][0]]), 'a'];
+  x['+(b)'] = [new CompositeSegmentExpression([x['(b)'][0]]), 'b'];
+  x['+(c)'] = [new CompositeSegmentExpression([x['(c)'][0]]), 'c'];
+  x['+(d)'] = [new CompositeSegmentExpression([x['(d)'][0]]), 'd'];
 
-  x['(a)+b'] = [new CompositeSegmentExpression([x['(a)'][0], x['b'][0]]), '(a)+b'];
-  x['a+(b)'] = [new CompositeSegmentExpression([x['a'][0], x['(b)'][0]]), 'a+(b)'];
+  x['(a)+b'] = [new CompositeSegmentExpression([x['(a)'][0], x['b'][0]]), 'a+b'];
+  x['a+(b)'] = [new CompositeSegmentExpression([x['a'][0], x['(b)'][0]]), 'a+b'];
 
-  x['+(a)+b'] = [new CompositeSegmentExpression([x['(a)'][0], x['b'][0]]), '(a)+b'];
-  x['+a+(b)'] = [new CompositeSegmentExpression([x['a'][0], x['(b)'][0]]), 'a+(b)'];
+  x['+(a)+b'] = [new CompositeSegmentExpression([x['(a)'][0], x['b'][0]]), 'a+b'];
+  x['+a+(b)'] = [new CompositeSegmentExpression([x['a'][0], x['(b)'][0]]), 'a+b'];
 
   x['a+b'] = [new CompositeSegmentExpression([x['a'][0], x['b'][0]]), 'a+b'];
   x['b+c'] = [new CompositeSegmentExpression([x['b'][0], x['c'][0]]), 'b+c'];
@@ -186,11 +194,11 @@ describe('router/ast.spec.ts', function () {
   x['+b+c'] = [new CompositeSegmentExpression([x['b'][0], x['c'][0]]), 'b+c'];
   x['+c+d'] = [new CompositeSegmentExpression([x['c'][0], x['d'][0]]), 'c+d'];
 
-  x['(a)/b'] = [new ScopedSegmentExpression(x['(a)'][0], x['b'][0]), '(a)/b'];
-  x['a/(b)'] = [new ScopedSegmentExpression(x['a'][0], x['(b)'][0]), 'a/(b)'];
+  x['(a)/b'] = [new ScopedSegmentExpression(x['(a)'][0], x['b'][0]), 'a/b'];
+  x['a/(b)'] = [new ScopedSegmentExpression(x['a'][0], x['(b)'][0]), 'a/b'];
 
-  x['+(a)/b'] = [new CompositeSegmentExpression([x['(a)/b'][0]]), '(a)/b'];
-  x['+a/(b)'] = [new CompositeSegmentExpression([x['a/(b)'][0]]), 'a/(b)'];
+  x['+(a)/b'] = [new CompositeSegmentExpression([x['(a)/b'][0]]), 'a/b'];
+  x['+a/(b)'] = [new CompositeSegmentExpression([x['a/(b)'][0]]), 'a/b'];
 
   x['a/b'] = [new ScopedSegmentExpression(x['a'][0], x['b'][0]), 'a/b'];
   x['b/c'] = [new ScopedSegmentExpression(x['b'][0], x['c'][0]), 'b/c'];
@@ -200,200 +208,221 @@ describe('router/ast.spec.ts', function () {
   x['+b/c'] = [new CompositeSegmentExpression([x['b/c'][0]]), 'b/c'];
   x['+c/d'] = [new CompositeSegmentExpression([x['c/d'][0]]), 'c/d'];
 
-  x['(a+b)'] = [new SegmentGroupExpression(x['a+b'][0]), '(a+b)'];
-  x['(b+c)'] = [new SegmentGroupExpression(x['b+c'][0]), '(b+c)'];
-  x['(c+d)'] = [new SegmentGroupExpression(x['c+d'][0]), '(c+d)'];
+  x['(a+b)'] = [new SegmentGroupExpression(x['a+b'][0]), 'a+b'];
+  x['(b+c)'] = [new SegmentGroupExpression(x['b+c'][0]), 'b+c'];
+  x['(c+d)'] = [new SegmentGroupExpression(x['c+d'][0]), 'c+d'];
 
-  x['(a/b)'] = [new SegmentGroupExpression(x['a/b'][0]), '(a/b)'];
-  x['(b/c)'] = [new SegmentGroupExpression(x['b/c'][0]), '(b/c)'];
-  x['(c/d)'] = [new SegmentGroupExpression(x['c/d'][0]), '(c/d)'];
+  x['(a/b)'] = [new SegmentGroupExpression(x['a/b'][0]), 'a/b'];
+  x['(b/c)'] = [new SegmentGroupExpression(x['b/c'][0]), 'b/c'];
+  x['(c/d)'] = [new SegmentGroupExpression(x['c/d'][0]), 'c/d'];
 
-  x['+(a+b)'] = [new CompositeSegmentExpression([x['(a+b)'][0]]), '(a+b)'];
-  x['+(b+c)'] = [new CompositeSegmentExpression([x['(b+c)'][0]]), '(b+c)'];
-  x['+(c+d)'] = [new CompositeSegmentExpression([x['(c+d)'][0]]), '(c+d)'];
+  x['+(a+b)'] = [new CompositeSegmentExpression([x['(a+b)'][0]]), 'a+b'];
+  x['+(b+c)'] = [new CompositeSegmentExpression([x['(b+c)'][0]]), 'b+c'];
+  x['+(c+d)'] = [new CompositeSegmentExpression([x['(c+d)'][0]]), 'c+d'];
 
   x['a+b+c']   = [new CompositeSegmentExpression([x['a'][0], x['b'][0], x['c'][0],]), 'a+b+c'];
-  x['(a+b)+c'] = [new CompositeSegmentExpression([x['(a+b)'][0], x['c'][0],]), '(a+b)+c'];
-  x['a+(b+c)'] = [new CompositeSegmentExpression([x['a'][0], x['(b+c)'][0],]), 'a+(b+c)'];
+  x['(a+b)+c'] = [new CompositeSegmentExpression([x['(a+b)'][0], x['c'][0],]), 'a+b+c'];
+  x['a+(b+c)'] = [new CompositeSegmentExpression([x['a'][0], x['(b+c)'][0],]), 'a+b+c'];
   x['a/b+c']   = [new CompositeSegmentExpression([x['a/b'][0], x['c'][0],]), 'a/b+c'];
-  x['(a/b)+c'] = [new CompositeSegmentExpression([x['(a/b)'][0], x['c'][0],]), '(a/b)+c'];
+  x['(a/b)+c'] = [new CompositeSegmentExpression([x['(a/b)'][0], x['c'][0],]), 'a/b+c'];
   x['a+b/c']   = [new CompositeSegmentExpression([x['a'][0], x['b/c'][0],]), 'a+b/c'];
-  x['a+(b/c)'] = [new CompositeSegmentExpression([x['a'][0], x['(b/c)'][0],]), 'a+(b/c)'];
+  x['a+(b/c)'] = [new CompositeSegmentExpression([x['a'][0], x['(b/c)'][0],]), 'a+b/c'];
 
   x['+a+b+c']   = [new CompositeSegmentExpression([x['a'][0], x['b'][0], x['c'][0],]), 'a+b+c'];
-  x['+(a+b)+c'] = [new CompositeSegmentExpression([x['(a+b)'][0], x['c'][0],]), '(a+b)+c'];
-  x['+a+(b+c)'] = [new CompositeSegmentExpression([x['a'][0], x['(b+c)'][0],]), 'a+(b+c)'];
+  x['+(a+b)+c'] = [new CompositeSegmentExpression([x['(a+b)'][0], x['c'][0],]), 'a+b+c'];
+  x['+a+(b+c)'] = [new CompositeSegmentExpression([x['a'][0], x['(b+c)'][0],]), 'a+b+c'];
   x['+a/b+c']   = [new CompositeSegmentExpression([x['a/b'][0], x['c'][0],]), 'a/b+c'];
-  x['+(a/b)+c'] = [new CompositeSegmentExpression([x['(a/b)'][0], x['c'][0],]), '(a/b)+c'];
+  x['+(a/b)+c'] = [new CompositeSegmentExpression([x['(a/b)'][0], x['c'][0],]), 'a/b+c'];
   x['+a+b/c']   = [new CompositeSegmentExpression([x['a'][0], x['b/c'][0],]), 'a+b/c'];
-  x['+a+(b/c)'] = [new CompositeSegmentExpression([x['a'][0], x['(b/c)'][0],]), 'a+(b/c)'];
+  x['+a+(b/c)'] = [new CompositeSegmentExpression([x['a'][0], x['(b/c)'][0],]), 'a+b/c'];
 
   x['b+c+d']   = [new CompositeSegmentExpression([x['b'][0], x['c'][0], x['d'][0],]), 'b+c+d'];
-  x['(b+c)+d'] = [new CompositeSegmentExpression([x['(b+c)'][0], x['d'][0],]), '(b+c)+d'];
-  x['b+(c+d)'] = [new CompositeSegmentExpression([x['b'][0], x['(c+d)'][0],]), 'b+(c+d)'];
+  x['(b+c)+d'] = [new CompositeSegmentExpression([x['(b+c)'][0], x['d'][0],]), 'b+c+d'];
+  x['b+(c+d)'] = [new CompositeSegmentExpression([x['b'][0], x['(c+d)'][0],]), 'b+c+d'];
   x['b/c+d']   = [new CompositeSegmentExpression([x['b/c'][0], x['d'][0],]), 'b/c+d'];
-  x['(b/c)+d'] = [new CompositeSegmentExpression([x['(b/c)'][0], x['d'][0],]), '(b/c)+d'];
+  x['(b/c)+d'] = [new CompositeSegmentExpression([x['(b/c)'][0], x['d'][0],]), 'b/c+d'];
   x['b+c/d']   = [new CompositeSegmentExpression([x['b'][0], x['c/d'][0],]), 'b+c/d'];
-  x['b+(c/d)'] = [new CompositeSegmentExpression([x['b'][0], x['(c/d)'][0],]), 'b+(c/d)'];
+  x['b+(c/d)'] = [new CompositeSegmentExpression([x['b'][0], x['(c/d)'][0],]), 'b+c/d'];
 
   x['a/b/c']   = [new ScopedSegmentExpression(x['a'][0], x['b/c'][0]), 'a/b/c'];
-  x['a/(b/c)'] = [new ScopedSegmentExpression(x['a'][0], x['(b/c)'][0]), 'a/(b/c)'];
+  x['a/(b/c)'] = [new ScopedSegmentExpression(x['a'][0], x['(b/c)'][0]), 'a/b/c'];
   x['a/(b+c)'] = [new ScopedSegmentExpression(x['a'][0], x['(b+c)'][0]), 'a/(b+c)'];
-  x['(a/b)/c'] = [new ScopedSegmentExpression(x['(a/b)'][0], x['c'][0]), '(a/b)/c'];
-  x['(a+b)/c'] = [new ScopedSegmentExpression(x['(a+b)'][0], x['c'][0]), '(a+b)/c'];
+  x['(a/b)/c'] = [new ScopedSegmentExpression(x['(a/b)'][0], x['c'][0]), 'a/b/c'];
+  x['(a+b)/c'] = [new ScopedSegmentExpression(x['(a+b)'][0], x['c'][0]), 'a+b/c'];
 
   x['+a/b/c']   = [new CompositeSegmentExpression([x['a/b/c'][0]]), 'a/b/c'];
-  x['+a/(b/c)'] = [new CompositeSegmentExpression([x['a/(b/c)'][0]]), 'a/(b/c)'];
+  x['+a/(b/c)'] = [new CompositeSegmentExpression([x['a/(b/c)'][0]]), 'a/b/c'];
   x['+a/(b+c)'] = [new CompositeSegmentExpression([x['a/(b+c)'][0]]), 'a/(b+c)'];
-  x['+(a/b)/c'] = [new CompositeSegmentExpression([x['(a/b)/c'][0]]), '(a/b)/c'];
-  x['+(a+b)/c'] = [new CompositeSegmentExpression([x['(a+b)/c'][0]]), '(a+b)/c'];
+  x['+(a/b)/c'] = [new CompositeSegmentExpression([x['(a/b)/c'][0]]), 'a/b/c'];
+  x['+(a+b)/c'] = [new CompositeSegmentExpression([x['(a+b)/c'][0]]), 'a+b/c'];
 
   x['b/c/d']   = [new ScopedSegmentExpression(x['b'][0], x['c/d'][0]), 'b/c/d'];
-  x['b/(c/d)'] = [new ScopedSegmentExpression(x['b'][0], x['(c/d)'][0]), 'b/(c/d)'];
+  x['b/(c/d)'] = [new ScopedSegmentExpression(x['b'][0], x['(c/d)'][0]), 'b/c/d'];
   x['b/(c+d)'] = [new ScopedSegmentExpression(x['b'][0], x['(c+d)'][0]), 'b/(c+d)'];
-  x['(b/c)/d'] = [new ScopedSegmentExpression(x['(b/c)'][0], x['d'][0]), '(b/c)/d'];
-  x['(b+c)/d'] = [new ScopedSegmentExpression(x['(b+c)'][0], x['d'][0]), '(b+c)/d'];
+  x['(b/c)/d'] = [new ScopedSegmentExpression(x['(b/c)'][0], x['d'][0]), 'b/c/d'];
+  x['(b+c)/d'] = [new ScopedSegmentExpression(x['(b+c)'][0], x['d'][0]), 'b+c/d'];
 
-  x['(a+b+c)']   = [new SegmentGroupExpression(x['a+b+c'][0]), '(a+b+c)'];
-  x['((a+b)+c)'] = [new SegmentGroupExpression(x['(a+b)+c'][0]), '((a+b)+c)'];
-  x['(a+(b+c))'] = [new SegmentGroupExpression(x['a+(b+c)'][0]), '(a+(b+c))'];
-  x['(a/b+c)']   = [new SegmentGroupExpression(x['a/b+c'][0]), '(a/b+c)'];
-  x['((a/b)+c)'] = [new SegmentGroupExpression(x['(a/b)+c'][0]), '((a/b)+c)'];
-  x['(a+b/c)']   = [new SegmentGroupExpression(x['a+b/c'][0]), '(a+b/c)'];
-  x['(a+(b/c))'] = [new SegmentGroupExpression(x['a+(b/c)'][0]), '(a+(b/c))'];
+  x['(a+b+c)']   = [new SegmentGroupExpression(x['a+b+c'][0]), 'a+b+c'];
+  x['((a+b)+c)'] = [new SegmentGroupExpression(x['(a+b)+c'][0]), 'a+b+c'];
+  x['(a+(b+c))'] = [new SegmentGroupExpression(x['a+(b+c)'][0]), 'a+b+c'];
+  x['(a/b+c)']   = [new SegmentGroupExpression(x['a/b+c'][0]), 'a/b+c'];
+  x['((a/b)+c)'] = [new SegmentGroupExpression(x['(a/b)+c'][0]), 'a/b+c'];
+  x['(a+b/c)']   = [new SegmentGroupExpression(x['a+b/c'][0]), 'a+b/c'];
+  x['(a+(b/c))'] = [new SegmentGroupExpression(x['a+(b/c)'][0]), 'a+b/c'];
 
-  x['(b+c+d)']   = [new SegmentGroupExpression(x['b+c+d'][0]), '(b+c+d)'];
-  x['((b+c)+d)'] = [new SegmentGroupExpression(x['(b+c)+d'][0]), '((b+c)+d)'];
-  x['(b+(c+d))'] = [new SegmentGroupExpression(x['b+(c+d)'][0]), '(b+(c+d))'];
-  x['(b/c+d)']   = [new SegmentGroupExpression(x['b/c+d'][0]), '(b/c+d)'];
-  x['((b/c)+d)'] = [new SegmentGroupExpression(x['(b/c)+d'][0]), '((b/c)+d)'];
-  x['(b+c/d)']   = [new SegmentGroupExpression(x['b+c/d'][0]), '(b+c/d)'];
-  x['(b+(c/d))'] = [new SegmentGroupExpression(x['b+(c/d)'][0]), '(b+(c/d))'];
+  x['(b+c+d)']   = [new SegmentGroupExpression(x['b+c+d'][0]), 'b+c+d'];
+  x['((b+c)+d)'] = [new SegmentGroupExpression(x['(b+c)+d'][0]), 'b+c+d'];
+  x['(b+(c+d))'] = [new SegmentGroupExpression(x['b+(c+d)'][0]), 'b+c+d'];
+  x['(b/c+d)']   = [new SegmentGroupExpression(x['b/c+d'][0]), 'b/c+d'];
+  x['((b/c)+d)'] = [new SegmentGroupExpression(x['(b/c)+d'][0]), 'b/c+d'];
+  x['(b+c/d)']   = [new SegmentGroupExpression(x['b+c/d'][0]), 'b+c/d'];
+  x['(b+(c/d))'] = [new SegmentGroupExpression(x['b+(c/d)'][0]), 'b+c/d'];
 
-  x['(a/b/c)']   = [new SegmentGroupExpression(x['a/b/c'][0]), '(a/b/c)'];
-  x['(a/(b/c))'] = [new SegmentGroupExpression(x['a/(b/c)'][0]), '(a/(b/c))'];
-  x['(a/(b+c))'] = [new SegmentGroupExpression(x['a/(b+c)'][0]), '(a/(b+c))'];
-  x['((a/b)/c)'] = [new SegmentGroupExpression(x['(a/b)/c'][0]), '((a/b)/c)'];
-  x['((a+b)/c)'] = [new SegmentGroupExpression(x['(a+b)/c'][0]), '((a+b)/c)'];
+  x['(a/b/c)']   = [new SegmentGroupExpression(x['a/b/c'][0]), 'a/b/c'];
+  x['(a/(b/c))'] = [new SegmentGroupExpression(x['a/(b/c)'][0]), 'a/b/c'];
+  x['(a/(b+c))'] = [new SegmentGroupExpression(x['a/(b+c)'][0]), 'a/(b+c)'];
+  x['((a/b)/c)'] = [new SegmentGroupExpression(x['(a/b)/c'][0]), 'a/b/c'];
+  x['((a+b)/c)'] = [new SegmentGroupExpression(x['(a+b)/c'][0]), 'a+b/c'];
 
-  x['(b/c/d)']   = [new SegmentGroupExpression(x['b/c/d'][0]), '(b/c/d)'];
-  x['(b/(c/d))'] = [new SegmentGroupExpression(x['b/(c/d)'][0]), '(b/(c/d))'];
-  x['(b/(c+d))'] = [new SegmentGroupExpression(x['b/(c+d)'][0]), '(b/(c+d))'];
-  x['((b/c)/d)'] = [new SegmentGroupExpression(x['(b/c)/d'][0]), '((b/c)/d)'];
-  x['((b+c)/d)'] = [new SegmentGroupExpression(x['(b+c)/d'][0]), '((b+c)/d)'];
+  x['(b/c/d)']   = [new SegmentGroupExpression(x['b/c/d'][0]), 'b/c/d'];
+  x['(b/(c/d))'] = [new SegmentGroupExpression(x['b/(c/d)'][0]), 'b/c/d'];
+  x['(b/(c+d))'] = [new SegmentGroupExpression(x['b/(c+d)'][0]), 'b/(c+d)'];
+  x['((b/c)/d)'] = [new SegmentGroupExpression(x['(b/c)/d'][0]), 'b/c/d'];
+  x['((b+c)/d)'] = [new SegmentGroupExpression(x['(b+c)/d'][0]), 'b+c/d'];
 
   x['a+b+c+d']     = [new CompositeSegmentExpression([x['a'][0], x['b'][0], x['c'][0], x['d'][0],]), 'a+b+c+d'];
-  x['(a+b)+c+d']   = [new CompositeSegmentExpression([x['(a+b)'][0], x['c'][0], x['d'][0],]), '(a+b)+c+d'];
-  x['a+(b+c)+d']   = [new CompositeSegmentExpression([x['a'][0], x['(b+c)'][0], x['d'][0],]), 'a+(b+c)+d'];
-  x['a+b+(c+d)']   = [new CompositeSegmentExpression([x['a'][0], x['b'][0], x['(c+d)'][0],]), 'a+b+(c+d)'];
-  x['(a+b)+(c+d)'] = [new CompositeSegmentExpression([x['(a+b)'][0], x['(c+d)'][0],]), '(a+b)+(c+d)'];
-  x['(a+b+c)+d']   = [new CompositeSegmentExpression([x['(a+b+c)'][0], x['d'][0],]), '(a+b+c)+d'];
-  x['((a+b)+c)+d'] = [new CompositeSegmentExpression([x['((a+b)+c)'][0], x['d'][0],]), '((a+b)+c)+d'];
-  x['(a+(b+c))+d'] = [new CompositeSegmentExpression([x['(a+(b+c))'][0], x['d'][0],]), '(a+(b+c))+d'];
-  x['a+(b+c+d)']   = [new CompositeSegmentExpression([x['a'][0], x['(b+c+d)'][0],]), 'a+(b+c+d)'];
-  x['a+((b+c)+d)'] = [new CompositeSegmentExpression([x['a'][0], x['((b+c)+d)'][0],]), 'a+((b+c)+d)'];
-  x['a+(b+(c+d))'] = [new CompositeSegmentExpression([x['a'][0], x['(b+(c+d))'][0],]), 'a+(b+(c+d))'];
+  x['(a+b)+c+d']   = [new CompositeSegmentExpression([x['(a+b)'][0], x['c'][0], x['d'][0],]), 'a+b+c+d'];
+  x['a+(b+c)+d']   = [new CompositeSegmentExpression([x['a'][0], x['(b+c)'][0], x['d'][0],]), 'a+b+c+d'];
+  x['a+b+(c+d)']   = [new CompositeSegmentExpression([x['a'][0], x['b'][0], x['(c+d)'][0],]), 'a+b+c+d'];
+  x['(a+b)+(c+d)'] = [new CompositeSegmentExpression([x['(a+b)'][0], x['(c+d)'][0],]), 'a+b+c+d'];
+  x['(a+b+c)+d']   = [new CompositeSegmentExpression([x['(a+b+c)'][0], x['d'][0],]), 'a+b+c+d'];
+  x['((a+b)+c)+d'] = [new CompositeSegmentExpression([x['((a+b)+c)'][0], x['d'][0],]), 'a+b+c+d'];
+  x['(a+(b+c))+d'] = [new CompositeSegmentExpression([x['(a+(b+c))'][0], x['d'][0],]), 'a+b+c+d'];
+  x['a+(b+c+d)']   = [new CompositeSegmentExpression([x['a'][0], x['(b+c+d)'][0],]), 'a+b+c+d'];
+  x['a+((b+c)+d)'] = [new CompositeSegmentExpression([x['a'][0], x['((b+c)+d)'][0],]), 'a+b+c+d'];
+  x['a+(b+(c+d))'] = [new CompositeSegmentExpression([x['a'][0], x['(b+(c+d))'][0],]), 'a+b+c+d'];
 
   x['a/b+c+d']     = [new CompositeSegmentExpression([x['a/b'][0], x['c'][0], x['d'][0],]), 'a/b+c+d'];
-  x['(a/b)+c+d']   = [new CompositeSegmentExpression([x['(a/b)'][0], x['c'][0], x['d'][0],]), '(a/b)+c+d'];
+  x['(a/b)+c+d']   = [new CompositeSegmentExpression([x['(a/b)'][0], x['c'][0], x['d'][0],]), 'a/b+c+d'];
   x['a/(b+c)+d']   = [new CompositeSegmentExpression([x['a/(b+c)'][0], x['d'][0],]), 'a/(b+c)+d'];
-  x['a/b+(c+d)']   = [new CompositeSegmentExpression([x['a/b'][0], x['(c+d)'][0],]), 'a/b+(c+d)'];
-  x['(a/b)+(c+d)'] = [new CompositeSegmentExpression([x['(a/b)'][0], x['(c+d)'][0],]), '(a/b)+(c+d)'];
-  x['(a/b+c)+d']   = [new CompositeSegmentExpression([x['(a/b+c)'][0], x['d'][0],]), '(a/b+c)+d'];
-  x['((a/b)+c)+d'] = [new CompositeSegmentExpression([x['((a/b)+c)'][0], x['d'][0],]), '((a/b)+c)+d'];
-  x['(a/(b+c))+d'] = [new CompositeSegmentExpression([x['(a/(b+c))'][0], x['d'][0],]), '(a/(b+c))+d'];
+  x['a/b+(c+d)']   = [new CompositeSegmentExpression([x['a/b'][0], x['(c+d)'][0],]), 'a/b+c+d'];
+  x['(a/b)+(c+d)'] = [new CompositeSegmentExpression([x['(a/b)'][0], x['(c+d)'][0],]), 'a/b+c+d'];
+  x['(a/b+c)+d']   = [new CompositeSegmentExpression([x['(a/b+c)'][0], x['d'][0],]), 'a/b+c+d'];
+  x['((a/b)+c)+d'] = [new CompositeSegmentExpression([x['((a/b)+c)'][0], x['d'][0],]), 'a/b+c+d'];
+  x['(a/(b+c))+d'] = [new CompositeSegmentExpression([x['(a/(b+c))'][0], x['d'][0],]), 'a/(b+c)+d'];
 
   x['a+b/c+d']     = [new CompositeSegmentExpression([x['a'][0], x['b/c'][0], x['d'][0],]), 'a+b/c+d'];
-  x['(a+b)/c+d']   = [new CompositeSegmentExpression([x['(a+b)/c'][0], x['d'][0],]), '(a+b)/c+d'];
-  x['a+(b/c)+d']   = [new CompositeSegmentExpression([x['a'][0], x['(b/c)'][0], x['d'][0],]), 'a+(b/c)+d'];
+  x['(a+b)/c+d']   = [new CompositeSegmentExpression([x['(a+b)/c'][0], x['d'][0],]), 'a+b/c+d'];
+  x['a+(b/c)+d']   = [new CompositeSegmentExpression([x['a'][0], x['(b/c)'][0], x['d'][0],]), 'a+b/c+d'];
   x['a+b/(c+d)']   = [new CompositeSegmentExpression([x['a'][0], x['b/(c+d)'][0],]), 'a+b/(c+d)'];
-  x['(a+b/c)+d']   = [new CompositeSegmentExpression([x['(a+b/c)'][0], x['d'][0],]), '(a+b/c)+d'];
-  x['((a+b)/c)+d'] = [new CompositeSegmentExpression([x['((a+b)/c)'][0], x['d'][0],]), '((a+b)/c)+d'];
-  x['(a+(b/c))+d'] = [new CompositeSegmentExpression([x['(a+(b/c))'][0], x['d'][0],]), '(a+(b/c))+d'];
-  x['a+(b/c+d)']   = [new CompositeSegmentExpression([x['a'][0], x['(b/c+d)'][0],]), 'a+(b/c+d)'];
-  x['a+((b/c)+d)'] = [new CompositeSegmentExpression([x['a'][0], x['((b/c)+d)'][0],]), 'a+((b/c)+d)'];
-  x['a+(b/(c+d))'] = [new CompositeSegmentExpression([x['a'][0], x['(b/(c+d))'][0],]), 'a+(b/(c+d))'];
+  x['(a+b/c)+d']   = [new CompositeSegmentExpression([x['(a+b/c)'][0], x['d'][0],]), 'a+b/c+d'];
+  x['((a+b)/c)+d'] = [new CompositeSegmentExpression([x['((a+b)/c)'][0], x['d'][0],]), 'a+b/c+d'];
+  x['(a+(b/c))+d'] = [new CompositeSegmentExpression([x['(a+(b/c))'][0], x['d'][0],]), 'a+b/c+d'];
+  x['a+(b/c+d)']   = [new CompositeSegmentExpression([x['a'][0], x['(b/c+d)'][0],]), 'a+b/c+d'];
+  x['a+((b/c)+d)'] = [new CompositeSegmentExpression([x['a'][0], x['((b/c)+d)'][0],]), 'a+b/c+d'];
+  x['a+(b/(c+d))'] = [new CompositeSegmentExpression([x['a'][0], x['(b/(c+d))'][0],]), 'a+b/(c+d)'];
 
   x['a+b+c/d']     = [new CompositeSegmentExpression([x['a'][0], x['b'][0], x['c/d'][0],]), 'a+b+c/d'];
-  x['(a+b)+c/d']   = [new CompositeSegmentExpression([x['(a+b)'][0], x['c/d'][0],]), '(a+b)+c/d'];
-  x['a+(b+c)/d']   = [new CompositeSegmentExpression([x['a'][0], x['(b+c)/d'][0],]), 'a+(b+c)/d'];
-  x['a+b+(c/d)']   = [new CompositeSegmentExpression([x['a'][0], x['b'][0], x['(c/d)'][0],]), 'a+b+(c/d)'];
-  x['(a+b)+(c/d)'] = [new CompositeSegmentExpression([x['(a+b)'][0], x['(c/d)'][0],]), '(a+b)+(c/d)'];
-  x['a+(b+c/d)']   = [new CompositeSegmentExpression([x['a'][0], x['(b+c/d)'][0],]), 'a+(b+c/d)'];
-  x['a+((b+c)/d)'] = [new CompositeSegmentExpression([x['a'][0], x['((b+c)/d)'][0],]), 'a+((b+c)/d)'];
-  x['a+(b+(c/d))'] = [new CompositeSegmentExpression([x['a'][0], x['(b+(c/d))'][0],]), 'a+(b+(c/d))'];
+  x['(a+b)+c/d']   = [new CompositeSegmentExpression([x['(a+b)'][0], x['c/d'][0],]), 'a+b+c/d'];
+  x['a+(b+c)/d']   = [new CompositeSegmentExpression([x['a'][0], x['(b+c)/d'][0],]), 'a+b+c/d'];
+  x['a+b+(c/d)']   = [new CompositeSegmentExpression([x['a'][0], x['b'][0], x['(c/d)'][0],]), 'a+b+c/d'];
+  x['(a+b)+(c/d)'] = [new CompositeSegmentExpression([x['(a+b)'][0], x['(c/d)'][0],]), 'a+b+c/d'];
+  x['a+(b+c/d)']   = [new CompositeSegmentExpression([x['a'][0], x['(b+c/d)'][0],]), 'a+b+c/d'];
+  x['a+((b+c)/d)'] = [new CompositeSegmentExpression([x['a'][0], x['((b+c)/d)'][0],]), 'a+b+c/d'];
+  x['a+(b+(c/d))'] = [new CompositeSegmentExpression([x['a'][0], x['(b+(c/d))'][0],]), 'a+b+c/d'];
 
   x['a/b+c/d']     = [new CompositeSegmentExpression([x['a/b'][0], x['c/d'][0],]), 'a/b+c/d'];
-  x['(a/b)+c/d']   = [new CompositeSegmentExpression([x['(a/b)'][0], x['c/d'][0],]), '(a/b)+c/d'];
-  x['a/b+(c/d)']   = [new CompositeSegmentExpression([x['a/b'][0], x['(c/d)'][0],]), 'a/b+(c/d)'];
-  x['(a/b)+(c/d)'] = [new CompositeSegmentExpression([x['(a/b)'][0], x['(c/d)'][0],]), '(a/b)+(c/d)'];
+  x['(a/b)+c/d']   = [new CompositeSegmentExpression([x['(a/b)'][0], x['c/d'][0],]), 'a/b+c/d'];
+  x['a/b+(c/d)']   = [new CompositeSegmentExpression([x['a/b'][0], x['(c/d)'][0],]), 'a/b+c/d'];
+  x['(a/b)+(c/d)'] = [new CompositeSegmentExpression([x['(a/b)'][0], x['(c/d)'][0],]), 'a/b+c/d'];
 
   x['a/b/c+d']     = [new CompositeSegmentExpression([x['a/b/c'][0], x['d'][0],]), 'a/b/c+d'];
-  x['(a/b)/c+d']   = [new CompositeSegmentExpression([x['(a/b)/c'][0], x['d'][0],]), '(a/b)/c+d'];
-  x['a/(b/c)+d']   = [new CompositeSegmentExpression([x['a/(b/c)'][0], x['d'][0],]), 'a/(b/c)+d'];
-  x['(a/b/c)+d']   = [new CompositeSegmentExpression([x['(a/b/c)'][0], x['d'][0],]), '(a/b/c)+d'];
-  x['((a/b)/c)+d'] = [new CompositeSegmentExpression([x['((a/b)/c)'][0], x['d'][0],]), '((a/b)/c)+d'];
-  x['(a/(b/c))+d'] = [new CompositeSegmentExpression([x['(a/(b/c))'][0], x['d'][0],]), '(a/(b/c))+d'];
+  x['(a/b)/c+d']   = [new CompositeSegmentExpression([x['(a/b)/c'][0], x['d'][0],]), 'a/b/c+d'];
+  x['a/(b/c)+d']   = [new CompositeSegmentExpression([x['a/(b/c)'][0], x['d'][0],]), 'a/b/c+d'];
+  x['(a/b/c)+d']   = [new CompositeSegmentExpression([x['(a/b/c)'][0], x['d'][0],]), 'a/b/c+d'];
+  x['((a/b)/c)+d'] = [new CompositeSegmentExpression([x['((a/b)/c)'][0], x['d'][0],]), 'a/b/c+d'];
+  x['(a/(b/c))+d'] = [new CompositeSegmentExpression([x['(a/(b/c))'][0], x['d'][0],]), 'a/b/c+d'];
 
   x['a+b/c/d']     = [new CompositeSegmentExpression([x['a'][0], x['b/c/d'][0],]), 'a+b/c/d'];
-  x['a+(b/c)/d']   = [new CompositeSegmentExpression([x['a'][0], x['(b/c)/d'][0],]), 'a+(b/c)/d'];
-  x['a+b/(c/d)']   = [new CompositeSegmentExpression([x['a'][0], x['b/(c/d)'][0],]), 'a+b/(c/d)'];
-  x['a+(b/c/d)']   = [new CompositeSegmentExpression([x['a'][0], x['(b/c/d)'][0],]), 'a+(b/c/d)'];
-  x['a+((b/c)/d)'] = [new CompositeSegmentExpression([x['a'][0], x['((b/c)/d)'][0],]), 'a+((b/c)/d)'];
-  x['a+(b/(c/d))'] = [new CompositeSegmentExpression([x['a'][0], x['(b/(c/d))'][0],]), 'a+(b/(c/d))'];
+  x['a+(b/c)/d']   = [new CompositeSegmentExpression([x['a'][0], x['(b/c)/d'][0],]), 'a+b/c/d'];
+  x['a+b/(c/d)']   = [new CompositeSegmentExpression([x['a'][0], x['b/(c/d)'][0],]), 'a+b/c/d'];
+  x['a+(b/c/d)']   = [new CompositeSegmentExpression([x['a'][0], x['(b/c/d)'][0],]), 'a+b/c/d'];
+  x['a+((b/c)/d)'] = [new CompositeSegmentExpression([x['a'][0], x['((b/c)/d)'][0],]), 'a+b/c/d'];
+  x['a+(b/(c/d))'] = [new CompositeSegmentExpression([x['a'][0], x['(b/(c/d))'][0],]), 'a+b/c/d'];
 
   x['a/b/c/d']     = [new ScopedSegmentExpression(x['a'][0], x['b/c/d'][0]), 'a/b/c/d'];
-  x['(a/b)/c/d']   = [new ScopedSegmentExpression(x['(a/b)'][0], x['c/d'][0]), '(a/b)/c/d'];
-  x['a/(b/c)/d']   = [new ScopedSegmentExpression(x['a'][0], x['(b/c)/d'][0]), 'a/(b/c)/d'];
-  x['a/b/(c/d)']   = [new ScopedSegmentExpression(x['a'][0], x['b/(c/d)'][0]), 'a/b/(c/d)'];
-  x['(a/b)/(c/d)'] = [new ScopedSegmentExpression(x['(a/b)'][0], x['(c/d)'][0]), '(a/b)/(c/d)'];
-  x['(a/b/c)/d']   = [new ScopedSegmentExpression(x['(a/b/c)'][0], x['d'][0]), '(a/b/c)/d'];
-  x['((a/b)/c)/d'] = [new ScopedSegmentExpression(x['((a/b)/c)'][0], x['d'][0]), '((a/b)/c)/d'];
-  x['(a/(b/c))/d'] = [new ScopedSegmentExpression(x['(a/(b/c))'][0], x['d'][0]), '(a/(b/c))/d'];
-  x['a/(b/c/d)']   = [new ScopedSegmentExpression(x['a'][0], x['(b/c/d)'][0]), 'a/(b/c/d)'];
-  x['a/((b/c)/d)'] = [new ScopedSegmentExpression(x['a'][0], x['((b/c)/d)'][0]), 'a/((b/c)/d)'];
-  x['a/(b/(c/d))'] = [new ScopedSegmentExpression(x['a'][0], x['(b/(c/d))'][0]), 'a/(b/(c/d))'];
+  x['(a/b)/c/d']   = [new ScopedSegmentExpression(x['(a/b)'][0], x['c/d'][0]), 'a/b/c/d'];
+  x['a/(b/c)/d']   = [new ScopedSegmentExpression(x['a'][0], x['(b/c)/d'][0]), 'a/b/c/d'];
+  x['a/b/(c/d)']   = [new ScopedSegmentExpression(x['a'][0], x['b/(c/d)'][0]), 'a/b/c/d'];
+  x['(a/b)/(c/d)'] = [new ScopedSegmentExpression(x['(a/b)'][0], x['(c/d)'][0]), 'a/b/c/d'];
+  x['(a/b/c)/d']   = [new ScopedSegmentExpression(x['(a/b/c)'][0], x['d'][0]), 'a/b/c/d'];
+  x['((a/b)/c)/d'] = [new ScopedSegmentExpression(x['((a/b)/c)'][0], x['d'][0]), 'a/b/c/d'];
+  x['(a/(b/c))/d'] = [new ScopedSegmentExpression(x['(a/(b/c))'][0], x['d'][0]), 'a/b/c/d'];
+  x['a/(b/c/d)']   = [new ScopedSegmentExpression(x['a'][0], x['(b/c/d)'][0]), 'a/b/c/d'];
+  x['a/((b/c)/d)'] = [new ScopedSegmentExpression(x['a'][0], x['((b/c)/d)'][0]), 'a/b/c/d'];
+  x['a/(b/(c/d))'] = [new ScopedSegmentExpression(x['a'][0], x['(b/(c/d))'][0]), 'a/b/c/d'];
 
-  x['(a+b)/c/d']   = [new ScopedSegmentExpression(x['(a+b)'][0], x['c/d'][0]), '(a+b)/c/d'];
-  x['(a+b)/(c/d)'] = [new ScopedSegmentExpression(x['(a+b)'][0], x['(c/d)'][0]), '(a+b)/(c/d)'];
-  x['(a+b/c)/d']   = [new ScopedSegmentExpression(x['(a+b/c)'][0], x['d'][0]), '(a+b/c)/d'];
-  x['((a+b)/c)/d'] = [new ScopedSegmentExpression(x['((a+b)/c)'][0], x['d'][0]), '((a+b)/c)/d'];
-  x['(a+(b/c))/d'] = [new ScopedSegmentExpression(x['(a+(b/c))'][0], x['d'][0]), '(a+(b/c))/d'];
+  x['(a+b)/c/d']   = [new ScopedSegmentExpression(x['(a+b)'][0], x['c/d'][0]), 'a+b/c/d'];
+  x['(a+b)/(c/d)'] = [new ScopedSegmentExpression(x['(a+b)'][0], x['(c/d)'][0]), 'a+b/c/d'];
+  x['(a+b/c)/d']   = [new ScopedSegmentExpression(x['(a+b/c)'][0], x['d'][0]), 'a+b/c/d'];
+  x['((a+b)/c)/d'] = [new ScopedSegmentExpression(x['((a+b)/c)'][0], x['d'][0]), 'a+b/c/d'];
+  x['(a+(b/c))/d'] = [new ScopedSegmentExpression(x['(a+(b/c))'][0], x['d'][0]), 'a+b/c/d'];
 
-  x['a/(b+c)/d']   = [new ScopedSegmentExpression(x['a'][0], x['(b+c)/d'][0]), 'a/(b+c)/d'];
-  x['(a/b+c)/d']   = [new ScopedSegmentExpression(x['(a/b+c)'][0], x['d'][0]), '(a/b+c)/d'];
-  x['((a/b)+c)/d'] = [new ScopedSegmentExpression(x['((a/b)+c)'][0], x['d'][0]), '((a/b)+c)/d'];
-  x['(a/(b+c))/d'] = [new ScopedSegmentExpression(x['(a/(b+c))'][0], x['d'][0]), '(a/(b+c))/d'];
+  x['a/(b+c)/d']   = [new ScopedSegmentExpression(x['a'][0], x['(b+c)/d'][0]), 'a/(b+c/d)'];
+  x['(a/b+c)/d']   = [new ScopedSegmentExpression(x['(a/b+c)'][0], x['d'][0]), 'a/b+c/d'];
+  x['((a/b)+c)/d'] = [new ScopedSegmentExpression(x['((a/b)+c)'][0], x['d'][0]), 'a/b+c/d'];
+  x['(a/(b+c))/d'] = [new ScopedSegmentExpression(x['(a/(b+c))'][0], x['d'][0]), 'a/(b+c/d)'];
   x['a/(b+c/d)']   = [new ScopedSegmentExpression(x['a'][0], x['(b+c/d)'][0]), 'a/(b+c/d)'];
-  x['a/((b+c)/d)'] = [new ScopedSegmentExpression(x['a'][0], x['((b+c)/d)'][0]), 'a/((b+c)/d)'];
-  x['a/(b+(c/d))'] = [new ScopedSegmentExpression(x['a'][0], x['(b+(c/d))'][0]), 'a/(b+(c/d))'];
+  x['a/((b+c)/d)'] = [new ScopedSegmentExpression(x['a'][0], x['((b+c)/d)'][0]), 'a/(b+c/d)'];
+  x['a/(b+(c/d))'] = [new ScopedSegmentExpression(x['a'][0], x['(b+(c/d))'][0]), 'a/(b+c/d)'];
 
   x['a/b/(c+d)']   = [new ScopedSegmentExpression(x['a'][0], x['b/(c+d)'][0]), 'a/b/(c+d)'];
-  x['(a/b)/(c+d)'] = [new ScopedSegmentExpression(x['(a/b)'][0], x['(c+d)'][0]), '(a/b)/(c+d)'];
+  x['(a/b)/(c+d)'] = [new ScopedSegmentExpression(x['(a/b)'][0], x['(c+d)'][0]), 'a/b/(c+d)'];
   x['a/(b/c+d)']   = [new ScopedSegmentExpression(x['a'][0], x['(b/c+d)'][0]), 'a/(b/c+d)'];
-  x['a/((b/c)+d)'] = [new ScopedSegmentExpression(x['a'][0], x['((b/c)+d)'][0]), 'a/((b/c)+d)'];
-  x['a/(b/(c+d))'] = [new ScopedSegmentExpression(x['a'][0], x['(b/(c+d))'][0]), 'a/(b/(c+d))'];
+  x['a/((b/c)+d)'] = [new ScopedSegmentExpression(x['a'][0], x['((b/c)+d)'][0]), 'a/(b/c+d)'];
+  x['a/(b/(c+d))'] = [new ScopedSegmentExpression(x['a'][0], x['(b/(c+d))'][0]), 'a/b/(c+d)'];
 
-  x['(a+b)/(c+d)'] = [new ScopedSegmentExpression(x['(a+b)'][0], x['(c+d)'][0]), '(a+b)/(c+d)'];
-  x['(a+b+c)/d']   = [new ScopedSegmentExpression(x['(a+b+c)'][0], x['d'][0]), '(a+b+c)/d'];
-  x['((a+b)+c)/d'] = [new ScopedSegmentExpression(x['((a+b)+c)'][0], x['d'][0]), '((a+b)+c)/d'];
-  x['(a+(b+c))/d'] = [new ScopedSegmentExpression(x['(a+(b+c))'][0], x['d'][0]), '(a+(b+c))/d'];
+  x['(a+b)/(c+d)'] = [new ScopedSegmentExpression(x['(a+b)'][0], x['(c+d)'][0]), 'a+b/(c+d)'];
+  x['(a+b+c)/d']   = [new ScopedSegmentExpression(x['(a+b+c)'][0], x['d'][0]), 'a+b+c/d'];
+  x['((a+b)+c)/d'] = [new ScopedSegmentExpression(x['((a+b)+c)'][0], x['d'][0]), 'a+b+c/d'];
+  x['(a+(b+c))/d'] = [new ScopedSegmentExpression(x['(a+(b+c))'][0], x['d'][0]), 'a+b+c/d'];
 
   x['a/(b+c+d)']   = [new ScopedSegmentExpression(x['a'][0], x['(b+c+d)'][0]), 'a/(b+c+d)'];
-  x['a/((b+c)+d)'] = [new ScopedSegmentExpression(x['a'][0], x['((b+c)+d)'][0]), 'a/((b+c)+d)'];
-  x['a/(b+(c+d))'] = [new ScopedSegmentExpression(x['a'][0], x['(b+(c+d))'][0]), 'a/(b+(c+d))'];
+  x['a/((b+c)+d)'] = [new ScopedSegmentExpression(x['a'][0], x['((b+c)+d)'][0]), 'a/(b+c+d)'];
+  x['a/(b+(c+d))'] = [new ScopedSegmentExpression(x['a'][0], x['(b+(c+d))'][0]), 'a/(b+c+d)'];
 
   for (const path in x) {
     const [route, url] = x[path];
     specs[`/${path}`] = [new RouteExpression(true, route, emptyQuerystring, null), url];
   }
 
+  // A path with '+', '@' or parentheses is an address in the syntax of LegacyUrlSyntax, and only that codec writes such
+  // an address back. Its writer is reached through the routing context of an application that registered it, so one
+  // such application is started for this block, and the trees of those paths are written with its options. A plain
+  // path is written by the default writer, with options that belong to no application. The codec writes the
+  // instructions that the grammar built, not the expression: siblings are joined with '+', and parentheses stand only
+  // around several routes below one route, so '(a+b)/c' is written 'a+b/c' (the grammar attaches 'c' to 'b' alone).
+  let au: Aurelia;
+  let legacyOptions: NavigationOptions;
+  before(async function () {
+    const ctx = TestContext.create();
+    const Root = CustomElement.define({ name: 'app-root', template: '' }, class Root { });
+    ctx.container.register(RouterConfiguration, LegacyUrlSyntax, Registration.instance(ILocationManager, new ServerLocationManager('/')));
+    au = new Aurelia(ctx.container);
+    await au.app({ component: Root, host: ctx.createElement('div') }).start();
+    legacyOptions = NavigationOptions.create(ctx.container.get(IRouter).options, { context: ctx.container.get(IRouteContext) });
+  });
+  after(async function () {
+    await au.stop(true);
+  });
+
   for (const path in specs) {
     const expected = specs[path];
     it(path, function () {
       const actual = RouteExpression.parse(pathUrlParser.parse(path));
       assert.deepStrictEqual(actual, expected[0]);
-      assert.strictEqual(actual.toInstructionTree(NavigationOptions.create(RouterOptions.create({}), {})).toUrl(false, pathUrlParser, true), expected[1]);
+      const options = /[+@()]/.test(path) ? legacyOptions : NavigationOptions.create(RouterOptions.create({}), {});
+      assert.strictEqual(actual.toInstructionTree(options).toUrl(false, pathUrlParser, true), expected[1]);
     });
   }
 

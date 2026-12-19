@@ -63,25 +63,27 @@ describe('router/context-router.spec.ts', function () {
 
     let grandChildVm = CustomElement.for<Gc12>(host.querySelector('gc-12')!).viewModel;
     const siblingInstructions = Object.freeze([
-      Object.freeze({ component: '../gc1', recognizedRoute: null }),
-      Object.freeze({ component: '../gc2', recognizedRoute: null }),
+      Object.freeze({ path: '../gc1', recognizedRoute: null }),
+      Object.freeze({ path: '../gc2', recognizedRoute: null }),
     ]);
     const siblingTree = grandChildVm.contextRouter.createViewportInstructions(siblingInstructions, null, null);
-    assert.strictEqual(siblingTree.options.context, childVm.routeContext, 'sibling instructions share the rebased parent context');
+    // Compared here, and not by the assertion: where it fails, an assertion writes both objects out for its message,
+    // and from a routing context that is most of the application.
+    assert.strictEqual(siblingTree.options.context === childVm.routeContext, true, 'sibling instructions share the rebased parent context');
     assert.deepStrictEqual(
       siblingTree.children.map(instruction => instruction.component.toUrlComponent()),
       ['gc1', 'gc2'],
       'later sibling prefixes are consumed without cumulative traversal',
     );
     assert.deepStrictEqual(
-      siblingInstructions.map(instruction => instruction.component),
+      siblingInstructions.map(instruction => instruction.path),
       ['../gc1', '../gc2'],
       'sibling inputs remain unchanged',
     );
 
-    const frozenViewportInstruction = Object.freeze({ component: '../gc1', recognizedRoute: null });
+    const frozenViewportInstruction = Object.freeze({ path: '../gc1', recognizedRoute: null });
     await grandChildVm.contextRouter.load(frozenViewportInstruction);
-    assert.strictEqual(frozenViewportInstruction.component, '../gc1', 'round#3 instruction remains unchanged');
+    assert.strictEqual(frozenViewportInstruction.path, '../gc1', 'round#3 instruction remains unchanged');
     assert.html.textContent(host, 'root c-11 gc-11', 'round#3');
 
     grandChildVm = CustomElement.for<Gc11>(host.querySelector('gc-11')!).viewModel;

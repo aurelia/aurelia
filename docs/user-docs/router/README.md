@@ -2,6 +2,8 @@
 
 Navigate your Aurelia 2 application with confidence using this task-focused quick reference.
 
+If your application uses a release candidate of the router, read [Migrating from the release candidates](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md) first: it lists what changes in your templates and code, and how to find it.
+
 ## Table of Contents
 - [Getting Started](#getting-started)
 - [Navigation](#navigation)
@@ -39,9 +41,9 @@ import { route } from '@aurelia/router';
 
 @route({
   routes: [
-    { path: '', component: Home, title: 'Home' },
+    { path: ['', 'home'], component: Home, title: 'Home' },
     { path: 'about', component: About, title: 'About' },
-    { path: 'users/:id', component: UserDetail }
+    { id: 'user', path: 'users/:id', component: UserDetail }
   ]
 })
 export class MyApp {}
@@ -74,34 +76,40 @@ RouterConfiguration.customize({
 
 ### How do I create navigation links?
 ```html
-<!-- Using href (simple) -->
+<!-- href and load take a path -->
 <a href="about">About</a>
-<a href="users/42">User 42</a>
+<a load="users/42">User 42</a>
 
-<!-- Using load (structured) -->
-<a load="route: users; params.bind: {id: userId}">User Profile</a>
+<!-- load also takes a route id, in route, with the values of its parameters in params -->
+<a load="route: user; params.bind: { id: userId }">User Profile</a>
 ```
-[Navigation methods →](./navigating.md)
+A path that starts with `/` starts at the root of your application, wherever you write it. Every other path is relative. A relative path starts at the component that owns it, never at the current URL. The links above are in the template of the root component.
+
+The **route id** is a name for the route that does not appear in the URL. You navigate to a route by its route id with `route`, and give the values for the parameters of its route path in `params`.
+
+[Navigation methods →](./navigating.md) | [Path syntax →](./route-expression-syntax.md)
 
 ### How do I navigate programmatically?
 ```typescript
-import { IRouter } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 export class MyComponent {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
 
-  navigateToUser(id: number) {
-    this.router.load(`users/${id}`);
+  navigateToUser(id: string) {
+    this.router.load(`/users/${id}`);
 
-    // Or with options
-    this.router.load('users', {
-      params: { id },
-      queryParams: { tab: 'profile' }
-    });
+    // Or by route id, with options
+    this.router.load(
+      { route: 'user', params: { id } },
+      { queryParams: { tab: 'profile' } }
+    );
   }
 }
 ```
+In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
+
 [Using the Router API →](./navigating.md#using-the-router-api)
 
 ### How do I highlight the active link?
@@ -112,31 +120,38 @@ RouterConfiguration.customize({
 })
 ```
 ```html
-<!-- Use with load attribute -->
-<a load="home" active.bind="isHomeActive">Home</a>
+<!-- Bind the active state with the active property of load -->
+<a load="path: home; active.bind: isHomeActive">Home</a>
 
 <!-- Or use the configured active class -->
 <a load="home">Home</a>  <!-- Gets 'active' class automatically -->
 ```
+A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is. With the routes above, `load="home"` is active at `/` and at `/home`.
+
 [Active CSS class →](./router-configuration.md#configure-active-class)
 
 ### How do I navigate to parent routes from nested components?
 ```html
-<!-- Using href with ../ prefix -->
+<!-- Each ../ at the start goes up one level before the lookup begins -->
 <a href="../sibling">Go to sibling route</a>
 
-<!-- Using load with context -->
-<a load="route: sibling; context.bind: parentContext">Sibling</a>
+<!-- A route id is looked up among the routes of the component that owns the link or the call,
+     then among the routes of each component above it, nearest first -->
+<a load="route: sibling">Sibling</a>
 ```
 [Ancestor navigation →](./navigating.md#navigate-in-current-and-ancestor-routing-context)
 
 ### How do I pass query parameters?
 ```typescript
 // Programmatically
-router.load('search', {
-  queryParams: { q: 'aurelia', page: 1 }
+router.load('/search', {
+  queryParams: { q: 'aurelia', page: '1' }
 });
 // Result: /search?q=aurelia&page=1
+
+// A string that starts with ? names no route. It keeps the page that is open and replaces its query
+router.load('?q=aurelia&page=2');
+// Result, while /search is open: /search?q=aurelia&page=2
 ```
 [Query parameters →](./navigating.md#using-navigation-options)
 
@@ -244,13 +259,15 @@ export class AuthHook {
     const isLoggedIn = !!localStorage.getItem('authToken');
 
     if (!isLoggedIn) {
-      return 'login';  // Redirect to login
+      return '/login';  // Redirect to the path /login
     }
 
     return true;  // Allow navigation
   }
 }
 ```
+A string that a hook returns is a path and never a route id ([Redirect from canLoad](./routing-lifecycle.md#redirect-to-another-view-from-canload)).
+
 [Router hooks →](./router-hooks.md)
 
 ### How do I implement authorization (role-based access)?
@@ -281,7 +298,7 @@ export class AuthorizationHook {
   data: { permission: 'admin' }
 }
 ```
-[Router hooks example →](./router-hooks.md#example-authentication-and-authorization)
+[Router hooks example →](./router-hooks.md#example-1-authentication-and-authorization)
 
 ### How do I prevent navigation away from unsaved forms?
 ```typescript
@@ -396,7 +413,7 @@ export class AuthHook {
     { path: 'about', component: About },
     { path: 'not-found', component: NotFound }
   ],
-  fallback: 'not-found'  // Redirect unknown routes here
+  fallback: 'not-found'  // Shown for a path that no route matches; a path that starts with a name in a page is AUR3401
 })
 export class MyApp {}
 ```
@@ -422,15 +439,17 @@ export class MyApp {}
 ```
 ```html
 <!-- Load components into both viewports -->
-<a href="products@left+details/42@right">Products + Details</a>
+<a load.bind="[{ path: 'products', viewport: 'left' }, { path: 'details/42', viewport: 'right' }]">Products + Details</a>
 ```
 ```typescript
 // Programmatically
 router.load([
-  { component: Products, viewport: 'left' },
-  { component: Details, params: { id: 42 }, viewport: 'right' }
+  { route: Products, viewport: 'left' },
+  { route: Details, params: { id: '42' }, viewport: 'right' }
 ]);
 ```
+The URL is a plain path and carries only `products`, so after a reload the right viewport is empty. A development build warns about it (AUR3411 when the link binds, AUR3407 at the navigation): see [Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url).
+
 [Sibling viewports →](./viewports.md#sibling-viewports)
 
 ### How do I implement nested/child routes?
@@ -496,8 +515,8 @@ Looking up a component type with `router.load(Type)`, `generatePath(Type)`, or `
   title: 'About Us'
 }
 
-// Set a document title override for one navigation
-router.load('about', { title: 'Custom Title' });
+// Set a document title override for one navigation (used only when no buildTitle is configured)
+router.load('/about', { title: 'Custom Title' });
 
 // Set a route node title part after loading data
 loading(params, next) {
@@ -519,16 +538,22 @@ RouterConfiguration.customize({
 import { IRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
-const router = resolve(IRouter);
+export class MyApp {
+  private readonly router = resolve(IRouter);
+  userPath = '';
 
-// Generate path
-const userPath = await router.generatePath({
-  component: 'users',
-  params: { id: 42 }
-});
-// Result: "/users/42"
-
-// Use in template
+  async attached() {
+    // Generate path
+    this.userPath = await this.router.generatePath({
+      route: 'user',
+      params: { id: '42' }
+    });
+    // Result: "users/42", a path from the root without a leading / ("/#/users/42" with useUrlFragmentHash)
+  }
+}
+```
+```html
+<!-- In the template of the root component -->
 <a href.bind="userPath">View User</a>
 ```
 [Path generation →](./navigating.md#path-generation)
@@ -549,11 +574,11 @@ RouterConfiguration.customize({
 // The router handles this automatically with historyStrategy
 
 // To control history behavior per navigation:
-router.load('page', {
+router.load('/page', {
   historyStrategy: 'replace'  // Don't create history entry
 });
 
-router.load('page', {
+router.load('/page', {
   historyStrategy: 'push'  // Create history entry (default)
 });
 ```
@@ -610,13 +635,13 @@ export class MyComponent {
 [Bypassing href →](./navigating.md#bypassing-the-href-custom-attribute)
 
 ### Navigation isn't working from nested components
-**Problem**: Links to sibling routes not working
+**Problem**: Links to sibling routes not working. A sibling route is not a child route of the component that owns the link.
 
-**Solution**: Use `../` prefix for parent context
+**Solution**: Use `../` prefix for parent context. When a development build reports AUR3401 for such a link, the message names the path with `../` that leads to the route.
 ```html
 <a href="../sibling">Sibling Route</a>
 ```
-[Ancestor navigation →](./navigating.md#navigate-in-current-and-ancestor-routing-context)
+[Ancestor navigation →](./navigating.md#navigate-in-current-and-ancestor-routing-context) | [AUR3401 →](../developer-guides/error-messages/router/aur3401.md)
 
 ### My lifecycle hooks aren't being called
 **Problem**: `canLoad`, `loading`, etc. not executing
@@ -680,7 +705,7 @@ export class MyApp {
 ### Routes and Navigation
 - [Configuring Routes](./configuring-routes.md)
 - [Route Parameters Guide](./route-parameters.md)
-- [Route Expression Syntax](./route-expression-syntax.md)
+- [Path syntax](./route-expression-syntax.md)
 - [Navigation](./navigating.md)
 - [Viewports](./viewports.md)
 - [Child Routing Playbook](./child-routing.md)

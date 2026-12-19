@@ -91,7 +91,7 @@ const observer = observerLocator.getObserver(obj, obj => `${obj.firstName} ${obj
 
 ### Using an expression
 
-Sometimes we want to have the ability to observe a complex expression, but without having to write all those functions and parenthesis. We can use the `getObserverExpression` API for this purpose.
+Sometimes we want to have the ability to observe a complex expression, but without having to write all those functions and parenthesis. We can use the `getExpressionObserver` API for this purpose.
 
 For the same example of `firstName` and `lastName` to notify full name:
 

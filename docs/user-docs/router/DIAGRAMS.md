@@ -77,8 +77,7 @@ routes: [
 ```
 
 **Key Points**:
-- Routes are matched top-to-bottom in configuration order
-- First matching route wins
+- The most specific route wins, whatever its place in the configuration: `products/new` before `products/:id`
 - Parameters are extracted during matching
 - Constraints (`{{regex}}`) are validated
 - Hierarchical routes build a route tree
@@ -99,52 +98,81 @@ How different navigation methods work:
 METHOD 1: href attribute (Declarative)
 ─────────────────────────────────────────
 <a href="products/42">             ┌──────────────┐
-    ─────────────────────────────>│ href handler │
-                                   └──────┬───────┘
-                                          ↓
-                               ┌──────────────────┐
-                               │ Parse URL string │
-                               └──────────┬───────┘
-                                          ↓
-                                   Navigate to URL
-
-Context: Current route context by default
-Use ../  to navigate to parent context
-
-
-METHOD 2: load attribute (Structured)
-──────────────────────────────────────────
-<a load="route: products;          ┌──────────────┐
-         params.bind: {id: 42}">───>│ load handler │
+    ──────────────────────────────>│ href handler │
                                    └──────┬───────┘
                                           ↓
                                ┌──────────────────────┐
-                               │ Build instruction    │
-                               │ from structured data │
+                               │ Read the string as a │
+                               │ path from the        │
+                               │ component that owns  │
+                               │ the link             │
+                               └──────────┬───────────┘
+                                          ↓
+                                   Navigate to path
+
+Starts at: The routed component whose template has the link
+Path:  name or ./name = a child route of that component
+       ../name        = a route next to that component (a sibling)
+       ../            = one level up, per ../
+       /              = the root of the application
+Href:  Rendered absolute, updated after each navigation that ends
+
+
+METHOD 2: load attribute (Path or route id)
+───────────────────────────────────────────
+<a load="products/42">             ┌──────────────┐
+    ──────────────────────────────>│ load handler │
+<a load="route: products;          │              │
+         params.bind: {id: 42}">──>│              │
+                                   └──────┬───────┘
+                                          ↓
+                               ┌──────────────────────┐
+                               │ Plain value: a path, │
+                               │ read exactly as href │
+                               │                      │
+                               │ route: a route id,   │
+                               │ looked up among the  │
+                               │ routes of the        │
+                               │ component that owns  │
+                               │ the link, then of    │
+                               │ each one above it    │
                                └──────────┬───────────┘
                                           ↓
                                    Navigate to route
 
-Context: Current by default, can bind custom context
-Active: Supports .active bindable for styling
+Starts at: Same as href, can bind custom context
+Route id:  products is the route id of the route
+           { id: 'products', path: 'products/:id' }
+Active:    Supports .active bindable for styling
 
 
-METHOD 3: IRouter.load() (Programmatic)
+METHOD 3: load() (Programmatic)
 ────────────────────────────────────────────
-router.load('products/42', {       ┌──────────────┐
-  queryParams: { ... },            │ IRouter.load │
-  context: this                    └──────┬───────┘
-});                                       ↓
-                               ┌──────────────────────┐
-                               │ Full JavaScript API  │
-                               │ - Error handling     │
-                               │ - Async/await        │
-                               │ - Options object     │
-                               └──────────┬───────────┘
-                                          ↓
-                                   Navigate to route
+In a component:                      In a service or router hook:
+contextRouter.load('products/42', {  router.load('/products/42', {
+  queryParams: { ... }                 queryParams: { ... }
+});                                  });
+          │                                    │
+┌─────────┴───────────┐              ┌─────────┴───────────┐
+│ IContextRouter.load │              │ IRouter.load        │
+│ Starts at: the      │              │ Starts at: the root │
+│ component           │              │ component           │
+└─────────┬───────────┘              └─────────┬───────────┘
+          └──────────────────┬─────────────────┘
+                             ↓
+                  ┌──────────────────────┐
+                  │ Full JavaScript API  │
+                  │ - Error handling     │
+                  │ - Async/await        │
+                  │ - Options object     │
+                  └──────────┬───────────┘
+                             ↓
+                      Navigate to route
 
-Context: Root by default (different from href/load!)
+IContextRouter: Bound to the component that resolves it; reads a
+                string like a link in that component's template
+IRouter:        Application-level; a relative string starts at the
+                root component, so write paths with a leading /
 Returns: Promise<boolean> for success/failure
 
 
@@ -163,9 +191,10 @@ ALL METHODS CONVERGE
 ```
 
 **Decision Guide**:
-- Use `href` for simple, static links
-- Use `load` when you need parameter binding or active state
-- Use `IRouter.load()` for conditional/programmatic navigation
+- Use `href` for simple, static links; `href` and `load` read a path the same way
+- Use `load` when you need a route id with bound parameters (`route:`) or active state
+- Use `IContextRouter.load()` for conditional/programmatic navigation in a component
+- Use `IRouter.load()` in services and router hooks, with a path from the root or a route id in `route`
 
 [Navigation documentation →](./navigating.md)
 
@@ -516,12 +545,12 @@ SIBLING VIEWPORTS (MULTIPLE VIEWPORTS)
 
 <my-app>
   <div class="layout">
-    <au-viewport name="left"></au-viewport>
+    <au-viewport name="left" default="products"></au-viewport>
     <au-viewport name="right"></au-viewport>
   </div>
 </my-app>
 
-Route: products@left+details/42@right
+URL: /details/42
          ↓
 ┌───────────────────────────────────────┐
 │ Root Component                        │
@@ -537,16 +566,33 @@ Route: products@left+details/42@right
 
 Route Configuration:
 routes: [
-  { path: 'products', component: ProductList },
-  { path: 'details/:id', component: ProductDetail }
+  { id: 'products', path: 'products', component: ProductList },
+  { id: 'details', path: 'details/:id', component: ProductDetail,
+    viewport: 'right' }
 ]
 
+How the plain path /details/42 fills both viewports:
+right: details/42, because its route declares viewport: 'right'
+left:  products, the default of that viewport (not in the URL)
+
 Navigation:
-<a href="products@left+details/42@right">Load both</a>
+router.load({ route: 'details', params: { id: '42' } });
+→ URL: /details/42 (a reload restores both viewports)
+
+Array form, one object for each viewport:
 router.load([
-  { component: ProductList, viewport: 'left' },
-  { component: ProductDetail, params: { id: 42 }, viewport: 'right' }
+  { route: 'products', viewport: 'left' },
+  { route: 'details', params: { id: '42' }, viewport: 'right' }
 ]);
+→ URL: /details/42 (products is the default of left, so the URL
+  names details; a reload restores both viewports)
+
+By default the URL is a plain path: it contains no viewport
+name, and it names the content of one sibling viewport at most.
+Content that the URL does not name comes back after a reload
+or Back only if it is the default of its viewport. Without
+default="products", the array form writes /products, a
+development build warns, and the details are lost on a reload.
 
 
 COMPLEX (NESTED + SIBLING)
@@ -565,7 +611,25 @@ COMPLEX (NESTED + SIBLING)
     </dashboard>
 </my-app>
 
-Route: /dashboard/content@main+sidebar@sidebar/nested
+Route Configuration:
+my-app:    routes: [{ path: 'dashboard', component: Dashboard }]
+dashboard: routes: [
+             { path: 'content', component: Content },
+             { path: 'sidebar', component: SidebarContent }
+           ]
+content:   routes: [{ path: 'nested', component: NestedComp }]
+
+Navigation (a route that has no id is known by its first route path):
+router.load({
+  route: 'dashboard',
+  children: [
+    { route: 'content', viewport: 'main',
+      children: [{ route: 'nested' }] },
+    { route: 'sidebar', viewport: 'sidebar' }
+  ]
+});
+→ URL: /dashboard/content/nested (a reload does not
+  restore the sidebar)
          ↓
 ┌──────────────────────────────────────────┐
 │ Root (my-app)                            │
@@ -584,11 +648,12 @@ Route: /dashboard/content@main+sidebar@sidebar/nested
 **Key Concepts**:
 - **Default viewport**: `<au-viewport></au-viewport>` (no name)
 - **Named viewport**: `<au-viewport name="aside"></au-viewport>`
-- **Target viewport**: Use `@viewportName` in navigation
+- **Target viewport**: Set `viewport` on the route, or pass `{ route, viewport }` or `{ path, viewport }` when navigating
 - **Hierarchical**: Nested components each have their own viewport
 - **Sibling**: Multiple viewports at the same level
+- **URL**: A plain path without viewport names. Content of sibling viewports that a plain path cannot carry is left out of the URL; `LegacyUrlSyntax` writes sibling viewports into the URL
 
-[Viewports documentation →](./viewports.md)
+[Viewports documentation →](./viewports.md) | [Sibling viewports and the URL →](./viewports.md#sibling-viewports-and-the-url)
 
 ---
 
@@ -653,11 +718,13 @@ User Journey:
 
 Browser History Stack:
 ┌─────────────┐
-│  /home      │ ← Current (length: 1)
+│  /about     │ ← Current (length: 2)
+├─────────────┤
+│  /home      │   [Back button goes here]
 └─────────────┘
 
-URL bar shows: /contact
-But history still has: /home
+URL bar shows: /about
+But the page shows: contact
 
 Code:
 router.load('contact', { historyStrategy: 'none' });
@@ -665,7 +732,7 @@ router.load('contact', { historyStrategy: 'none' });
 ✓ No history interaction at all
 ✓ Good for modal-style navigation
 ✗ Back button goes to previous app page, not /about
-✗ URL and history out of sync
+✗ URL and page out of sync
 
 
 COMPARISON
@@ -996,6 +1063,7 @@ ROUTE MATCHING
 
 Configuration:
 {
+  id: 'products',
   path: 'products/:id',
   component: ProductDetail,
   routes: [
@@ -1053,13 +1121,12 @@ class ProductDetail {
     // Current path
     console.log(this.currentRoute.path);  // 'products/42/reviews'
 
-    // Parameters (includes all from parent routes)
+    // Parameters of the first level
     const params = this.currentRoute.parameterInformation[0].params;
-    console.log(params.get('id'));  // '42'
+    console.log(params?.id);  // '42'
 
-    // Query string (need to parse)
-    const url = this.currentRoute.url;
-    const queryString = url.split('?')[1];  // 'sort=date&page=2'
+    // Query string
+    const queryString = this.currentRoute.query.toString();  // 'sort=date&page=2'
   }
 }
 
@@ -1107,6 +1174,13 @@ const active = params.active === 'true';
 PARAMETER BINDING WITH load
 ═══════════════════════════════════════════════════════════
 
+route: takes a route id. The route id is a name for the route
+that does not appear in the URL. A route that has no id is known
+by its first route path.
+
+Route:
+{ id: 'products', path: 'products/:id', component: ProductDetail }
+
 Template:
 <a load="route: products; params.bind: {id: productId}">
   View Product
@@ -1119,6 +1193,10 @@ Generated URL:
 /products/42
 
 With multiple params:
+Route:
+{ id: 'items', path: 'items/:id/:category?', component: ItemDetail }
+
+Template:
 <a load="route: items;
          params.bind: {
            id: itemId,
@@ -1128,7 +1206,6 @@ With multiple params:
   View Item
 </a>
 
-Route: /items/:id/:category?
 Generated: /items/42/electronics?extra=value
                  │        │           └─ query (not in path)
                  │        └─ matches :category
@@ -1150,12 +1227,12 @@ Generated URL:
 /products/42?sort=price&page=1#reviews
 
 
-Or with structured instruction:
+Or with a route id in route:
 router.load({
-  component: 'products',
-  params: { id: 42 },
+  route: 'products',
+  params: { id: '42' },
   children: [
-    { component: 'reviews' }
+    { route: 'reviews' }
   ]
 }, {
   queryParams: { sort: 'date' }

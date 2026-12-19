@@ -1,6 +1,6 @@
 import { IRegistry, LogLevel, LoggerConfiguration, Registration, resolve } from '@aurelia/kernel';
 import { tasksSettled } from '@aurelia/runtime';
-import { AuNavId, HistoryStrategy, ILocationManager, INavigationOptions, IRouter, IRouterEvents, LocationChangeEvent, Params, RouteNode, RouterConfiguration, route } from '@aurelia/router';
+import { AuNavId, HistoryStrategy, ILocationManager, INavigationOptions, IRouter, IRouterEvents, LegacyUrlSyntax, LocationChangeEvent, Params, RouteNode, RouterConfiguration, route } from '@aurelia/router';
 import { Aurelia, customElement, IWindow } from '@aurelia/runtime-html';
 import { assert, TestContext } from '@aurelia/testing';
 
@@ -203,6 +203,8 @@ describe('router/history-state.spec.ts', function () {
       routes: [
         { path: ['', 'home'], component: page('home') },
         { path: 'items', component: page('items') },
+        // Read with the legacy URL syntax, this path is 'items' in a viewport named 'archive'.
+        { path: 'items@archive', component: page('archive') },
         { path: 'detail', component: page('detail') },
         { path: 'fail', component: Fail },
         { path: 'restricted', component: Restricted },
@@ -292,7 +294,7 @@ describe('router/history-state.spec.ts', function () {
       await au.stop(true);
     }
 
-    return { router, browser, host, loads, recorded, changes, navigations, access, reports, moved, settled, back, forward, walk, forget, stop };
+    return { router, events, browser, host, loads, recorded, changes, navigations, access, reports, moved, settled, back, forward, walk, forget, stop };
   }
 
   for (const useHash of [false, true]) {
@@ -499,6 +501,18 @@ describe('router/history-state.spec.ts', function () {
           assert.deepStrictEqual(own(browser.history.state), data);
         });
 
+        // `LegacyUrlSyntax` reads the URL first. Its reading names a viewport that is not there, so the plain reading
+        // takes over as a navigation of its own, the way the redirect of a guard does, and visits the same entry.
+        it('gives the state to the plain reading that takes over from LegacyUrlSyntax', async function () {
+          const { browser, host, navigations } = await start(useHash, { ...reopened, path: 'items@archive', registrations: [LegacyUrlSyntax] });
+
+          assert.html.textContent(host, 'archive');
+          assert.strictEqual(browser.location.href, href('items@archive'));
+          assert.deepStrictEqual(navigations.map(navigation => own(navigation.state as EntryState)), [data, data]);
+          assert.strictEqual(browser.history.length, 1);
+          assert.deepStrictEqual(browser.history.state, visited);
+        });
+
         it('reports nothing for an entry that holds only the navigation id (unchanged)', async function () {
           const { browser, host, navigations } = await start(useHash, { path: 'items', before({ history }) { history.replaceState({ [AuNavId]: 7 }, ''); } });
 
@@ -631,6 +645,26 @@ describe('router/history-state.spec.ts', function () {
           assert.html.textContent(host, 'detail');
           assert.strictEqual(browser.location.href, href('detail'));
           assert.deepStrictEqual(own(browser.history.state), {}, 'nothing of the entry of reports');
+        });
+
+        it('pushes the entry of a navigation-error subscriber\'s navigation after the restore when a Back fails', async function () {
+          const { router, events, browser, host, reports, back } = await start(useHash);
+          await router.load('reports');
+          await router.load('detail');
+          reports.available = false;
+          events.subscribe('au:router:navigation-error', () => { void router.load('items'); });
+
+          await back();
+
+          assert.html.textContent(host, 'items');
+          assert.strictEqual(browser.location.href, href('items'));
+
+          // The restore gave the entry that the browser went back to the page that was showing, before the entry of
+          // the subscriber's navigation was pushed.
+          await back();
+
+          assert.html.textContent(host, 'detail');
+          assert.strictEqual(browser.location.href, href('detail'));
         });
 
         historyModeOnly('restores the entry state of the previous page when a Forward to another entry fails', async function () {
@@ -833,22 +867,25 @@ describe('router/history-state.spec.ts', function () {
           assert.strictEqual(new Set(ids).size, 4, 'every entry has its own navigation id');
         });
 
-        it('keeps the state of an entry with its page when a navigation fails after a cancelled request', async function () {
-          const { router, browser, access, settled, back } = await start(useHash);
+        it('restores the page that is shown, with the state of its entry, when a navigation fails after a cancelled request', async function () {
+          const { router, browser, host, access, settled, back } = await start(useHash);
           await router.load('items');
           browser.history.replaceState({ ...browser.history.state, filters: 'open' }, '');
           await router.load('detail');
           await back();
+          // In hash mode the entry has lost its data by now (the limit of hash mode, which a test above pins).
+          const items = own(browser.history.state);
+          if (!useHash) assert.deepStrictEqual(items, { filters: 'open' });
           assert.strictEqual(await router.load('restricted'), false);
           access.granted = true;
 
           await assert.rejects(() => router.load('fail'), /items service unavailable/);
           await settled();
 
-          // After a failed navigation the router falls back to the instructions of the request before it, here one
-          // that a guard cancelled. Which page it shows is not decided here; the data in the entry of 'items' must not
-          // reach the entry of another page.
-          assert.strictEqual('filters' in browser.history.state, browser.location.href === href('items'));
+          // Not the page of the request that the guard cancelled, which was never shown.
+          assert.html.textContent(host, 'items');
+          assert.strictEqual(browser.location.href, href('items'));
+          assert.deepStrictEqual(own(browser.history.state), items);
         });
 
         it('restores the previous page when the browser cannot store the state', async function () {

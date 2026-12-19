@@ -356,10 +356,10 @@ handleSubmit() {
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IRouter } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 
 export class FormWithRedirect {
-  private readonly router = resolve(IRouter);
+  private readonly router = resolve(IContextRouter);
 
   async handleSubmit() {
     await this.submitData();

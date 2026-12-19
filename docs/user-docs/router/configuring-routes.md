@@ -20,7 +20,7 @@ A route is an object containing a few required properties that tell the router w
 
 The most usual case of defining a route configuration is by specifying the `path` and the `component` properties.
 The idea is to use the `path` property to define a pattern, which when seen in the URL path, the view model defined using the `component` property is activated by the router.
-Simply put, a routing configuration is a mapping between one or more path patterns to components.
+Put briefly, a routing configuration is a mapping between one or more path patterns to components.
 Below is the simple example (from the [getting started](./getting-started.md) section) of this.
 
 ```typescript
@@ -148,7 +148,7 @@ See this in action below.
 
 ## `path` and parameters
 
-The path defines one or more patterns, which are used by the router to evaluate whether or not an URL matches a route or not.
+The route path defines one or more patterns, which are used by the router to evaluate whether or not a URL matches a route.
 A path can be either a static string (empty string is also allowed, and is considered as the default route) without any additional dynamic parts in it, or it can contain parameters.
 The paths defined on every routing hierarchy (note that routing configurations can be hierarchical) must be unique.
 
@@ -172,7 +172,7 @@ import { Product } from './product';
 export class MyApp {}
 ```
 
-When a given URL matches one such route, the parameter value is made available in the `canLoad`, and `load` [routing hooks](./routing-lifecycle.md).
+When a given URL matches one such route, the parameter value is made available in the `canLoad`, and `loading` [routing hooks](./routing-lifecycle.md).
 
 ```typescript
 import { IRouteViewModel, Params } from '@aurelia/router';
@@ -456,6 +456,7 @@ You can see this action below.
 
 We can instruct the router to redirect the users to a different configured path, whenever it sees any unknown/un-configured paths.
 To this end, we can use the `fallback` configuration option.
+A path that starts with a name and is written in a page, a routed component that has no child routes and no `<au-viewport>`, is the exception: no `fallback` is asked for it, not the page's own and not one inherited from a component above it, and the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md).
 Following example shows how to use this configuration option.
 
 {% embed url="https://stackblitz.com/edit/router-lite-redirect-multiple-paths-ecrbxz?ctl=1&embed=1&file=src/my-app.ts" %}
@@ -500,8 +501,8 @@ As you can see in the above example, clicking the "Foo" link that is with un-con
 It is recommended that you configure a `fallback` at the root to handle the navigation to un-configured routes gracefully.
 {% endhint %}
 
-Another way of defining the `fallback` is to use the [route-`id`](#route-configuration-options).
-The following example demonstrates this behavior, where the `NotFound` view can be reached via multiple aliases, and instead of choosing one of these aliases the route-`id` is used to refer the route.
+Another way of defining the `fallback` is to use the [route id](#advanced-route-configuration-options).
+The following example demonstrates this behavior, where the `NotFound` view can be reached via multiple aliases, and instead of choosing one of these aliases the route id is used to refer the route.
 
 {% embed url="https://stackblitz.com/edit/router-lite-fallback-using-routeid?ctl=1&embed=1&file=src/my-app.ts" %}
 
@@ -532,6 +533,7 @@ fallback(viewportInstruction: ViewportInstruction, routeNode: RouteNode, context
 
 An example can look like below, where the example redirects the user to `NF1` component if an attempt to load a path `/foo` is made.
 Every other attempt to load an unknown path is results loading the `NF2` component.
+The function gets the whole path that matched no route as one value: for `/foo/x`, `vi.component.value` in the example below is `'foo/x'`, so that path loads `NF2` as well.
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
@@ -618,11 +620,103 @@ Our assumption is that these options are more involved and might not be used tha
 Moreover, to understand the utility of these options fully, knowledge of other parts of the route would be beneficial.
 Therefore, this section only briefly introduces these options providing links to the sections with detailed examples.
 
-* `id` — The unique ID for this route. The router implicitly generates a `id` for a given route, if an explicit value for this property is missing. Although this is not really an advanced property, due to the fact that a route can be uniquely identified with `id`, it can be used in many interesting ways. For example, this can be used to generate the `href`s in the view when using the [`load` custom attribute](./navigating.md#using-the-load-custom-attribute) or using the [`Router#load` API](./navigating.md#using-the-router-api). Using this property is also very convenient when there are multiple aliases for a single route, and we need a unique way to refer to this route.
+* `id` — The route id of this route: a name for the route that does not appear in the URL. You navigate to a route by its route id with `route`, in the [`load` custom attribute](./navigating.md#using-the-load-custom-attribute) (`load="route: details"`) or with the [`Router#load` API](./navigating.md#using-the-router-api) (`{ route: 'details' }`). An explicit `id` is convenient when a route has several route paths, an empty route path or parameters, because it gives the route one name that does not change with its route paths. See [A route path and a route id](#a-route-path-and-a-route-id) below.
 * `transitionPlan` — How to behave when the currently active component is scheduled to be loaded again in the same viewport. For more details, please refer the [documentation](./transition-plans.md).
 * `viewport` — The name of the viewport this component should be loaded into. This demands a full fledged documentation of its own. Refer to the [viewport documentation](./viewports.md#specifying-a-viewport-name-on-a-route) for more details.
-* `data` — Any custom data that should be accessible to matched components or hooks. The value of this configuration property must be an object and the object can take any shape (that is there is no pre-defined interface/class for this object). A typical use-case for the `data` property is to define the permissions, required by the users, when they attempt to navigate to this route. Refer [an example](./router-hooks.md#example-authentication-and-authorization) of this.
+* `data` — Any custom data that should be accessible to matched components or hooks. The value of this configuration property must be an object and the object can take any shape (that is there is no pre-defined interface/class for this object). A typical use-case for the `data` property is to define the permissions, required by the users, when they attempt to navigate to this route. Refer [an example](./router-hooks.md#example-1-authentication-and-authorization) of this.
 * `nav` - Set this flag to `false` (default value is `true`), to instruct the router not to add the route to the [navigation model](./navigation-model.md). This is typically useful to [exclude routes](./navigation-model.md#excluding-routes-from-the-navigation-model) from the public navigation menu.
+
+### A route path and a route id
+
+A route has a route path and can have a route id:
+
+```typescript
+{ id: 'order', path: 'orders/:orderId', component: OrderLayout }
+```
+
+The **route path** is what stands in the URL. A path that you navigate with is matched against route paths, level
+by level: `orders/42` matches `orders/:orderId`. A string is always such a path. It is never a route id:
+`router.load('order')` looks for a route with the route path `order`, finds none, and fails, although a route
+has that route id. A development build tells you both ways to write what you meant.
+
+The **route id** is a name for the route that does not appear in the URL. You navigate to a route by its route id
+with `route`, and give the values for the parameters of its route path in `params`:
+
+```html
+<a load="route: order; params.bind: { orderId: 42 }">Order 42</a>    <!-- /orders/42 -->
+```
+
+```typescript
+this.router.load({ route: 'order', params: { orderId: '42' } });     // /orders/42
+```
+
+The router writes the URL from the route path of that route, so the link and the call keep working when you
+change the route path. The values end up in the URL as text, and in TypeScript `params` is typed with string
+values. A value in `params` that no parameter of the route path takes goes into the query:
+`{ route: 'order', params: { orderId: '42', tab: 'notes' } }` opens `/orders/42?tab=notes`. A value that the route
+path needs and `params` does not have is an error.
+
+`route` also takes the component of the route in place of its route id:
+
+```typescript
+this.router.load({ route: OrderLayout, params: { orderId: '42' } }); // /orders/42
+```
+
+`route` takes nothing else. A path there is an error: write a path as a string, or as `{ path: 'orders/:orderId',
+params: { orderId: '42' } }` when you want its parameters filled from values. (Without `params`, the path of such an
+object is taken as it is written, like a string: `:orderId` would be the value.)
+
+A route id with `../` before it is a form of earlier versions. It still works, and a development build warns
+about it ([AUR3418](../developer-guides/error-messages/router/aur3418.md)): write the route id alone.
+
+A route id is looked up among the routes of the component that owns the link or the call, then among the routes
+of each component above it, nearest first. Where two levels have a route with the same route id, the nearer one is
+found.
+
+#### A route without an id
+
+A route that has no `id` is known by its first route path. In the first example on this page, `{ route: 'about' }`
+finds the route `about`. For `path: ['', 'home']` the first route path is the empty one, so `{ route: 'home' }`
+finds nothing: give such a route an `id`, or navigate to it by its path. The empty route path of the root is the
+path `/`: `<a load="/">` leads there from any component. A route that has several route paths and
+an `id` gets its URL from the route path that takes most of the values, and from the first of those: `{ route: 'product', params: { id: '7' } }` opens `/product/7` for
+`{ id: 'product', path: ['product/:id', 'item/:id'], component: Product }`.
+
+#### One route id for one route
+
+Give each route of a component a route id of its own. Where the same `id` is written on two routes of a component,
+or two different components of its routes declare the same `id` in their `@route`, a navigation by that route id
+fails with [AUR3406](../developer-guides/error-messages/router/aur3406.md):
+
+```
+AUR3406: The route id 'list' is given to more than one route in 'my-app': the routes with the route paths 'items' and 'archive'. A route id names one route, so give each of them a route id of its own.
+```
+
+A link by that route id logs the error and gets no `href`. Each of the routes is still reached by its route path.
+
+A text can also be the route id of one route and the route path of another:
+
+```typescript
+@route({
+  routes: [
+    { id: 'reports', path: 'archive', component: Archive },
+    { path: 'reports', component: Reports },
+  ],
+})
+export class MyApp {}
+```
+
+As a path (`href="reports"`, `router.load('reports')`), `reports` opens `Reports` at `/reports`. In `route`
+(`load="route: reports"`, `{ route: 'reports' }`), it opens `Archive` at `/archive`: `Reports` has no `id`, so its
+first route path would be its route id, and the route id that you write wins. A development build warns about
+such a text when the component that has the routes is first loaded, for these routes when the application starts
+([AUR3180](../developer-guides/error-messages/router/aur3180.md)). Give `Archive` another route id, so that
+each text names one route.
+
+A [`fallback`](#fallback-redirecting-the-unknown-path) and the `default` of a viewport
+(`<au-viewport default="...">`) take a route id as well as a route path, and they differ on such a text: with the
+routes above, `fallback: 'reports'` shows `Archive` for a path that matches no route, and
+`<au-viewport default="reports">` shows `Reports` at `/reports`.
 
 ## Specifying component
 
@@ -1026,7 +1120,7 @@ The parameters can be used further to determine which component to load.
 ## Using classes as routes
 
 Using router it is also possible to use the routed view model classes directly as routes configuration.
-While doing so, if no paths have been explicitly configured for the components, the custom element name and aliases can be used as routing instructions.
+While doing so, if no paths have been explicitly configured for a component, its custom element name and aliases are the route paths of the route.
 The following example demonstrates that the `C1` and `C2` classes are used directly as the child routes for the `Root`.
 
 ```typescript
@@ -1043,7 +1137,9 @@ class C2 { }
 class Root { }
 ```
 
-The example above implies that `router.load('c-1')`, or `router.load('c-a')` and `router.load('c-2')`, `router.load('c-two')` will load the `C1` and `C2` respectively.
+The example above implies that `router.load('/c-1')`, or `router.load('/c-a')` and `router.load('/c-2')`, `router.load('/c-two')` will load the `C1` and `C2` respectively.
+These strings are ordinary paths: the router matches them against the route paths, which here are the element names and aliases.
+The route id of such a route is its first route path, the element name: `{ route: 'c-1' }` loads `C1`, and `{ route: 'c-a' }` finds no route.
 
 {% hint style="info" %}
 To know more about the router API refer [this section](./navigating.md#using-the-router-api).

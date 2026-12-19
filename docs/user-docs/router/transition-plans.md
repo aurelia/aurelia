@@ -15,6 +15,8 @@ The allowed values are `replace`, `invoke-lifecycles`, `none` or a function that
 - `invoke-lifecycles`: This instructs the router to call the lifecycle hooks (`canUnload`, `canLoad`, `unloading`, `loading`, and `loaded`) of the component.
 - `none`: Does nothing. This is the default behavior, when nothing is changed.
 
+A plan that you pass with a call, in the `transitionPlan` [navigation option](./navigating.md#using-navigation-options), is used for that navigation over the plan of the route, with `IRouter` and with the `IContextRouter` of a component: with the routes of the first example below, `router.load('ce1/1', { transitionPlan: 'replace' })` at `/ce1/1` creates `CeOne` again, and `router.load('ce1/2', { transitionPlan: 'none' })` keeps it and runs none of its hooks. The plan applies to every level that the path names, from the component that owns the call: for a layout with the route path `shop` and a page with the route path `c/:id` below it, `load('/shop/c/2', { transitionPlan: 'replace' })` on `IRouter` unloads and loads the layout as well, and `load('c/2', { transitionPlan: 'replace' })` on the `IContextRouter` of the layout unloads and loads only the page.
+
 ## How does it work
 
 The child routes inherits the `transitionPlan` from the parent.
@@ -23,16 +25,16 @@ When the `transitionPlan` property in the [routing configuration](./configuring-
 
 {% hint style="info" %}
 It might be normal to think that the default selection of the `replace` transition plan when the parameter changes, to be an overkill and the default selection should have been `invoke-lifecycles` instead.
-As a matter of fact that's the default option in Aurelia1 as well as in earlier versions of Aurelia2.
-However, as understood from the user-voices that `replace` would in this case cause less surprises.
-Hence the default behavior is changed to `replace`.
+`replace` is the default because it causes fewer surprises than `invoke-lifecycles`.
 {% endhint %}
+
+A string that starts with `?` names no route. It keeps the page that is open and replaces its query. The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. A configured transition plan is not read for such a navigation. A plan that you pass with the call, in the `transitionPlan` [navigation option](./navigating.md#using-navigation-options), applies to every level of the page: in a page below a layout, `router.load('?page=2', { transitionPlan: 'invoke-lifecycles' })` runs the hooks of the layout and of the page, and `'replace'` creates both again.
 
 ## Transition plans are inherited
 
 Transition plans defined on the root are inherited by the children.
 The example below shows that the `transitionPlan` on the root is configured to `replace` and this transition plan is inherited by the child route configuration.
-This means that every time the link is clicked, the component is created new and the view reflects that as well.
+Each click on the link whose path is not the URL that is shown creates the component new, and the view reflects that as well. A click on the link whose path is the URL that is shown keeps the component, because the route path and the parameters stay the same, and then the router uses `none`, whatever plan is configured. The same holds for the first click on `ce-one` after the start at `/`, because the empty route path counts as the same route path.
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
@@ -171,8 +173,8 @@ class CeOne implements IRouteViewModel {
 @customElement({
   name: 'ro-ot',
   template: `
-<a load="ce1/1@$1+ce2/1@$2">ce1/1@$1+ce2/1@$2</a>
-<a load="ce1/2@$1+ce2/2@$2">ce1/2@$1+ce2/2@$2</a>
+<a load.bind="[{ path: 'ce1/1', viewport: '$1' }, { path: 'ce2/1', viewport: '$2' }]">ce1/1 and ce2/1</a>
+<a load.bind="[{ path: 'ce1/2', viewport: '$1' }, { path: 'ce2/2', viewport: '$2' }]">ce1/2 and ce2/2</a>
 <div id="content">
   <au-viewport name="$1"></au-viewport>
   <au-viewport name="$2"></au-viewport>
@@ -187,3 +189,8 @@ When you alternatively click the links multiple times, you can see that `CeOne` 
 You can see the example in action below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-tr-plan-function-sibling?ctl=1&embed=1&file=src/my-app.ts" %}
+
+{% hint style="info" %}
+Each link loads both viewports in one navigation, with an array that has one instruction for each viewport.
+The URL names only the route of the first viewport (`/ce1/1`), and a development build warns about it: AUR3411 for the `href` of each link, and AUR3407 for the URL at the first click. Refer to [Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url).
+{% endhint %}

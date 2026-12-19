@@ -1589,7 +1589,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
       const eventLog = EventLog.getInstance(container);
       eventLog.assertLog([], 'init');
 
-      await router.load('a1@$0/a2+b1@$1/b2');
+      await router.load([{ component: 'a1', viewport: '$0', children: ['a2'] }, { component: 'b1', viewport: '$1', children: ['b2'] }]);
 
       assertLog(eventLog);
 
@@ -1597,6 +1597,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
     });
   }
 
+  type SiblingInstruction = { component: string; viewport: string };
   class SiblingHookTestData {
     public readonly name: string;
     public constructor(
@@ -1604,10 +1605,13 @@ describe('router/lifecycle-hooks.spec.ts', function () {
       public readonly root: Class<unknown>,
       public readonly scopes: string[],
       public readonly assertStartLog: (eventLog: EventLog) => void,
-      public readonly phases: [instruction: string, assertion: (eventLog: EventLog) => void][],
+      public readonly phases: [instruction: SiblingInstruction | SiblingInstruction[], assertion: (eventLog: EventLog) => void][],
       public readonly assertStopLog: (eventLog: EventLog) => void,
     ) {
-      this.name = `ticks: ${ticks} - ${Array.from(phases.map(x => x[0])).join(' -> ')}`;
+      const describe = (x: SiblingInstruction | SiblingInstruction[]): string => Array.isArray(x)
+        ? x.map(describe).join('+')
+        : `${x.component}@${x.viewport}`;
+      this.name = `ticks: ${ticks} - ${Array.from(phases.map(x => describe(x[0]))).join(' -> ')}`;
     }
   }
 
@@ -1664,7 +1668,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -1702,7 +1706,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a02@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -1733,7 +1737,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canUnload - start a03/,
@@ -1764,7 +1768,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a02@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -1825,7 +1829,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -1849,7 +1853,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a02@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canLoad - start a03/,
@@ -1870,7 +1874,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canUnload - start a03/,
@@ -1888,7 +1892,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a02@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canLoad - start a03/,
@@ -1939,7 +1943,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -1977,7 +1981,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -1993,7 +1997,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -2012,7 +2016,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -2053,7 +2057,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -2091,7 +2095,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a02@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -2122,7 +2126,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2153,7 +2157,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -2194,7 +2198,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -2218,7 +2222,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a02@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -2239,7 +2243,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2257,7 +2261,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a02@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -2308,7 +2312,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a02@$0+a02@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -2346,7 +2350,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2364,7 +2368,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a02@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -2385,7 +2389,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2428,7 +2432,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a02@$0+a02@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -2466,7 +2470,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2497,7 +2501,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a02@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -2528,7 +2532,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2592,7 +2596,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -2630,7 +2634,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a03@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a03', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2661,7 +2665,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canUnload - start a03/,
@@ -2692,7 +2696,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a03@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a03', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2753,7 +2757,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -2772,7 +2776,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a03@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a03', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canLoad - start a03/,
@@ -2793,7 +2797,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canUnload - start a03/,
@@ -2811,7 +2815,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a03@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a03', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canLoad - start a03/,
@@ -2862,7 +2866,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -2900,7 +2904,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2916,7 +2920,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -2935,7 +2939,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -2976,7 +2980,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -3014,7 +3018,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a01@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -3045,7 +3049,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -3076,7 +3080,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a01@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -3137,7 +3141,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -3156,7 +3160,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a01@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -3175,7 +3179,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -3191,7 +3195,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a01@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -3240,7 +3244,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a01@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -3278,7 +3282,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -3294,7 +3298,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a01@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -3313,7 +3317,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -3354,7 +3358,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a01@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -3392,7 +3396,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -3423,7 +3427,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a01@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -3454,7 +3458,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -3517,7 +3521,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -3555,7 +3559,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a04@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a04', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -3611,7 +3615,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canUnload - start a03/,
@@ -3667,7 +3671,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a04@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a04', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -3753,7 +3757,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -3779,7 +3783,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a04@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a04', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -3825,7 +3829,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canUnload - start a03/,
@@ -3868,7 +3872,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a04@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a04', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -3944,7 +3948,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -3967,7 +3971,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a04@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a04', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -4013,7 +4017,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canUnload - start a03/,
@@ -4056,7 +4060,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0+a04@$1',
+            [{ component: 'a03', viewport: '$0' }, { component: 'a04', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -4132,7 +4136,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -4168,7 +4172,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a04@$1',
+            { component: 'a04', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -4211,7 +4215,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A04\] canUnload - start a04/,
@@ -4257,7 +4261,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a04@$1',
+            { component: 'a04', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -4325,7 +4329,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -4361,7 +4365,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0',
+            { component: 'a03', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -4404,7 +4408,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A03\] canUnload - start a03/,
@@ -4450,7 +4454,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a03@$0',
+            { component: 'a03', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -4518,7 +4522,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -4554,7 +4558,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a01@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -4610,7 +4614,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -4666,7 +4670,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a01@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -4752,7 +4756,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -4775,7 +4779,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a01@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -4812,7 +4816,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -4855,7 +4859,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a01@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -4922,7 +4926,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -4941,7 +4945,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a01@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -4987,7 +4991,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -5030,7 +5034,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0+a01@$1',
+            [{ component: 'a02', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -5106,7 +5110,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -5142,7 +5146,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$1',
+            { component: 'a01', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -5185,7 +5189,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -5231,7 +5235,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$1',
+            { component: 'a01', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -5299,7 +5303,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -5335,7 +5339,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0',
+            { component: 'a02', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -5378,7 +5382,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -5424,7 +5428,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$0',
+            { component: 'a02', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -5492,7 +5496,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -5528,7 +5532,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a04@$0+a01@$1',
+            [{ component: 'a04', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -5584,7 +5588,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0+a02@$1',
+            [{ component: 'a01', viewport: '$0' }, { component: 'a02', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A04\] canUnload - start a04/,
@@ -5640,7 +5644,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a04@$0+a01@$1',
+            [{ component: 'a04', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -5726,7 +5730,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canLoad - start a02/,
@@ -5747,7 +5751,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a04@$0+a01@$1',
+            [{ component: 'a04', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -5793,7 +5797,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a02@$1',
+            { component: 'a02', viewport: '$1' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A04\] canUnload - start a04/,
@@ -5836,7 +5840,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a04@$0+a01@$1',
+            [{ component: 'a04', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A02\] canUnload - start a02/,
@@ -5912,7 +5916,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
         assertStartLog,
         [
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canLoad - start a01/,
@@ -5931,7 +5935,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a04@$0+a01@$1',
+            [{ component: 'a04', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,
@@ -5977,7 +5981,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a01@$0',
+            { component: 'a01', viewport: '$0' },
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A04\] canUnload - start a04/,
@@ -6020,7 +6024,7 @@ describe('router/lifecycle-hooks.spec.ts', function () {
             },
           ],
           [
-            'a04@$0+a01@$1',
+            [{ component: 'a04', viewport: '$0' }, { component: 'a01', viewport: '$1' }],
             (eventLog: EventLog) => {
               eventLog.assertLog([
                 /A01\] canUnload - start a01/,

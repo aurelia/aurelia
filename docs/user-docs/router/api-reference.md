@@ -10,7 +10,11 @@ This page documents all public exports from `@aurelia/router`. Use it as a quick
 
 ### IRouter / Router
 
-The main router interface and implementation. Inject `IRouter` to navigate programmatically.
+The router of the application.
+
+In a component, inject [`IContextRouter`](#icontextrouter), so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
+
+A relative path that you give to `IRouter` without the `context` option starts at the root component (see [NavigationInstruction](#navigationinstruction)). A `../` at its start has no effect there, and a development build warns about it ([AUR3415](../developer-guides/error-messages/router/aur3415.md)). A route id that you give to it without the `context` option is looked up among the routes of the root component only.
 
 ```typescript
 interface IRouter {
@@ -28,10 +32,11 @@ interface IRouter {
 
   /**
    * Navigate to a route.
+   * A relative path starts at the root component unless `options.context` is set.
    * @returns Promise resolving to true if navigation succeeded, false if cancelled
    */
   load(
-    path: string | NavigationInstruction | NavigationInstruction[],
+    instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[],
     options?: INavigationOptions
   ): boolean | Promise<boolean>;
 
@@ -39,7 +44,7 @@ interface IRouter {
    * Check if a given instruction is currently active.
    */
   isActive(
-    instructionOrInstructions: NavigationInstruction | NavigationInstruction[],
+    instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[],
     context: RouteContextLike
   ): boolean;
 
@@ -47,14 +52,24 @@ interface IRouter {
    * Generate a URL path from navigation instructions without navigating.
    */
   generatePath(
-    instructionOrInstructions: NavigationInstruction | NavigationInstruction[],
+    instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[],
     context?: RouteContextLike
   ): string | Promise<string>;
 
   /**
+   * Create the instructions of a navigation without navigating. Pass `null` for `parentRoutePath`:
+   * the router uses the value only when `useEagerLoading` is on, and computes it itself when given `null`.
+   */
+  createViewportInstructions(
+    instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[],
+    options: INavigationOptions | null,
+    parentRoutePath: string | null
+  ): ViewportInstructionTree;
+
+  /**
    * Manually update the document title based on current route tree.
    */
-  updateTitle(): string;
+  updateTitle(tr?: Transition): string;
 
   /**
    * Start the router. Called automatically by RouterConfiguration.
@@ -69,17 +84,107 @@ interface IRouter {
 }
 ```
 
+`generatePath` writes the path without navigating. A path from the root has no leading `/` in history mode (`'products'`, `'settings/billing'`), and starts with `/#/` in hash mode. For an array of instructions, only the first one that has text is written, and a development build warns about the rest ([AUR3411](../developer-guides/error-messages/router/aur3411.md)).
+
 **Usage:**
 
 ```typescript
 import { IRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
-export class MyComponent {
+export class NavigationService {
   private readonly router = resolve(IRouter);
 
   async goToProducts() {
-    await this.router.load('products');
+    await this.router.load('/products');
+  }
+}
+```
+
+---
+
+### IContextRouter
+
+The router of a component. A path that you give it starts at the component that injected it, as a path in that component's template does.
+
+The root component and every component that a route loads are one level each. A relative path is read from the level of the component that owns it:
+
+- A name, such as `items` or `./items`, is looked up among the child routes of that component.
+- Each `../` at the start goes up one level before the lookup begins. A level counts once, however many segments its route has in the URL: `orders/:orderId` is one level, and so is a layout whose route path is empty. At the root, a further `../` changes nothing.
+
+A custom element that no route loads, such as a menu that a layout uses in its template, owns nothing. Its links, and an `IContextRouter` that it injects, belong to the routed component that it sits in, or to the root component when there is none.
+
+See [Path syntax](./route-expression-syntax.md). Unlike on `IRouter`, `isActive` and `generatePath` take no `context` argument.
+
+```typescript
+interface IContextRouter {
+  /**
+   * Navigate to a route.
+   * A relative path starts at the component that injected this router.
+   * @returns Promise resolving to true if navigation succeeded, false if cancelled
+   */
+  load(
+    instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[],
+    options?: INavigationOptions
+  ): boolean | Promise<boolean>;
+
+  /**
+   * Check if a given instruction is currently active, asked from the component that injected this router.
+   */
+  isActive(
+    instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]
+  ): boolean;
+
+  /**
+   * Generate a URL path from navigation instructions without navigating.
+   */
+  generatePath(
+    instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[]
+  ): string | Promise<string>;
+
+  /**
+   * Create the instructions of a navigation without navigating. Pass `null` for `parentRoutePath`:
+   * the router uses the value only when `useEagerLoading` is on, and computes it itself when given `null`.
+   */
+  createViewportInstructions(
+    instructionOrInstructions: NavigationInstruction | readonly NavigationInstruction[],
+    options: INavigationOptions | null,
+    parentRoutePath: string | null
+  ): ViewportInstructionTree;
+}
+```
+
+**Usage:**
+
+```typescript
+import { IContextRouter } from '@aurelia/router';
+import { resolve } from '@aurelia/kernel';
+
+// Settings is routed at /settings and has the child routes 'profile' and 'billing'.
+export class Settings {
+  private readonly router = resolve(IContextRouter);
+
+  async showBilling() {
+    await this.router.load('billing');   // a child route of Settings: /settings/billing
+  }
+
+  async goToProducts() {
+    await this.router.load('/products'); // from the root: /products
+  }
+}
+```
+
+The root component injects `IRouter`. `resolve(IContextRouter)` in the constructor of the root component fails when the application starts (AUR0012), because the root component is created before its routing context. Where the root component needs `IContextRouter`, resolve it with `lazy` and call it later:
+
+```typescript
+import { lazy, resolve } from '@aurelia/kernel';
+import { IContextRouter } from '@aurelia/router';
+
+export class MyApp {
+  private readonly getRouter = resolve(lazy(IContextRouter));
+
+  async goToProducts() {
+    await this.getRouter().load('products');
   }
 }
 ```
@@ -107,8 +212,8 @@ class Transition {
   /** Whether instructions changed from previous navigation */
   readonly instructionsChanged: boolean;
 
-  /** What triggered this navigation: 'api' | 'popstate' | 'hashchange' */
-  readonly trigger: RoutingTrigger;
+  /** What triggered this navigation */
+  readonly trigger: 'api' | 'popstate' | 'hashchange';
 
   /** Navigation options for this transition */
   readonly options: NavigationOptions;
@@ -124,6 +229,10 @@ class Transition {
 
   /** Promise that resolves when navigation completes */
   readonly promise: Promise<boolean> | null;
+
+  /** Settle `promise` */
+  readonly resolve: ((success: boolean) => void) | null;
+  readonly reject: ((err: unknown) => void) | null;
 
   /** Whether this transition failed due to unknown route */
   readonly erredWithUnknownRoute: boolean;
@@ -204,6 +313,24 @@ Aurelia.register(
 
 ---
 
+### LegacyUrlSyntax
+
+Registration for the legacy URL syntax, in which a URL can name the routes of sibling viewports (`a+b`), a viewport (`@name`), and parameters in parentheses (`(key=value)`). It is a supported part of the router, for applications whose users have such URLs saved. It is not part of the default registrations; register it next to `RouterConfiguration`.
+
+When it is registered, a URL that the browser brings, at startup or when the user goes back or forward, is read in the legacy URL syntax first, and the router then replaces it with the URL that it writes for the page. That URL has the routes of sibling viewports, joined with `+`. A string that you pass to `load()`, `load` or `href` is a path, with or without this registration.
+
+**Usage:**
+
+```typescript
+import { RouterConfiguration, LegacyUrlSyntax } from '@aurelia/router';
+
+Aurelia.register(RouterConfiguration, LegacyUrlSyntax);
+```
+
+See [Legacy URL syntax](./router-configuration.md#legacy-url-syntax).
+
+---
+
 ### RouterOptions / IRouterOptions
 
 Configuration options for the router.
@@ -213,7 +340,11 @@ interface IRouterOptions {
   /** Use hash-based routing (#/path) instead of pushState. Default: false */
   useUrlFragmentHash?: boolean;
 
-  /** Enable href attribute processing. Default: true */
+  /**
+   * Whether the router handles the `href` attribute. Default: true
+   * With false, every `href` stays as written, and the router does not handle clicks on it.
+   * Links with `load` are not affected.
+   */
   useHref?: boolean;
 
   /** History interaction strategy. Default: 'push' */
@@ -236,6 +367,9 @@ interface IRouterOptions {
    * @deprecated Will be removed in next major version
    */
   treatQueryAsParameters?: boolean;
+
+  /** Load all route configurations when the application starts, instead of when they are needed. Default: false */
+  useEagerLoading?: boolean;
 }
 
 type HistoryStrategy = 'none' | 'replace' | 'push';
@@ -278,6 +412,8 @@ interface INavigationOptions {
 }
 ```
 
+In hash mode, leave out `fragment`: it is written after the path (`/#/users/42#top`), and when that URL is opened again the router reads `top` as a path and the navigation fails ([Hash mode](./route-expression-syntax.md#hash-mode)).
+
 ---
 
 ## Route Configuration
@@ -287,8 +423,11 @@ interface INavigationOptions {
 Decorator for configuring routes on a component class.
 
 ```typescript
-function route(config: IRouteConfig): ClassDecorator;
-function route(path: string): ClassDecorator;
+function route(config: IRouteConfig): RouteDecorator;
+function route(path: string | string[]): RouteDecorator;
+
+// Not exported by @aurelia/router
+type RouteDecorator = <T extends Constructable>(Type: T, context: ClassDecoratorContext<T>) => T;
 ```
 
 **Usage:**
@@ -317,7 +456,7 @@ Route configuration interface and class.
 
 ```typescript
 interface IRouteConfig {
-  /** Route identifier for href generation */
+  /** Route id, for `route` (`{ route: id }`, `load="route: id"`). Defaults to the first route path */
   id?: string | null;
 
   /** URL path pattern(s) to match */
@@ -356,14 +495,26 @@ interface IChildRouteConfig extends IRouteConfig {
   component: Routeable;
 }
 
-interface IRedirectRouteConfig {
-  path: string | string[];
-  redirectTo: string;
-  caseSensitive?: boolean;
-}
+// Not exported by @aurelia/router: IRedirectRouteConfig, TransitionPlan, TransitionPlanOrFunc
+interface IRedirectRouteConfig extends Pick<IRouteConfig, 'caseSensitive' | 'redirectTo' | 'path'> {}
 
 type TransitionPlan = 'none' | 'replace' | 'invoke-lifecycles';
 type TransitionPlanOrFunc = TransitionPlan | ((current: RouteNode, next: RouteNode) => TransitionPlan);
+```
+
+`RouteConfig` is the class of a route configuration as the router holds it, with the fields of `IRouteConfig` and `component` read-only (`id` a string, `path` a `string[]`). `Route` reads and sets the route configuration of a class:
+
+```typescript
+const Route: {
+  /** Whether the class has a route configuration (static properties or `@route`) */
+  isConfigured(Type: RouteType): boolean;
+
+  /** Set the route configuration of the class, replacing what it has */
+  configure<T extends RouteType>(configOrPath: IRouteConfig | IChildRouteConfig | string | string[], Type: T): T;
+
+  /** The `RouteConfig` of the class, created if it has none */
+  getConfig(Type: RouteType): RouteConfig;
+};
 ```
 
 ---
@@ -405,6 +556,8 @@ type FallbackFunction = (
 ) => Routeable | null;
 ```
 
+The function gets the instruction for the path that matched no route. Its `component` holds the whole rest of that path as one value, with no `children`: for `nowhere/at/all`, `(vi.component as ITypedNavigationInstruction_string).value` is `'nowhere/at/all'`. `route` and `path` are not set.
+
 ---
 
 ## Navigation Instructions
@@ -415,57 +568,134 @@ Union type for all navigation instruction formats.
 
 ```typescript
 type NavigationInstruction =
-  | string                    // Path or component name
-  | IViewportInstruction      // Detailed instruction
-  | RouteableComponent        // Component reference
-  | NavigationStrategy;       // Programmatic strategy
+  | string                    // A path
+  | IViewportInstruction      // An object: a route by its route id or its component, or a path
+  | RouteableComponent        // A component, which names its route
+  | NavigationStrategy;       // Only in the component of a route configuration
 ```
+
+A string is a path. It is matched against route paths, never against route ids, and `+`, `@`, `(` and `)` are ordinary characters in it.
+
+A path that starts with `/` starts at the root of your application, wherever you write it.
+
+Every other path is relative. A relative path starts at the component that owns it, never at the current URL. Which component that is depends only on where the path is written:
+
+| Where the path is written | The component that owns it |
+|---------------------------|----------------------------|
+| An `href` or `load` attribute | The routed component whose template has the link |
+| A call on `IContextRouter` | The component that injected it |
+| A call that passes the `context` [navigation option](./navigating.md#using-navigation-options) | The component that you pass |
+| A call on `IRouter` without `context` | The root component, so `router.load('reports')` is the same as `router.load('/reports')` |
+
+A string that starts with `?` names no route. It keeps the page that is open and replaces its query.
+
+In history mode, a string that starts with `#` does the same for the fragment: `href="#totals"` keeps the page and its query, and sets the fragment. A string with both, `?page=4#totals`, sets both.
+
+In hash mode the router keeps its path behind the `#` of the URL, so a `#` in a string starts a path there and not a fragment: `#totals` is the path `totals`, and so is what follows the `#` in `?page=4#totals`. A string that starts with `?` and has no `#` works as in history mode.
+
+See [Path syntax](./route-expression-syntax.md).
+
+To load several viewports in one navigation, pass an array of instructions. The URL carries the first of them only, unless [`LegacyUrlSyntax`](#legacyurlsyntax) is registered.
 
 ---
 
 ### IViewportInstruction / ViewportInstruction
 
-Detailed navigation instruction targeting a specific viewport.
+What to navigate to, as an object. It has one of two shapes:
+
+| Shape | What it names |
+|-------|---------------|
+| `{ route, params?, viewport?, children? }` | A route, by its route id or by its component. `component` is another name for `route`. |
+| `{ path, params?, viewport? }` | A path, with values for the parameters that it names and a viewport to go to. |
+
+The type does not enforce the two shapes: `route`, `component` and `path` are all optional in it. An object with none of them, or with more than one, is an error where it is used ([AUR3400](../developer-guides/error-messages/router/aur3400.md)).
 
 ```typescript
 interface IViewportInstruction {
-  /** Component to load (name, class, or definition) */
-  component: string | RouteableComponent;
+  /**
+   * The route, by its route id or by its component: a class, a definition, an instance,
+   * a function that returns the class, or the promise of an import() of its module.
+   *
+   * A run of `./` and `../` before a route id (`'../users'`) is still read: it says
+   * at which routing context the lookup starts. It is deprecated; write the route id alone.
+   */
+  readonly route?: string | RouteableComponent;
+
+  /** Another name for `route` */
+  readonly component?: string | RouteableComponent;
+
+  /** A path. With `params`, its `:name`, `:name?` and `*name` segments are filled from them */
+  readonly path?: string;
 
   /** Target viewport name */
-  viewport?: string | null;
+  readonly viewport?: string | null;
 
-  /** Route parameters */
-  params?: Params | null;
+  /** Values for the parameters of the route or of the path; what they do not take goes into the query */
+  readonly params?: Params | null;
 
   /** Child navigation instructions */
-  children?: readonly NavigationInstruction[];
+  readonly children?: readonly NavigationInstruction[];
 
-  /** Pre-recognized route (internal) */
-  recognizedRoute?: RecognizedRoute | null;
+  /** Filled by the router */
+  readonly recognizedRoute: $RecognizedRoute | null;
 }
 ```
+
+`component` is optional, so code that reads it from an instruction, such as a [fallback function](#fallbackfunction), has to allow for `undefined`. The type requires `recognizedRoute`, so a variable of the type `IViewportInstruction` cannot hold an object that you write: pass the object to `load()` as it is, or give the variable the type `NavigationInstruction`.
+
+**A route.** A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. Where two levels have a route with the same route id, the nearer one is found. The lookup goes up and never down or sideways. A route elsewhere in the application is reached by a path, or through a route that the lookup does find, with `children`. Children are looked up among the child routes of that route. A route that has no `id` is known by its first route path.
+
+What stands in `route` is never read as a path, and no `fallback` answers for it. The router writes the URL from the route path of that route, so the link and the call keep working when you change the route path. The values end up in the URL as text, and in TypeScript `params` is typed with string values. A value in `params` that no parameter of the route path takes goes into the query.
+
+**A path.** `path` is read like a path that is given as a string. With `params`, each `:name`, `:name?` and `*name` segment is replaced by the value of that name, and what the path does not take goes into the query. Without `params`, the path is taken as it is written: `{ path: '/products/:id' }` opens `/products/:id`.
+
+These are errors:
+
+| Case | Error |
+|------|-------|
+| No route has the route id or the component, at the component that owns the call or above it. | [AUR3405](../developer-guides/error-messages/router/aur3405.md) |
+| `route` holds a path that is no route id, such as `products/:id`. | [AUR3405](../developer-guides/error-messages/router/aur3405.md) |
+| Two routes of the component where the route id is found have that route id. | [AUR3406](../developer-guides/error-messages/router/aur3406.md) |
+| A value that the route path needs is missing from `params`. | [AUR3166](../developer-guides/error-messages/router/aur3166.md) |
+| The object has none of `route`, `component` and `path`, or more than one. | [AUR3400](../developer-guides/error-messages/router/aur3400.md) |
+
+These errors are found before a navigation starts: `load()` returns a rejected promise, and no router event is published. A child whose routes are known only once its parent is loaded, and an object that a guard returns, are looked up during the navigation: `load()` rejects with the same error, `au:router:navigation-start` and `au:router:navigation-cancel` are published, and the previous page is restored ([Router events](./router-events.md)). A `load` link does not throw these errors; see [LoadCustomAttribute](#loadcustomattribute). An object with `query`, `queryParams`, `fragment`, `hash` or `parameters` is used without that key, and a development build warns about it ([AUR3417](../developer-guides/error-messages/router/aur3417.md)).
 
 **Usage:**
 
 ```typescript
-router.load({
-  component: ProductDetail,
-  params: { id: '123' },
-  viewport: 'main'
-});
+// Routes of the root component, which has <au-viewport name="main">:
+//   { id: 'product-detail', path: 'products/:id', component: ProductDetail }
+//   { id: 'users', path: 'users/:id', component: User }
+// Route of User:
+//   { path: 'settings', component: UserSettings }
+
+// A route, by its route id or by its component
+router.load({ route: 'product-detail', params: { id: '123' } });                   // /products/123
+router.load({ route: ProductDetail, params: { id: '123' }, viewport: 'main' });    // /products/123
+
+// A route with children: the settings of user 42
+router.load({ route: 'users', params: { id: '42' }, children: [{ route: 'settings' }] });   // /users/42/settings
+
+// A path with values for its parameters, and a viewport
+router.load({ path: '/products/:id', params: { id: '123' }, viewport: 'main' });  // /products/123
 ```
 
 ---
 
 ### NavigationStrategy
 
-Class for programmatic/lazy component selection.
+Class for programmatic component selection. A navigation strategy goes in the `component` of a route configuration, and chooses the component each time that the route is navigated to. Passed to `load()`, it is rejected ([AUR3400](../developer-guides/error-messages/router/aur3400.md)).
 
 ```typescript
 class NavigationStrategy {
   constructor(
-    getComponent: () => RouteableComponent | Promise<RouteableComponent>
+    getComponent: (
+      viewportInstruction: IViewportInstruction,
+      ctx: IRouteContext,
+      node: RouteNode,
+      route: RecognizedRoute<unknown>
+    ) => string | RouteType | Promise<IModule> | CustomElementDefinition
   );
 }
 ```
@@ -473,10 +703,17 @@ class NavigationStrategy {
 **Usage:**
 
 ```typescript
-router.load(new NavigationStrategy(async () => {
-  const user = await authService.getUser();
-  return user.isAdmin ? AdminDashboard : UserDashboard;
-}));
+@route({
+  routes: [
+    {
+      path: 'dashboard',
+      component: new NavigationStrategy(() =>
+        authService.isAdmin ? AdminDashboard : UserDashboard
+      ),
+    },
+  ],
+})
+export class MyApp {}
 ```
 
 ---
@@ -517,28 +754,34 @@ interface IRouteContext {
   /** DI container for this route */
   readonly container: IContainer;
 
-  /** Route configuration context */
+  /** Route configuration context (the type is not exported by @aurelia/router) */
   readonly routeConfigContext: IRouteConfigContext;
 
   /**
    * Get aggregated route parameters from this context and ancestors.
+   * RouteParametersResult is not exported by @aurelia/router: it is Readonly<TParams>,
+   * and for 'append' and 'by-route' a record of RouteParameterValue arrays or of records.
    */
-  getRouteParameters<T extends Record<string, unknown> = Params>(
-    options?: RouteParametersOptions
-  ): T;
+  getRouteParameters<TParams extends Record<string, unknown> = Params>(): RouteParametersResult<'child-first', TParams>;
+  getRouteParameters<
+    TParams extends Record<string, unknown> = Params,
+    TStrategy extends RouteParameterMergeStrategy = RouteParameterMergeStrategy
+  >(options: RouteParametersOptions<TStrategy>): RouteParametersResult<TStrategy, TParams>;
 
   /**
-   * Generate an absolute URL path from instructions.
+   * Generate a path from the root of the application, written as `generatePath` writes it
+   * (no leading `/` in history mode).
    */
   generateRootedPath(
-    instructions: NavigationInstruction | NavigationInstruction[]
+    instructions: NavigationInstruction | readonly NavigationInstruction[]
   ): string | Promise<string>;
 
   /**
-   * Generate a relative URL path from instructions.
+   * Generate a path relative to this routing context, or to the one in which the
+   * instructions are resolved: the one that a `../` or `/` selects, or the one where a route id is found.
    */
   generateRelativePath(
-    instructions: NavigationInstruction | NavigationInstruction[]
+    instructions: NavigationInstruction | readonly NavigationInstruction[]
   ): string | Promise<string>;
 }
 ```
@@ -590,7 +833,7 @@ interface RouteParametersOptions {
 
 ### RouteContextLike
 
-Union type for values that can resolve to a route context.
+Union type for values that can resolve to a route context: the type of the `context` argument of `IRouter` and of the `context` navigation option. `@aurelia/router` does not export it under this name.
 
 ```typescript
 type RouteContextLike =
@@ -679,14 +922,14 @@ class RouteNode {
 
 ### ICurrentRoute / CurrentRoute
 
-Singleton tracking the currently active route. Updated after navigation completes.
+Singleton tracking the currently active route. Updated after each navigation completes, from the moment it is first resolved. Resolved first after the application has started, it holds an empty `path` and `url`, and a `query` with no entries, until the next navigation ends ([Current route](./current-route.md)).
 
 ```typescript
 interface ICurrentRoute {
-  /** Current path (without query/fragment) */
+  /** Current path, without query and fragment, and without a leading `/`: 'users/42/settings' */
   readonly path: string;
 
-  /** Full current URL */
+  /** Current URL, with query and fragment: 'users/42/settings?x=1' in history mode, '/#/users/42/settings?x=1' in hash mode */
   readonly url: string;
 
   /** Current page title */
@@ -696,7 +939,7 @@ interface ICurrentRoute {
   readonly query: URLSearchParams;
 
   /** Hierarchical parameter information */
-  readonly parameterInformation: readonly ParameterInformation[];
+  readonly parameterInformation: ParameterInformation[];
 }
 
 interface ParameterInformation {
@@ -710,7 +953,7 @@ interface ParameterInformation {
   readonly params: Readonly<Params> | null;
 
   /** Child parameter information */
-  readonly children: readonly ParameterInformation[];
+  readonly children: ParameterInformation[];
 }
 ```
 
@@ -787,6 +1030,9 @@ interface IRouterEvents {
   ): IDisposable;
 }
 
+// Not exported by @aurelia/router: maps each event name to its class
+type NameToEvent = { 'au:router:navigation-end': NavigationEndEvent; /* ... */ };
+
 type RouterEvent =
   | LocationChangeEvent
   | NavigationStartEvent
@@ -812,7 +1058,7 @@ class NavigationStartEvent {
   readonly name: 'au:router:navigation-start';
   readonly id: number;
   readonly instructions: ViewportInstructionTree;
-  readonly trigger: RoutingTrigger;           // 'api' | 'popstate' | 'hashchange'
+  readonly trigger: 'api' | 'popstate' | 'hashchange';
   readonly managedState: ManagedState | null;
 }
 
@@ -856,6 +1102,8 @@ export class Analytics {
 }
 ```
 
+`event.finalInstructions.toPath()` is the path of the URL that the navigation wrote, without a leading `/` and without the query (`'users/42/settings'`). The order in which the events are published, also for a navigation that fails, is on [Router events](./router-events.md).
+
 ---
 
 ## Lifecycle Hooks
@@ -878,6 +1126,7 @@ interface IRouteViewModel extends ICustomElementViewModel {
   /**
    * Guard: Can this component be loaded?
    * Return false to cancel, string/instruction to redirect.
+   * A returned string is a path from the application root.
    */
   canLoad?(
     params: Params,
@@ -967,29 +1216,51 @@ The `load` custom attribute for declarative navigation.
 
 ```typescript
 class LoadCustomAttribute {
-  /** Navigation instruction (route id, path, or component) */
-  value: unknown;
+  /** Default property: a path; when bound, also an instruction object, a component, or an array */
+  path: unknown;
 
-  /** Route parameters */
-  params: Params;
+  /**
+   * A route, by its route id or by its component. Uses `params`.
+   *
+   * A run of `./` and `../` before a route id (`'../users'`) is still read: it says
+   * at which routing context the lookup starts. It is deprecated; write the route id alone.
+   */
+  route: unknown;
+
+  /** Values for the parameters of `route`, or of the parameters that `path` names; a frozen empty object while nothing is bound */
+  params?: Params;
 
   /** Attribute to set on host element (default: 'href') */
   attribute: string;
 
-  /** Whether this route is currently active (readonly) */
-  readonly active: boolean;
+  /** Whether the link is active; set by the attribute */
+  active: boolean;
 
-  /** Navigation context for relative navigation */
-  context: IRouteContext;
+  /** Navigation context for relative navigation; when not bound, the routing context of the link */
+  context?: IRouteContext;
 }
 ```
+
+The plain value of `load` is a path, and means what the same path means in `href`: it starts at the routed component whose template has the link, or at the root with `/`. When the default property is bound, it also takes an instruction object, a component, or an array (one instruction per viewport).
+
+`route` names a route by its route id or by its component, and takes the values for its parameters from `params`. It is looked up as the `route` of an `IViewportInstruction` is. A path in `route`, an object or an array in `route`, and a link with both a path and `route` are errors ([AUR3405](../developer-guides/error-messages/router/aur3405.md), [AUR3412](../developer-guides/error-messages/router/aur3412.md)).
+
+When what a link names is an error, such as a route id that no route has, or a route whose route path needs a value while the link has no `params` at all ([AUR3166](../developer-guides/error-messages/router/aur3166.md)), the link logs the error once, renders no `href`, and a click on it is left to the browser. While `params` lacks a value that the route path needs, or has `undefined`, `null` or `''` for it, the link renders no `href` and logs nothing, but a development build warns about a key in `params` that no parameter takes; when a binding gives it the value, the link gets its `href`. A value written into the bound `params` object in place does not reach the link: bind a new object. A function bound to `load` that throws, or a module that does not load, fails the navigation to the page that binds the link.
+
+The rendered `href` is an absolute URL. It is written again after every navigation that succeeds, and when a bindable changes.
+
+A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is. The target of a link is read as the link itself is read, from the component that owns it. A path names one route for each level that it crosses, and all of them have to be shown. What is shown below the last of them does not matter, so a link to a layout is active on every page of that layout. The query and the fragment of a path do not count: `load="reports?year=2024"` is active at `/reports`, with any query. A link whose target is only a query is the exception, because the query is all that it names: `load="?page=2"` is active while the query of the page is exactly `page=2`, and not at `?page=2&sort=name`.
+
+Bind `active` to a property of your own to read it, or set the `activeClass` router option to have a CSS class toggled on the element.
 
 **Usage:**
 
 ```html
+<!-- my-app.html: `products` and `dashboard` are route paths of the root component, `product-detail` is a route id -->
 <a load="products">Products</a>
 <a load="route: product-detail; params.bind: { id: item.id }">View</a>
-<a load="dashboard" active.class="is-active">Dashboard</a>
+<!-- active at /dashboard and on every page below it -->
+<a load="path: dashboard; active.bind: isDashboardActive" is-active.class="isDashboardActive">Dashboard</a>
 ```
 
 ---
@@ -1000,14 +1271,20 @@ The `href` custom attribute for link interception.
 
 ```typescript
 class HrefCustomAttribute {
-  /** Target instruction (string path or component) */
+  /** A path; when bound, also an instruction object or a component, which names a route as it does for `load` */
   value: unknown;
+
+  /** Can return a promise, which keeps the page waiting while the route of the link loads */
+  binding(): void | Promise<void>;
 }
 ```
+
+A string is a path, with the same meaning as the plain value of `load`. Anything else that `href.bind` gets names a route, as it does for `load`: `href.bind="{ route: 'product-detail', params: { id: '3' } }"` or a component class. To bind parameters next to a route id, or to show where the user is, use `load`. The rendered `href` is an absolute URL, and it is written again after every navigation that succeeds. With the router option `useHref: false`, the router does not resolve the value or handle a click on the link: a string stays in the `href` as written, and any other value is written as text, so bind a route to `load`.
 
 **Usage:**
 
 ```html
+<!-- my-app.html: `products` is a route path of the root component -->
 <a href="products">Products</a>
 <a href="mailto:test@example.com" external>Email</a>
 ```
@@ -1033,6 +1310,16 @@ interface ILocationManager {
 }
 ```
 
+`ServerLocationManager` is an implementation for rendering on the server, where the browser APIs are missing: it returns the path that it is given, and its navigation methods do nothing.
+
+```typescript
+import { Registration } from '@aurelia/kernel';
+import { ILocationManager, ServerLocationManager } from '@aurelia/router';
+
+// constructor(path: string, baseHref?: string), baseHref defaulting to '/'
+container.register(Registration.instance(ILocationManager, new ServerLocationManager(req.url, '/')));
+```
+
 ---
 
 ## State Management
@@ -1051,7 +1338,7 @@ interface IStateManager {
 }
 ```
 
-The default implementation (`ScrollStateManager`) automatically saves and restores scroll positions during route transitions.
+The default implementation (`ScrollStateManager`, which `@aurelia/router` does not export) automatically saves and restores scroll positions during route transitions.
 
 ---
 
@@ -1069,16 +1356,18 @@ interface IUrlParser {
   /** Build a URL string from components */
   stringify(
     path: string,
-    query: URLSearchParams,
+    query: Readonly<URLSearchParams>,
     fragment: string | null,
-    isRooted?: boolean
+    isRooted: boolean
   ): string;
 }
 
-interface ParsedUrl {
-  path: string;
-  query: URLSearchParams;
-  fragment: string | null;
+// Not exported by @aurelia/router
+class ParsedUrl {
+  readonly path: string;
+  readonly query: Readonly<URLSearchParams>;
+  readonly fragment: string | null;
+  toString(): string;
 }
 ```
 
@@ -1098,7 +1387,7 @@ const fragmentUrlParser: IUrlParser;
 
 ## Route Expression (Advanced)
 
-These classes represent the AST for parsed route expressions. Useful for advanced scenarios like custom route matching.
+These classes model the legacy URL syntax, in which a URL can name the routes of sibling viewports (`a+b`), a viewport (`@name`), and parameters in parentheses (`(a=1,b=2)`). The router uses them only when [`LegacyUrlSyntax`](#legacyurlsyntax) is registered. Strings that you pass to `load()`, `load`, or `href` are never parsed with them.
 
 ```typescript
 class RouteExpression { /* Root expression */ }
@@ -1110,6 +1399,12 @@ class ComponentExpression { /* Component reference */ }
 class ViewportExpression { /* Viewport reference (@name) */ }
 class ParameterListExpression { /* Parameter list ((a=1,b=2)) */ }
 class ParameterExpression { /* Single parameter */ }
+
+/** All of the classes above, by name */
+const AST: Readonly<{ RouteExpression: typeof RouteExpression; /* ... */ }>;
+
+type ExpressionKind = 'Route' | 'CompositeSegment' | 'ScopedSegment' | 'SegmentGroup' | 'Segment'
+  | 'Component' | 'Action' | 'Viewport' | 'ParameterList' | 'Parameter';
 ```
 
 ---
@@ -1120,6 +1415,12 @@ Additional type exports for TypeScript users:
 
 ```typescript
 // Typed navigation instructions
+interface ITypedNavigationInstruction<TInstruction extends NavigationInstruction, TType> {
+  readonly type: TType;
+  readonly value: TInstruction;
+  equals(other: ITypedNavigationInstruction_T): boolean;
+  toUrlComponent(): string;
+}
 type ITypedNavigationInstruction_string
 type ITypedNavigationInstruction_ViewportInstruction
 type ITypedNavigationInstruction_CustomElementDefinition
@@ -1128,6 +1429,32 @@ type ITypedNavigationInstruction_IRouteViewModel
 
 // Route types
 type RouteType = CustomElementType & { ... }
+
+// A value of a route parameter, as getRouteParameters returns it
+type RouteParameterValue = string | readonly string[];
+
+// The routes of a component: a configuration, one that is still loading, or a lazy route
+type RouteTableEntry = RouteConfig | Promise<RouteConfig> | LazyRoute;
+
+// A route whose configuration is loaded when it is first needed
+class LazyRoute {
+  readonly id: string;
+  readonly path: string[];
+  readonly title: string | ((node: RouteNode) => string | null) | null;
+  readonly data: Record<string, unknown>;
+  readonly nav: boolean;
+  readonly redirectTo: null;
+}
+
+// The input of RouteNode.create
+interface IRouteNodeInitializationOptions { path: string; finalPath: string; context: IRouteContext; /* ... */ }
+
+// The agent of a viewport, as IRouteContext.vpa returns it
+class ViewportAgent {
+  readonly viewport: IViewport;
+  readonly hostController: ICustomElementController;
+  /* ... */
+}
 
 // Viewport interface
 interface IViewport {
@@ -1151,4 +1478,9 @@ const DefaultComponents: IRegistry[];
 
 /** Default resource registrations (viewport, load, href) */
 const DefaultResources: IRegistry[];
+
+/** Each resource on its own */
+const ViewportCustomElementRegistration: IRegistry;
+const LoadCustomAttributeRegistration: IRegistry;
+const HrefCustomAttributeRegistration: IRegistry;
 ```

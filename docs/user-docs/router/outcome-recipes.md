@@ -114,7 +114,7 @@ These recipes solve complex routing challenges like authentication flows, data p
        next: RouteNode,
        current: RouteNode | null
      ): boolean | NavigationInstruction {
-       const routePath = next.route.path;
+       const routePath = next.path;
 
        // Check if route is public
        const isPublicRoute = this.publicRoutes.some(path =>
@@ -127,15 +127,16 @@ These recipes solve complex routing challenges like authentication flows, data p
 
        // Check authentication for protected routes
        if (!this.auth.isAuthenticated) {
-         // Store intended destination
-         sessionStorage.setItem('returnUrl', next.path);
+         // Store the path of this route from the root, with the query
+         const query = next.queryParams.toString();
+         sessionStorage.setItem('returnUrl', next.computeAbsolutePath() + (query ? `?${query}` : ''));
 
          // Redirect to login
          return 'login';
        }
 
        // Check role-based access if route has role requirements
-       const requiredRole = next.route.data?.requiredRole;
+       const requiredRole = next.data?.requiredRole as string | undefined;
        if (requiredRole && !this.auth.hasRole(requiredRole)) {
          return 'unauthorized';
        }
@@ -198,12 +199,12 @@ These recipes solve complex routing challenges like authentication flows, data p
 
 5. Implement post-login redirect:
    ```typescript
-   import { IRouter } from '@aurelia/router';
+   import { IContextRouter } from '@aurelia/router';
    import { resolve } from '@aurelia/kernel';
    import { AuthService } from './auth-service';
 
    export class Login {
-     private router = resolve(IRouter);
+     private router = resolve(IContextRouter);
      private auth = resolve(AuthService);
 
      email = '';
@@ -217,13 +218,18 @@ These recipes solve complex routing challenges like authentication flows, data p
          // Redirect to intended destination or home
          const returnUrl = sessionStorage.getItem('returnUrl') || 'dashboard';
          sessionStorage.removeItem('returnUrl');
-         await this.router.load(returnUrl);
+         // The stored path has no leading slash: add one.
+         await this.router.load(`/${returnUrl}`);
        } else {
          this.error = 'Invalid credentials';
        }
      }
    }
    ```
+
+   The guard stores `next.computeAbsolutePath()`, the path of the route from the root without a leading `/`, such as `items/42` for the route path `items/:id?`. `next.path` would be the route path itself, `items/:id?`. A path that starts with `/` starts at the root of your application, wherever you write it. So the return URL opens the same route wherever `Login` is routed.
+
+   The guard runs first for the outermost route that is not shown yet. If that route is a layout, the guard stores the path of the layout: a user who asked for `/users/7/settings` while the layout at `users/:id` was not shown returns to `/users/7`. If the layout is shown already, the guard runs for the page, and the user returns to the page.
 
 ### Checklist
 
@@ -358,6 +364,20 @@ These recipes solve complex routing challenges like authentication flows, data p
        </section>
      </div>
    </div>
+   ```
+
+   The link to a related product names the route by its route id, in `route`. A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. The link is in the template of `ProductDetail`, which has no routes of its own, so the router finds `product-detail` among the routes of `MyApp`, the component above it:
+
+   ```typescript
+   import { route } from '@aurelia/router';
+   import { ProductDetail } from './product-detail';
+
+   @route({
+     routes: [
+       { id: 'product-detail', path: 'products/:id', component: ProductDetail }
+     ]
+   })
+   export class MyApp {}
    ```
 
 3. Create a reusable preloading base class for consistency:
@@ -596,15 +616,26 @@ These recipes solve complex routing challenges like authentication flows, data p
 
 ### Steps
 
-1. Create a component that reads and writes query parameters:
+1. Create a component that reads and writes query parameters. To update the URL, it loads a [query-only string](./route-expression-syntax.md#query-only-and-fragment-only-strings). A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
+
+   ```html
+   <!-- product-list.html, while /products?page=1 is open -->
+   <a load="?page=2">Next</a>      <!-- /products?page=2 -->
+   <a load="?">All</a>             <!-- /products -->
+   ```
+
+   The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or `IContextRouter`: a query belongs to the URL, not to a level.
+
+   So `loading` runs once, when the list opens, and `updateFilters` loads the products itself:
+
    ```typescript
-   import { IRouteViewModel, Params, RouteNode, IRouter } from '@aurelia/router';
+   import { IRouteViewModel, Params, RouteNode, IContextRouter } from '@aurelia/router';
    import { resolve } from '@aurelia/kernel';
    import { IHttpClient } from '@aurelia/fetch-client';
    import { observable } from '@aurelia/runtime';
 
    export class ProductList implements IRouteViewModel {
-     private router = resolve(IRouter);
+     private router = resolve(IContextRouter);
      private http = resolve(IHttpClient);
 
      products: any[] = [];
@@ -661,10 +692,10 @@ These recipes solve complex routing challenges like authentication flows, data p
 
        // Build query string
        const queryString = new URLSearchParams(params).toString();
-       const path = queryString ? `products?${queryString}` : 'products';
 
-       // Update URL without triggering navigation
-       await this.router.load(path, { replace: true });
+       // Keep the page and replace its query; a bare `?` removes the query.
+       // Replace the current history entry instead of pushing one per filter change.
+       await this.router.load(`?${queryString}`, { historyStrategy: 'replace' });
      }
 
      private async loadProducts() {
@@ -683,6 +714,10 @@ These recipes solve complex routing challenges like authentication flows, data p
      }
    }
    ```
+
+   Each such navigation adds an entry to the browser history, like any other, so the Back button returns to the query before it. `syncToUrl` passes `historyStrategy: 'replace'` to replace the current entry instead.
+
+   Whether a link with `load` is [active](./navigating.md#active-status) depends on the routes that it names. The query and the fragment of a path do not count: `load="reports?year=2024"` is active at `/reports`, with any query. A link whose target is only a query is the exception, because the query is all that it names: `load="?page=2"` is active while the query of the page is exactly `page=2`, and not at `?page=2&sort=name`. The query that `params` adds to a link with `route` does not count either: `load="route: products; params.bind: { page: 3 }"` leads to `/products?page=3` and is active at `/products` with any query.
 
 2. Create a template with filter controls:
    ```html
@@ -748,7 +783,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 ### Checklist
 
 - Component state syncs to URL query parameters
-- Browser back/forward buttons restore filter state
+- Filter changes replace the current history entry, so Back leaves the list instead of stepping through each change
 - Users can bookmark filtered views
 - Query parameters can be shared via URL
 - Default values are omitted from URL
@@ -761,19 +796,19 @@ These recipes solve complex routing challenges like authentication flows, data p
 | Global authentication | `@lifecycleHooks()` + `canLoad` | Protecting most/all routes from unauthenticated access |
 | Data preloading | `loading` hook with Promise.all | Data must be ready before showing component |
 | Unsaved changes | `canUnload` hook with confirmation | Preventing data loss from navigation |
-| Relative nested navigation | `router.load(target, { context: resolve(IRouteContext) })` | Programmatic sibling/parent navigation from a child component |
+| Relative nested navigation | `router = resolve(IContextRouter)` in a field, then `this.router.load(target)` | Programmatic sibling/parent navigation from a child component; a sibling is `../name` |
 | Restore per-entry UI state | `IRouterEvents` + `window.history.replaceState` | Rehydrate filters/scroll positions when users hit Back |
-| Multi-panel dashboards | Named `<au-viewport>` + `router.load('route@viewport')` | Keep sidebar, main, and overlay panes in sync |
-| Conditional fallback routing | `fallback()` returning route IDs | Redirect unknown/disabled paths to supported components |
+| Multi-panel dashboards | Named `<au-viewport>` + `router.load([...])` with one path for each viewport, or `router.load({ path, viewport })` | Keep sidebar, main, and overlay panes in sync. A pane that a plain path cannot express is not written to the URL by default, so it is lost on reload and on Back; see [Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url) |
+| Conditional fallback routing | `fallback()` returning route ids | Redirect unknown/disabled paths to supported components |
 | Route-driven menus | `resolve(IRouteContext).routeConfigContext.navigationModel` | Auto-build nav bars from configured routes |
 | Query parameters | `loading` hook + router.load | Shareable/bookmarkable filtered views |
 
 ## Best practices
 
-1. **Use `replace: true` for filter updates**: Prevents excessive browser history entries
+1. **Use `historyStrategy: 'replace'` for filter updates**: Prevents excessive browser history entries
 2. **Preload in parallel**: Load multiple data sources with `Promise.all` in `loading` hook
 3. **Throw errors to prevent navigation**: In `loading` hook, throw to stop navigation on data load failure
-4. **Return route name from `canLoad`**: Redirect by returning a string route name instead of calling `router.load()`
+4. **Return a path from `canLoad`**: Redirect by returning a string path instead of calling `router.load()`; the router resolves it from the root of your application
 5. **Store return URLs**: Use sessionStorage for post-login redirects
 6. **Debounce query parameter updates**: Prevent excessive URL changes from text input
 7. **Use route metadata**: Store auth requirements in `data` property of routes

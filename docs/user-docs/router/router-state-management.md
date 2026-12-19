@@ -8,13 +8,13 @@ This page covers router-provided state services and patterns for keeping UI stat
 
 ## Current route (`ICurrentRoute`)
 
-`ICurrentRoute` exposes the active instruction path, URL, title, query params, and hierarchical parameter information.
+`ICurrentRoute` exposes the active path, URL, title, query params, and hierarchical parameter information.
 
 Important notes:
 
 - `ICurrentRoute` is updated on `au:router:navigation-end`, so reading it inside `binding()`, `bound()`, `attaching()`, or `attached()` of a newly routed component will show the **previous** route. See [Current route](./current-route.md#timing-considerations) for details.
-- `currentRoute.path` is an **instruction path** (no leading `/` and siblings separated by `+`).
-- `currentRoute.url` is a rooted URL string (includes query + fragment), but it does **not** include the origin (and it does not include any `base#href` prefix).
+- `currentRoute.path` is a **plain path** without a leading `/` and without viewport names, for example `users/42/settings`. It holds the path of the URL, so when sibling viewports show more than one route, it names only the routes that the URL names; see [Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url). With [`LegacyUrlSyntax`](./router-configuration.md#legacy-url-syntax) registered, it is the path of the legacy URL, which names the sibling routes (`users/42/(settings+help)`) and can name a viewport (`details/42@side`); a viewport that shows its `default` is left out.
+- `currentRoute.url` is the URL as the router writes it (includes query + fragment): `users/42/settings?x=1#top`, without a leading `/`, and `/#/users/42/settings?x=1#top` with `useUrlFragmentHash`. It does **not** include the origin (and it does not include any `base#href` prefix).
 
 ```ts
 import { ICurrentRoute } from '@aurelia/router';
@@ -47,7 +47,7 @@ export class NavigationCorrelationService {
 }
 ```
 
-- Programmatic navigations (`router.load`) start with an empty managed state.
+- Programmatic navigations (`router.load`) start with an empty managed state (`null`). To store state of your own with the new history entry, pass the `state` navigation option (`router.load('/inbox', { state: { filters: 'unread' } })`), whose values are strings; it comes back as `managedState` when the user returns to that entry.
 - Browser-driven navigations (Back/Forward) reuse whatever was stored in `history.state` and surface it via `NavigationStartEvent.managedState`.
 
 ### Persist extra metadata in history entries

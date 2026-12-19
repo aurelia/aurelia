@@ -2,10 +2,13 @@ import type { IIndexable } from '@aurelia/kernel';
 import { isCustomElementViewModel, type PartialCustomElementDefinition } from '@aurelia/runtime-html';
 
 import type { IChildRouteConfig, IRedirectRouteConfig, Routeable } from './options';
-import type { IExtendedViewportInstruction, IViewportInstruction, Params, RouteableComponent } from './instructions';
+import type { IExtendedViewportInstruction, IViewportInstruction, NavigationInstruction, Params, RouteableComponent } from './instructions';
 import { NavigationStrategy } from './instructions';
-import { tryStringify } from './util';
+import { describeValue, tryStringify } from './util';
 import { Events, getMessage } from './events';
+import { InstructionError } from './router';
+// The last import on purpose: diagnostics.ts imports the modules of this cycle, and they are evaluated in the order of these lines.
+import { describeInvalidInstruction, describePathPlace } from './diagnostics';
 
 /**
  * @returns `true` if the given `value` is an non-null, non-undefined, and non-CustomElement object.
@@ -45,15 +48,110 @@ export function isPartialRedirectRouteConfig(value: RouteableComponent | IChildR
   );
 }
 
-// Yes, `isPartialChildRouteConfig` and `isPartialViewportInstruction` have identical logic but since that is coincidental,
-// and the two are intended to be used in specific contexts, we keep these as two separate functions for now.
+const viewportInstructionKeys = ['route', 'component', 'params', 'viewport', 'children'] as const;
+
 export function isPartialViewportInstruction(value: RouteableComponent | IViewportInstruction | null | undefined): value is IExtendedViewportInstruction {
-  // 'component' is the only mandatory property of a INavigationInstruction
-  // It may overlap with RouteType and CustomElementViewModel, so this ducktype check is only valid when those are ruled out *first*
+  // An instruction names what to load under 'route', or under 'component', which is another name for it.
+  // An object that has another key of an instruction and neither of the two is an instruction all the same, one
+  // that does not say what to load. It is told so (`getInstructionTarget`): taken for a component, an object with a
+  // 'name' next to 'params' would pass for the definition of a custom element.
+  // These keys may overlap with RouteType and CustomElementViewModel, so this ducktype check is only valid when those are ruled out *first*
   return (
     isNotNullishOrTypeOrViewModel(value) &&
-    Object.prototype.hasOwnProperty.call(value, 'component') === true
+    viewportInstructionKeys.some(key => Object.prototype.hasOwnProperty.call(value, key) === true)
   );
+}
+
+/**
+ * Whether `value` is an instruction object that holds a path: `{ path, params?, viewport? }`. Such an object is a
+ * path, like a string, and names no route: it has neither `route` nor `component`, and nothing below it. As for
+ * those names, one without a value counts as not written.
+ *
+ * An object that has a path next to one of them is no such object, and no other instruction either: it is told so
+ * where it is read as one (`getInstructionTarget`).
+ *
+ * @internal
+ */
+export function isPathInstruction(value: NavigationInstruction | IViewportInstruction | null | undefined): value is IViewportInstruction & { readonly path: string } {
+  if (!isNotNullishOrTypeOrViewModel(value as RouteableComponent)) return false;
+  const { path, route, component, children } = value as IViewportInstruction;
+  return typeof path === 'string' && route == null && component == null && children == null;
+}
+
+/**
+ * What an instruction object names: a route id or a component. It stands under `route`, or under
+ * `component`, which is another name for `route`. A name without a value counts as not written: that is what a
+ * variable leaves behind that was not set.
+ *
+ * An object that has both names says two things, and one that has neither says nothing. A `path` next to one of them
+ * is what a route configuration has, which is no instruction, and neither an object with a path nor an array is a
+ * route id or a component. Each of these is an error that says which of them it is, and none is guessed at.
+ *
+ * An object with a path and neither name is an instruction of its own, which names no route (`isPathInstruction`).
+ * It gets here only where nothing can read it as that: it has `children`, its path is no string, or it was not
+ * passed to a call or to a link.
+ *
+ * @internal
+ */
+export function getInstructionTarget(instruction: IViewportInstruction): string | RouteableComponent {
+  const { route, component, path, children } = instruction;
+  if (route != null && component != null) throw createInvalidInstructionError(instruction, 'both');
+  const target = route ?? component;
+  if (target == null) {
+    throw createInvalidInstructionError(
+      instruction,
+      typeof path === 'string' ? children != null ? 'path-children' : 'path-not-read' : path != null ? 'path-type' : 'neither',
+    );
+  }
+  const key = route != null ? 'route' : 'component';
+  if (path != null) throw createInvalidInstructionError(instruction, 'path-and-route', key);
+  if (isPathInstruction(target)) throw createInvalidInstructionError(instruction, 'path-in-route', key);
+  if (target instanceof Array) throw createInvalidInstructionError(instruction, 'array-in-route', key);
+  return target;
+}
+
+/**
+ * What is wrong with a value that is no instruction, as a production build names it.
+ *
+ * @internal
+ */
+export type InvalidInstructionFault =
+  | 'both' | 'path-and-route' | 'path-in-route' | 'array-in-route' | 'path-children' | 'path-not-read' | 'path-type'
+  | 'neither' | 'array' | 'query-viewport' | 'strategy';
+
+/**
+ * The error for a value that is no instruction (AUR3400). Its message quotes `value` as it was written, and says
+ * what is wrong with it before it says what an instruction is (`describeInvalidInstruction`). `key` is the key that
+ * the reason names, where it names one: `route` or `component`.
+ *
+ * A production build prints the fault and then the value. The value comes last because it can have a colon in it.
+ *
+ * @internal
+ */
+export function createInvalidInstructionError(value: unknown, fault: InvalidInstructionFault, key: string = ''): InstructionError {
+  return new InstructionError(__DEV__
+    ? getMessage(Events.instrInvalid, describeValue(value), describeInvalidInstruction(fault, key))
+    : getMessage(Events.instrInvalid, fault, describeValue(value)));
+}
+
+/**
+ * The error for a path that cannot start where it is written (AUR3408): it goes above its own start with `..`, or it
+ * has a prefix that selects a routing context (`/`, `../`) in a place where the routing context is given. Its message
+ * says which of these it is, and what to do (`describePathPlace`).
+ *
+ * - `above-start`: a `..` with nothing before it. `startsAt` is the routing context that the path starts at, or
+ * `null` where that is not known yet, and `isLater` says that the path is not the first instruction of its call.
+ * - `after-route`: a prefix after an instruction of the same call that names a route or a component.
+ * - `below-route`: a prefix, or a `..` with nothing before it, below a route or a component.
+ *
+ * A production build prints the place and then the path.
+ *
+ * @internal
+ */
+export function createPathPlaceError(path: string, place: 'above-start' | 'after-route' | 'below-route', startsAt: string | null = null, isLater: boolean = false): InstructionError {
+  return new InstructionError(__DEV__
+    ? getMessage(Events.instrParentSegmentBeyondPath, path, describePathPlace(place, startsAt, isLater))
+    : getMessage(Events.instrParentSegmentBeyondPath, place, path));
 }
 
 export function expectType(expected: string, prop: string, value: unknown): never {

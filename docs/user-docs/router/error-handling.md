@@ -4,12 +4,12 @@ description: Learn how to handle navigation errors, implement error recovery pat
 
 # Router Error Handling
 
-Navigation errors are inevitable in complex applications. The Aurelia router provides comprehensive error handling mechanisms to help you create resilient routing experiences. This section covers error types, recovery patterns, and best practices for handling routing failures.
+Navigation errors are inevitable in complex applications. The Aurelia router provides error handling mechanisms to help you create resilient routing experiences. This section covers error types, recovery patterns, and best practices for handling routing failures.
 
 ## Types of Router Errors
 
 ### Navigation Errors
-Errors that occur during the navigation process:
+Errors that occur while a navigation runs, such as a guard that throws or a component that cannot be loaded:
 
 ```typescript
 import { IRouterEvents, NavigationErrorEvent } from '@aurelia/router';
@@ -32,9 +32,6 @@ export class ErrorHandler {
     if (error instanceof Error) {
       // Handle specific error types
       switch (error.name) {
-        case 'UnknownRouteError':
-          this.router.load('not-found');
-          break;
         case 'NetworkError':
           this.showRetryDialog();
           break;
@@ -45,6 +42,49 @@ export class ErrorHandler {
   }
 }
 ```
+
+`event.error` is the error that the guard or the loading of the component threw, as it was thrown, and `load()` rejects with the same error. A path that matches no route, and an error in what a link or a call names, do not reach this event: the next section has them.
+
+### Errors in the target of a link
+Errors in what a link or a `load()` call names:
+
+| Error | Cause |
+| --- | --- |
+| [AUR3401](../developer-guides/error-messages/router/aur3401.md) | A path matches no route, and no `fallback` applies. A bare name is a child route of the component that owns the link or the call. In a page, which has no child routes and no `<au-viewport>`, a bare name such as `orders` therefore names no route, and no `fallback` is asked for it, also where a component above the page configures one; a route next to the page is `../orders`. When the router knows a path that resolves, such as `../orders`, a development build names it in the message. |
+| [AUR3405](../developer-guides/error-messages/router/aur3405.md) | `route` names a route id or a component that is not found where a route id is looked up (below). |
+| [AUR3406](../developer-guides/error-messages/router/aur3406.md) | More than one route of the component in which the route id is found has that route id. |
+| [AUR3166](../developer-guides/error-messages/router/aur3166.md) | A required parameter of the route that `route` names, or of a `{ path, params }` object, has no value, or its value does not fit: a constraint of the route path rejects it, or it is `.` or `..`, which cannot appear in a URL. |
+
+A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. `IRouter` is the router of the application, so a route id that you give to it without the `context` option is looked up among the routes of the root component only.
+
+What the router does with an error depends on when it finds it:
+
+- An error in what a call names (AUR3405, AUR3406, AUR3166, and [AUR3400](../developer-guides/error-messages/router/aur3400.md) and [AUR3408](../developer-guides/error-messages/router/aur3408.md) for an instruction or a path that cannot be read) is found when the call is read: `load()` rejects, and no router event is published.
+- A path that matches no route (AUR3401): `load()` rejects, and the router publishes `au:router:navigation-start` and `au:router:navigation-cancel`, then the navigation that restores the page. It does not publish `au:router:navigation-error`. A guard that returns a route id that names no route (AUR3405) ends the same way. So does a route id in `children` of a route whose component is loaded with `import()`: its routes are known only once it is loaded.
+- An error while the navigation runs, such as a guard that throws or a component that cannot be loaded: `load()` rejects with that error, and the router publishes `au:router:navigation-error`; then, while `restorePreviousRouteTreeOnError` is on, `au:router:navigation-cancel` and the navigation that restores the page.
+
+[Router events](./router-events.md) has the order of the events.
+
+So handle an error in what a call names where you make the call. The message of a router error starts with its code, in a development and in a production build, so read the code from the message:
+
+```typescript
+try {
+  await this.router.load({ route: 'order', params: { orderId } });
+} catch (error) {
+  const code = error instanceof Error ? /^AUR\d{4}/.exec(error.message)?.[0] : undefined;
+  if (code === 'AUR3401' || code === 'AUR3405') {
+    this.showNotFound();
+  } else {
+    this.showError(error);
+  }
+}
+```
+
+This holds for a call in an event handler of a template, such as `click.trigger="open()"`, too: await the call in `open()` and catch the error there. The router does not log an error in what a call names (AUR3405, AUR3166), and the template does not handle a promise that `open()` returns, so without a `catch` the error is only an unhandled rejection of the promise.
+
+A link with a path gets its `href` unless the path cannot be read (AUR3408), and a path that matches no route fails when the link is clicked (AUR3401). A link with `route` whose route is not found, or whose path cannot be written, renders no `href` and logs the error. While a required parameter has no value yet (`null`, `undefined` or an empty string, or `params` bound to a value that is still `undefined`), the link logs nothing, and it gets its `href` once the value is there. A link with no `params` at all logs AUR3166, and a development build warns about a key in `params` that no parameter takes.
+
+A `route` in a link or an object is never read as a path, and no `fallback` answers for it.
 
 ### Component Loading Errors
 Errors that occur when loading route components:
@@ -87,7 +127,7 @@ export class ProtectedComponent implements IRouteViewModel {
     } catch (error) {
       console.error('Access validation failed:', error);
       // Redirect to login or show error
-      this.router.load('login');
+      this.router.load('/login');
       return false;
     }
   }
@@ -160,7 +200,7 @@ export class StrictErrorHandler {
       this.handleError(event.error);
       
       // Manually restore or navigate to error page
-      void this.router.load('error', {
+      void this.router.load('/error', {
         queryParams: { from: event.instructions.toPath() },
       });
     });
@@ -207,13 +247,13 @@ export class GlobalRouterErrorHandler {
   private handleNetworkError(event: NavigationErrorEvent) {
     // Show retry dialog
     this.showRetryDialog(() => {
-      this.router.load(event.instructions.toPath());
+      this.router.load(event.instructions.toPath(), { context: event.instructions.options.context });
     });
   }
 
   private handleAuthError(event: NavigationErrorEvent) {
     // Redirect to login with return URL
-    this.router.load('login', {
+    this.router.load('/login', {
       queryParams: { returnUrl: event.instructions.toPath() }
     });
   }
@@ -221,12 +261,14 @@ export class GlobalRouterErrorHandler {
   private handleGenericError(event: NavigationErrorEvent) {
     // Navigate to generic error page
     // If you need to pass error details to the error page, store them in a service/store.
-    this.router.load('error', {
+    this.router.load('/error', {
       queryParams: { from: event.instructions.toPath() },
     });
   }
 }
 ```
+
+`event.instructions.toPath()` is the path of the navigation, without a leading `/`, from the routing context of the call: a path from the root for a call on `IRouter`, and a path from the component for a call on the `IContextRouter` of a component (`reports` for a call in a layout at `/admin`). To repeat the navigation, pass that routing context along, as `handleNetworkError` does. The `returnUrl` and `from` that `handleAuthError` and `handleGenericError` keep for later are paths from the root only for a call on `IRouter`.
 
 ### Component-Level Error Handling
 
@@ -278,7 +320,7 @@ export class ProductListComponent implements IRouteViewModel {
 
   retry() {
     // Retry current navigation
-    this.router.load(this.currentRoute.path);
+    this.router.load('/' + this.currentRoute.path);
   }
 }
 ```
@@ -288,17 +330,21 @@ export class ProductListComponent implements IRouteViewModel {
 Configure fallback handling for unknown routes:
 
 ```typescript
+import { route, ITypedNavigationInstruction_string } from '@aurelia/router';
+
 @route({
   routes: [
     { path: 'products', component: ProductList },
     { path: 'users', component: UserList },
+    { path: 'login', component: Login },
+    { path: 'not-found', component: NotFound },
   ],
   fallback: (instruction, routeNode, context) => {
-    // Custom fallback logic
-    const path = instruction.component;
+    // The path that matched no route, such as 'admin/users'
+    const path = (instruction.component as ITypedNavigationInstruction_string).value;
     
-    if (typeof path === 'string' && path.startsWith('admin/')) {
-      // Redirect admin routes to login
+    if (path.startsWith('admin/')) {
+      // Show the login page for the paths under admin/
       return 'login';
     }
     
@@ -308,6 +354,8 @@ Configure fallback handling for unknown routes:
 })
 export class AppRoot {}
 ```
+
+The function gets the whole path that matched no route as one value: for `/admin/users`, `admin/users`. The URL stays `/admin/users`, and the login page is shown there.
 
 ## Error Recovery Strategies
 
@@ -438,13 +486,13 @@ export class RouterErrorMonitor {
 ```typescript
 // ✅ Good - Handle potential errors
 try {
-  await this.router.load('dashboard');
+  await this.router.load('/dashboard');
 } catch (error) {
   this.handleNavigationError(error);
 }
 
 // ❌ Avoid - Ignoring potential errors
-this.router.load('dashboard'); // Could throw unhandled errors
+this.router.load('/dashboard'); // Could throw unhandled errors
 ```
 
 ### 2. Provide User Feedback
@@ -468,15 +516,13 @@ export class NavigationService {
 ```typescript
 // ✅ Good - Context-appropriate recovery
 if (error.name === 'AuthenticationError') {
-  this.router.load('login');
+  this.router.load('/login');
 } else if (error.name === 'NetworkError') {
   this.showRetryOption();
 } else {
-  this.router.load('error');
+  this.router.load('/error');
 }
 
 // ❌ Avoid - Generic error handling for all cases
-this.router.load('error'); // Not always appropriate
+this.router.load('/error'); // Not always appropriate
 ```
-
-This comprehensive error handling documentation fills a significant gap by providing developers with patterns and strategies for creating robust routing experiences.

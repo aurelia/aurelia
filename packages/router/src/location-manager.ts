@@ -149,7 +149,7 @@ export class BrowserLocationManager {
  * fragment. `queryFirst` keeps the earlier order (`?` before `#`) for the hash-mode strings of `removeBaseHref`,
  * in which a `#` starts the route rather than a fragment (`/#/items?page=1#notes`). Ending the path at that `#`
  * strips the slash in front of it; `load` then removes the leading `#`, and the route's own fragment is read as the
- * route. In hash mode the router still reads the address bar as `load` would.
+ * route. In hash mode the router still reads the address bar the way `load` reads a string.
  *
  * @internal
  */

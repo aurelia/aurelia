@@ -4,7 +4,7 @@ description: Add a detail route with parameters and protect it with router guard
 
 # Step 4: Detail route + guards
 
-In this step you will add a parameterized detail route and guard it with `canLoad` and `canUnload`.
+In this step you will add a parameterized detail route, link the project cards to it, and guard it with `canLoad` and `canUnload`.
 
 ## 1. Add the detail route
 
@@ -26,7 +26,37 @@ import { ProjectsOverviewPage } from './projects-overview-page';
 export class ProjectsPage {}
 ```
 
-We keep `detail` in the URL to keep the child routes explicit and readable. The `id: 'project-detail'` value is what the Overview page uses in its `route:` instruction, with a `../` prefix to resolve against the parent context.
+We keep `detail` in the URL to keep the child routes explicit and readable. The `id: 'project-detail'` value is the route id that the project card links to.
+
+Update `src/components/project-card.html` to add the link before the Remove button:
+
+```html
+<import from="./task-list"></import>
+
+<section class="project-card">
+  <header class="project-card__header">
+    <h3>${project.name}</h3>
+    <span class="project-card__count">
+      ${project.tasks.length} tasks
+    </span>
+  </header>
+
+  <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
+
+  <footer class="project-card__footer">
+    <a load="route: project-detail; params.bind: { id: project.id }">
+      Open project
+    </a>
+    <button class="project-card__remove" click.trigger="remove()">
+      Remove
+    </button>
+  </footer>
+</section>
+```
+
+The `route:` value is a route id, not a path, and `params` gives the value for the `:id` parameter of its route path. A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first.
+
+A custom element that no route loads, such as a menu that a layout uses in its template, owns nothing. Its links, and an `IContextRouter` that it injects, belong to the routed component that it sits in, or to the root component when there is none. So the link of the card belongs to the Overview page that renders it. The Overview page has no routes, so the lookup continues in the Projects layout, where `project-detail` is now defined. The link gets its `href`, for example `/projects/detail/alpha`.
 
 ## 2. Build the detail page
 
@@ -93,7 +123,7 @@ Create `src/pages/project-detail-page.html`:
 ```
 
 **Guard recap:**
-- `canLoad` prevents invalid IDs and redirects to `projects`.
+- `canLoad` prevents invalid IDs and redirects to `projects`. A string returned from a guard is a path from the root of the application, so `'projects'` means `/projects` whichever page returns it.
 - `canUnload` prompts when there is unsaved user input.
 
 Next step: [Step 5: Router events + polish](step-5-router-events-and-polish.md)

@@ -165,7 +165,8 @@ await new Aurelia(container).app({
 ### AppTask lifecycle hooks and deterministic teardown
 
 ```typescript
-import { Aurelia, AppTask, IWindow, runTasks } from 'aurelia';
+import { Aurelia, AppTask, IWindow } from 'aurelia';
+import { tasksSettled } from '@aurelia/runtime';
 import { IRouter, RouterConfiguration } from '@aurelia/router';
 
 const au = new Aurelia();
@@ -176,7 +177,7 @@ await au
     AppTask.creating(IWindow, (win) => {
       win.console.debug('App booting at', win.location.href);
     }),
-    AppTask.activated(IRouter, (router) => router.load('home')),
+    AppTask.activated(IRouter, (router) => router.load('/home')),
   )
   .app({ host: document.querySelector('app-root')!, component: AppRoot })
   .start();
@@ -185,7 +186,7 @@ await tasksSettled();
 await au.stop(true);
 ```
 
-`AppTask` is implemented in `packages/runtime-html/src/app-task.ts` and exposes the same lifecycle slots that `RouterConfiguration` uses internally. `tasksSettled` waits for all tasks to be run first, so tests can flush work deterministically.
+`AppTask` is implemented in `packages/runtime-html/src/app-task.ts` and exposes the same lifecycle slots that `RouterConfiguration` uses internally. `tasksSettled` waits for all tasks to be run first, so tests can flush work deterministically. `tasksSettled` is exported by `@aurelia/runtime`, not by `aurelia`.
 
 ### compat-v1 bridge while migrating
 
@@ -304,7 +305,8 @@ export const Ripple = CustomAttribute.define({
 ### With conventions
 
 ```typescript
-import { IViewFactory, IRenderLocation, ISyntheticView, resolve } from 'aurelia';
+import { IViewFactory, IRenderLocation, resolve } from 'aurelia';
+import type { ISyntheticView } from '@aurelia/runtime-html';
 export class NoopTemplateController {
   view: ISyntheticView = resolve(IViewFactory)
     .create()
@@ -315,7 +317,8 @@ export class NoopTemplateController {
 ### Without conventions
 
 ```typescript
-import { templateController, IViewFactory, IRenderLocation, ISyntheticView, resolve } from 'aurelia';
+import { templateController, IViewFactory, IRenderLocation, resolve } from 'aurelia';
+import type { ISyntheticView } from '@aurelia/runtime-html';
 @templateController('noop')
 export class Noop {
   view: ISyntheticView = resolve(IViewFactory)
@@ -614,7 +617,6 @@ interface ICustomElementViewModel {
 
 interface ICustomAttributeViewModel {
   link(
-    flags: LifecycleFlags,
     controller: IHydratableController,
     childController: ICustomAttributeController,
     target: INode,
@@ -646,7 +648,7 @@ interface IRouteViewModel extends ICustomElementViewModel {
   canUnload(
     next: RouteNode | null,
     current: RouteNode): boolean | Promise<boolean>;
-  unload(
+  unloading(
     next: RouteNode | null,
     current: RouteNode): void | Promise<void>;
 }
@@ -812,7 +814,7 @@ export class MyComponent {
       this.loadDataPromise = null;
     });
   }
-  unload() {
+  unloading() {
     return this.loadDataPromise;
   }
 }
@@ -864,8 +866,9 @@ import { IRouter, route } from '@aurelia/router';
 @route({
   routes: [
     { path: '', component: () => import('./home'), title: 'Home' },
-    { path: '/products/:id', component: () => import('./product-detail'), title: 'Product' },
-    { path: '/about', component: () => import('./about'), title: 'About' },
+    { path: 'products', component: () => import('./products'), title: 'Products' },
+    { id: 'product', path: 'products/:id', component: () => import('./product-detail'), title: 'Product' },
+    { path: 'about', component: () => import('./about'), title: 'About' },
   ]
 })
 export class AppRoot {
@@ -877,30 +880,36 @@ export class AppRoot {
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IRouter, IRouteContext } from '@aurelia/router';
+import { IContextRouter } from '@aurelia/router';
 
 export class MyComponent {
-  private readonly router = resolve(IRouter);
-  private readonly routeContext = resolve(IRouteContext);
+  private readonly router = resolve(IContextRouter);
 
-  // Navigate to a route
+  // Navigate to a path; a leading slash starts at the root of the application
   goToProduct(id: string) {
     return this.router.load(`/products/${id}`);
   }
 
-  // Navigate with parameters
+  // Navigate with a query string
   goToProductWithQuery(id: string) {
     return this.router.load(`/products/${id}`, { queryParams: { tab: 'reviews' } });
   }
 
-  // Check if a route is active relative to this component's context
+  // Navigate by route id; params fill the parameters of its route path
+  goToProductByRoute(id: string) {
+    return this.router.load({ route: 'product', params: { id } });
+  }
+
+  // Check if a path is active, read from this component's routing context
   isActive(path: string): boolean {
-    return this.router.isActive(path, this.routeContext);
+    return this.router.isActive(path);
   }
 }
 ```
 
-`IRouter.isActive` always needs a `RouteContextLike`. Inside routed components you can `resolve(IRouteContext)` as shown above; elsewhere pass the owning element/controller or an explicit `IRouteContext` so the router knows which viewport tree to compare against.
+`IContextRouter` is the router of the component that injects it. Relative paths, including the ones passed to `isActive`, start at that component, exactly like a `load` link in its template. A custom element that no route loads, such as a menu that a layout uses in its template, owns nothing. Its links, and an `IContextRouter` that it injects, belong to the routed component that it sits in, or to the root component when there is none. A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first.
+
+In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`. `IRouter.isActive` takes the routing context to compare against as its second argument.
 
 
 ### Router Viewports
@@ -920,16 +929,20 @@ export class MyComponent {
 ### Router Links in Templates
 
 ```html
-<!-- load triggers router navigation and keeps <a> hrefs in sync automatically -->
+<!-- In the template of AppRoot: a plain value is a path, looked up among the routes of AppRoot -->
 <a load="products">Products</a>
 
-<!-- Supply route params via params.bind (object or array) -->
-<a load="products" params.bind="{ id: product.id }">View Product</a>
+<!-- Link by route id with route: and supply the parameters of its route path with params.bind -->
+<a load="route: product; params.bind: { id: product.id }">View Product</a>
 
 <!-- Highlight active routes by binding to the 'active' property provided by load -->
-<a load="products" active.class="active">Products</a>
+<a load="path: products; active.bind: isProductsActive" active.class="isProductsActive">Products</a>
 ```
-Configure `RouterConfiguration.customize({ activeClass: 'active' })` to have the `load` custom attribute toggle that class automatically, or bind `active.two-way`/`active.class` as above for fine-grained control. Because `load` resolves the element's `href` internally, these links continue to work even without JavaScript and honor the app's `base` URL.
+Configure `RouterConfiguration.customize({ activeClass: 'active' })` to have the `load` custom attribute toggle that class automatically, or bind `active` inside the `load` value as above for fine-grained control. `path` is the default property of `load`; the third link writes it out because its value binds `active` as well. `load` writes an absolute `href` that includes the base of the application.
+
+A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is.
+
+A path that starts with `/` starts at the root of your application, wherever you write it. Every other path is relative. A relative path starts at the component that owns it, never at the current URL. `products` in the template of `AppRoot` is looked up among the routes of `AppRoot`. Each `../` at the start goes up one level before the lookup begins. If the About page has no child routes, the route next to it is `load="../products"`. When the router reports [AUR3401](error-messages/router/aur3401.md) for a link whose path belongs to a route above, the message of a development build names the path that works, such as `../products`.
 
 
 ## Validation
@@ -1203,8 +1216,8 @@ export class MyCard {}
       <thead>
         <tr>
           <th repeat.for="column of columns">
-            <au-slot name="header" model.bind="column">
-              ${column.title}
+            <au-slot name="header">
+              \${column.title}
             </au-slot>
           </th>
         </tr>
@@ -1212,8 +1225,8 @@ export class MyCard {}
       <tbody>
         <tr repeat.for="row of rows">
           <td repeat.for="column of columns">
-            <au-slot name="cell" model.bind="{ row, column }">
-              ${row[column.key]}
+            <au-slot name="cell">
+              \${row[column.key]}
             </au-slot>
           </td>
         </tr>
@@ -1271,22 +1284,22 @@ export class VirtualList {
 ### Component Testing
 
 ```typescript
-import { TestContext } from '@aurelia/testing';
+import { createFixture } from '@aurelia/testing';
 import { MyComponent } from './my-component';
 
 describe('MyComponent', () => {
   it('should render correctly', async () => {
-    const { startPromise, tearDown, component } = TestContext.create(
+    const { assertText, startPromise, stop } = createFixture(
       '<my-component name.bind="name"></my-component>',
-      MyComponent,
-      { name: 'Test' }
+      class App { name = 'Test'; },
+      [MyComponent],
     );
 
     await startPromise;
 
-    expect(component.name).toBe('Test');
+    assertText('my-component', 'Test');
 
-    await tearDown();
+    await stop(true);
   });
 });
 ```
@@ -1294,27 +1307,28 @@ describe('MyComponent', () => {
 ### Integration Testing
 
 ```typescript
-import { TestContext } from '@aurelia/testing';
-import { IRouter, IRouteContext } from '@aurelia/router';
+import { createFixture } from '@aurelia/testing';
+import { IRouter, IRouteContext, RouterConfiguration } from '@aurelia/router';
 import { AppRoot } from './app-root';
 
 describe('App Integration', () => {
   it('should navigate between routes', async () => {
-    const { startPromise, tearDown, app } = TestContext.create(
-      '<app-root></app-root>',
-      AppRoot
+    const { container, startPromise, stop } = createFixture(
+      '<au-viewport></au-viewport>',
+      AppRoot,
+      [RouterConfiguration],
     );
 
     await startPromise;
 
     // Test navigation
-    const router = app.container.get(IRouter);
-    const routeContext = app.container.get(IRouteContext);
+    const router = container.get(IRouter);
+    const routeContext = container.get(IRouteContext);
     await router.load('/products');
 
     expect(router.isActive('/products', routeContext)).toBe(true);
 
-    await tearDown();
+    await stop(true);
   });
 });
 ```
@@ -1446,13 +1460,13 @@ export class MyComponent {
   constructor(private dialogService: IDialogService = resolve(IDialogService)) {}
 
   async openDialog() {
-    const result = await this.dialogService.open({
-      component: () => import('./my-dialog'),
+    const { status, value } = await this.dialogService.open({
+      component: () => import('./my-dialog').then(m => m.MyDialog),
       model: { title: 'Confirm Action' }
-    });
+    }).whenClosed();
 
-    if (!result.wasCancelled) {
-      console.log('Dialog result:', result.output);
+    if (status === 'ok') {
+      console.log('Dialog result:', value);
     }
   }
 }
@@ -1503,12 +1517,12 @@ export class ApiService {
   constructor(private http: IHttpClient = resolve(IHttpClient)) {}
 
   async getUsers(): Promise<User[]> {
-    const response = await this.http.fetch('/api/users');
+    const response = await this.http.fetch('/users');
     return response.json();
   }
 
   async createUser(user: User): Promise<User> {
-    const response = await this.http.fetch('/api/users', {
+    const response = await this.http.fetch('/users', {
       method: 'POST',
       body: JSON.stringify(user),
       headers: { 'Content-Type': 'application/json' }
@@ -1548,35 +1562,32 @@ export class UserManager {
 ### HTTP Client Configuration
 
 ```typescript
-import { HttpClientConfiguration } from '@aurelia/fetch-client';
+import { Aurelia, AppTask } from 'aurelia';
+import { IHttpClient } from '@aurelia/fetch-client';
 
-export const HttpConfig = {
-  register(container: IContainer) {
-    container.register(
-      HttpClientConfiguration.customize(config => {
-        config
-          .useStandardConfiguration()
-          .withBaseUrl('/api')
-          .withDefaults({
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json'
-            }
-          })
-          .withInterceptor({
-            request(request) {
-              console.log('Request:', request);
-              return request;
-            },
-            response(response) {
-              console.log('Response:', response);
-              return response;
-            }
-          });
+Aurelia.register(
+  AppTask.creating(IHttpClient, http => {
+    http.configure(config => config
+      .useStandardConfiguration()
+      .withBaseUrl('/api')
+      .withDefaults({
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
       })
-    );
-  }
-};
+      .withInterceptor({
+        request(request) {
+          console.log('Request:', request);
+          return request;
+        },
+        response(response) {
+          console.log('Response:', response);
+          return response;
+        },
+      }));
+  }),
+).app(AppRoot).start();
 ```
 
 ## Integration (plugins, shared components, etc)

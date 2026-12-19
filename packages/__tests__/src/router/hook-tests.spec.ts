@@ -1,5 +1,6 @@
-import { Constructable, DI, ILogConfig, LogLevel, Registration, Writable, onResolve, resolve } from '@aurelia/kernel';
+import { Constructable, DI, IContainer, ILogConfig, IRegistry, LogLevel, Registration, Writable, onResolve, resolve } from '@aurelia/kernel';
 import {
+  AppTask,
   CustomElement,
   customElement,
   ICustomElementController,
@@ -12,10 +13,12 @@ import {
   lifecycleHooks,
 } from '@aurelia/runtime-html';
 import {
+  ICurrentRoute,
   IRouter,
   Params as P,
   RouteNode as RN,
   NavigationInstruction as NI,
+  IRouterEvents,
   RouterConfiguration,
   route,
   Routeable,
@@ -498,9 +501,15 @@ export interface IComponentSpec {
   hookSpec: HookSpecs;
 }
 
+/** Waits for the navigations that the router starts on its own, such as the restore after a failed navigation. */
+async function settled(router: IRouter): Promise<void> {
+  await tasksSettled();
+  while (router.isNavigating) await new Promise(resolve => setTimeout(resolve));
+}
+
 async function createFixture<T extends Constructable>(
   Component: T,
-  deps: Constructable[] = [],
+  deps: (Constructable | IRegistry)[] = [],
   level: LogLevel = LogLevel.fatal,
   restorePreviousRouteTreeOnError: boolean = true,
 ) {
@@ -1240,7 +1249,7 @@ describe('router/hook-tests.spec.ts', function () {
         const phase1 = `('' -> 'a$0+b$1')`;
 
         mgr.setPrefix(phase1);
-        await router.load('a@$0+b@$1');
+        await router.load([{ component: 'a', viewport: '$0' }, { component: 'b', viewport: '$1' }]);
 
         await tearDown();
 
@@ -1518,7 +1527,7 @@ describe('router/hook-tests.spec.ts', function () {
         const phase1 = `('' -> 'a1@$0/a2+b1@$1/b2')`;
 
         mgr.setPrefix(phase1);
-        await router.load('a1@$0/a2+b1@$1/b2');
+        await router.load([{ component: 'a1', viewport: '$0', children: ['a2'] }, { component: 'b1', viewport: '$1', children: ['b2'] }]);
 
         await tearDown();
 
@@ -1767,6 +1776,1163 @@ describe('router/hook-tests.spec.ts', function () {
       }
     });
   }
+
+  describe('starting point of a navigation', function () {
+    it('a navigation that waits for another one starts from the page that the other one ends with', async function () {
+      // The parent page is on screen and stays. An application-level navigation to another of its pages still waits
+      // for the page that it leaves when a link in the parent page asks for a third one, in the context of the parent.
+      // The route tree of the first navigation has no node for its own page yet at that time.
+      let entered!: () => void;
+      let release!: () => void;
+      const leavingX = new Promise<void>(resolve => { entered = resolve; });
+      const gate = new Promise<void>(resolve => { release = resolve; });
+
+      @customElement({ name: 'x', template: 'x' })
+      class X {
+        public async canUnload(): Promise<boolean> {
+          entered();
+          await gate;
+          return true;
+        }
+      }
+      @customElement({ name: 'y', template: 'y' })
+      class Y { }
+      @customElement({ name: 'z', template: 'z' })
+      class Z { }
+
+      const parents: Parent[] = [];
+      @route({
+        routes: [
+          { path: 'x', component: X },
+          { path: 'y', component: Y },
+          { path: 'z', component: Z },
+        ]
+      })
+      @customElement({ name: 'parent', template: 'parent <au-viewport></au-viewport>' })
+      class Parent {
+        public constructor() { parents.push(this); }
+      }
+
+      @route({ routes: [{ path: 'parent', component: Parent }] })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { router, host, tearDown } = await createFixture(Root, [X, Y, Z, Parent]);
+      await router.load('parent/x');
+
+      const toY = router.load('parent/y');
+      await leavingX;
+      const toZ = router.load('z', { context: parents[0] });
+      release();
+
+      assert.strictEqual(await toY, true, 'the navigation that was running');
+      assert.strictEqual(await toZ, true, 'the navigation that waited');
+      assert.html.textContent(host, 'parent z');
+      assert.strictEqual(router.isActive('z', parents[0]), true, 'z is the active route in the parent');
+      assert.strictEqual(parents.length, 1, 'parent pages created');
+
+      await tearDown();
+    });
+
+    // What a failed navigation goes back to is the page that is shown. A request that a guard refused never was.
+    // The guard is asked again when the router goes back to the refused request. It lets the request pass then, which
+    // shows the refused page, or still refuses it, which leaves the viewport as the failed navigation left it: empty.
+    // After an unknown route the router goes back with and without recovery.
+    for (const [failure, restore, guardAgain] of [
+      ['an error in loading', true, 'would let it pass'],
+      ['an error in loading', true, 'would still refuse it'],
+      ['an unknown route', true, 'would let it pass'],
+      ['an unknown route', false, 'would let it pass'],
+    ] as const) {
+      it(`${failure} after a navigation that a guard refused and now ${guardAgain}: the page that is shown stays - ${restore ? 'with recovery' : 'without recovery'}`, async function () {
+        let granted = false;
+        @customElement({ name: 'a', template: 'a' })
+        class A { }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public canLoad(): boolean { return granted; }
+        }
+        @customElement({ name: 'c', template: 'c' })
+        class C {
+          public loading(): void { throw new Error('error in loading'); }
+        }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+            { path: 'c', component: C },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, tearDown } = await createFixture(Root, [A, B, C], undefined, restore);
+        await router.load('a');
+        assert.strictEqual(await router.load('b'), false, 'the navigation that the guard refuses');
+        granted = guardAgain === 'would let it pass';
+
+        await assert.rejects(
+          async () => router.load(failure === 'an unknown route' ? 'nowhere' : 'c'),
+          failure === 'an unknown route' ? /AUR3401/ : /error in loading/,
+        );
+        await settled(router);
+
+        assert.html.textContent(host, 'a');
+        assert.strictEqual(router.isActive('a', null), true, 'a is the active route');
+
+        await tearDown();
+      });
+    }
+  });
+
+  describe('navigation after an error', function () {
+    // A hook of the page being left or of the page being entered threw. With recovery, the default, the router restores
+    // the previous page; without it (`restorePreviousRouteTreeOnError: false`) it leaves the application where the
+    // error left it. Either way the application may navigate on, for example to an error page: from its subscriber to
+    // `au:router:navigation-error`, as the docs show, or once the failed `load` rejects. The pages may take time to
+    // deactivate (an async detaching or unbinding), and so may the restore (an async binding).
+    for (const restore of [false, true]) {
+      const mode = restore ? 'with recovery' : 'without recovery';
+
+      for (const hookName of [
+        'canUnload',
+        'unloading',
+        'loading',
+        'attaching',
+      ] as HookName[]) {
+        for (const slowHook of [null, 'detaching', 'unbinding', 'binding'] as const) {
+          // Without recovery nothing is restored, and b is bound only when its attaching is the hook that throws.
+          if (slowHook === 'binding' && !restore && hookName !== 'attaching') continue;
+          for (const fromSubscriber of [true, false]) {
+            const pages = slowHook === null ? '' : `, pages with an async ${slowHook}`;
+            const how = fromSubscriber ? 'from the navigation-error subscriber' : 'once the failed load rejects';
+            it(`error in ${hookName}${pages}: the error page loads ${how} - ${mode}`, async function () {
+              let thrown = false;
+              function throwOnce(name: HookName): void {
+                if (name === hookName && !thrown) {
+                  thrown = true;
+                  throw new Error(`error in ${name}`);
+                }
+              }
+
+              function wait(name: 'binding' | 'detaching' | 'unbinding'): void | Promise<void> {
+                if (name === slowHook) return Promise.resolve();
+              }
+
+              @customElement({ name: 'a', template: 'a' })
+              class A {
+                public canUnload(): boolean { throwOnce('canUnload'); return true; }
+                public unloading(): void { throwOnce('unloading'); }
+                public binding(): void | Promise<void> { return wait('binding'); }
+                public detaching(): void | Promise<void> { return wait('detaching'); }
+                public unbinding(): void | Promise<void> { return wait('unbinding'); }
+              }
+              @customElement({ name: 'b', template: 'b' })
+              class B {
+                public loading(): void { throwOnce('loading'); }
+                public attaching(): void { throwOnce('attaching'); }
+                public binding(): void | Promise<void> { return wait('binding'); }
+                public detaching(): void | Promise<void> { return wait('detaching'); }
+                public unbinding(): void | Promise<void> { return wait('unbinding'); }
+              }
+              @customElement({ name: 'c', template: 'c' })
+              class C { }
+              @customElement({ name: 'error-page', template: 'error' })
+              class ErrorPage { }
+
+              @route({
+                routes: [
+                  { path: 'a', component: A },
+                  { path: 'b', component: B },
+                  { path: 'c', component: C },
+                  { path: 'error', component: ErrorPage },
+                ]
+              })
+              @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+              class Root { }
+
+              const { router, host, container, tearDown } = await createFixture(Root, [A, B, C, ErrorPage], undefined, restore);
+              await router.load('a');
+
+              const toErrorPage: (boolean | Promise<boolean>)[] = [];
+              if (fromSubscriber) {
+                container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+                  toErrorPage.push(router.load('error'));
+                });
+              }
+
+              let err: Error | undefined = void 0;
+              try {
+                await router.load('b');
+              } catch ($err) {
+                err = $err;
+              }
+              assert.match(err?.message, new RegExp(`error in ${hookName}`), 'the error');
+
+              if (fromSubscriber) {
+                assert.strictEqual(toErrorPage.length, 1, 'navigations that the subscriber started');
+              } else {
+                toErrorPage.push(router.load('error'));
+              }
+              assert.strictEqual(await toErrorPage[0], true, 'the navigation to the error page');
+              assert.html.textContent(host, 'error', 'after the navigation to the error page');
+              assert.strictEqual(router.isActive('error', null), true, 'the error page is the active route');
+
+              // Nothing of the pages before it is left in the viewport.
+              assert.strictEqual(await router.load('c'), true, 'one more navigation');
+              assert.html.textContent(host, 'c', 'after one more navigation');
+
+              await tearDown();
+            });
+          }
+        }
+      }
+
+      it(`a navigation that is asked for while another one fails runs after it - ${mode}`, async function () {
+        // The loading hook of b waits, so that c is asked for while b is still loading, and then throws.
+        let entered!: () => void;
+        let fail!: (err: Error) => void;
+        const loadingB = new Promise<void>(resolve => { entered = resolve; });
+        const failure = new Promise<void>((_resolve, reject) => { fail = reject; });
+
+        @customElement({ name: 'a', template: 'a' })
+        class A { }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public loading(): Promise<void> { entered(); return failure; }
+        }
+        @customElement({ name: 'c', template: 'c' })
+        class C { }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+            { path: 'c', component: C },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, tearDown } = await createFixture(Root, [A, B, C], undefined, restore);
+        await router.load('a');
+
+        const toB = router.load('b');
+        await loadingB;
+        const toC = router.load('c');
+        fail(new Error('error in loading'));
+
+        await assert.rejects(async () => toB, /error in loading/);
+        assert.strictEqual(await toC, true, 'the navigation that was asked for meanwhile');
+        assert.html.textContent(host, 'c');
+        assert.strictEqual(router.isActive('c', null), true, 'c is the active route');
+
+        await tearDown();
+      });
+
+      it(`error in one of two viewports, pages with an async detaching: both show what the navigation-error subscriber loads - ${mode}`, async function () {
+        let thrown = false;
+        function page(name: string, template: string = name) {
+          @customElement({ name, template })
+          class Page {
+            public loading(): void {
+              if (name === 'b' && !thrown) {
+                thrown = true;
+                throw new Error('error in loading');
+              }
+            }
+            public detaching(): Promise<void> { return Promise.resolve(); }
+          }
+          return Page;
+        }
+        const pages = [page('a'), page('b'), page('s'), page('t'), page('error-page', 'error')];
+
+        @route({ routes: pages.map(component => ({ path: CustomElement.getDefinition(component).name.replace('-page', ''), component })) })
+        @customElement({ name: 'root', template: '<au-viewport name="left"></au-viewport><au-viewport name="right"></au-viewport>' })
+        class Root { }
+
+        const { router, host, container, tearDown } = await createFixture(Root, pages, undefined, restore);
+        const [left, right] = Array.from(host.querySelectorAll('au-viewport'));
+        await router.load([{ path: 'a', viewport: 'left' }, { path: 's', viewport: 'right' }]);
+
+        const toErrorPage: (boolean | Promise<boolean>)[] = [];
+        container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+          toErrorPage.push(router.load([{ path: 'error', viewport: 'left' }, { path: 't', viewport: 'right' }]));
+        });
+
+        await assert.rejects(async () => router.load([{ path: 'b', viewport: 'left' }, { path: 't', viewport: 'right' }]), /error in loading/);
+        assert.strictEqual(toErrorPage.length, 1, 'navigations that the subscriber started');
+        assert.strictEqual(await toErrorPage[0], true, 'the navigation to the error page');
+        assert.html.textContent(left, 'error', 'left');
+        assert.html.textContent(right, 't', 'right');
+
+        await tearDown();
+      });
+
+      // A link in a parent page is a navigation in the context of that page. The parent is no part of what failed.
+      for (const hookName of [
+        'unloading',
+        'canLoad',
+        'loading',
+        'attaching',
+      ] as HookName[]) {
+        for (const fromSubscriber of [true, false]) {
+          const how = fromSubscriber ? 'from the navigation-error subscriber' : 'once the failed load rejects';
+          it(`error in ${hookName} inside a parent page: another page loads inside it ${how} - ${mode}`, async function () {
+            let thrown = false;
+            function throwOnce(name: HookName): void {
+              if (name === hookName && !thrown) {
+                thrown = true;
+                throw new Error(`error in ${name}`);
+              }
+            }
+
+            @customElement({ name: 'x', template: 'x' })
+            class X {
+              public unloading(): void { throwOnce('unloading'); }
+            }
+            @customElement({ name: 'y', template: 'y' })
+            class Y {
+              public canLoad(): boolean { throwOnce('canLoad'); return true; }
+              public loading(): void { throwOnce('loading'); }
+              public attaching(): void { throwOnce('attaching'); }
+            }
+            @customElement({ name: 'z', template: 'z' })
+            class Z { }
+
+            const parents: Parent[] = [];
+            @route({
+              routes: [
+                { path: 'x', component: X },
+                { path: 'y', component: Y },
+                { path: 'z', component: Z },
+              ]
+            })
+            @customElement({ name: 'parent', template: 'parent <au-viewport></au-viewport>' })
+            class Parent {
+              public constructor() { parents.push(this); }
+            }
+
+            @route({ routes: [{ path: 'parent', component: Parent }] })
+            @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+            class Root { }
+
+            const { router, host, container, tearDown } = await createFixture(Root, [X, Y, Z, Parent], undefined, restore);
+            await router.load('parent/x');
+            const parent = parents[0];
+
+            const toZ: (boolean | Promise<boolean>)[] = [];
+            if (fromSubscriber) {
+              container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+                toZ.push(router.load('z', { context: parent }));
+              });
+            }
+
+            await assert.rejects(async () => router.load('y', { context: parent }), new RegExp(`error in ${hookName}`));
+
+            if (fromSubscriber) {
+              assert.strictEqual(toZ.length, 1, 'navigations that the subscriber started');
+            } else {
+              toZ.push(router.load('z', { context: parent }));
+            }
+            assert.strictEqual(await toZ[0], true, 'the navigation inside the parent page');
+            assert.html.textContent(host, 'parent z');
+            assert.strictEqual(router.isActive('z', parents[parents.length - 1]), true, 'z is the active route in the parent');
+            // Without recovery nothing creates the parent page again, so it has to be the one that was there.
+            if (!restore) assert.strictEqual(parents.length, 1, 'parent pages created');
+
+            await tearDown();
+          });
+        }
+      }
+
+      it(`the router is navigating until the failure is handled - ${mode}`, async function () {
+        @customElement({ name: 'a', template: 'a' })
+        class A { }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public loading(): void { throw new Error('error in loading'); }
+        }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B], undefined, restore);
+        await router.load('a');
+
+        const events = container.get(IRouterEvents);
+        const navigating: string[] = [];
+        events.subscribe('au:router:navigation-error', () => { navigating.push(`error: ${router.isNavigating}`); });
+        events.subscribe('au:router:navigation-cancel', () => { navigating.push(`cancel: ${router.isNavigating}`); });
+
+        await assert.rejects(async () => router.load('b'), /error in loading/);
+        await settled(router);
+
+        // The cancel event is that of the failed navigation, before the restore. Without recovery there is none.
+        assert.deepStrictEqual(navigating, restore ? ['error: true', 'cancel: true'] : ['error: true'], 'while the events are published');
+        assert.strictEqual(router.isNavigating, false, 'afterwards');
+        assert.html.textContent(host, 'a');
+
+        // Without recovery the viewport keeps the error until the next navigation, and would throw it again on stop.
+        await router.load('a');
+        await tearDown();
+      });
+
+      it(`a navigation-error subscriber that throws leaves the router usable - ${mode}`, async function () {
+        let thrown = false;
+        @customElement({ name: 'a', template: 'a' })
+        class A { }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public loading(): void {
+            if (thrown) return;
+            thrown = true;
+            throw new Error('error in loading');
+          }
+        }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B], undefined, restore);
+        await router.load('a');
+
+        container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+          throw new Error('error in the subscriber');
+        });
+
+        // The error of the subscriber takes the place of the error of the navigation, and nothing is restored.
+        await assert.rejects(async () => router.load('b'), /error in the subscriber/);
+        assert.strictEqual(router.isNavigating, false);
+        assert.strictEqual(router.isActive('a', null), true, 'a is still the active route');
+
+        assert.strictEqual(await router.load('b'), true, 'the next navigation');
+        assert.html.textContent(host, 'b');
+
+        await tearDown();
+      });
+    }
+
+    // The router cancels what a failed navigation left behind, in the default mode right away. A page that throws
+    // while it is deactivated for that must not leave the router waiting: nothing is restored then.
+    for (const [how, messageMatcher] of [
+      ['synchronously', /error in detaching/],
+      ['asynchronously', /error in loading/],
+    ] as const) {
+      it(`error in loading, then ${how} in the detaching of the page being left: the router stays usable - with recovery`, async function () {
+        @customElement({ name: 'a', template: 'a' })
+        class A {
+          public detaching(): void | Promise<void> {
+            if (how === 'synchronously') throw new Error('error in detaching');
+            return Promise.reject(new Error('error in detaching'));
+          }
+        }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public loading(): void { throw new Error('error in loading'); }
+        }
+        @customElement({ name: 'error-page', template: 'error' })
+        class ErrorPage { }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+            { path: 'error', component: ErrorPage },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, tearDown } = await createFixture(Root, [A, B, ErrorPage]);
+        await router.load('a');
+
+        // A synchronous error of the cancellation takes the place of the error of the navigation, as it always did.
+        await assert.rejects(async () => router.load('b'), messageMatcher);
+
+        assert.strictEqual(await router.load('error'), true, 'the next navigation');
+        assert.html.textContent(host, 'error');
+        assert.strictEqual(router.isNavigating, false);
+
+        await tearDown();
+      });
+    }
+
+    it('error in a navigation-end subscriber: the page that the navigation-error subscriber loads is the active route - without recovery', async function () {
+      @customElement({ name: 'a', template: 'a' })
+      class A { }
+      @customElement({ name: 'b', template: 'b' })
+      class B { }
+      @customElement({ name: 'error-page', template: 'error' })
+      class ErrorPage { }
+
+      @route({
+        routes: [
+          { path: 'a', component: A },
+          { path: 'b', component: B },
+          { path: 'error', component: ErrorPage },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B, ErrorPage], undefined, false);
+      await router.load('a');
+
+      // The navigation to b has ended when the subscriber throws: the router is free, and the navigation to the error
+      // page starts and ends inside the error event. It is not the failed navigation's to put back.
+      const events = container.get(IRouterEvents);
+      let thrown = false;
+      events.subscribe('au:router:navigation-end', () => {
+        if (thrown) return;
+        thrown = true;
+        throw new Error('error in the end subscriber');
+      });
+      const toErrorPage: (boolean | Promise<boolean>)[] = [];
+      events.subscribe('au:router:navigation-error', () => {
+        toErrorPage.push(router.load('error'));
+      });
+
+      await assert.rejects(async () => router.load('b'), /error in the end subscriber/);
+
+      assert.strictEqual(await toErrorPage[0], true, 'the navigation to the error page');
+      assert.html.textContent(host, 'error');
+      assert.strictEqual(router.isActive('error', null), true, 'the error page is the active route');
+
+      await tearDown();
+    });
+
+    it('error in a navigation-end subscriber: the page of the navigation stays the active route - without recovery', async function () {
+      @customElement({ name: 'a', template: 'a' })
+      class A { }
+      @customElement({ name: 'b', template: 'b' })
+      class B { }
+
+      @route({
+        routes: [
+          { path: 'a', component: A },
+          { path: 'b', component: B },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B], undefined, false);
+      await router.load('a');
+
+      let thrown = false;
+      container.get(IRouterEvents).subscribe('au:router:navigation-end', () => {
+        if (thrown) return;
+        thrown = true;
+        throw new Error('error in the end subscriber');
+      });
+
+      // The navigation had ended when it failed: b is on screen, and nothing goes back to a.
+      await assert.rejects(async () => router.load('b'), /error in the end subscriber/);
+      assert.html.textContent(host, 'b');
+      assert.strictEqual(router.isActive('b', null), true, 'b is the active route');
+
+      assert.strictEqual(await router.load('a'), true, 'the next navigation');
+      assert.html.textContent(host, 'a');
+
+      await tearDown();
+    });
+
+    it('a second failure, before the navigation got to the viewports, keeps what the first one left to cancel - without recovery', async function () {
+      @customElement({ name: 'a', template: 'a' })
+      class A { }
+      @customElement({ name: 'b', template: 'b' })
+      class B {
+        public loading(): void { throw new Error('error in loading'); }
+      }
+      @customElement({ name: 'c', template: 'c' })
+      class C { }
+
+      @route({
+        routes: [
+          { path: 'a', component: A },
+          { path: 'b', component: B },
+          { path: 'c', component: C },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport name="left"></au-viewport><au-viewport name="right"></au-viewport>' })
+      class Root { }
+
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B, C], undefined, false);
+      const [left, right] = Array.from(host.querySelectorAll('au-viewport'));
+      await router.load({ path: 'a', viewport: 'left' });
+      // The right viewport, which was empty, is left in the middle of loading b.
+      await assert.rejects(async () => router.load([{ path: 'a', viewport: 'left' }, { path: 'b', viewport: 'right' }]), /error in loading/);
+
+      let thrown = false;
+      container.get(IRouterEvents).subscribe('au:router:navigation-start', () => {
+        if (thrown) return;
+        thrown = true;
+        throw new Error('error in the start subscriber');
+      });
+      await assert.rejects(async () => router.load({ path: 'c', viewport: 'left' }), /error in the start subscriber/);
+
+      assert.strictEqual(await router.load([{ path: 'a', viewport: 'left' }, { path: 'c', viewport: 'right' }]), true, 'the navigation after both failures');
+      assert.html.textContent(left, 'a', 'left');
+      assert.html.textContent(right, 'c', 'right');
+
+      await tearDown();
+    });
+
+    for (const restore of [false, true]) {
+      it(`error at the start of a navigation that a navigation-start subscriber asked for: the router stays usable - ${restore ? 'with recovery' : 'without recovery'}`, async function () {
+        @customElement({ name: 'a', template: 'a' })
+        class A { }
+        @customElement({ name: 'b', template: 'b' })
+        class B { }
+        @customElement({ name: 'c', template: 'c' })
+        class C { }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+            { path: 'c', component: C },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B, C], undefined, restore);
+        await router.load('a');
+
+        // The subscriber sends the navigation to b on to c, and throws when c starts.
+        let starts = 0;
+        const toC: (boolean | Promise<boolean>)[] = [];
+        container.get(IRouterEvents).subscribe('au:router:navigation-start', () => {
+          if (++starts === 1) toC.push(router.load('c'));
+          else if (starts === 2) throw new Error('error in the start subscriber');
+        });
+
+        void router.load('b');
+        await assert.rejects(async () => toC[0], /error in the start subscriber/);
+        await settled(router);
+
+        assert.strictEqual(router.isNavigating, false);
+        assert.strictEqual(await router.load('c'), true, 'the next navigation');
+        assert.html.textContent(host, 'c');
+
+        await tearDown();
+      });
+    }
+
+    for (const restore of [false, true]) {
+      it(`error in a navigation-end subscriber, and another navigation has run by the time the error is handled: it is left alone - ${restore ? 'with recovery' : 'without recovery'}`, async function () {
+        @customElement({ name: 'a', template: 'a' })
+        class A { }
+        @customElement({ name: 'b', template: 'b' })
+        class B { }
+        @customElement({ name: 'c', template: 'c' })
+        class C { }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+            { path: 'c', component: C },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B, C], undefined, restore);
+        await router.load('a');
+
+        // The navigation to b has ended and the router is idle when the subscriber throws. The navigation to c is
+        // asked for in a microtask that comes before the one in which the router handles the error.
+        let thrown = false;
+        const toC: Promise<boolean>[] = [];
+        container.get(IRouterEvents).subscribe('au:router:navigation-end', () => {
+          if (thrown) return;
+          thrown = true;
+          toC.push(Promise.resolve().then(async () => router.load('c')));
+          throw new Error('error in the end subscriber');
+        });
+
+        await assert.rejects(async () => router.load('b'), /error in the end subscriber/);
+
+        assert.strictEqual(await toC[0], true, 'the navigation that came in between');
+        await settled(router);
+        // Nothing is cancelled and nothing is restored on top of it.
+        assert.html.textContent(host, 'c');
+        assert.strictEqual(router.isActive('c', null), true, 'c is the active route');
+        assert.strictEqual(router.isNavigating, false);
+
+        assert.strictEqual(await router.load('a'), true, 'the next navigation');
+        assert.html.textContent(host, 'a');
+
+        await tearDown();
+      });
+    }
+
+    it('error in the restore, and in a navigation-error subscriber for it: the router goes on from the page before - with recovery', async function () {
+      let attached = 0;
+      @customElement({ name: 'a', template: 'a' })
+      class A {
+        // The second time is the restore after the failure of b. It fails late, so that this page has to be
+        // deactivated again, which takes a moment.
+        public attaching(): void { if (++attached === 2) throw new Error('error in the restore'); }
+        public detaching(): Promise<void> { return Promise.resolve(); }
+      }
+      @customElement({ name: 'b', template: 'b' })
+      class B {
+        public loading(): void { throw new Error('error in loading'); }
+      }
+      @customElement({ name: 'c', template: 'c' })
+      class C { }
+
+      @route({
+        routes: [
+          { path: 'a', component: A },
+          { path: 'b', component: B },
+          { path: 'c', component: C },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B, C]);
+      await router.load('a');
+
+      container.get(IRouterEvents).subscribe('au:router:navigation-error', event => {
+        if (String(event.error).includes('error in the restore')) throw new Error('error in the subscriber');
+      });
+
+      await assert.rejects(async () => router.load('b'), /error in loading/);
+      await settled(router);
+
+      assert.strictEqual(router.isNavigating, false);
+      assert.strictEqual(await router.load('c'), true, 'the next navigation');
+      assert.html.textContent(host, 'c');
+
+      await tearDown();
+    });
+
+    it('a guard refuses, and the page that has to go again fails to deactivate: the load resolves to false and the router stays usable', async function () {
+      // The guard is that of the default child page, which is asked when its parent page is already in the viewport.
+      let rejected = false;
+      @customElement({ name: 'child', template: 'child' })
+      class Child {
+        public canLoad(): boolean { return false; }
+      }
+      @route({ routes: [{ path: '', component: Child }] })
+      @customElement({ name: 'parent', template: 'parent <au-viewport></au-viewport>' })
+      class Parent {
+        public detaching(): void | Promise<void> {
+          if (rejected) return;
+          rejected = true;
+          return Promise.reject(new Error('error in detaching'));
+        }
+      }
+      @customElement({ name: 'a', template: 'a' })
+      class A { }
+
+      @route({
+        routes: [
+          { path: 'a', component: A },
+          { path: 'parent', component: Parent },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { router, host, tearDown } = await createFixture(Root, [A, Parent, Child]);
+      await router.load('a');
+
+      assert.strictEqual(await router.load('parent'), false, 'the navigation that the guard refuses');
+      assert.strictEqual(rejected, true, 'the parent page was asked to detach');
+      await settled(router);
+
+      assert.strictEqual(router.isNavigating, false);
+      assert.strictEqual(await router.load('a'), true, 'the next navigation');
+      assert.html.textContent(host, 'a');
+
+      await tearDown();
+    });
+
+    it('error in a navigation-end subscriber: the navigation of the navigation-error subscriber comes after the restore - with recovery', async function () {
+      @customElement({ name: 'a', template: 'a' })
+      class A { }
+      @customElement({ name: 'b', template: 'b' })
+      class B { }
+      @customElement({ name: 'error-page', template: 'error' })
+      class ErrorPage { }
+
+      @route({
+        routes: [
+          { path: 'a', component: A },
+          { path: 'b', component: B },
+          { path: 'error', component: ErrorPage },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B, ErrorPage]);
+      await router.load('a');
+
+      const events = container.get(IRouterEvents);
+      let thrown = false;
+      events.subscribe('au:router:navigation-end', () => {
+        if (thrown) return;
+        thrown = true;
+        throw new Error('error in the end subscriber');
+      });
+      const navigating: boolean[] = [];
+      const toErrorPage: (boolean | Promise<boolean>)[] = [];
+      events.subscribe('au:router:navigation-error', () => {
+        navigating.push(router.isNavigating);
+        toErrorPage.push(router.load('error'));
+      });
+
+      await assert.rejects(async () => router.load('b'), /error in the end subscriber/);
+
+      assert.deepStrictEqual(navigating, [true], 'the router is busy while the error event is published');
+      assert.strictEqual(await toErrorPage[0], true, 'the navigation to the error page');
+      assert.html.textContent(host, 'error');
+      assert.strictEqual(router.isActive('error', null), true, 'the error page is the active route');
+
+      await tearDown();
+    });
+
+    // This one passes without the fix as well. It is here for the path that such a navigation takes now: it waits for
+    // the end of the error event and is then started by the router.
+    it('the navigation of a navigation-error subscriber that fails as it starts rejects - without recovery', async function () {
+      @customElement({ name: 'a', template: 'a' })
+      class A { }
+      @customElement({ name: 'b', template: 'b' })
+      class B {
+        public loading(): void { throw new Error('error in loading'); }
+      }
+      @customElement({ name: 'error-page', template: 'error' })
+      class ErrorPage { }
+
+      @route({
+        routes: [
+          { path: 'a', component: A },
+          { path: 'b', component: B },
+          { path: 'error', component: ErrorPage },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B, ErrorPage], undefined, false);
+      await router.load('a');
+
+      const events = container.get(IRouterEvents);
+      const toErrorPage: (boolean | Promise<boolean>)[] = [];
+      events.subscribe('au:router:navigation-error', () => {
+        if (toErrorPage.length === 0) toErrorPage.push(router.load('error'));
+      });
+      let starts = 0;
+      events.subscribe('au:router:navigation-start', () => {
+        // The first start is that of the navigation to b, the second that of the navigation to the error page.
+        if (++starts === 2) throw new Error('error in the start subscriber');
+      });
+
+      await assert.rejects(async () => router.load('b'), /error in loading/);
+      await assert.rejects(async () => toErrorPage[0], /error in the start subscriber/);
+
+      assert.strictEqual(await router.load('error'), true, 'the next navigation');
+      assert.html.textContent(host, 'error');
+
+      await tearDown();
+    });
+
+    it('a navigation that waited for a failed one and fails as well: the page that is shown is restored - with recovery', async function () {
+      let entered!: () => void;
+      let fail!: (err: Error) => void;
+      const loadingB = new Promise<void>(resolve => { entered = resolve; });
+      const failure = new Promise<void>((_resolve, reject) => { fail = reject; });
+      let visits = 0;
+
+      @customElement({ name: 'a', template: 'a' })
+      class A { }
+      @customElement({ name: 'b', template: 'b' })
+      class B {
+        // Only the first visit fails: a restore of this page would show it.
+        public loading(): void | Promise<void> {
+          if (visits++ > 0) return;
+          entered();
+          return failure;
+        }
+      }
+      @customElement({ name: 'c', template: 'c' })
+      class C {
+        public loading(): void { throw new Error('error in the loading of c'); }
+      }
+
+      @route({
+        routes: [
+          { path: 'a', component: A },
+          { path: 'b', component: B },
+          { path: 'c', component: C },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { router, host, tearDown } = await createFixture(Root, [A, B, C]);
+      await router.load('a');
+
+      const toB = router.load('b');
+      await loadingB;
+      const toC = router.load('c');
+      fail(new Error('error in the loading of b'));
+
+      await assert.rejects(async () => toB, /error in the loading of b/);
+      await assert.rejects(async () => toC, /error in the loading of c/);
+      await settled(router);
+
+      assert.html.textContent(host, 'a');
+      assert.strictEqual(router.isActive('a', null), true, 'a is the active route');
+
+      await tearDown();
+    });
+
+    // A string that is only a query or only a fragment stands for the page that is shown when its navigation starts.
+    // After a failure, that is the page from before it, also for a navigation that had to wait until the failure was
+    // handled.
+    for (const restore of [false, true]) {
+      const mode = restore ? 'with recovery' : 'without recovery';
+
+      it(`a query for the page that is shown, from the navigation-error subscriber, gets the page from before the failure - ${mode}`, async function () {
+        let loads = 0;
+        @customElement({ name: 'a', template: 'a' })
+        class A {
+          public loading(): void { loads++; }
+        }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public loading(): void { throw new Error('error in loading'); }
+        }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B], undefined, restore);
+        // Resolved before the navigations: it follows them from then on.
+        const current = container.get(ICurrentRoute);
+        await router.load('a');
+
+        const toQuery: (boolean | Promise<boolean>)[] = [];
+        container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+          toQuery.push(router.load('?page=2'));
+        });
+
+        await assert.rejects(async () => router.load('b'), /error in loading/);
+        assert.strictEqual(await toQuery[0], true, 'the navigation of the subscriber');
+
+        assert.html.textContent(host, 'a');
+        assert.strictEqual(current.url, 'a?page=2');
+        // With recovery the restore has loaded a again, and the query keeps that page. Without it, the page that the
+        // failed navigation was leaving goes when the next navigation starts, so the query shows a new one.
+        assert.strictEqual(loads, 2, 'a is loaded for the first navigation and once more after the failure');
+
+        await tearDown();
+      });
+
+      it(`a fragment for the page that is shown, asked for while another navigation fails, gets the page from before the failure - ${mode}`, async function () {
+        // The loading hook of b waits, so that the fragment is asked for while b is still loading, and then throws.
+        let entered!: () => void;
+        let fail!: (err: Error) => void;
+        const loadingB = new Promise<void>(resolve => { entered = resolve; });
+        const failure = new Promise<void>((_resolve, reject) => { fail = reject; });
+
+        @customElement({ name: 'a', template: 'a' })
+        class A { }
+        @customElement({ name: 'b', template: 'b' })
+        class B {
+          public loading(): Promise<void> { entered(); return failure; }
+        }
+
+        @route({
+          routes: [
+            { path: 'a', component: A },
+            { path: 'b', component: B },
+          ]
+        })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B], undefined, restore);
+        // Resolved before the navigations: it follows them from then on.
+        const current = container.get(ICurrentRoute);
+        await router.load('a');
+
+        const toB = router.load('b');
+        await loadingB;
+        const toFragment = router.load('#notes');
+        fail(new Error('error in loading'));
+
+        await assert.rejects(async () => toB, /error in loading/);
+        assert.strictEqual(await toFragment, true, 'the navigation that was asked for meanwhile');
+        assert.html.textContent(host, 'a');
+        assert.strictEqual(current.url, 'a#notes');
+
+        await tearDown();
+      });
+    }
+  });
+
+  describe('navigation that is replaced before it runs', function () {
+    // The promise of such a navigation resolves to false, like that of a navigation that a guard refuses.
+    function pages(loading: { a?: () => void; b?: () => void | Promise<void> } = {}) {
+      @customElement({ name: 'a', template: 'a' })
+      class A {
+        public loading(): void { loading.a?.(); }
+      }
+      @customElement({ name: 'b', template: 'b' })
+      class B {
+        public loading(): void | Promise<void> { return loading.b?.(); }
+      }
+      @customElement({ name: 'c', template: 'c' })
+      class C { }
+      @customElement({ name: 'd', template: 'd' })
+      class D { }
+
+      @route({
+        routes: [
+          { path: ['', 'a'], component: A },
+          { path: 'b', component: B },
+          { path: 'c', component: C },
+          { path: 'd', component: D },
+        ]
+      })
+      @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      return { Root, A, B, C, D };
+    }
+
+    it('resolves to false when another navigation is asked for while it waits', async function () {
+      let entered!: () => void;
+      let release!: () => void;
+      const loadingB = new Promise<void>(resolve => { entered = resolve; });
+      const { Root, A, B, C, D } = pages({ b: () => new Promise<void>(resolve => { release = resolve; entered(); }) });
+
+      const { router, host, tearDown } = await createFixture(Root, [A, B, C, D]);
+
+      const toB = router.load('b');
+      await loadingB;
+      const toC = router.load('c');
+      const toD = router.load('d');
+      release();
+
+      assert.deepStrictEqual(await Promise.all([toB, toC, toD]), [true, false, true]);
+      assert.html.textContent(host, 'd');
+
+      await tearDown();
+    });
+
+    it('resolves to false when a subscriber of its start event navigates elsewhere', async function () {
+      const { Root, A, B, C, D } = pages();
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B, C, D]);
+
+      const toC: (boolean | Promise<boolean>)[] = [];
+      container.get(IRouterEvents).subscribe('au:router:navigation-start', () => {
+        if (toC.length === 0) toC.push(router.load('c'));
+      });
+
+      assert.strictEqual(await router.load('d'), false, 'the navigation that was given up');
+      assert.strictEqual(await toC[0], true, 'the navigation of the subscriber');
+      assert.html.textContent(host, 'c');
+
+      await tearDown();
+    });
+
+    it('lets the application start when a subscriber of the first start event navigates elsewhere', async function () {
+      const { Root, A, B, C, D } = pages();
+      let redirected = false;
+      const redirect = AppTask.creating(IContainer, container => {
+        container.get(IRouterEvents).subscribe('au:router:navigation-start', () => {
+          if (redirected) return;
+          redirected = true;
+          void container.get(IRouter).load('c');
+        });
+      });
+
+      // The fixture awaits the start of the application, which awaits the first navigation.
+      const { host, router, tearDown } = await createFixture(Root, [A, B, C, D, redirect]);
+      await settled(router);
+
+      assert.html.textContent(host, 'c');
+
+      await tearDown();
+    });
+
+    for (const restore of [false, true]) {
+      it(`resolves to false when a failure is being handled and another navigation is asked for - ${restore ? 'with recovery' : 'without recovery'}`, async function () {
+        const { Root, A, B, C, D } = pages({ b: () => { throw new Error('error in loading'); } });
+
+        const { router, host, container, tearDown } = await createFixture(Root, [A, B, C, D], undefined, restore);
+
+        // Two subscribers of the error event, each with a page of its own to show.
+        const events = container.get(IRouterEvents);
+        const asked: (boolean | Promise<boolean>)[] = [];
+        events.subscribe('au:router:navigation-error', () => { asked.push(router.load('c')); });
+        events.subscribe('au:router:navigation-error', () => { asked.push(router.load('d')); });
+
+        await assert.rejects(async () => router.load('b'), /error in loading/);
+
+        assert.deepStrictEqual(await Promise.all(asked), [false, true]);
+        assert.html.textContent(host, 'd');
+
+        await tearDown();
+      });
+    }
+
+    it('resolves to false when the page that is restored after a failure asks for a navigation of its own', async function () {
+      // The restore creates the page again that the failed navigation had unloaded. This time it sends the user on,
+      // and it does so while the restore is being started: before the router puts the navigation of the subscriber back.
+      const toD: (boolean | Promise<boolean>)[] = [];
+      let failed = false;
+      const { Root, A, B, C, D } = pages({
+        a: () => { if (failed) toD.push(router.load('d')); },
+        b: () => { failed = true; throw new Error('error in loading'); },
+      });
+
+      const { router, host, container, tearDown } = await createFixture(Root, [A, B, C, D]);
+
+      const toC: (boolean | Promise<boolean>)[] = [];
+      container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+        if (toC.length === 0) toC.push(router.load('c'));
+      });
+
+      await assert.rejects(async () => router.load('b'), /error in loading/);
+
+      assert.strictEqual(await toC[0], false, 'the navigation of the subscriber, which was asked for first');
+      assert.strictEqual(await toD[0], true, 'the navigation of the restored page');
+      assert.html.textContent(host, 'd');
+
+      await tearDown();
+    });
+  });
 
   describe('unconfigured route', function () {
     for (const { name, routes, withInitialLoad } of [
@@ -2063,14 +3229,16 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase1';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await assert.rejects(() => router.load('s1@$1+unconfigured@$2'), /AUR3401.+unconfigured/);
+      // An object names a route by its id. No route has the id 'unconfigured', so the call fails before a navigation
+      // starts, and no hook is called.
+      await assert.rejects(async () => router.load([{ component: 's1', viewport: '$1' }, { component: 'unconfigured', viewport: '$2' }]), /AUR3405.+unconfigured/);
       verifyInvocationsEqual(mgr.fullNotifyHistory, []);
 
       // phase 2: load configured
       mgr.fullNotifyHistory.length = 0;
       phase = 'phase2';
       mgr.setPrefix(phase);
-      await assert.rejects(() => router.load('s1@$1+s2@$2'), /AUR3174/);
+      await assert.rejects(async () => router.load([{ component: 's1', viewport: '$1' }, { component: 's2', viewport: '$2' }]), /AUR3174/);
       verifyInvocationsEqual(mgr.fullNotifyHistory, []);
 
       // stop
@@ -2362,7 +3530,8 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase1';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('s1@$0+unconfigured@$1');
+      // A fallback answers for a path that matches no route; an object sends such a path to a viewport as { path, viewport }.
+      await router.load([{ component: 's1', viewport: '$0' }, { path: 'unconfigured', viewport: '$1' }]);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['s1', 's2'], ticks, 'canLoad'),
         ...$(phase, ['s1', 's2'], ticks, 'loading'),
@@ -2373,7 +3542,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase2';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('unconfigured@$0+s1@$1');
+      await router.load([{ path: 'unconfigured', viewport: '$0' }, { component: 's1', viewport: '$1' }]);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['s1', 's2'], ticks, 'canUnload'),
         ...$(phase, ['s2', 's1'], ticks, 'canLoad'),
@@ -2389,7 +3558,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase3';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('s3@$0+s2@$1');
+      await router.load([{ component: 's3', viewport: '$0' }, { component: 's2', viewport: '$1' }]);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['s2', 's1'], ticks, 'canUnload'),
         ...$(phase, ['s3', 's2'], ticks, 'canLoad'),
@@ -2466,7 +3635,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase1';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('c1/gc12+c2/unconfigured');
+      await router.load(['c1/gc12', 'c2/unconfigured']);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['c1', 'c2'], ticks, 'canLoad'),
         ...$(phase, ['c1', 'c2'], ticks, 'loading'),
@@ -2478,7 +3647,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase2';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('c2/gc21+c1/unconfigured');
+      await router.load(['c2/gc21', 'c1/unconfigured']);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['gc12', 'gc22', 'c1', 'c2'], ticks, 'canUnload'),
         ...$(phase, ['c2', 'c1'], ticks, 'canLoad'),
@@ -2499,7 +3668,7 @@ describe('router/hook-tests.spec.ts', function () {
       phase = 'phase3';
       mgr.fullNotifyHistory.length = 0;
       mgr.setPrefix(phase);
-      await router.load('c1/gc12+c2/gc21');
+      await router.load(['c1/gc12', 'c2/gc21']);
       verifyInvocationsEqual(mgr.fullNotifyHistory, [
         ...$(phase, ['gc21', 'gc11', 'c2', 'c1'], ticks, 'canUnload'),
         ...$(phase, ['c1', 'c2'], ticks, 'canLoad'),
@@ -3005,7 +4174,7 @@ describe('router/hook-tests.spec.ts', function () {
         let phase = 'round#1';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('s1@$1+s2@$2');
+        await router.load([{ component: 's1', viewport: '$1' }, { component: 's2', viewport: '$2' }]);
         assert.html.textContent(host, 'root s1s2', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['s1', 's2'], ticks, 'canLoad'),
@@ -3017,10 +4186,10 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#2';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        try {
-          await router.load('s1@$1+unconfigured@$2');
-          assert.fail('expected error');
-        } catch (e) { /* noop */ }
+        // A path that matches no route fails while the navigation runs, and the router recovers from it. An object sends
+        // such a path to a viewport as { path, viewport }; an object that names a route by an id that no route has would
+        // fail before any navigation starts.
+        await assert.rejects(async () => router.load([{ component: 's1', viewport: '$1' }, { path: 'unconfigured', viewport: '$2' }]), /AUR3401.+unconfigured/);
         assert.html.textContent(host, 'root s1s2', `${phase} - text`);
         /**
          * Justification: Because of the reentry behavior set to none (due to the fact the previous instruction tree is queued again), the hooks invocations are skipped.
@@ -3031,7 +4200,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#3';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('s1@$1+s3@$2');
+        await router.load([{ component: 's1', viewport: '$1' }, { component: 's3', viewport: '$2' }]);
         assert.html.textContent(host, 'root s1s3', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, 's2', ticks, 'canUnload'),
@@ -3046,10 +4215,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#4';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        try {
-          await router.load('unconfigured@$1+s2@$2');
-          assert.fail('expected error');
-        } catch (e) { /* noop */ }
+        await assert.rejects(async () => router.load([{ path: 'unconfigured', viewport: '$1' }, { component: 's2', viewport: '$2' }]), /AUR3401.+unconfigured/);
         assert.html.textContent(host, 'root s1s3', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, []);
 
@@ -3057,7 +4223,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#5';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('s3@$1+s2@$2');
+        await router.load([{ component: 's3', viewport: '$1' }, { component: 's2', viewport: '$2' }]);
         assert.html.textContent(host, 'root s3s2', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['s1', 's3'], ticks, 'canUnload'),
@@ -3085,7 +4251,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#7';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('s2@$1+s1@$2');
+        await router.load([{ component: 's2', viewport: '$1' }, { component: 's1', viewport: '$2' }]);
         assert.html.textContent(host, 'root s2s1', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['s3', 's2'], ticks, 'canUnload'),
@@ -3155,7 +4321,7 @@ describe('router/hook-tests.spec.ts', function () {
         let phase = 'round#1';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-22@$2)');
+        await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }]);
         assert.html.textContent(host, 'p1 gc-11gc-12 p2 gc-21gc-22', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['p-1', 'p-2'], ticks, 'canLoad'),
@@ -3196,7 +4362,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#3';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('p2@$1/(gc-22@$1+gc-21@$2)+p1@$2/(gc-12@$1+gc-11@$2)');
+        await router.load([{ component: 'p2', viewport: '$1', children: [{ component: 'gc-22', viewport: '$1' }, { component: 'gc-21', viewport: '$2' }] }, { component: 'p1', viewport: '$2', children: [{ component: 'gc-12', viewport: '$1' }, { component: 'gc-11', viewport: '$2' }] }]);
         assert.html.textContent(host, 'p2 gc-22gc-21 p1 gc-12gc-11', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['gc-11', 'gc-12', 'gc-21', 'gc-22', 'p-1', 'p-2'], ticks, 'canUnload'),
@@ -3223,10 +4389,10 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#4';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        try {
-          await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+unconfigured@$2)');
-          assert.fail(`${phase} - expected error`);
-        } catch { /* noop */ }
+        // A path that matches no route fails while the navigation runs, and the router recovers from it. Below a route,
+        // an object sends such a path to a viewport as { path, viewport }; a child that names a route by an id that no
+        // route has would fail before any navigation starts.
+        await assert.rejects(async () => router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { path: 'unconfigured', viewport: '$2' }] }]), /AUR3401.+unconfigured/);
         await tasksSettled();
         assert.html.textContent(host, 'p2 gc-22gc-21 p1 gc-12gc-11', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
@@ -3261,7 +4427,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#5';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-22@$2)');
+        await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }]);
         assert.html.textContent(host, 'p1 gc-11gc-12 p2 gc-21gc-22', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['gc-22', 'gc-21', 'gc-12', 'gc-11', 'p-2', 'p-1'], ticks, 'canUnload'),
@@ -3288,10 +4454,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#6';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        try {
-          await router.load('p2@$1/(gc-21@$1+gc-22@$2)+unconfigured@$2');
-          assert.fail(`${phase} - expected error`);
-        } catch { /* noop */ }
+        await assert.rejects(async () => router.load([{ component: 'p2', viewport: '$1', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }, { path: 'unconfigured', viewport: '$2' }]), /AUR3401.+unconfigured/);
         await tasksSettled();
         assert.html.textContent(host, 'p1 gc-11gc-12 p2 gc-21gc-22', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
@@ -3302,7 +4465,7 @@ describe('router/hook-tests.spec.ts', function () {
         phase = 'round#7';
         mgr.fullNotifyHistory.length = 0;
         mgr.setPrefix(phase);
-        await router.load('p2@$1/(gc-22@$1+gc-21@$2)+p1@$2/(gc-12@$1+gc-11@$2)');
+        await router.load([{ component: 'p2', viewport: '$1', children: [{ component: 'gc-22', viewport: '$1' }, { component: 'gc-21', viewport: '$2' }] }, { component: 'p1', viewport: '$2', children: [{ component: 'gc-12', viewport: '$1' }, { component: 'gc-11', viewport: '$2' }] }]);
         assert.html.textContent(host, 'p2 gc-22gc-21 p1 gc-12gc-11', `${phase} - text`);
         verifyInvocationsEqual(mgr.fullNotifyHistory, [
           ...$(phase, ['gc-11', 'gc-12', 'gc-21', 'gc-22', 'p-1', 'p-2'], ticks, 'canUnload'),
@@ -4216,10 +5379,10 @@ describe('router/hook-tests.spec.ts', function () {
           @customElement({
             name: 'my-app',
             template: `
-            <a href="a+b"></a>
-            <a href="a+c"></a>
-            <a href="b+a"></a>
-            <a href="c+b"></a>
+            <a load.bind="['a', 'b']"></a>
+            <a load.bind="['a', 'c']"></a>
+            <a load.bind="['b', 'a']"></a>
+            <a load.bind="['c', 'b']"></a>
             <au-viewport name="$1"></au-viewport><au-viewport name="$2"></au-viewport>`
           })
           class Root extends TestVM { public constructor() { super(resolve(INotifierManager), resolve(IPlatform), hookSpec); } }
@@ -4949,7 +6112,7 @@ describe('router/hook-tests.spec.ts', function () {
 
             // load p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-22@$2)
             let phase = 'round#1';
-            await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-22@$2)');
+            await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }]);
             assert.html.textContent(host, 'p1 gc-11gc-12 p2 gc-21gc-22', `${phase} - text`);
 
             // load p1@$1/(gc-11@$1+gc-13@$2)+p2@$2/(gc-21@$1+gc-22@$2)
@@ -4957,7 +6120,7 @@ describe('router/hook-tests.spec.ts', function () {
             mgr.fullNotifyHistory.length = 0;
             mgr.setPrefix(phase);
             try {
-              await router.load('p1@$1/(gc-11@$1+gc-13@$2)+p2@$2/(gc-21@$1+gc-22@$2)');
+              await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-13', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-22', viewport: '$2' }] }]);
               assert.fail(`${phase} - expected error`);
             } catch { /* noop */ }
             await waitForQueuedTasks();
@@ -4966,7 +6129,7 @@ describe('router/hook-tests.spec.ts', function () {
 
             // load p2@$1/(gc-22@$1+gc-21@$2)+p1@$2/(gc-12@$1+gc-11@$2)
             phase = 'round#3';
-            await router.load('p2@$1/(gc-22@$1+gc-21@$2)+p1@$2/(gc-12@$1+gc-11@$2)');
+            await router.load([{ component: 'p2', viewport: '$1', children: [{ component: 'gc-22', viewport: '$1' }, { component: 'gc-21', viewport: '$2' }] }, { component: 'p1', viewport: '$2', children: [{ component: 'gc-12', viewport: '$1' }, { component: 'gc-11', viewport: '$2' }] }]);
             assert.html.textContent(host, 'p2 gc-22gc-21 p1 gc-12gc-11', `${phase} - text`);
 
             // load p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-23@$2)
@@ -4974,7 +6137,7 @@ describe('router/hook-tests.spec.ts', function () {
             mgr.fullNotifyHistory.length = 0;
             mgr.setPrefix(phase);
             try {
-              await router.load('p1@$1/(gc-11@$1+gc-12@$2)+p2@$2/(gc-21@$1+gc-23@$2)');
+              await router.load([{ component: 'p1', viewport: '$1', children: [{ component: 'gc-11', viewport: '$1' }, { component: 'gc-12', viewport: '$2' }] }, { component: 'p2', viewport: '$2', children: [{ component: 'gc-21', viewport: '$1' }, { component: 'gc-23', viewport: '$2' }] }]);
               assert.fail(`${phase} - expected error`);
             } catch { /* noop */ }
             await waitForQueuedTasks();

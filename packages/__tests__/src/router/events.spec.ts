@@ -287,4 +287,55 @@ describe('router/events.spec.ts', function () {
 
     await au.stop(true);
   });
+
+  it('erred navigation - the navigation of a navigation-error subscriber comes after the restore', async function () {
+    @customElement({ name: 'c-1', template: 'c1' })
+    class ChildOne { }
+
+    @customElement({ name: 'c-2', template: 'c2' })
+    class ChildTwo {
+      public loading() {
+        throw new Error('synthetic test error');
+      }
+    }
+
+    @customElement({ name: 'error-page', template: 'error' })
+    class ErrorPage { }
+
+    @route({
+      routes: [
+        { id:'r1', path: ['', 'c1'], component: ChildOne },
+        { id:'r2', path: 'c2', component: ChildTwo },
+        { id:'r3', path: 'error', component: ErrorPage },
+      ]
+    })
+    @customElement({ name: 'ro-ot', template: '<au-viewport></au-viewport>' })
+    class Root { }
+
+    const { au, host, container } = await start({ appRoot: Root });
+    const service = container.get(IRouterEventLoggerService);
+    const router = container.get(IRouter);
+
+    const toErrorPage: (boolean | Promise<boolean>)[] = [];
+    container.get(IRouterEvents).subscribe('au:router:navigation-error', () => {
+      toErrorPage.push(router.load('error'));
+    });
+
+    service.clear();
+    await assert.rejects(async () => router.load('c2'), /synthetic test error/);
+    assert.strictEqual(await toErrorPage[0], true, 'the navigation to the error page');
+    assert.html.textContent(host, 'error');
+    // The request of the subscriber was number 3. It ran as number 5, after the restore.
+    assert.deepStrictEqual(service.log, [
+      'au:router:navigation-start - 2 - \'c2\'',
+      'au:router:navigation-error - 2 - \'c2\' - Error: synthetic test error',
+      'au:router:navigation-cancel - 2 - \'c2\' - guardsResult is true',
+      'au:router:navigation-start - 4 - \'\'',
+      'au:router:navigation-end - 4 - \'\'',
+      'au:router:navigation-start - 5 - \'error\'',
+      'au:router:navigation-end - 5 - \'error\'',
+    ]);
+
+    await au.stop(true);
+  });
 });

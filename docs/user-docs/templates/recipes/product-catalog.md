@@ -668,22 +668,22 @@ addToCart(product: Product) {
 
 ### Persist Filters in URL
 
-Use the router to save filter state:
+Use the router to save filter state. A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
 
 ```typescript
-import { resolve } from 'aurelia';
+import { resolve } from '@aurelia/kernel';
 import { IRouter } from '@aurelia/router';
 
 export class ProductCatalog {
   private readonly router = resolve(IRouter);
 
   searchQueryChanged() {
-    this.router.load({
-      query: { search: this.searchQuery }
-    });
+    this.router.load(`?search=${encodeURIComponent(this.searchQuery)}`);
   }
 }
 ```
+
+The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or `IContextRouter`: a query belongs to the URL, not to a level.
 
 ## Related
 

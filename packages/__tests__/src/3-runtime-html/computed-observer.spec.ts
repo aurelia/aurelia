@@ -11,6 +11,214 @@ import {
 import { bindable, BindingMode, customElement } from '@aurelia/runtime-html';
 
 describe('3-runtime-html/computed-observer.spec.ts', function () {
+  for (const key of ['title', 'constructor', '__proto__', '__raw__']) {
+    it(`displays and edits the replacement for the "${key}" field of a JSON record`, async function () {
+      const fields: Record<string, { text: string }> = JSON.parse(`{"${key}":{"text":"original"}}`);
+      const original = fields[key];
+      const replacement = { text: 'replacement' };
+      let reads = 0;
+      const fixture = await createFixture(
+        '<input value.two-way="selected.text"><span>${selected.text}</span>',
+        class {
+          public fields = fields;
+
+          public get selected() {
+            reads++;
+            return this.fields[key];
+          }
+        },
+      ).started;
+      try {
+        fixture.assertValue('input', 'original');
+        fields[key] = replacement;
+        await tasksSettled();
+        const displayed = fixture.getBy('input').value;
+        fixture.type('input', 'edited');
+        await tasksSettled();
+        assert.deepStrictEqual(
+          [displayed, original.text, replacement.text],
+          ['replacement', 'original', 'edited'],
+        );
+        fixture.assertText('span', 'edited');
+        assert.strictEqual(Object.getPrototypeOf(fields), Object.prototype);
+      } finally {
+        await fixture.tearDown();
+      }
+      const afterTeardown = reads;
+      fields[key] = { text: 'another' };
+      await tasksSettled();
+      assert.strictEqual(reads, afterTeardown);
+    });
+  }
+
+  for (const method of ['includes', 'indexOf', 'lastIndexOf'] as const) {
+    it(`uses the ${method} offset to display and edit the matching record`, async function () {
+      const preferred = { note: 'preferred' };
+      const fallback = { note: 'fallback' };
+      let reads = 0;
+      const editor = new class {
+        public preferred = preferred;
+        public choices = method === 'lastIndexOf' ? [fallback, preferred] : [preferred, fallback];
+        public from = method === 'lastIndexOf' ? 0 : 1;
+
+        public get selected() {
+          reads++;
+          const match = this.choices[method](this.preferred, this.from);
+          return match === false || match === -1 ? fallback : preferred;
+        }
+      }();
+      assert.strictEqual(editor.selected, fallback);
+      const fixture = await createFixture('<input value.bind="editor.selected.note">', { editor }).started;
+      try {
+        const displayed = fixture.getBy('input').value;
+        fixture.type('input', 'edited');
+        await tasksSettled();
+        assert.deepStrictEqual([displayed, preferred.note, fallback.note], ['fallback', 'preferred', 'edited']);
+
+        editor.choices.reverse();
+        await tasksSettled();
+        fixture.assertValue('input', 'preferred');
+        const retired = editor.choices;
+        editor.choices = [fallback];
+        await tasksSettled();
+        fixture.assertValue('input', 'edited');
+        const afterReplacement = reads;
+        retired.push(preferred);
+        await tasksSettled();
+        assert.strictEqual(reads, afterReplacement);
+      } finally {
+        await fixture.tearDown();
+      }
+      const afterTeardown = reads;
+      editor.choices.push(preferred);
+      await tasksSettled();
+      assert.strictEqual(reads, afterTeardown);
+    });
+  }
+
+  it('distinguishes omitted, undefined and negative search offsets with repeated references', async function () {
+    const item = {};
+    const fixture = await createFixture('${matches}', class {
+      public items = [item, {}, item, {}];
+      public get matches() {
+        const items = this.items;
+        const needle = items[0];
+        return [
+          items.includes(needle, -1), items.indexOf(needle, -2),
+          items.lastIndexOf(needle), items.lastIndexOf(needle, undefined),
+        ].join(',');
+      }
+    }).started;
+    try {
+      fixture.assertText('false,2,2,0');
+      fixture.component.items.pop();
+      await tasksSettled();
+      fixture.assertText('true,2,2,0');
+    } finally {
+      await fixture.tearDown();
+    }
+  });
+
+  it('uses the same record for an array search and a map lookup when it has a __raw__ field', async function () {
+    const item = { __raw__: { code: 'box' } };
+    const { component, assertText } = createFixture(
+      '<output>${price}</output>',
+      class {
+        public items = [item];
+        public prices = new Map([[item, 12]]);
+
+        public get price() {
+          const index = this.items.indexOf(item);
+          return this.prices.get(this.items[index]);
+        }
+      },
+    );
+    assertText('12');
+    component.prices.set(item, 15);
+    await tasksSettled();
+    assertText('15');
+  });
+
+  it('forwards the depth of flat and observes the source collection', async function () {
+    const standard = { note: 'standard' };
+    const priority = { note: 'priority' };
+    const editor = new class {
+      public groups: (string | string[] | string[][])[] = ['a', [['b']]];
+      public depth = 2;
+      public get selected() {
+        return this.groups.flat(this.depth).includes('b') ? priority : standard;
+      }
+    }();
+    assert.strictEqual(editor.selected, priority);
+    const fixture = await createFixture('<input value.bind="editor.selected.note">', { editor }).started;
+    try {
+      const displayed = fixture.getBy('input').value;
+      fixture.type('input', 'edited');
+      await tasksSettled();
+      assert.deepStrictEqual([displayed, standard.note, priority.note], ['priority', 'standard', 'edited']);
+      editor.depth = 1;
+      await tasksSettled();
+      fixture.assertValue('input', 'standard');
+      editor.groups.push(['b']);
+      await tasksSettled();
+      fixture.assertValue('input', 'edited');
+      editor.depth = 0;
+      await tasksSettled();
+      fixture.assertValue('input', 'standard');
+    } finally {
+      await fixture.tearDown();
+    }
+  });
+
+  it('uses the receiver of the find predicate and observes its properties', async function () {
+    const primary = { id: 1, note: 'primary' };
+    const other = { id: 2, note: 'other' };
+    const editor = new class {
+      public entries = [primary, other];
+      public filter = { id: 1 };
+      public get selected() {
+        return this.entries.find(function (this: { id: number }, entry) {
+          return entry.id === this?.id;
+        }, this.filter) ?? other;
+      }
+    }();
+    assert.strictEqual(editor.selected, primary);
+    const fixture = await createFixture('<input value.bind="editor.selected.note">', { editor }).started;
+    try {
+      const displayed = fixture.getBy('input').value;
+      fixture.type('input', 'edited');
+      await tasksSettled();
+      assert.deepStrictEqual([displayed, primary.note, other.note], ['primary', 'edited', 'other']);
+      editor.filter.id = 2;
+      await tasksSettled();
+      fixture.assertValue('input', 'other');
+      other.id = 3;
+      primary.id = 2;
+      await tasksSettled();
+      fixture.assertValue('input', 'edited');
+      editor.entries.shift();
+      await tasksSettled();
+      fixture.assertValue('input', 'other');
+    } finally {
+      await fixture.tearDown();
+    }
+  });
+
+  it('invokes a find predicate even when it has its own call property', async function () {
+    const predicate = Object.assign((value: number) => value === 2, { call: () => true });
+    const fixture = await createFixture('${match}', class {
+      public values = [1, 2];
+      public get match() {
+        return this.values.find(predicate);
+      }
+    }).started;
+    try {
+      fixture.assertText('2');
+    } finally {
+      await fixture.tearDown();
+    }
+  });
+
   it('observes a null-prototype dictionary through a computed getter across replacement and rebind', async function () {
     let evaluations = 0;
     const fixture = await createFixture(
@@ -72,6 +280,84 @@ describe('3-runtime-html/computed-observer.spec.ts', function () {
     await tasksSettled();
     assert.strictEqual(evaluations, afterTeardown, 'application teardown releases the dictionary dependencies');
   });
+
+  for (const method of ['reduce', 'reduceRight'] as const) {
+    it(`edits the record selected by ${method} without an initial value and recovers after an empty array`, async function () {
+      const standard = { note: 'standard' };
+      const bulk = { note: 'bulk' };
+      const sum = (a: number, b: number) => a + b;
+      const editor = new class {
+        public quantities = [2, 3];
+        public get selected() {
+          try {
+            return this.quantities[method](sum) >= 5 ? bulk : standard;
+          } catch (error) {
+            if (error instanceof TypeError) return { note: 'empty' };
+            throw error;
+          }
+        }
+        public get seeded() {
+          return String(this.quantities[method](sum, undefined));
+        }
+      }();
+      assert.strictEqual(editor.selected, bulk);
+      editor.quantities = [];
+      const fixture = await createFixture('<input value.bind="editor.selected.note"><output>${editor.seeded}</output>', { editor }).started;
+      try {
+        const empty = fixture.getBy('input').value;
+        editor.quantities.push(2, 3);
+        await tasksSettled();
+        const displayed = fixture.getBy('input').value;
+        fixture.type('input', 'edited');
+        await tasksSettled();
+        assert.deepStrictEqual([empty, displayed, standard.note, bulk.note], ['empty', 'bulk', 'standard', 'edited']);
+        fixture.assertText('output', 'NaN');
+
+        editor.quantities.pop();
+        await tasksSettled();
+        fixture.assertValue('input', 'standard');
+        editor.quantities.pop();
+        await tasksSettled();
+        fixture.assertValue('input', 'empty');
+        editor.quantities.push(5);
+        await tasksSettled();
+        fixture.assertValue('input', 'edited');
+      } finally {
+        await fixture.tearDown();
+      }
+    });
+
+    it(`observes the first present ${method} accumulator and a sparse singleton result`, async function () {
+      const small = { amount: 2 };
+      const large = { amount: 3 };
+      const rows = new Array<typeof small>(5);
+      rows[1] = small;
+      rows[3] = large;
+      const fixture = await createFixture('${total}', class {
+        public rows = rows;
+        public get total() {
+          return this.rows[method]((a, b) => ({ amount: (a?.amount ?? 0) + b.amount })).amount;
+        }
+      }).started;
+      try {
+        fixture.assertText('5');
+        small.amount = 7;
+        await tasksSettled();
+        fixture.assertText('10');
+        large.amount = 5;
+        await tasksSettled();
+        fixture.assertText('12');
+        rows.splice(1, 1);
+        await tasksSettled();
+        fixture.assertText('5');
+        large.amount = 8;
+        await tasksSettled();
+        fixture.assertText('8');
+      } finally {
+        await fixture.tearDown();
+      }
+    });
+  }
 
   interface IComputedObserverTestCase<T extends IApp = IApp> {
     title: string;

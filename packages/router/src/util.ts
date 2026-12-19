@@ -1,7 +1,7 @@
-import { isArray } from '@aurelia/kernel';
+import { type Constructable, isArray } from '@aurelia/kernel';
 import { Params } from './instructions';
 import type { RouteNode } from './route-tree';
-import { BindingMode } from '@aurelia/runtime-html';
+import { BindingMode, CustomElement } from '@aurelia/runtime-html';
 
 export type UnwrapPromise<T> = T extends Promise<infer R> ? R : T;
 
@@ -91,6 +91,97 @@ export function tryStringify(value: unknown): string {
   } catch {
     return Object.prototype.toString.call(value);
   }
+}
+
+/**
+ * How a message quotes a value that an application wrote, such as an instruction object: on one line, the way source
+ * would write it. JSON drops what tells most about such a value: a class, a function, a key without a value.
+ *
+ * - a string is in single quotes, with a backslash, a single quote and a line break escaped;
+ * - a number, a boolean, `null`, `undefined`, a symbol and a bigint are what `String` makes of them;
+ * - a class is its name, or `(class)` without one, and any other function is `(function)`;
+ * - a promise is `(promise)`, an array `[a, b]`, and a plain object `{ key: value }`;
+ * - any other object is `(an instance of Name)`, by the name of its constructor.
+ *
+ * A function that is no class gets no name: an arrow function in an object has the name of its key, which would
+ * read as `{ route: route }`.
+ *
+ * Four levels of objects and arrays are written, the value itself being the first, and what is below them is
+ * `{...}` or `[...]`. A text of more than 300 characters is cut. Nothing is thrown: where a key cannot be read, its
+ * value is `(unreadable)`.
+ *
+ * @internal
+ */
+export function describeValue(value: unknown): string {
+  let text: string;
+  try {
+    text = describe(value, 1);
+  } catch {
+    text = '(unreadable)';
+  }
+  return text.length > 300 ? `${text.slice(0, 296)} ...` : text;
+}
+
+function describe(value: unknown, level: number): string {
+  switch (typeof value) {
+    case 'string': return asSource(value);
+    case 'function': return isClass(value) ? value.name || '(class)' : '(function)';
+    case 'object': break;
+    // A symbol has no implicit text, and a bigint is written without the mark of its literal.
+    default: return String(value);
+  }
+  if (value === null) return 'null';
+  if (value instanceof Promise) return '(promise)';
+  if (isArray(value)) {
+    return level > 4 ? '[...]' : `[${Array.from(value, item => describe(item, level + 1)).join(', ')}]`;
+  }
+  if (!isPlainObject(value)) {
+    const name = (value.constructor as { name?: unknown } | undefined)?.name;
+    return `(an instance of ${typeof name === 'string' && name.length > 0 ? name : '(class)'})`;
+  }
+  if (level > 4) return '{...}';
+  const entries = Object.keys(value).map(key => {
+    let text: string;
+    try {
+      text = describe(value[key], level + 1);
+    } catch {
+      text = '(unreadable)';
+    }
+    return `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : asSource(key)}: ${text}`;
+  });
+  return entries.length === 0 ? '{}' : `{ ${entries.join(', ')} }`;
+}
+
+/**
+ * A text as source writes it, in single quotes: a backslash, a single quote and a line break are escaped.
+ *
+ * A message writes a path or a route id like this where it gives a spelling for code, so that the string is that
+ * text again when it is typed as it is printed. Without the escapes it is another text for a route path with a
+ * constraint: `'orders/:no{{^\d+$}}'` in source is the constraint `^d+$`.
+ *
+ * @internal
+ */
+export function asSource(text: string): string {
+  return `'${text.replace(/[\\'\n\r]/g, char => char === '\n' ? '\\n' : char === '\r' ? '\\r' : `\\${char}`)}'`;
+}
+
+/**
+ * Whether a function is a class: its own source says so, or it is the type of a custom element, which a build for
+ * older browsers writes as a plain function.
+ */
+function isClass(value: object): boolean {
+  return CustomElement.isType(value as Constructable) || /^class\b/.test(Function.prototype.toString.call(value));
+}
+
+/**
+ * Whether `value` is an object as a literal creates it: its prototype is that of every object, or it has none.
+ *
+ * @internal
+ */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null;
 }
 
 export function ensureArrayOfStrings(value: string | string[]): string[] {

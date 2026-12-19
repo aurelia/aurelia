@@ -3,11 +3,59 @@ import {
   attributePattern,
   AttributePatternDefinition,
   IAttributePattern,
+  IAttributeParser,
+  DotSeparatedAttributePattern,
+  EventAttributePattern,
   ISyntaxInterpreter,
 } from '@aurelia/template-compiler';
-import { assert } from '@aurelia/testing';
+import { assert, createFixture } from '@aurelia/testing';
 
 describe('3-runtime-html/attribute-pattern.spec.ts', function () {
+  it('reconsiders a cached miss when the parser adds its pending patterns', function () {
+    const container = DI.createContainer().register(EventAttributePattern);
+    const name = 'click.trigger:left.stop.prevent';
+    const interpreter = container.get(ISyntaxInterpreter);
+    assert.strictEqual(interpreter.interpret(name).pattern, null);
+    assert.strictEqual(container.get(IAttributeParser).parse(name, 'save()').command, 'trigger');
+  });
+
+  it('reconsiders a cached command when a more specific pattern is added', function () {
+    const interpreter = DI.createContainer().get(ISyntaxInterpreter);
+    interpreter.add([{ pattern: 'PART.PART', symbols: '.' }]);
+    assert.strictEqual(interpreter.interpret('value.bind').pattern, 'PART.PART');
+    interpreter.add([{ pattern: 'value.bind', symbols: '' }]);
+    assert.strictEqual(interpreter.interpret('value.bind').pattern, 'value.bind');
+  });
+
+  it('uses registration data for a non-event command with an opaque tail', function () {
+    @attributePattern({
+      pattern: 'PART.pipe~PART',
+      symbols: '.~',
+      commandFallback: { command: 'one-time', symbols: '.~', tail: /^[^./]+(?:[./][^./]+)*$/g },
+    })
+    class PipePattern {
+      constructor() { throw new Error('an unselected handler was instantiated'); }
+      public 'PART.pipe~PART'(): never { throw new Error('an unselected handler was called'); }
+    }
+
+    const parser = DI.createContainer().register(DotSeparatedAttributePattern, PipePattern).get(IAttributeParser);
+    const name = 'title.pipe~profile.full.name';
+    const first = parser.parse(name, 'first');
+    const second = parser.parse(name, 'second');
+    assert.deepStrictEqual(first.parts, ['title', 'one-time', 'profile.full.name']);
+    assert.deepStrictEqual([first.rawValue, second.rawValue], ['first', 'second']);
+    assert.strictEqual(parser.parse('title.pipe~address.city.name', 'city').command, 'one-time');
+    assert.strictEqual(parser.parse('title.pipe~a..b', 'value').command, null);
+
+    const { getBy, component } = createFixture(
+      '<button title.pipe~profile.name="value"></button>',
+      { value: 'initial' },
+      [PipePattern],
+    );
+    component.value = 'changed';
+    assert.strictEqual(getBy('button').title, 'initial');
+  });
+
   for (const [defs, tests] of [
     [
       [

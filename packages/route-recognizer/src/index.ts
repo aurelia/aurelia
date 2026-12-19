@@ -623,7 +623,9 @@ export class RouteRecognizer<T> {
     const combinedPath = combinePaths(parentPath, path);
 
     result = cache.get(combinedPath);
-    if (result !== void 0) return result === null ? null : result[0].slice(relativeTo.length);
+    // When the cached routes of the whole path are not more than those of relativeTo, that match has no route
+    // below the parent.
+    if (result !== void 0) return result === null || result[0].length <= relativeTo.length ? null : result[0].slice(relativeTo.length);
 
     // no cached result, try recognizing parent first
     let parentResult = cache.get(parentPath);
@@ -638,6 +640,14 @@ export class RouteRecognizer<T> {
 
     let routes = relativeResult[0];
     if (routes.length > 1 && routes[0].path === '') routes = routes.slice(1);
+    // The states after the parent also hold what belongs to the parent itself: its residual endpoint, which takes
+    // any path that no route below the parent matches, and its other paths. Such a match is not a route below the
+    // parent. Returned, it makes the router load the parent inside itself (without end for the residual endpoint);
+    // cached, it is given back for the whole path. The handler alone does not identify the parent: the router
+    // replaces it per endpoint once a lazily imported component is resolved.
+    const parent = parentResult[1].endpoint!;
+    const first = routes[0].endpoint;
+    if (parent.equalsOrResidual(first) || parent.route.handler === first.route.handler) return null;
     cache.set(combinedPath, [relativeTo.concat(routes), relativeResult[1]]);
 
     return routes;
@@ -653,6 +663,18 @@ export class RouteRecognizer<T> {
         ? parentPath + childPath
         : `${parentPath}/${childPath}`;
     }
+  }
+
+  /**
+   * Recognizes `path` from the root, as `recognize` does, and leaves the recognizer as it was: the answer is not
+   * kept, and no answer that was kept is used for it.
+   *
+   * `recognize` keeps every answer until a route is added. That suits the paths that an application navigates to,
+   * which are asked for again. Whoever only wants to know what a path names, for any number of paths that may never
+   * be asked for again, asks here.
+   */
+  public recognizeUncached(path: string): RecognizedRoute<T>[] | null {
+    return this.$recognize(path, this.rootState)?.[0] ?? null;
   }
 
   private $recognize(path: string, relativeToState: AnyState<T>): [RecognizedRoute<T>[], AnyState<T>] | null {

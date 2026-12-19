@@ -106,9 +106,7 @@ Quick reference guide for Aurelia 2 templating syntax and common patterns.
 |----------|-----------|
 | Meta keys | `ctrl`, `alt`, `shift`, `meta` |
 | Special keys | `enter`, `escape`, `space`, `tab` |
-| Arrow keys | `arrowup`, `arrowdown`, `arrowleft`, `arrowright` |
-| Letters | `a`-`z` (case-insensitive) |
-| Numbers | `0`-`9` |
+| Letters | `a`-`z`, compared with `event.key`, so `:a` does not match a capital `A` |
 | Event control | `prevent`, `stop` |
 | Mouse buttons | `left`, `middle`, `right` |
 

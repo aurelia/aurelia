@@ -2,6 +2,8 @@ import { DI, IContainer, Registration } from '@aurelia/kernel';
 import { IExpressionParser } from '@aurelia/expression-parser';
 import {
   alias,
+  IHydratableController,
+  renderer,
 } from '@aurelia/runtime-html';
 import {
   BindingCommandInstance,
@@ -13,6 +15,8 @@ import {
   BindingCommand,
   IBindingCommandResolver,
   TriggerBindingCommand,
+  isInstruction,
+  IInstruction,
 } from '@aurelia/template-compiler';
 import { assert, createFixture, TestContext } from '@aurelia/testing';
 
@@ -84,6 +88,44 @@ describe('3-runtime-html/binding-commands.spec.ts', function () {
       }));
       assert.strictEqual(compile('click.action', ctx).instructions[0].length, 1);
     });
+  });
+
+  it('distinguishes a plugin instruction from a literal attribute value', function () {
+    interface Label extends IInstruction {
+      readonly type: 237;
+      readonly text: string;
+    }
+
+    function label(value: Label | string) {
+      return isInstruction(value) ? value.text : value.toUpperCase();
+    }
+
+    @bindingCommand('label')
+    class LabelCommand implements BindingCommandInstance {
+      public readonly ignoreAttr = true;
+      public build(info: ICommandBuildInfo): Label {
+        return { type: 237, text: info.attr.rawValue };
+      }
+    }
+
+    @renderer
+    class LabelRenderer {
+      public readonly target = 237;
+      public render(_controller: IHydratableController, target: HTMLElement, instruction: Label) {
+        target.textContent = label(instruction);
+      }
+    }
+
+    const fixture = createFixture('<span text.label="Ready"></span>', class {}, [LabelCommand, LabelRenderer]);
+    fixture.assertText('Ready');
+    assert.strictEqual(label('ready'), 'READY');
+  });
+
+  it('checks for a numeric instruction type', function () {
+    assert.strictEqual(isInstruction({ type: 0 }), true);
+    assert.strictEqual(isInstruction({ type: '0' }), false);
+    assert.strictEqual(isInstruction(null), false);
+    assert.strictEqual(isInstruction(undefined), false);
   });
 
   describe('registration & resolution', function () {

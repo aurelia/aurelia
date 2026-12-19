@@ -183,55 +183,16 @@ new HydrateTemplateController(
 ## Extending the System
 
 ### Creating Custom Instructions
-For advanced scenarios, you can create custom instruction types:
 
-```typescript
-export class CustomInstruction {
-  public static readonly type = 'my-custom-instruction';
-  
-  constructor(
-    public readonly config: any,
-    public readonly target: string
-  ) {}
-}
-```
+In the [label example](../developer-guides/building-plugins.md#register-custom-instruction-renderers), the command returns `{ type: itLabel, text: info.attr.rawValue }`. The number belongs on each instruction, not on its constructor.
 
 ### Creating Custom Renderers
-Custom renderers interpret your custom instructions:
 
-```typescript
-import { renderer } from '@aurelia/runtime-html';
-
-export const CustomRenderer = renderer(class {
-  public readonly target = 'my-custom-instruction';
-  
-  public render(
-    renderingCtrl: IHydratableController,
-    target: unknown,
-    instruction: CustomInstruction,
-    platform: IPlatform,
-    exprParser: IExpressionParser,
-    observerLocator: IObserverLocator,
-  ): void {
-    // Your custom rendering logic
-    const binding = new CustomBinding(/* ... */);
-    renderingCtrl.addBinding(binding);
-  }
-});
-```
+Decorate the class with `@renderer` and set `readonly target = itLabel` on the instance. Aurelia uses that number to select the renderer, not the command name `'label'`.
 
 ### Registering Custom Renderers
-Register your renderer during app startup:
 
-```typescript
-import Aurelia from 'aurelia';
-import { CustomRenderer } from './custom-renderer';
-
-Aurelia
-  .register(CustomRenderer)
-  .app(App)
-  .start();
-```
+Register both classes at startup: `Aurelia.register(LabelCommand, LabelRenderer).app(MyApp).start()`.
 
 ## Resource Registration and Discovery
 

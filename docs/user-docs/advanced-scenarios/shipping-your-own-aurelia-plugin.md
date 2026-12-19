@@ -175,18 +175,8 @@ export const AnalyticsPlugin = {
 ```
 
 ### Template Extension Plugin
-Adds new template syntax:
-```typescript
-@renderer
-export class I18nRenderer implements IRenderer {
-  public readonly target = 'i18n';
 
-  public render(controller, target, instruction) {
-    const i18n = controller.container.get(II18nService);
-    target.textContent = i18n.translate(instruction.key);
-  }
-}
-```
+Register the binding command and renderer together. The command emits an instruction with a numeric `type`. The renderer's `target` must match that number. See [Register custom instruction renderers](../developer-guides/building-plugins.md#register-custom-instruction-renderers) for a working pair.
 
 ## Package Structure for Distribution
 

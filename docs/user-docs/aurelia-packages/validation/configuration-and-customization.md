@@ -72,8 +72,8 @@ Controls when validation automatically runs for inputs using the `& validate` bi
 - `ValidationTrigger.blur` - Validate when input loses focus
 - `ValidationTrigger.focusout` - Validate when input or any descendant loses focus
 - `ValidationTrigger.change` - Validate immediately on every change
-- `ValidationTrigger.changeOrBlur` - Validate on change after first blur
-- `ValidationTrigger.changeOrFocusout` - Validate on change after first focusout
+- `ValidationTrigger.changeOrBlur` - Validate an edited field on blur and on each change after its first validation
+- `ValidationTrigger.changeOrFocusout` - Validate an edited field on focusout and on each change after its first validation
 - `ValidationTrigger.manual` - Only validate when explicitly called
 
 **Example:**

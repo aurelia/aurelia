@@ -376,6 +376,48 @@ describe('validation-html/validate-binding-behavior.spec.ts', function () {
       yield { trigger: ValidationTrigger.changeOrFocusout, event: 'focusout' as const };
     }
     for (const { trigger, event } of getChangeOrEventTestData()) {
+      it(`${trigger} waits for each row's own first validation before validating on change`, async function () {
+        class Row {
+          public code = 'item';
+        }
+        const { component, getAllBy, type, ctx, stop } = await createFixture(
+          `<input repeat.for="row of rows" value.two-way="row.code & validate:'${trigger}'">`,
+          class {
+            public readonly controller: IValidationController = resolve(newInstanceForScope(IValidationController));
+            public readonly rows = [new Row(), new Row()];
+
+            public constructor() {
+              resolve(IValidationRules).on(Row).ensure('code').required();
+            }
+          },
+          [ValidationHtmlConfiguration]
+        ).started;
+
+        try {
+          const [first, second] = getAllBy('input');
+          const { results } = component.controller;
+          type(first, '');
+          first.dispatchEvent(new ctx.Event(event, { bubbles: event === 'focusout' }));
+          await tasksSettled();
+          assert.strictEqual(results[0].object, component.rows[0]);
+
+          type(second, '');
+          await tasksSettled();
+          assert.strictEqual(results.length, 1);
+
+          second.dispatchEvent(new ctx.Event(event, { bubbles: event === 'focusout' }));
+          await tasksSettled();
+          assert.strictEqual(results[1].object, component.rows[1]);
+          assert.strictEqual(results[1].valid, false);
+
+          type(second, 'updated');
+          await tasksSettled();
+          assert.strictEqual(results[1].valid, true);
+        } finally {
+          await stop(true);
+        }
+      });
+
       $it(`supports **${trigger}** validation trigger`,
         async function ({ app, host, platform, ctx }: TestExecutionContext<App>) {
           const controller = app.controller;
@@ -1838,6 +1880,39 @@ describe('validation-html/validate-binding-behavior.spec.ts', function () {
       );
 
       await stop(true);
+    });
+
+    it('resets the trigger when a shared editor switches objects without changing the displayed value', async function () {
+      const { getBy, type, ctx, component, stop } = await createFixture(
+        `<input value.two-way="person.name & validate:'changeOrBlur'">`,
+        MyAppReplaceableSource,
+        [ValidationHtmlConfiguration]
+      ).started;
+
+      try {
+        const input = getBy('input');
+        const { results } = component.validationController;
+        type(input, 'initial');
+        input.dispatchEvent(new ctx.Event('blur'));
+        await tasksSettled();
+        assert.strictEqual(results.length, 1);
+
+        component.replaceBindingSource(new Person('initial', void 0));
+        await tasksSettled();
+        input.dispatchEvent(new ctx.Event('blur'));
+        await tasksSettled();
+        assert.strictEqual(results.length, 1);
+        type(input, '');
+        await tasksSettled();
+        assert.strictEqual(results.length, 1);
+
+        input.dispatchEvent(new ctx.Event('blur'));
+        await tasksSettled();
+        assert.strictEqual(results[1].object, component.person);
+        assert.strictEqual(results[1].valid, false);
+      } finally {
+        await stop(true);
+      }
     });
 
     it('replaced binding source invalidates cached property info', async function () {

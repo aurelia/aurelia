@@ -180,6 +180,8 @@ export function getPropertyInfo(binding: BindingWithBehavior, info: BindingInfo)
 }
 
 type ValidationPredicate = (result: ValidationResult) => boolean;
+type ResultsByRule = Map<ValidationResult['rule'], ValidationResultTarget>;
+
 /**
  * Orchestrates validation.
  * Manages a set of bindings, subscribers and objects.
@@ -337,7 +339,7 @@ export class ValidationController implements IValidationController {
       [resolvedPropertyName] = parsePropertyName(propertyName, this.parser);
     }
     const result = new ValidationResult(false, message, resolvedPropertyName, object, undefined, undefined, true);
-    this.processResultDelta('validate', [], [result]);
+    this.processResultDelta('validate', [], [[result]]);
     return result;
   }
 
@@ -400,27 +402,8 @@ export class ValidationController implements IValidationController {
         const results = await Promise.all(instructions.map(
           async (x) => this.validator.validate(x)
         ));
-        const newResults = results.reduce(
-          (acc, resultSet) => {
-            // Instead of adding the entire resultSet to the accumulator (or simple flattening), we ensure there are no duplicates.
-            // Duplicate result set is possible when grouped rules are involved.
-            // For example, when we have a group rule for prop1, prop2, and prop3 and *everything* is validated,
-            // then the group rule validation result for every property of the group will produce the same result.
-            // Thus, for our example, when everything is validated, we will end up with 9 results: 3 identical results for each of prop1, prop2, and prop3.
-            // While that is alright in the core of the validation, given the nature of the grouped validation,
-            // when we are in the realm of UI (HTML) we don't want to show the same error multiple times.
-            // Therefore, we filter out the duplicates here.
-            for (const result of resultSet) {
-              if (acc.findIndex(x => x.propertyName === result.propertyName && x.rule === result.rule) === -1) {
-                acc.push(result);
-              }
-            }
-            return acc;
-          },
-          []);
-        const predicate = this.getInstructionPredicate(instruction);
-        const oldResults = this.results.filter(predicate);
-        this.processResultDelta('validate', oldResults, newResults);
+        const oldResults = this.results.filter(this.getInstructionPredicate(instruction));
+        const newResults = this.processResultDelta('validate', oldResults, results);
 
         return new ControllerValidateResult(newResults.find(r => !r.valid) === void 0, newResults, instruction);
       } finally {
@@ -517,65 +500,82 @@ export class ValidationController implements IValidationController {
       );
   }
 
-  /**
-   * Gets the elements associated with an object and propertyName (if any).
-   */
-  private getAssociatedElements({ object, propertyName }: ValidationResult): Element[] {
-    const elements: Element[] = [];
-    for (const [binding, info] of this.bindings.entries()) {
-      const propertyInfo = getPropertyInfo(binding, info);
-      if (propertyInfo !== void 0 && propertyInfo.object === object && propertyInfo.propertyName === propertyName) {
-        elements.push(info.target);
-      }
-    }
-    return elements;
-  }
-
   private processResultDelta(
     kind: ValidateEventKind,
     oldResults: ValidationResult[],
-    newResults: ValidationResult[],
-  ) {
-    const eventData: ValidationEvent = new ValidationEvent(kind, [], []);
-    // create a shallow copy of newResults so we can mutate it without causing side-effects.
-    newResults = newResults.slice(0);
-
-    const elements = this.elements;
-    for (const oldResult of oldResults) {
-      const removalTargets = elements.get(oldResult)!;
-      elements.delete(oldResult);
-
-      eventData.removedResults.push(new ValidationResultTarget(oldResult, removalTargets));
-
-      // determine if there's a corresponding new result for the old result we are removing.
-      const newResultIndex = newResults.findIndex(x => x.rule === oldResult.rule && x.object === oldResult.object && x.propertyName === oldResult.propertyName);
-      if (newResultIndex === -1) {
-        // no corresponding new result... simple remove.
-        this.results.splice(this.results.indexOf(oldResult), 1);
-      } else {
-        // there is a corresponding new result...
-        const newResult = newResults.splice(newResultIndex, 1)[0];
-        const newTargets = this.getAssociatedElements(newResult);
-        elements.set(newResult, newTargets);
-        eventData.addedResults.push(new ValidationResultTarget(newResult, newTargets));
-
-        // do an in-place replacement of the old result with the new result.
-        // this ensures any repeats bound to this.results will not thrash.
-        this.results.splice(this.results.indexOf(oldResult), 1, newResult);
+    resultSets: ValidationResult[][],
+  ): ValidationResult[] {
+    // A group rule can report the same property more than once.
+    // Different rows can share that rule, so only discard duplicates on the same object.
+    const byObject = new Map<ValidationResult['object'], Map<ValidationResult['propertyName'], ResultsByRule>>();
+    const newResults: ValidationResult[] = [];
+    for (const set of resultSets) {
+      for (const result of set) {
+        const { object, propertyName, rule } = result;
+        let properties = byObject.get(object);
+        if (properties === void 0) {
+          byObject.set(object, properties = new Map());
+        }
+        let rules = properties.get(propertyName);
+        if (rules === void 0) {
+          properties.set(propertyName, rules = new Map());
+        }
+        if (!rules.has(rule)) {
+          rules.set(rule, new ValidationResultTarget(result, []));
+          newResults.push(result);
+        }
       }
     }
 
-    // add the remaining new results to the event data.
-    for (const result of newResults) {
-      const newTargets = this.getAssociatedElements(result);
-      eventData.addedResults.push(new ValidationResultTarget(result, newTargets));
-      elements.set(result, newTargets);
-      this.results.push(result);
+    // Bindings can change while async rules run. Match results to the inputs that are bound now.
+    if (newResults.length > 0) {
+      for (const [binding, info] of this.bindings) {
+        const property = getPropertyInfo(binding, info);
+        if (property === void 0) continue;
+        const rules = byObject.get(property.object)?.get(property.propertyName);
+        if (rules === void 0) continue;
+        for (const entry of rules.values()) {
+          entry.targets.push(info.target);
+        }
+      }
     }
 
-    for (const subscriber of this.subscribers) {
-      subscriber.handleValidationEvent(eventData);
+    const event = new ValidationEvent(kind, [], []);
+    const elements = this.elements;
+    const takeResult = ({ object, propertyName, rule }: ValidationResult) => {
+      const rules = byObject.get(object)?.get(propertyName);
+      const entry = rules?.get(rule);
+      if (entry === void 0) return;
+      rules!.delete(rule);
+      elements.set(entry.result, entry.targets);
+      event.addedResults.push(entry);
+      return entry.result;
+    };
+
+    // oldResults follows the live array's order. Replace in place so bound repeats keep their rows.
+    // After a removal, the next entry shifts into the same slot.
+    let index = 0;
+    for (const oldResult of oldResults) {
+      event.removedResults.push(new ValidationResultTarget(oldResult, elements.get(oldResult)!));
+      elements.delete(oldResult);
+      index = this.results.indexOf(oldResult, index);
+      const replacement = takeResult(oldResult);
+      if (replacement === void 0) {
+        this.results.splice(index, 1);
+      } else {
+        this.results.splice(index++, 1, replacement);
+      }
     }
+
+    for (const result of newResults) {
+      if (takeResult(result) !== void 0) {
+        this.results.push(result);
+      }
+    }
+    for (const subscriber of this.subscribers) {
+      subscriber.handleValidationEvent(event);
+    }
+    return newResults;
   }
 }
 

@@ -1,6 +1,6 @@
 import { Aurelia } from 'aurelia';
 import { LoggerConfiguration, LogLevel, sink } from '@aurelia/kernel';
-import { ConnectableSwitcher, getObserverLookup, ProxyObservable, type IConnectable, type IObserverLocator, type SetterObserver } from '@aurelia/runtime';
+import { ConnectableSwitcher, getObserverLookup, ProxyObservable, SetterObserver, type IConnectable, type IObserverLocator } from '@aurelia/runtime';
 import type { ViewModelKind } from '@aurelia/runtime-html';
 
 new Aurelia().register(LoggerConfiguration.create({ level: LogLevel.none }));
@@ -42,7 +42,10 @@ observers.count = locator.getObserver(model, 'count');
 observers.count.getValue();
 // @ts-expect-error an arbitrary key may not have an observer yet
 observers.missing.getValue();
-const cached: SetterObserver | undefined = getObserverLookup<SetterObserver>(model).count;
-cached?.getValue();
+if (observers.count instanceof SetterObserver) {
+  observers.count.start();
+}
+// @ts-expect-error the assignment target cannot make every observer a SetterObserver
+const setters: Partial<Record<PropertyKey, SetterObserver>> = getObserverLookup(model);
 // @ts-expect-error the runtime export returns a lookup
 const notALookup: string = getObserverLookup(model);

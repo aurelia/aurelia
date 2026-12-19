@@ -3,7 +3,7 @@ import { rtSafeString, rtDef } from './utilities';
 import { currentConnectable } from './connectable-switcher';
 
 import { areEqual, emptyObject, isFunction, type Constructable, type IIndexable } from '@aurelia/kernel';
-import type { InterceptorFunc, IObservable } from './interfaces';
+import type { InterceptorFunc, IObservable, IObserver } from './interfaces';
 import type { ObservableGetter } from './observer-locator';
 import { subscriberCollection } from './subscriber-collection';
 import { ErrorNames, createMappedError } from './errors';
@@ -136,13 +136,13 @@ export const observable = /*@__PURE__*/(() => {
     callbackKey: PropertyKey,
     initialValue: () => unknown,
     set: InterceptorFunc | undefined,
-  ): SetterNotifier {
+  ): IObserver {
     const lookup = getObserverLookup(obj);
-    let notifier = lookup[key as string] as SetterNotifier;
+    let notifier = lookup[key];
     if (notifier == null) {
       const $initialValue = initialValue();
       notifier = new SetterNotifier(obj, callbackKey, set, $initialValue === noValue ? void 0 : $initialValue);
-      lookup[key as string] = notifier;
+      lookup[key] = notifier;
     }
     return notifier;
   }

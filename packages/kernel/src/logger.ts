@@ -169,16 +169,18 @@ export const ILogEventFactory = /*@__PURE__*/createInterface<ILogEventFactory>('
 export const ILogger = /*@__PURE__*/createInterface<ILogger>('ILogger', x => x.singleton(DefaultLogger));
 export const ILogScopes = /*@__PURE__*/createInterface<string[]>('ILogScope');
 
-interface SinkDefinition {
-  handles: Exclude<LogLevel, typeof none>[];
-}
+// A library forwarding sink can emit this shape inline. An unexported
+// interface would require a name the library can't import.
+type SinkDefinition = {
+  handles: Exclude<LogLevel, typeof LogLevel.none>[];
+};
 
 export const LoggerSink = /*@__PURE__*/objectFreeze({
   key: getAnnotationKeyFor('logger-sink-handles'),
   define<TSink extends Constructable<ISink>>(target: TSink, definition: SinkDefinition) {
     defineMetadata(definition.handles, target, this.key);
   },
-  getHandles<TSink extends ISink>(target: TSink): Exclude<LogLevel, typeof none>[] | undefined {
+  getHandles<TSink extends ISink>(target: TSink): SinkDefinition['handles'] | undefined {
     return getMetadata(this.key, target.constructor);
   },
 });

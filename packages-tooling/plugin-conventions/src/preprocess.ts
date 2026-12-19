@@ -1,5 +1,4 @@
-import { ModifyCodeResult } from 'modify-code';
-import { IFileUnit, IFileUnitHost, IOptionalPreprocessOptions, preprocessOptions } from './options';
+import { IFileUnit, IFileUnitHost, IOptionalPreprocessOptions, IPreprocessResult, preprocessOptions } from './options';
 import { preprocessHtmlTemplate } from './preprocess-html-template';
 import { preprocessResource } from './preprocess-resource';
 import { basename, extname } from './path-utils';
@@ -8,7 +7,7 @@ export function preprocess(
   unit: IFileUnit,
   options: IOptionalPreprocessOptions,
   host: IFileUnitHost,
-): ModifyCodeResult | undefined {
+): IPreprocessResult | undefined {
   const ext = extname(unit.path);
   const fileName = basename(unit.path, ext);
   const allOptions = preprocessOptions(options);

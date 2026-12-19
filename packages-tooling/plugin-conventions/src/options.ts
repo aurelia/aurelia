@@ -1,3 +1,5 @@
+import type { RawSourceMap } from 'source-map';
+
 export type ResourceType = 'customElement' | 'customAttribute' | 'valueConverter' | 'bindingBehavior' | 'bindingCommand' | 'templateController';
 
 export interface INameConvention {
@@ -21,6 +23,12 @@ export interface IFileUnit {
 export interface IFileUnitHost {
   fileExists(unit: IFileUnit, path: string): boolean;
   readFile(unit: IFileUnit, path: string): string;
+}
+
+// modify-code's ESM export has no declaration for consumers using bundler resolution.
+export interface IPreprocessResult {
+  code: string;
+  map: RawSourceMap;
 }
 
 export interface IHtmlTransformResult {

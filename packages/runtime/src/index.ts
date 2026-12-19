@@ -65,6 +65,10 @@ export {
   type ComputedGetterFn,
 } from './computed-observer';
 export {
+  type ComputedPropertyInfo,
+  type ComputedPropertyDependency,
+} from './object-property-info';
+export {
   computed,
 } from './computed-decorators';
 export {
@@ -92,6 +96,7 @@ export {
   INodeObserverLocator,
   getCollectionObserver,
   ObserverLocator,
+  type ExtendedPropertyDescriptor,
   type ObservableGetter,
 } from './observer-locator';
 export {

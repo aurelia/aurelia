@@ -4,9 +4,14 @@
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {
-    "types": "./dist/types/index.d.ts",
-    "require": "./dist/cjs/index.cjs",
-    "import": "./dist/esm/index.mjs"
+    "import": {
+      "types": "./index.d.mts",
+      "default": "./dist/esm/index.mjs"
+    },
+    "require": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/cjs/index.cjs"
+    }
   },
   "types": "dist/types/index.d.ts",
   "license": "MIT",
@@ -25,6 +30,7 @@
   ],
   "files": [
     "dist",
+    "index.d.mts",
     "src/**/*.ts",
     "README.md",
     "CHANGELOG.md",

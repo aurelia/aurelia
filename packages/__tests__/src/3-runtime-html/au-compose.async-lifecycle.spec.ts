@@ -1,10 +1,10 @@
 import {
   AuCompose,
+  type ICompositionController,
   customElement,
   CustomElement,
 } from '@aurelia/runtime-html';
 import { runTasks, tasksSettled } from '@aurelia/runtime';
-import type { ICompositionController } from '@aurelia/runtime-html/dist/types/resources/custom-elements/au-compose';
 import { assert, createFixture } from '@aurelia/testing';
 
 class Deferred<T = void> {

@@ -186,23 +186,14 @@ export const Bindable = objectFreeze({
       }
     }
     return defs;
-  },
-  /** @internal */
-  _add(bindable: BindableDefinition, Type: Constructable) {
-    let bindables = hasOwnProperty.call(Type, Symbol.metadata) ? getOwnBindables(Type[Symbol.metadata]) : void 0;
-    if (bindables == null) {
-      defineMetadata(bindables = createLookup(), Type, baseName);
-    }
-    bindables[bindable.name] = bindable;
   }
 });
 
 /** @internal */
 export function prepareBindables(Type: Constructable, declared: Record<string, BindableDefinition>): boolean {
   if (objectKeys(declared).length === 0) return false;
-  // Preserve which inherited options (capture, defaultProperty) are visible.
-  // _add used to create own metadata only when no bindables were visible.
-  // Otherwise defer the write until after reading those options.
+  // Creating own metadata can hide inherited options like capture and defaultProperty.
+  // Defer the write only when the visible bindables belong to a base class.
   if (getMetadata(baseName, Type) == null) {
     defineMetadata(declared, Type, baseName);
     return false;
@@ -216,7 +207,11 @@ export function prepareBindables(Type: Constructable, declared: Record<string, B
 
 /** @internal */
 export function registerBindables(Type: Constructable, declared: Record<string, BindableDefinition>): void {
-  for (const bindable of Object.values(declared)) Bindable._add(bindable, Type);
+  let bindables = hasOwnProperty.call(Type, Symbol.metadata) ? getOwnBindables(Type[Symbol.metadata]) : void 0;
+  if (bindables == null) {
+    defineMetadata(bindables = createLookup(), Type, baseName);
+  }
+  for (const bindable of Object.values(declared)) bindables[bindable.name] = bindable;
 }
 
 /** @internal */

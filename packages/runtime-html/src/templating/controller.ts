@@ -1561,7 +1561,7 @@ const defaultShadowOptions = {
 /** @internal */ export const vmkCe = 'customElement' as const;
 /** @internal */ export const vmkCa = 'customAttribute' as const;
 const vmkSynth = 'synthetic' as const;
-export type ViewModelKind = typeof vmkCe | typeof vmkCa | typeof vmkSynth;
+export type ViewModelKind = 'customElement' | 'customAttribute' | 'synthetic';
 
 /**
  * A controller that is ready for activation. It can be `ISyntheticView`, `ICustomElementController` or `ICustomAttributeController`.

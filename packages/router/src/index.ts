@@ -27,6 +27,7 @@ export {
 export {
   type RouteableComponent,
   type NavigationInstruction,
+  type NavigationInstructionType,
   type IViewportInstruction,
   type Params,
   type ViewportInstruction,

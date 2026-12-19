@@ -69,7 +69,7 @@ export interface IComponentBindablePropDefinition {
 
 export type ICompiledElementComponentDefinition = IElementComponentDefinition & {
   instructions: IInstruction[][];
-  surrogates: IInstruction[][];
+  surrogates: readonly IInstruction[];
   template: HTMLElement | null;
 };
 
@@ -92,10 +92,14 @@ export interface ITemplateCompiler {
    */
   resolveResources: boolean;
 
+  /**
+   * Returns the input unchanged if the template is absent or needsCompile is false.
+   * Check the result before relying on compiled instructions.
+   */
   compile(
     partialDefinition: IElementComponentDefinition,
     context: IContainer,
-  ): ICompiledElementComponentDefinition;
+  ): IElementComponentDefinition;
 
   /**
    * Compile a list of captured attributes as if they are declared in a template

@@ -68,6 +68,7 @@ export interface IRouteNodeInitializationOptions {
   queryParams?: Readonly<URLSearchParams>;
   fragment?: string | null;
   data?: Record<string, unknown>;
+  /** @internal */
   _viewport?: string | null;
   title?: string | ((node: RouteNode) => string | null) | null;
   component: CustomElementDefinition;

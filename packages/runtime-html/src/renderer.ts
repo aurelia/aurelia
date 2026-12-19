@@ -179,7 +179,14 @@ export const SetPropertyRenderer = /*@__PURE__*/ renderer(class SetPropertyRende
   }
 }, null!);
 
-export const CustomElementRenderer = /*@__PURE__*/ renderer(class CustomElementRenderer implements IRenderer {
+// Production builds can rename injected fields. A replacement needs the
+// renderer's target and render signature, not its private service fields.
+type BuiltInRenderer = <T extends IRenderer>(target: new () => T, context: ClassDecoratorContext) => new () => {
+  readonly target: T['target'];
+  render(...args: Parameters<T['render']>): void;
+};
+
+export const CustomElementRenderer = /*@__PURE__*/ (renderer as BuiltInRenderer)(class CustomElementRenderer implements IRenderer {
   /** @internal */ public readonly _rendering = resolve(IRendering);
 
   public readonly target = itHydrateElement;
@@ -255,7 +262,7 @@ export const CustomElementRenderer = /*@__PURE__*/ renderer(class CustomElementR
   }
 }, null!);
 
-export const CustomAttributeRenderer = /*@__PURE__*/ renderer(class CustomAttributeRenderer implements IRenderer {
+export const CustomAttributeRenderer = /*@__PURE__*/ (renderer as BuiltInRenderer)(class CustomAttributeRenderer implements IRenderer {
   /** @internal */ public readonly _rendering = resolve(IRendering);
 
   public readonly target = itHydrateAttribute;
@@ -326,7 +333,7 @@ export const CustomAttributeRenderer = /*@__PURE__*/ renderer(class CustomAttrib
   }
 }, null!);
 
-export const TemplateControllerRenderer = /*@__PURE__*/ renderer(class TemplateControllerRenderer implements IRenderer {
+export const TemplateControllerRenderer = /*@__PURE__*/ (renderer as BuiltInRenderer)(class TemplateControllerRenderer implements IRenderer {
   /** @internal */ public readonly _rendering = resolve(IRendering);
 
   public readonly target = itHydrateTemplateController;
@@ -645,7 +652,7 @@ export const IListenerBindingOptions = createInterface<IListenerBindingOptions>(
   };
 }));
 
-export const ListenerBindingRenderer = /*@__PURE__*/ renderer(class ListenerBindingRenderer implements IRenderer {
+export const ListenerBindingRenderer = /*@__PURE__*/ (renderer as BuiltInRenderer)(class ListenerBindingRenderer implements IRenderer {
   public readonly target = itListenerBinding;
 
   /** @internal */
@@ -821,7 +828,7 @@ export const AttributeBindingRenderer = /*@__PURE__*/ renderer(class AttributeBi
   }
 }, null!);
 
-export const SpreadRenderer = /*@__PURE__*/ renderer(class SpreadRenderer implements IRenderer {
+export const SpreadRenderer = /*@__PURE__*/ (renderer as BuiltInRenderer)(class SpreadRenderer implements IRenderer {
   /** @internal */ public readonly _compiler = resolve(ITemplateCompiler);
   /** @internal */ public readonly _rendering = resolve(IRendering);
 

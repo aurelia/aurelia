@@ -1,7 +1,7 @@
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { tasksSettled } from '@aurelia/runtime';
 import { Aurelia, CustomElement, customElement, IPlatform } from '@aurelia/runtime-html';
-import { assert, TestContext } from '@aurelia/testing';
+import { assert, createFixture, TestContext } from '@aurelia/testing';
 import {
   IValidationRules,
   PropertyRule,
@@ -13,6 +13,7 @@ import {
   ValidationController,
   ValidationEvent,
   ValidationHtmlConfiguration,
+  type ValidationResultTarget,
   ValidationResultsSubscriber,
 } from '@aurelia/validation-html';
 import { createSpecFunction, TestExecutionContext, TestFunction, ToNumberValueConverter } from '../util.js';
@@ -228,6 +229,130 @@ describe('validation-html/validation-controller.spec.ts', function () {
       },
       { template: `<input id="target" type="text" value.two-way="person1.name & validate">` }
     );
+
+    $it('keeps one result per property and rule for each registered instance', async function ({ app: { controller, validationRules } }) {
+      class Range {
+        public constructor(public start: number, public end: number) {}
+      }
+      validationRules.on(Range)
+        .ensure('start').required()
+        .ensureGroup(['start', 'end'], (start: number, end: number) =>
+          start <= end ? true : { property: 'end', message: 'Invalid range' });
+
+      const first = new Range(1, 2);
+      const second = new Range(2, 1);
+      controller.addObject(first);
+      controller.addObject(second);
+
+      const { valid, results } = await controller.validate();
+      assert.strictEqual(valid, false);
+      assert.deepStrictEqual(results.map(r => [r.object, r.propertyName, r.valid]), [
+        [first, 'start', true], [first, 'start', true], [first, 'end', true],
+        [second, 'start', true], [second, 'start', true], [second, 'end', false],
+      ]);
+
+      controller.removeObject(first);
+      assert.strictEqual(controller.results.length, 3);
+      assert.strictEqual(controller.results[2].object, second);
+      controller.removeObject(second);
+    });
+
+    it('keeps the error on the second row when submitting the whole form', async function () {
+      class Row {
+        public constructor(public code: string) {}
+      }
+      const { component, getAllBy, stop } = await createFixture(
+        `<form validation-errors.from-view="summary">
+          <div repeat.for="row of rows" validation-errors.from-view="row.errors">
+            <input value.two-way="row.code & validate">
+            <input value.two-way="row.code & validate">
+            <span repeat.for="error of row.errors" textcontent.bind="error.result.message"></span>
+          </div>
+        </form>`,
+        class {
+          public readonly controller = resolve(newInstanceForScope(IValidationController));
+          public readonly rows = [new Row('item'), new Row('')];
+          public summary: ValidationResultTarget[] = [];
+
+          public constructor() {
+            resolve(IValidationRules).on(Row).ensure('code').required();
+          }
+        },
+        [ValidationHtmlConfiguration]
+      ).started;
+
+      try {
+        const { controller, rows: [first, second] } = component;
+        const { results } = controller;
+        const subscriber = new FooSubscriber();
+        controller.addSubscriber(subscriber);
+        const inputs = getAllBy('input');
+        await controller.validate({ object: second, propertyName: 'code' });
+        const prior = results[0];
+        const submitted = await controller.validate();
+        await tasksSettled();
+
+        assert.strictEqual(submitted.valid, false);
+        assert.deepStrictEqual(submitted.results.map(r => r.object), [first, second]);
+        assert.strictEqual(controller.results, results);
+        assert.deepStrictEqual(results.map(r => r.object), [second, first]);
+        const { addedResults, removedResults } = subscriber.notifications[1];
+        assert.strictEqual(removedResults[0].result, prior);
+        assert.strictEqual(addedResults[0].result, submitted.results[1]);
+        assert.deepStrictEqual(addedResults[0].targets, [inputs[2], inputs[3]]);
+        assert.deepStrictEqual(addedResults[1].targets, [inputs[0], inputs[1]]);
+        assert.deepStrictEqual(getAllBy('div').map(row => row.textContent.trim()), ['', 'Code is required.']);
+
+        first.code = '';
+        await controller.validate();
+        await tasksSettled();
+        assert.strictEqual(component.summary.length, 2);
+        assert.strictEqual(component.summary[0].result.object, first);
+        assert.strictEqual(component.summary[1].result.object, second);
+
+        first.code = second.code = 'corrected';
+        assert.strictEqual((await controller.validate()).valid, true);
+        await tasksSettled();
+        assert.strictEqual(getAllBy('span').length, 0);
+      } finally {
+        await stop(true);
+      }
+    });
+
+    it('associates errors with the current editor when a selection changes during validation', async function () {
+      const { component, getBy, stop } = await createFixture(
+        `<input value.two-way="selected.code & validate:'changeOrBlur'">`,
+        class {
+          public readonly controller = resolve(newInstanceForScope(IValidationController));
+          public readonly item = { code: '' };
+          public selected: typeof this.item | undefined = this.item;
+
+          public constructor() {
+            resolve(IValidationRules).on(this.item).ensure('code').required();
+            this.controller.addObject(this.item);
+          }
+        },
+        [ValidationHtmlConfiguration]
+      ).started;
+
+      try {
+        const { controller, item } = component;
+        const subscriber = new FooSubscriber();
+        controller.addSubscriber(subscriber);
+        const submit = controller.validate();
+        component.selected = void 0;
+        await submit;
+        assert.deepStrictEqual(subscriber.notifications[0].addedResults[0].targets, []);
+
+        component.selected = item;
+        await controller.validate();
+        const { removedResults, addedResults } = subscriber.notifications[1];
+        assert.deepStrictEqual(removedResults[0].targets, []);
+        assert.deepStrictEqual(addedResults[0].targets, [getBy('input')]);
+      } finally {
+        await stop(true);
+      }
+    });
 
     const instructionTestData = [
       {

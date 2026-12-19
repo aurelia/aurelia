@@ -39,6 +39,7 @@ To navigate to a route by its route id, use `route` ([Navigate by route id](#nav
 
 A bare name such as `path` is a child route of the component that owns it.
 A routed component that has no child routes of its own reaches a sibling route with `../path`.
+In a page, a routed component that has no child routes and no `<au-viewport>`, a path such as `path` or `./path` names no route: a call is rejected with [AUR3401](../developer-guides/error-messages/router/aur3401.md), a link logs that error when it is clicked, and no `fallback` is asked for it, also where a component above the page configures one.
 
 The [Path syntax](./route-expression-syntax.md) page describes these rules in detail.
 
@@ -290,6 +291,9 @@ A path that starts with `/` starts at the root ([Path syntax](#path-syntax)), so
 
 The components `gc-11` and `gc-12` have no child routes of their own.
 A link from `gc-11` to its sibling `gc-12` starts with `../` as well.
+A bare `<a href="gc12">` in the template of `gc-11` is looked up among the child routes of `gc-11`, which has none and no `<au-viewport>`: a click on it keeps the page and logs [AUR3401](../developer-guides/error-messages/router/aur3401.md).
+The fallback of the root component is not asked for it, so the click does not show `not-found`, as the link to `c2` in `c-one` does.
+In a development build the message names the path that works: `from 'gc-11' that route is '../gc12'`.
 
 ```html
 <!-- in the template of gc-11 -->

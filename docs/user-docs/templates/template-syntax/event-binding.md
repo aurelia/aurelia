@@ -70,9 +70,6 @@ With this registration, the compiler converts `@event` to the equivalent `event.
 <!-- These two lines are identical -->
 <button click.trigger="save()">Save</button>
 <button @click="save()">Save</button>
-
-<!-- Modifiers work the same way -->
-<button @keydown:ctrl+enter="send()">Send (Ctrl + Enter)</button>
 ```
 
 The explicit `event.trigger` syntax works without this registration. If you need capturing semantics, use `event.capture` because the shorthand only targets the bubbling (`.trigger`) command.
@@ -219,18 +216,17 @@ In this scenario, `data-loaded` is a custom event emitted by `<my-custom-element
 
 To solidify your understanding, let's explore practical examples showcasing different event binding scenarios in Aurelia 2.
 
-### Self-Delegating Events with `.self`
+### Handling clicks on the element itself with `& self`
 
-The `self` binding behavior ensures that an event handler is only triggered if the event originated directly from the element to which the listener is attached, and not from any of its child elements (due to event bubbling).
+Use the `self` binding behavior when a click on the element itself should run the handler, but a click on one of its children should not.
 
 ```html
-<div click.trigger="divClicked() & self">
-  <p>Clicking here will trigger divClicked</p>
-  <button click.trigger="buttonClicked()">Clicking button will NOT trigger divClicked</button>
+<div class="backdrop" click.trigger="closeDialog() & self">
+  <div class="dialog">Save changes?</div>
 </div>
 ```
 
-In this setup, `divClicked()` will only be executed if the click originates directly on the `<div>` element. Clicks on the `<button>` (a child element) will trigger `buttonClicked()` but will *not* bubble up to trigger `divClicked()` due to the `& self` behavior.
+Clicking the backdrop calls `closeDialog()`. A click inside the dialog still bubbles through the backdrop, but `& self` skips the handler. It doesn't stop propagation.
 
 ### Checkbox `change` Event and Two-Way Binding
 
@@ -382,38 +378,19 @@ The `autocomplete` method will be called 500ms after the last `input` event. Thi
 
 ### Event Modifiers: Enhancing Event Handling
 
-Event modifiers provide a declarative way to apply conditions or actions to event bindings directly in your templates. Event modifiers are appended to the event name after a colon:
-
-```html
-<element event.trigger[:modifier]="methodName()">
-```
-
-Aurelia provides built-in modifiers for common event handling scenarios, and you can extend them with custom mappings.
+Write the modifiers on the listener they apply to. Use a colon after `.trigger` or `.capture` and join multiple built-in modifiers with `+`. A second event binding creates a separate listener.
 
 | Modifier | Works with | Description |
 | --- | --- | --- |
-| `prevent` | Any event | Calls `event.preventDefault()` before running your handler. |
+| `prevent` | Cancelable events | Calls `event.preventDefault()` before running your handler. |
 | `stop` | Any event | Calls `event.stopPropagation()` before running your handler. |
 | `ctrl`, `alt`, `shift`, `meta` | Keyboard/Mouse events | Ensures the corresponding meta key is pressed. Multiple keys can be chained (`:ctrl+enter`). |
-| Named keys (`enter`, `escape`, `tab`, `a`, `ArrowUp`, etc.) | Keyboard events | Only invokes your handler when the pressed key matches. |
+| Named keys (`enter`, `escape`, `space`, `tab`, `a`-`z`) | Keyboard events | Only invokes your handler when `event.key` matches. Letters are case-sensitive: `:a` matches only lowercase `a`. |
 | `left`, `middle`, `right` | Mouse events | Filters mouse buttons. |
-
-```html
-<!-- Submit only on Ctrl + Enter, prevent default form submission -->
-<textarea @keydown:ctrl+enter.prevent="submitDraft()"></textarea>
-
-<!-- Ignore bubbling clicks; only fire when the element itself is clicked -->
-<button click.trigger="destroy()" @click:left.stop.prevent></button>
-
-<!-- When using dot syntax, the command still comes first -->
-<div scroll.trigger="syncScroll($event)" @scroll.prevent></div>
-```
-
-Modifiers are additive: `@click:ctrl+enter.prevent` checks modifier keys first and only then calls your handler (after canceling the DOM default). If a modifier check fails (for example, the required key is not pressed) the handler simply does not run.
 
 #### Mouse and Keyboard Event Modifiers
 
-Aurelia has built-in support for modifiers related to mouse buttons and keyboard keys.
+You can check whether a modifier key such as Ctrl is down for both mouse and keyboard events.
 
 **Example: `ctrl` Key Modifier**
 
@@ -423,36 +400,42 @@ Execute `onCtrlClick()` only when the button is clicked *and* the `Ctrl` key is 
 <button click.trigger:ctrl="onCtrlClick()">Ctrl + Click</button>
 ```
 
-**Example: `ctrl+enter` Key Combination**
+**Example: Send a message with Ctrl + Enter**
 
-Execute `send()` only when the `Enter` key is pressed *while* the `Ctrl` key is also held down. Modifiers can be combined using `+`.
+Use a named key on `keydown` or `keyup`. Here, `send()` should run only when the user presses Enter while holding Ctrl.
 
 ```html
-<textarea keydown.trigger:ctrl+enter="send()"></textarea>
+<textarea keydown.trigger:ctrl+enter+prevent="send()"></textarea>
 ```
+
+With Ctrl + Enter, `prevent` cancels the default action before `send()` runs. Press Enter without Ctrl and the browser inserts a new line instead.
+
+For a capture listener, use `keydown.capture:ctrl+enter+prevent`. With `ShortHandBindingSyntax` registered, `@keydown:ctrl+enter+prevent` is shorthand for the `.trigger` form.
 
 #### `prevent` and `stop` Modifiers
 
-Declaratively call `event.preventDefault()` and `event.stopPropagation()` using modifiers.
-
-**Example: `prevent` and `stop` Modifiers**
-
-Call `validate()` when the button is clicked, and also prevent the default button behavior and stop event propagation.
+Suppose a link inside a clickable row opens a preview. Use `prevent` to keep the browser from following the link and `stop` to keep the click from bubbling up to the row.
 
 ```html
-<button click.trigger:stop:prevent="validate()">Validate</button>
+<a href="/reports/42" click.trigger:left+stop+prevent="previewReport()">
+  <span>Quarterly report</span>
+</a>
+```
+
+The `left` modifier checks the mouse button, not which element you clicked. A left click on the `<span>` still calls `previewReport()`.
+
+You can leave the handler expression empty. This listener suppresses the browser's context menu on a canvas without calling a view model method:
+
+```html
+<canvas contextmenu.trigger:prevent=""></canvas>
 ```
 
 #### Mouse Button Modifiers: `left`, `middle`, `right`
 
-Handle clicks based on specific mouse buttons.
-
-**Example: `middle` Mouse Button Modifier**
-
-Execute `newTab()` only when the button is clicked with the middle mouse button.
+Use `mousedown` to start panning when the user presses the middle mouse button.
 
 ```html
-<button click.trigger:middle="newTab()">Open in New Tab (Middle Click)</button>
+<canvas mousedown.trigger:middle="startPan($event)"></canvas>
 ```
 
 #### Keyboard Key Mappings and Custom Modifiers
@@ -495,35 +478,42 @@ Aurelia provides default key mappings for lowercase letters 'a' through 'z' (bot
 
 #### Extending modifier handling
 
-The runtime registers `EventModifier`, `IModifiedEventHandlerCreator`, and a set of default creators (mouse, keyboard, generic) inside `EventModifierRegistration`. If you need custom semantics—gestures, wheel direction checks, or application-specific shortcuts—add your own creator and register it with the container:
+A trackpad can send both horizontal and vertical movement in a single `wheel` event. This custom `vertical` modifier runs the binding only when the movement is mostly vertical.
+
+The standard configuration in `aurelia` already includes event modifier support. Register your handler creator when you start the app:
 
 ```typescript
-import { EventModifierRegistration, IModifiedEventHandlerCreator } from '@aurelia/runtime-html';
-import { Registration } from '@aurelia/kernel';
+import Aurelia, { IModifiedEventHandlerCreator, Registration } from 'aurelia';
+import { MyApp } from './my-app';
 
-class WheelModifier implements IModifiedEventHandlerCreator {
-  public readonly type = 'wheel';
-  public getHandler(modifier: string) {
-    const parts = modifier.split('.');
-    return (event: WheelEvent) => {
-      if (parts.includes('vertical') && Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
-        return false; // Ignore horizontal scrolls
-      }
-      if (parts.includes('invert')) {
-        event.deltaY *= -1;
-      }
-      return true;
-    };
+const wheelModifier: IModifiedEventHandlerCreator = {
+  type: 'wheel',
+  getHandler(modifier) {
+    if (modifier !== 'vertical') {
+      throw new Error(`Unknown wheel modifier: ${modifier}`);
+    }
+    return (event: Event) => event instanceof WheelEvent
+      && Math.abs(event.deltaY) > Math.abs(event.deltaX);
   }
-}
+};
 
-Aurelia.register(
-  EventModifierRegistration,
-  Registration.singleton(IModifiedEventHandlerCreator, WheelModifier)
-);
+Aurelia
+  .register(Registration.instance(IModifiedEventHandlerCreator, wheelModifier))
+  .app(MyApp)
+  .start();
 ```
 
-After registration you can bind to `@wheel:vertical.invert="onScroll($event)"`. Returning `false` from the handler vetoes the event (your view-model method will not be called), while returning `true` allows the binding to proceed.
+Add `lastDelta = 0;` to `MyApp` and use the modifier in its template:
+
+```html
+<div wheel.trigger:vertical="lastDelta = $event.deltaY">
+  Last vertical delta: ${lastDelta}
+</div>
+```
+
+For example, if `deltaX` is `2` and `deltaY` is `-10`, the display updates to `-10`. If the next event has `deltaX` of `8` and `deltaY` of `1`, the handler returns `false` and the display stays at `-10`. Skipping the assignment doesn't cancel scrolling.
+
+For `wheel` events, your creator replaces the generic modifier handler. `getHandler` receives the entire string after the colon, so this example accepts `vertical` but not `vertical+prevent`.
 
 ## Common Pitfalls and Troubleshooting
 

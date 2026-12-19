@@ -74,7 +74,7 @@ import { BrowserPlatform } from '@aurelia/platform-browser';
 const PLATFORM = BrowserPlatform.getOrCreate(globalThis);
 
 const staticContainer = DI.createContainer();
-staticContainer.register(Registration.instance(IPlatform, Registration));
+staticContainer.register(Registration.instance(IPlatform, PLATFORM));
 staticContainer.register(LoggerConfiguration.create({ sinks: [ConsoleSink], level: LogLevel.fatal }));
 
 export const log = staticContainer.get(ILogger).scopeTo('My App');

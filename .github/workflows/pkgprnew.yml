@@ -1,12 +1,13 @@
 name: PR Previews (pkg.pr.new)
 
+# A branch push and a PR update publish the same head SHA. pkg.pr.new previews
+# are immutable, so let the PR publish it and only handle pushes to master here.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize]
   workflow_dispatch:
   push:
-    branches: ["**"]
-    tags-ignore: ["**"]
+    branches: [master]
 
 permissions:
   contents: read
@@ -21,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - uses: actions/setup-node@v4
         with:

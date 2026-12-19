@@ -200,9 +200,9 @@ export class StepNavigator {
 
 #### 5. A link from a page to a route next to it
 
-**Symptom**: `<a load="billing">` in the template of `Settings` opens `billing`, one of its child routes. A page of `Settings`, such as `Profile`, needs a link or a call that opens the same route.
+**Symptom**: `<a load="billing">` in the template of `Settings` opens `billing`, one of its child routes. A page of `Settings`, such as `Profile`, needs a link or a call that opens the same route. The same `<a load="billing">` in the template of `Profile` keeps the page when it is clicked and logs [AUR3401](../developer-guides/error-messages/router/aur3401.md), also where a `fallback` is configured, and `this.router.load('billing')` in `Profile` is rejected with it.
 
-**Why it happens**: A relative path starts at the component that owns it, never at the current URL. The link in `Profile` belongs to `Profile`, and `billing` is a route of `Settings`, one level above the page. Each `../` at the start goes up one level before the lookup begins.
+**Why it happens**: A relative path starts at the component that owns it, never at the current URL. The link in `Profile` belongs to `Profile`, and `billing` is a route of `Settings`, one level above the page. `billing` is looked up among the child routes of `Profile`, which has none and no `<au-viewport>`, and no `fallback` is asked for it. In a development build the message of AUR3401 names `../billing`. Each `../` at the start goes up one level before the lookup begins.
 
 **Fix**: Write `../billing` to name the route next to the page, or write a path from the root.
 

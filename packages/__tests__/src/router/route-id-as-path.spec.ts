@@ -338,12 +338,9 @@ describe('router/route-id-as-path.spec.ts', function () {
             it(`AUR3413: a path in a page that is the route id of a route of the parent - ${how}`, async function () {
               const { au, host, items, log } = await openItems({ fallback });
 
-              if (fallback) {
-                // The page has no viewport to show a fallback in, so the fallback that it inherits fails there.
-                assert.match(await rejection(() => load(items, 'settings-id')), /^AUR3174:/);
-              } else {
-                assert.strictEqual(firstLine(await rejection(() => load(items, 'settings-id'))), notFound('settings-id', itemsPath) + isNoPath(gistOf('settings-id', workspacePath, '\'../settings\'', '{ route: \'settings-id\' }')));
-              }
+              // The page has no viewport to show a fallback in, so the fallback that it inherits is not asked: the
+              // navigation fails with a fallback as it does without one.
+              assert.strictEqual(firstLine(await rejection(() => load(items, 'settings-id'))), notFound('settings-id', itemsPath) + isNoPath(gistOf('settings-id', workspacePath, '\'../settings\'', '{ route: \'settings-id\' }')));
               assert.html.textContent(host, 'workspace items', 'the page stays');
               assert.deepStrictEqual(log, [settingsFromItems]);
 
@@ -358,7 +355,8 @@ describe('router/route-id-as-path.spec.ts', function () {
           it('AUR3413: a path in a page that is the route id of a route of the root, two levels up', async function () {
             const { au, host, items, log } = await openItems({ fallback });
 
-            await assert.rejects(() => items.contextRouter.load('home') as Promise<boolean>, fallback ? /^Error: AUR3174:/ : /AUR3401: Neither the route 'home' matched any configured route at 'app-root\/workspace-layout\/items-page'/);
+            // No fallback is asked in a page without child routes, so this is the error with a fallback as well.
+            await assert.rejects(() => items.contextRouter.load('home') as Promise<boolean>, /AUR3401: Neither the route 'home' matched any configured route at 'app-root\/workspace-layout\/items-page'/);
             assert.deepStrictEqual(log, [
               warning('home', itemsPath, isIdOf('app-root', 'welcome'), pathOrId('../../welcome', 'home')),
             ]);

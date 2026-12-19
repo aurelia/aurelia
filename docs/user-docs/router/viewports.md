@@ -630,6 +630,7 @@ To show it once, bind `null` to the `default` of the other viewports, or give th
 ## Specify a fallback component for a viewport
 
 If a route cannot be recognized, a fallback route is looked for and loaded (when configured) into the viewport.
+For a path that starts with a name and is written in a page, a routed component that has no child routes and no `<au-viewport>`, no fallback is looked for, also not the `fallback` attribute of the viewport that shows the page: the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md).
 Such fallback can be configured using the `fallback` property of the [route configuration](./configuring-routes.md#fallback-redirecting-the-unknown-path).
 `au-viewport` also offers a similar `fallback` attribute, using which a fallback component can be configured for a particular viewport.
 The `fallback` attribute is similar to its route configuration counterpart, with only one difference.

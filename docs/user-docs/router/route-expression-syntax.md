@@ -181,7 +181,9 @@ A bare name is a child route of the component that owns it. In a page, a routed 
 
 In code, give the same paths to the `IContextRouter` of the page.
 
-When a path that is written in a page matches no route and the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md), the message of a development build can name the path that does, such as `../invoice`.
+A name that is written in a page is looked up among the child routes of the page, and a page has none, so `invoice`, `./invoice` and `invoice/notes` name no route in `OrderItems`. A call of `load('invoice')` on the `IContextRouter` of `OrderItems` is rejected with [AUR3401](../developer-guides/error-messages/router/aur3401.md). `<a href="invoice">` in its template renders `/orders/42/items/invoice`, and a click on it keeps the page and logs the same error. No `fallback` is asked for such a path, not one that `OrderItems` configures and not one of `OrderLayout` or `MyApp`.
+
+In a development build the message names the path that leads to the route: `'invoice' matches a route in the routes list of 'order-layout'; from 'order-items' that route is '../invoice'.`
 
 ## Query strings and fragments
 

@@ -152,8 +152,8 @@ export const IKeyMapping = /*@__PURE__*/createInterface<IKeyMapping>('IKeyMappin
   keys: {
     escape: 'Escape',
     enter: 'Enter',
-    space: 'Space',
-    tab: 'tab',
+    space: ' ',
+    tab: 'Tab',
     // by default, maps the key a-z and A-Z to their respective keycodes
     ...Array.from({ length: 26 }).reduce((acc: Record<string, string>, _, idx) => {
       // map keycode of upper case character from A-Z
@@ -181,9 +181,6 @@ class ModifiedMouseEventHandler implements IModifiedEventHandlerCreator {
 
   public getHandler(modifier: string): IModifiedEventHandler {
     const modifiers = modifier.split(/[:+.]/);
-    if (__DEV__) {
-      // verify modifiers and add warnings if necessary
-    }
     return ((event: MouseEvent) => {
       let prevent = false;
       let stop = false;
@@ -199,8 +196,9 @@ class ModifiedMouseEventHandler implements IModifiedEventHandlerCreator {
             if (event.button !== this._mouseButtons.indexOf(m)) return false;
             continue;
         }
-        if (this._mapping.meta.includes(m) && event[`${m}Key` as keyof MouseEvent] !== true) {
-          return false;
+        if (this._mapping.meta.includes(m)) {
+          if (event[`${m}Key` as keyof MouseEvent] !== true) return false;
+          continue;
         }
 
         if (__DEV__) {
@@ -244,15 +242,7 @@ class ModifiedKeyboardEventHandler implements IModifiedEventHandlerCreator {
           continue;
         }
 
-        const mappedKey = this._mapping.keys[mod];
-        if (mappedKey !== event.key) {
-          return false;
-        }
-
-        if (__DEV__) {
-          // eslint-disable-next-line no-console
-          console.warn(`Modifier '${mod}' is not supported for keyboard event with key "${event.key}".`);
-        }
+        if (this._mapping.keys[mod] !== event.key) return false;
       }
 
       if (prevent) event.preventDefault();

@@ -42,7 +42,7 @@ interface IFixture<T> {
   // Event methods
   trigger: ITrigger;
   type(selector: string | HTMLElement, text: string): void;
-  scrollBy(selector: string | HTMLElement, options: number | ScrollOptions): void;
+  scrollBy(selector: string, options: number | ScrollToOptions): void;
 
   // Utility methods
   printHtml(): string;

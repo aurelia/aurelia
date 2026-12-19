@@ -121,8 +121,7 @@ describe('PersonDetail with PersonFormatter dependency', () => {
         testName = 'Bob';
         testAge = 40;
       },
-      [PersonDetail],
-      [Registration.instance(PersonFormatter, mockPersonFormatter)]
+      [PersonDetail, Registration.instance(PersonFormatter, mockPersonFormatter)]
     );
 
     await startPromise;
@@ -231,8 +230,7 @@ describe('EventComponent', () => {
       class App {
         testItem = { id: 1, name: 'Test' };
       },
-      [EventComponent],
-      [Registration.instance(EventAggregator, mockEA)]
+      [EventComponent, Registration.instance(EventAggregator, mockEA)]
     );
 
     await startPromise;
@@ -288,8 +286,7 @@ describe('AsyncComponent', () => {
     const { component, startPromise, stop } = createFixture(
       '<async-component></async-component>',
       class App {},
-      [AsyncComponent],
-      [Registration.instance(DataService, mockDataService)]
+      [AsyncComponent, Registration.instance(DataService, mockDataService)]
     );
 
     await startPromise;
@@ -351,8 +348,7 @@ describe('StateComponent', () => {
     const { component, startPromise, stop } = createFixture(
       '<state-component></state-component>',
       class App {},
-      [StateComponent],
-      [Registration.instance(Store, mockStore)]
+      [StateComponent, Registration.instance(Store, mockStore)]
     );
 
     await startPromise;
@@ -501,7 +497,7 @@ describe('PerformanceComponent', () => {
 - Mock external dependencies using `Registration.instance` from `@aurelia/kernel`
 - Use Jest spies to verify method calls
 - Mock only what's necessary for the test
-- Register mocks in the fourth parameter of `createFixture`
+- Register mocks in the third parameter of `createFixture`
 
 ### 4. **Performance Testing**
 - Use `performance.now()` for timing measurements
@@ -623,8 +619,7 @@ describe('ErrorComponent', () => {
     const { appHost, component, startPromise, stop } = createFixture(
       '<error-component></error-component>',
       class App {},
-      [ErrorComponent],
-      [Registration.instance(DataService, mockService)]
+      [ErrorComponent, Registration.instance(DataService, mockService)]
     );
 
     await startPromise;

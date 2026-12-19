@@ -1,7 +1,7 @@
 import { DI, Registration } from '@aurelia/kernel';
-import { IModifiedEventHandlerCreator, ShortHandBindingSyntax } from '@aurelia/runtime-html';
+import { CustomElement, IModifiedEventHandlerCreator, ShortHandBindingSyntax } from '@aurelia/runtime-html';
 import {
-  AttrSyntax, attributePattern, BindingCommand, bindingCommand, DotSeparatedAttributePattern, IAttributeParser,
+  AttrSyntax, attributePattern, BindingCommand, bindingCommand, DotSeparatedAttributePattern, EventAttributePattern, IAttributeParser,
   IBindingCommandResolver, type ListenerBindingInstruction, TriggerBindingCommand,
 } from '@aurelia/template-compiler';
 import { assert, createFixture, TestContext } from '@aurelia/testing';
@@ -17,19 +17,80 @@ describe('3-runtime-html/event-modifiers.spec.ts', function () {
     assert.strictEqual(parser.parse('click.trigger:left..prevent', 'save()').command, null);
   });
 
+  it('only considers the alternatives of registered patterns', function () {
+    const name = 'click.trigger:left.stop.prevent';
+    const bare = DI.createContainer().get(IAttributeParser);
+    const dot = DI.createContainer().register(DotSeparatedAttributePattern).get(IAttributeParser);
+    const events = DI.createContainer().register(EventAttributePattern).get(IAttributeParser);
+    assert.strictEqual(bare.parse(name, 'save()').command, null);
+    assert.strictEqual(dot.parse(name, 'save()').command, null);
+    assert.strictEqual(events.parse(name, 'save()').command, 'trigger');
+    assert.strictEqual(events.parse('@click:left.stop.prevent', 'save()').command, null);
+  });
+
   it('resolves a possible command in the scope consuming a spread, without changing the parsed attribute', function () {
     const ctx = TestContext.create();
     const parent = ctx.container.createChild();
     const leaf = parent.createChild();
     const syntax = ctx.container.get(IAttributeParser).parse('click.trigger:left.stop', 'save()');
-    const compile = () => ctx.templateCompiler.compileSpread(
-      { type: 'custom-element', name: 'test' }, [syntax], leaf, ctx.createElement('button'),
+    const compile = (container = leaf) => ctx.templateCompiler.compileSpread(
+      { type: 'custom-element', name: 'test' }, [syntax], container, ctx.createElement('button'),
     )[0] as ListenerBindingInstruction;
     const key = BindingCommand.keyFrom('stop');
     parent.register(Registration.instance(key, new TriggerBindingCommand()));
     assert.strictEqual(compile().modifier, 'left.stop');
     leaf.register(Registration.instance(key, new TriggerBindingCommand()));
     assert.strictEqual(compile().to, 'click.trigger:left');
+    assert.strictEqual(compile(ctx.container).modifier, 'left.stop');
+  });
+
+  describe('captured attributes', function () {
+    @bindingCommand({ name: 'listen', aliases: ['stop'] })
+    class Stop extends TriggerBindingCommand {}
+
+    it('keeps the filtered listener even when the receiver has a local command', function () {
+      const calls: string[] = [];
+      const Inner = CustomElement.define({
+        name: 'inner-box',
+        capture: target => target === 'click',
+        dependencies: [Stop],
+        template: '<button id="forwarded" ...$attrs></button><button id="direct" click.trigger:left.stop="direct($event)"></button>',
+      }, class {
+        direct(e: Event) { calls.push(`direct:${e.type}`); }
+      });
+      const { getBy, ctx } = createFixture(
+        '<inner-box click.trigger:left.stop="forwarded($event)"></inner-box>',
+        { forwarded(e: Event) { calls.push(`forwarded:${e.type}`); } },
+        [Inner],
+      );
+      for (const id of ['#forwarded', '#direct']) {
+        getBy(id).dispatchEvent(new ctx.MouseEvent('click'));
+        getBy(id).dispatchEvent(new ctx.CustomEvent('click.trigger:left'));
+      }
+      assert.deepStrictEqual(calls, ['forwarded:click', 'direct:click.trigger:left']);
+    });
+
+    it('does not reinterpret a captured command as modifiers if the receiver lacks it', function () {
+      const targets: string[] = [];
+      const Inner = CustomElement.define({
+        name: 'inner-box',
+        capture: target => {
+          targets.push(target);
+          return target === 'click.trigger:left';
+        },
+        template: '<button ...$attrs></button>',
+      });
+      assert.throws(() => createFixture(
+        '<inner-box click.trigger:left.stop="save()"></inner-box>',
+        {},
+        [Inner],
+        true,
+        TestContext.create(),
+        {},
+        { dependencies: [Stop] },
+      ), /AUR0713.*stop/);
+      assert.deepStrictEqual(targets, ['click.trigger:left']);
+    });
   });
 
   it('leaves command-shaped attributes to a custom command resolver', function () {

@@ -1628,11 +1628,13 @@ class CompilationContext {
 
   /** @internal */
   public _resolveAttribute(syntax: AttrSyntax): AttrSyntax {
-    // The same parsed attribute can be compiled in different containers. A registered
-    // binding command takes precedence over interpreting its name as an event modifier.
-    return syntax._eventFallback !== void 0 && this._commandResolver._hasCommand?.(this.c, syntax.command!) === false
-      ? syntax._eventFallback
-      : syntax;
+    const fallback = syntax._fallback;
+    if (fallback === void 0) return syntax;
+    // Keep the interpretation accepted at capture. A spread must not change the
+    // target the filter approved. Raw parser output can still be reused across scopes.
+    return this._commandResolver._hasCommand?.(this.c, syntax.command!) === false
+      ? new AttrSyntax(syntax.rawName, syntax.rawValue, fallback[0], fallback[1], fallback)
+      : new AttrSyntax(syntax.rawName, syntax.rawValue, syntax.target, syntax.command, syntax.parts);
   }
 
   /**

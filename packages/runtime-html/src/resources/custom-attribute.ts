@@ -1,5 +1,5 @@
 import { mergeArrays, firstDefined, Key, resourceBaseName, getResourceKeyFor, isFunction, isString } from '@aurelia/kernel';
-import { Bindable } from '../bindable';
+import { Bindable, mergeBindables, prepareBindables, registerBindables } from '../bindable';
 import { Watch } from '../watch';
 import { getEffectiveParentNode } from '../dom';
 import { INode, refs } from '../dom.node';
@@ -19,7 +19,7 @@ import type { BindableDefinition, PartialBindableDefinition } from '../bindable'
 import type { ICustomAttributeViewModel, ICustomAttributeController, Controller } from '../templating/controller';
 import type { IWatchDefinition } from '../watch';
 import { ErrorNames, createMappedError } from '../errors';
-import { dtAttribute, getDefinitionFromStaticAu, type IResourceKind } from './resources-shared';
+import { dtAttribute, getDefinitionFromStaticAu, materializedBy, type IResourceKind } from './resources-shared';
 import { type IAttributeComponentDefinition } from '@aurelia/template-compiler';
 
 export type PartialCustomAttributeDefinition<TBindables extends string = string> = PartialResourceDefinition<Omit<IAttributeComponentDefinition, 'type'> & {
@@ -115,6 +115,7 @@ export function templateController(nameOrDef: string | Omit<PartialCustomAttribu
 }
 
 export class CustomAttributeDefinition<T extends Constructable = Constructable> implements ResourceDefinition<T, ICustomAttributeViewModel, PartialCustomAttributeDefinition> {
+  /** @internal */ public readonly [materializedBy]: Constructable;
   // a simple marker to distinguish between Custom Element definition & Custom attribute definition
   public get type(): 'custom-attribute' { return dtAttribute; }
 
@@ -131,7 +132,9 @@ export class CustomAttributeDefinition<T extends Constructable = Constructable> 
     public readonly dependencies: Key[],
     public readonly containerStrategy: 'reuse' | 'new',
     public readonly defaultProperty: string,
-  ) {}
+  ) {
+    this[materializedBy] = Type;
+  }
 
   public static create<T extends Constructable = Constructable>(
     nameOrDef: string | PartialCustomAttributeDefinition,
@@ -147,26 +150,26 @@ export class CustomAttributeDefinition<T extends Constructable = Constructable> 
       def = nameOrDef;
     }
 
+    const isClone = (def as CustomAttributeDefinition)[materializedBy] === Type;
     const bindables = Bindable.from(def.bindables);
+    const pending = !isClone && prepareBindables(Type, bindables);
     const definition = new CustomAttributeDefinition(
       Type,
       firstDefined(getAttributeAnnotation(Type, 'name'), name),
-      mergeArrays(getAttributeAnnotation(Type, 'aliases'), def.aliases, Type.aliases),
+      isClone ? mergeArrays(def.aliases) : mergeArrays(getAttributeAnnotation(Type, 'aliases'), def.aliases, Type.aliases),
       getAttributeKeyFrom(name),
       firstDefined(getAttributeAnnotation(Type, 'isTemplateController'), def.isTemplateController, Type.isTemplateController, false),
       getAttributeAnnotation(Type, 'linkTarget')
         ?? def.linkTarget
         ?? Type.linkTarget,
-      Bindable.from(...Bindable.getAll(Type), getAttributeAnnotation(Type, 'bindables'), Type.bindables, bindables),
+      isClone ? bindables : mergeBindables(Type, bindables, Type.bindables),
       firstDefined(getAttributeAnnotation(Type, 'noMultiBindings'), def.noMultiBindings, Type.noMultiBindings, false),
-      mergeArrays(Watch.getDefinitions(Type), Type.watches),
-      mergeArrays(getAttributeAnnotation(Type, 'dependencies'), def.dependencies, Type.dependencies),
+      isClone ? mergeArrays(def.watches) : mergeArrays(Watch.getDefinitions(Type), Type.watches),
+      isClone ? mergeArrays(def.dependencies) : mergeArrays(getAttributeAnnotation(Type, 'dependencies'), def.dependencies, Type.dependencies),
       firstDefined(getAttributeAnnotation(Type, 'containerStrategy'), def.containerStrategy, Type.containerStrategy, 'reuse'),
       firstDefined(getAttributeAnnotation(Type, 'defaultProperty'), def.defaultProperty, Type.defaultProperty, 'value'),
     );
-    for (const bindable of Object.values(bindables)) {
-      Bindable._add(bindable, Type);
-    }
+    if (pending) registerBindables(Type, bindables);
     return definition;
   }
 

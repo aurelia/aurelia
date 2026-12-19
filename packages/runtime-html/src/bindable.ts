@@ -2,11 +2,11 @@ import { getPrototypeChain, noop, type Class, createLookup, isString, type Const
 import { ICoercionConfiguration } from '@aurelia/runtime';
 import { defaultMode, toView, twoWay } from './binding/interfaces-bindings';
 import { defineMetadata, getAnnotationKeyFor, getMetadata } from './utilities-metadata';
-import { hasOwnProperty, objectFreeze, objectKeys } from './utilities';
+import { hasOwnProperty, objectAssign, objectFreeze, objectKeys } from './utilities';
 
 import type { InterceptorFunc } from '@aurelia/runtime';
 import { ErrorNames, createMappedError } from './errors';
-import { BindingMode, IComponentBindablePropDefinition } from '@aurelia/template-compiler';
+import { BindingMode, IComponentBindablePropDefinition, type IElementComponentDefinition } from '@aurelia/template-compiler';
 
 type PropertyType = typeof Number | typeof String | typeof Boolean | typeof BigInt | { coercer: InterceptorFunc } | Class<unknown>;
 
@@ -131,8 +131,12 @@ function getOwnBindables(metadata: DecoratorMetadata | null): Record<string, Bin
     : void 0;
 }
 
-function getDeclaredBindables(Type: Constructable): Record<string, BindableDefinition> | undefined {
+function getDeclaredBindables(Type: Constructable): IElementComponentDefinition['bindables'] {
   return hasOwnProperty.call(Type, Symbol.metadata) ? getOwnBindables(Type[Symbol.metadata]) : void 0;
+}
+
+function toBindable(name: string, def: PartialBindableDefinition | true): BindableDefinition {
+  return def instanceof BindableDefinition ? def : BindableDefinition.create(name, def === true ? {} : def);
 }
 
 export const Bindable = objectFreeze({
@@ -148,7 +152,7 @@ export const Bindable = objectFreeze({
     }
 
     function addDescription(name: string, def: Exclude<PartialBindableDefinition, 'name'> | true): void {
-      bindables[name] = def instanceof BindableDefinition ? def : BindableDefinition.create(name, def === true ? { } : def);
+      bindables[name] = toBindable(name, def);
     }
 
     function addList(maybeList: BindableDefinition | Record<string, Exclude<PartialBindableDefinition, 'name'> | true> | readonly (string | PartialBindableDefinition & { name: string })[] | undefined): void {
@@ -173,23 +177,55 @@ export const Bindable = objectFreeze({
     while (--iProto >= 0) {
       const bindableMetadata = getDeclaredBindables(prototypeChain[iProto]);
       if (bindableMetadata == null) continue;
-      defs.push(...Object.values<BindableDefinition>(bindableMetadata));
+      if (Array.isArray(bindableMetadata)) {
+        defs.push(...Object.values(Bindable.from(bindableMetadata)));
+      } else {
+        for (const name of objectKeys(bindableMetadata)) {
+          defs.push(toBindable(name, bindableMetadata[name]));
+        }
+      }
     }
     return defs;
   },
-  /**
-   * Read inherited annotations first. Adding a bindable can create an own
-   * Symbol.metadata object that hides those annotations.
-   * @internal
-   */
+  /** @internal */
   _add(bindable: BindableDefinition, Type: Constructable) {
-    let bindables = getDeclaredBindables(Type);
+    let bindables = hasOwnProperty.call(Type, Symbol.metadata) ? getOwnBindables(Type[Symbol.metadata]) : void 0;
     if (bindables == null) {
       defineMetadata(bindables = createLookup(), Type, baseName);
     }
     bindables[bindable.name] = bindable;
   }
 });
+
+/** @internal */
+export function prepareBindables(Type: Constructable, declared: Record<string, BindableDefinition>): boolean {
+  if (objectKeys(declared).length === 0) return false;
+  // Preserve which inherited options (capture, defaultProperty) are visible.
+  // _add used to create own metadata only when no bindables were visible.
+  // Otherwise defer the write until after reading those options.
+  if (getMetadata(baseName, Type) == null) {
+    defineMetadata(declared, Type, baseName);
+    return false;
+  }
+  const own = getDeclaredBindables(Type);
+  if (own == null) return true;
+  // A caller can share or freeze an annotation. Normalize it into a new record.
+  defineMetadata(Bindable.from(own, declared), Type, baseName);
+  return false;
+}
+
+/** @internal */
+export function registerBindables(Type: Constructable, declared: Record<string, BindableDefinition>): void {
+  for (const bindable of Object.values(declared)) Bindable._add(bindable, Type);
+}
+
+/** @internal */
+export function mergeBindables(Type: Constructable, declared: Record<string, BindableDefinition>, defaults?: IElementComponentDefinition['bindables']) {
+  // A spread assigns bindables in key order. Merging explicit inputs last can
+  // move their setters after static inputs, even when the same definitions win.
+  const result = Bindable.from(...Bindable.getAll(Type), declared, defaults);
+  return defaults === void 0 ? result : objectAssign(result, declared);
+}
 
 export class BindableDefinition {
   private constructor(

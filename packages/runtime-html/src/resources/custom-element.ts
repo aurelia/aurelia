@@ -7,16 +7,17 @@ import {
   emptyArray,
   resourceBaseName,
   getResourceKeyFor,
+  getPrototypeChain,
   isFunction,
   isString,
   isSymbol,
 } from '@aurelia/kernel';
-import { Bindable, addBindable } from '../bindable';
+import { Bindable, mergeBindables, prepareBindables, registerBindables } from '../bindable';
 import { getEffectiveParentNode } from '../dom';
 import { refs } from '../dom.node';
 import { Watch } from '../watch';
 import { clearMetadata, defineMetadata, getAnnotationKeyFor, getMetadata, hasMetadata } from '../utilities-metadata';
-import { def, objectAssign, objectFreeze } from '../utilities';
+import { def, hasOwnProperty, objectAssign, objectFreeze } from '../utilities';
 import { aliasRegistration, singletonRegistration } from '../utilities-di';
 
 import type {
@@ -27,6 +28,7 @@ import type {
   Key,
   ResourceDefinition,
   IResolver,
+  IRegistry,
   Writable,
   StaticResourceType,
   InterfaceSymbol,
@@ -37,7 +39,7 @@ import type { Controller, ICustomElementViewModel, ICustomElementController } fr
 import { ProcessContentHook, type IElementComponentDefinition, IInstruction } from '@aurelia/template-compiler';
 import type { IWatchDefinition } from '../watch';
 import { ErrorNames, createMappedError } from '../errors';
-import { dtElement, getDefinitionFromStaticAu, clearStaticAuDefinition, type IResourceKind } from './resources-shared';
+import { dtElement, getDefinitionFromStaticAu, clearStaticAuDefinition, materializedBy, type IResourceKind } from './resources-shared';
 
 export type PartialCustomElementDefinition<TBindables extends string = string> = PartialResourceDefinition<Omit<IElementComponentDefinition<TBindables>, 'type'> & {
   /**
@@ -211,7 +213,56 @@ function markContainerless(target: Constructable) {
 
 const definitionLookup = new WeakMap<PartialCustomElementDefinition, CustomElementDefinition>();
 
+const contentHooks = /*@__PURE__*/new WeakMap<object, Map<PropertyKey, IRegistry>>();
+
+/** @internal */
+export function addContentHook(context: ClassFieldDecoratorContext, hook: IRegistry): void {
+  let hooks = contentHooks.get(context.metadata);
+  if (hooks === void 0) {
+    contentHooks.set(context.metadata, hooks = new Map());
+  }
+  hooks.set(context.name, hook);
+}
+
+function getElementDependencies(Type: Constructable): readonly Key[] | undefined {
+  const dependencies = getMetadata<readonly Key[]>(getAnnotationKeyFor('dependencies'), Type);
+  const chain = getPrototypeChain(Type);
+  let hooks: Map<PropertyKey, IRegistry> | undefined;
+  let fields: Map<Key, PropertyKey> | undefined;
+  for (let i = chain.length - 1; i >= 0; --i) {
+    const current = chain[i];
+    if (!hasOwnProperty.call(current, Symbol.metadata)) continue;
+    const own = contentHooks.get(current[Symbol.metadata]!);
+    if (own === void 0) continue;
+    // @children and @slotted can replace each other on the same field.
+    // Two fields using the same selector still need separate observers.
+    hooks ??= new Map();
+    for (const [name, hook] of own) {
+      hooks.set(name, hook);
+      if (dependencies !== void 0 && dependencies.length > 0) (fields ??= new Map()).set(hook, name);
+    }
+  }
+  if (hooks === void 0) return dependencies;
+  if (fields === void 0) return Array.from(hooks.values());
+
+  // An app can read the dependency annotation and write it back with additions.
+  // Even a replaced hook can be in that list. Use its slot for the current hook
+  // once, without reordering or deduplicating unrelated registrations.
+  const entries: Key[] = [];
+  for (const dep of dependencies!) {
+    const field = fields.get(dep);
+    if (field === void 0) {
+      entries.push(dep);
+    } else if (hooks.has(field)) {
+      entries.push(hooks.get(field)!);
+      hooks.delete(field);
+    }
+  }
+  return [...hooks.values(), ...entries];
+}
+
 export class CustomElementDefinition<C extends Constructable = Constructable> implements ResourceDefinition<C, ICustomElementViewModel, PartialCustomElementDefinition> {
+  /** @internal */ public readonly [materializedBy]: Constructable;
   public get type(): 'custom-element' { return dtElement; }
   private constructor(
     public readonly Type: CustomElementType<C>,
@@ -236,7 +287,9 @@ export class CustomElementDefinition<C extends Constructable = Constructable> im
     public readonly watches: IWatchDefinition[],
     public readonly strict: boolean | undefined,
     public readonly processContent: ProcessContentHook | null,
-  ) { }
+  ) {
+    this[materializedBy] = Type;
+  }
 
   public static create(
     def: PartialCustomElementDefinition,
@@ -261,20 +314,13 @@ export class CustomElementDefinition<C extends Constructable = Constructable> im
       }
 
       const name = fromDefinitionOrDefault('name', def, generateElementName);
-      if (isFunction((def as CustomElementDefinition).Type)) {
-        // This needs to be a clone (it will usually be the compiler calling this signature)
-
-        // TODO: we need to make sure it's documented that passing in the type via the definition (while passing in null
-        // as the "Type" parameter) effectively skips type analysis, so it should only be used this way for cloning purposes.
-        Type = (def as CustomElementDefinition).Type;
-      } else {
-        Type = generateElementType(pascalCase(name));
-      }
-
-      for(const bindable of Object.values(Bindable.from(def.bindables))) {
-        addBindable(bindable, Type);
-      }
-      return new CustomElementDefinition(
+      Type = isFunction(def.Type) ? def.Type as CustomElementType : generateElementType(pascalCase(name));
+      // The copy already includes inherited bindables and content hooks. Collecting them
+      // again can install a hook twice and make copy-only inputs inheritable by subclasses.
+      const isClone = (def as CustomElementDefinition)[materializedBy] === Type;
+      const bindables = Bindable.from(def.bindables);
+      const pending = !isClone && prepareBindables(Type, bindables);
+      const definition = new CustomElementDefinition(
         Type,
         name,
         mergeArrays(def.aliases),
@@ -282,11 +328,11 @@ export class CustomElementDefinition<C extends Constructable = Constructable> im
         fromAnnotationOrDefinitionOrTypeOrDefault('capture', def, Type, returnFalse),
         fromAnnotationOrDefinitionOrTypeOrDefault('template', def, Type, returnNull),
         mergeArrays(def.instructions),
-        mergeArrays(getElementAnnotation(Type, 'dependencies'), def.dependencies),
+        mergeArrays(isClone ? void 0 : getElementDependencies(Type), def.dependencies),
         fromDefinitionOrDefault('injectable', def, returnNull),
         fromDefinitionOrDefault('needsCompile', def, returnTrue),
         mergeArrays(def.surrogates),
-        Bindable.from(getElementAnnotation(Type, 'bindables'), def.bindables),
+        isClone ? bindables : mergeBindables(Type, bindables),
         fromAnnotationOrDefinitionOrTypeOrDefault('containerless', def, Type, returnFalse),
         fromDefinitionOrDefault('shadowOptions', def, returnNull),
         fromDefinitionOrDefault('hasSlots', def, returnFalse),
@@ -295,8 +341,9 @@ export class CustomElementDefinition<C extends Constructable = Constructable> im
         // casting is incorrect, but it's good enough
         fromDefinitionOrDefault('strict', def, returnUndefined as () => boolean),
         fromAnnotationOrTypeOrDefault('processContent', Type, returnNull as () => ProcessContentHook | null),
-
       );
+      if (pending) registerBindables(Type, bindables);
+      return definition;
     }
 
     // If a type is passed in, we ignore the Type property on the definition if it exists.
@@ -311,15 +358,11 @@ export class CustomElementDefinition<C extends Constructable = Constructable> im
         fromAnnotationOrTypeOrDefault('capture', Type, returnFalse),
         fromAnnotationOrTypeOrDefault('template', Type, returnNull as () => string | Node | null),
         mergeArrays(getElementAnnotation(Type, 'instructions'), Type.instructions),
-        mergeArrays(getElementAnnotation(Type, 'dependencies'), Type.dependencies),
+        mergeArrays(getElementDependencies(Type), Type.dependencies),
         fromAnnotationOrTypeOrDefault('injectable', Type, returnNull as () => InterfaceSymbol | null),
         fromAnnotationOrTypeOrDefault('needsCompile', Type, returnTrue),
         mergeArrays(getElementAnnotation(Type, 'surrogates'), Type.surrogates),
-        Bindable.from(
-          ...Bindable.getAll(Type),
-          getElementAnnotation(Type, 'bindables'),
-          Type.bindables,
-        ),
+        Bindable.from(...Bindable.getAll(Type), Type.bindables),
         fromAnnotationOrTypeOrDefault('containerless', Type, returnFalse),
         fromAnnotationOrTypeOrDefault('shadowOptions', Type, returnNull as () => { mode: 'open' | 'closed' } | null),
         fromAnnotationOrTypeOrDefault('hasSlots', Type, returnFalse),
@@ -336,36 +379,33 @@ export class CustomElementDefinition<C extends Constructable = Constructable> im
     // if this turns out to be too opinionated.
 
     const name = fromDefinitionOrDefault('name', nameOrDef, generateElementName);
+    const isClone = (nameOrDef as CustomElementDefinition)[materializedBy] === Type;
+    const bindables = Bindable.from(nameOrDef.bindables);
+    const pending = !isClone && prepareBindables(Type, bindables);
 
-    for(const bindable of Object.values(Bindable.from(nameOrDef.bindables))) {
-      addBindable(bindable, Type);
-    }
-    return new CustomElementDefinition(
+    const definition = new CustomElementDefinition(
       Type,
       name,
-      mergeArrays(getElementAnnotation(Type, 'aliases'), nameOrDef.aliases, Type.aliases),
+      isClone ? mergeArrays(nameOrDef.aliases) : mergeArrays(getElementAnnotation(Type, 'aliases'), nameOrDef.aliases, Type.aliases),
       getElementKeyFrom(name),
       fromAnnotationOrDefinitionOrTypeOrDefault('capture', nameOrDef, Type, returnFalse),
       fromAnnotationOrDefinitionOrTypeOrDefault('template', nameOrDef, Type, returnNull),
-      mergeArrays(getElementAnnotation(Type, 'instructions'), nameOrDef.instructions, Type.instructions),
-      mergeArrays(getElementAnnotation(Type, 'dependencies'), nameOrDef.dependencies, Type.dependencies),
+      isClone ? mergeArrays(nameOrDef.instructions) : mergeArrays(getElementAnnotation(Type, 'instructions'), nameOrDef.instructions, Type.instructions),
+      isClone ? mergeArrays(nameOrDef.dependencies) : mergeArrays(getElementDependencies(Type), nameOrDef.dependencies, Type.dependencies),
       fromAnnotationOrDefinitionOrTypeOrDefault('injectable', nameOrDef, Type, returnNull),
       fromAnnotationOrDefinitionOrTypeOrDefault('needsCompile', nameOrDef, Type, returnTrue),
-      mergeArrays(getElementAnnotation(Type, 'surrogates'), nameOrDef.surrogates, Type.surrogates),
-      Bindable.from(
-        ...Bindable.getAll(Type),
-        getElementAnnotation(Type, 'bindables'),
-        Type.bindables,
-        nameOrDef.bindables,
-      ),
+      isClone ? mergeArrays(nameOrDef.surrogates) : mergeArrays(getElementAnnotation(Type, 'surrogates'), nameOrDef.surrogates, Type.surrogates),
+      isClone ? bindables : mergeBindables(Type, bindables, Type.bindables),
       fromAnnotationOrDefinitionOrTypeOrDefault('containerless', nameOrDef, Type, returnFalse),
       fromAnnotationOrDefinitionOrTypeOrDefault('shadowOptions', nameOrDef, Type, returnNull),
       fromAnnotationOrDefinitionOrTypeOrDefault('hasSlots', nameOrDef, Type, returnFalse),
       fromAnnotationOrDefinitionOrTypeOrDefault('enhance', nameOrDef, Type, returnFalse),
-      mergeArrays(nameOrDef.watches, Watch.getDefinitions(Type), Type.watches),
+      isClone ? mergeArrays(nameOrDef.watches) : mergeArrays(nameOrDef.watches, Watch.getDefinitions(Type), Type.watches),
       fromAnnotationOrDefinitionOrTypeOrDefault('strict', nameOrDef, Type, returnUndefined as () => boolean),
       fromAnnotationOrDefinitionOrTypeOrDefault('processContent', nameOrDef, Type, returnNull),
     );
+    if (pending) registerBindables(Type, bindables);
+    return definition;
   }
 
   public static getOrCreate(partialDefinition: PartialCustomElementDefinition): CustomElementDefinition {
@@ -616,7 +656,11 @@ export const CustomElement = /*@__PURE__*/ objectFreeze<CustomElementKind>({
   define: defineElement,
   getDefinition: getElementDefinition,
   annotate: annotateElementMetadata,
-  getAnnotation: getElementAnnotation,
+  getAnnotation(Type, prop) {
+    return prop === 'dependencies' && isFunction(Type)
+      ? getElementDependencies(Type) as PartialCustomElementDefinition[typeof prop]
+      : getElementAnnotation(Type, prop);
+  },
   generateName: generateElementName,
   createInjectable: createElementInjectable,
   generateType: generateElementType,

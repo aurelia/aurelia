@@ -894,34 +894,57 @@ Public exports from `@aurelia/runtime-html` make it possible to hook into Aureli
 
 ### Register Custom Instruction Renderers
 
-`IRenderer` implementations are discovered through the `@renderer` decorator. Each renderer receives the instruction at hydration time, so you can translate custom compiler output into DOM mutations.
+Give the instruction's `type` and the renderer's `target` the same numeric ID. Here the `.label` command reads a literal string at compile time. The renderer puts that text in the element when Aurelia creates the view.
+
+Choose an ID that doesn't collide with another instruction anywhere in the app, including its plugins. `@aurelia/ui-virtualization` already uses `200`. The `237` below is just an example, not a reserved ID.
 
 ```typescript
-import { renderer, type IRenderer, IHydratableController } from '@aurelia/runtime-html';
-import type { IInstruction } from '@aurelia/template-compiler';
-import { ITranslationService } from './i18n-service';
+// label.ts
+import { renderer, type IHydratableController, type IRenderer } from '@aurelia/runtime-html';
+import { bindingCommand, type BindingCommandInstance, type ICommandBuildInfo, type IInstruction } from '@aurelia/template-compiler';
 
-interface TranslateInstruction extends IInstruction {
-  type: 'translate';
-  key: string;
+const itLabel = 237;
+
+interface Label extends IInstruction {
+  readonly type: typeof itLabel;
+  readonly text: string;
+}
+
+@bindingCommand('label')
+export class LabelCommand implements BindingCommandInstance {
+  readonly ignoreAttr = true;
+
+  build(info: ICommandBuildInfo): Label {
+    return { type: itLabel, text: info.attr.rawValue };
+  }
 }
 
 @renderer
-export class TranslateRenderer implements IRenderer {
-  public readonly target = 'translate';
+export class LabelRenderer implements IRenderer {
+  readonly target = itLabel;
 
-  public render(
-    controller: IHydratableController,
-    target: Element,
-    instruction: TranslateInstruction
-  ) {
-    const i18n = controller.container.get(ITranslationService);
-    target.textContent = i18n.translate(instruction.key);
+  render(_controller: IHydratableController, target: HTMLElement, instruction: Label) {
+    target.textContent = instruction.text;
   }
 }
 ```
 
-Once registered (for example via `Aurelia.register(TranslateRenderer)` or `StandardConfiguration.customize({ resources: [TranslateRenderer] })`), any instruction whose `type` matches `TranslateRenderer.target` is routed through your plugin. Combine this with a binding command or template compiler hook to emit `translate` instructions from HTML like `<span t="nav.home"></span>`.
+Register both classes before starting the app:
+
+```typescript
+// main.ts
+import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
+import { LabelCommand, LabelRenderer } from './label';
+
+Aurelia.register(LabelCommand, LabelRenderer).app(MyApp).start();
+```
+
+In `MyApp`'s template, this displays `Ready`:
+
+```html
+<span text.label="Ready"></span>
+```
 
 ### Use `IRendering` for Dynamic Definitions
 

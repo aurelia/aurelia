@@ -276,6 +276,7 @@ jobs:
                 command: |
                   npm run test:dev-utils
                   npm run test-node:runner -w @aurelia/__tests__
+      - run: node test/production/validation.mjs
       - save_cache:
           key: cache-{{ .Revision }}-build-<< parameters.release >>
           paths:

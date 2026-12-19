@@ -442,6 +442,12 @@ Both `@slotted` and `@children` decorators watch for changes in child elements, 
 - You're not using slots
 - You need access to child component view models (via the `filter` and `map` options)
 
+### Inheriting and overriding observers
+
+A subclass inherits `@children` and `@slotted` observers by field name. Suppose a toolbar uses `@children('button')` on `actions`. If a subclass declares `@slotted('button')` on `actions`, the slot observer replaces the child observer for that field in the subclass.
+
+To keep both observers, give the slotted buttons a different field, such as `projectedActions`. The two fields can use the same selector.
+
 ## Important Notes
 
 - The `@slotted` decorator only works with `<au-slot>`, not native `<slot>` elements

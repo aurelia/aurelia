@@ -1,7 +1,82 @@
+import { IEventAggregator, resolve } from '@aurelia/kernel';
 import { assert, createFixture } from '@aurelia/testing';
 import { tasksSettled } from '@aurelia/runtime';
+import { CustomElement } from '@aurelia/runtime-html';
 
 describe('3-runtime-html/with.spec.ts', function () {
+  it('reuses the child and its subscription when a cached if reactivates with a new model', async function () {
+    const received: string[] = [];
+    let disposed = 0;
+    const Child = CustomElement.define({ name: 'view-child', bindables: ['label'], template: '${label}' }, class {
+      public label!: string;
+      private readonly subscription = resolve(IEventAggregator).subscribe('refresh', () => {
+        received.push(this.label);
+      });
+
+      public dispose(): void {
+        ++disposed;
+        this.subscription.dispose();
+      }
+    });
+    const fixture = await createFixture(
+      '<div if.bind="show"><div with.bind="model"><view-child label.bind="name"></view-child></div></div>',
+      class App {
+        public show = true;
+        public model = { name: 'first' };
+      },
+      [Child],
+    ).started;
+    const events = fixture.container.get(IEventAggregator);
+    const child = fixture.getBy('view-child');
+    fixture.assertText('first');
+    events.publish('refresh');
+
+    for (const name of ['second', 'third']) {
+      fixture.component.show = false;
+      await tasksSettled();
+      fixture.assertText('');
+      assert.strictEqual(disposed, 0);
+
+      fixture.component.model = { name };
+      fixture.component.show = true;
+      await tasksSettled();
+      fixture.assertText(name);
+      events.publish('refresh');
+    }
+    assert.deepStrictEqual(received, ['first', 'second', 'third']);
+    assert.strictEqual(fixture.getBy('view-child'), child);
+
+    await fixture.stop(true);
+    assert.strictEqual(disposed, 1);
+    events.publish('refresh');
+    assert.deepStrictEqual(received, ['first', 'second', 'third']);
+  });
+
+  it('disposes the with child when an uncached if hides its branch', async function () {
+    let disposed = 0;
+    const Child = CustomElement.define({ name: 'view-child', template: 'child' }, class {
+      public dispose(): void { ++disposed; }
+    });
+    const fixture = await createFixture(
+      '<div if="value.bind: show; cache: false"><view-child with.bind="model"></view-child></div>',
+      class App {
+        public show = true;
+        public model = {};
+      },
+      [Child],
+    ).started;
+
+    fixture.component.show = false;
+    await tasksSettled();
+    assert.strictEqual(disposed, 1);
+
+    fixture.component.show = true;
+    await tasksSettled();
+    fixture.assertText('child');
+    await fixture.stop(true);
+    assert.strictEqual(disposed, 2);
+  });
+
   it('works with static scope', async function () {
     const template = `Application name: \${name}
     <div with.bind="contract">

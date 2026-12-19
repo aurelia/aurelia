@@ -3,7 +3,7 @@ import { Scope } from '@aurelia/runtime';
 import { IRenderLocation } from '../../dom';
 import { IPlatform } from '../../platform';
 import { IViewFactory } from '../../templating/view';
-import { adoptSSRView, isSSRTemplateController, type ISSRTemplateController } from '../../templating/ssr';
+import { adoptSSRView, isSSRTemplateController } from '../../templating/ssr';
 import { CustomAttributeStaticAuDefinition, attrTypeName } from '../custom-attribute';
 import type { ICustomAttributeController, ICustomAttributeViewModel, IHydratedController, IHydratedParentController, ControllerVisitor, ISyntheticView } from '../../templating/controller';
 
@@ -45,34 +45,20 @@ export class With implements ICustomAttributeViewModel {
     _parent: IHydratedParentController,
   ): void | Promise<void> {
     const { $controller, value } = this;
-    // SSR hydration: adopt existing DOM instead of creating new views.
-    // _hydrateView clears ssrScope, so reactivation takes the normal path.
     const ssrScope = $controller.ssrScope;
     if (ssrScope != null && isSSRTemplateController(ssrScope) && ssrScope.type === 'with') {
-      return this._hydrateView(ssrScope);
+      const result = adoptSSRView(ssrScope, this._factory, $controller, this._location, this._platform);
+      $controller.ssrScope = void 0;
+      if (result !== null) {
+        this.view = result.view;
+      }
     }
 
-    const view = this.view = this._factory.create($controller).setLocation(this._location);
+    // Keep the view we created or adopted until disposal.
+    // The bound value can change while the view is detached.
+    const view = this.view ??= this._factory.create($controller).setLocation(this._location);
     const scope = Scope.fromParent($controller.scope, value === void 0 ? {} : value);
     return view.activate(view, $controller, scope);
-  }
-
-  /** @internal */
-  private _hydrateView(ssrScope: ISSRTemplateController): void | Promise<void> {
-    const { $controller, value, _factory, _location, _platform } = this;
-
-    const result = adoptSSRView(ssrScope, _factory, $controller, _location, _platform);
-    if (result == null) {
-      $controller.ssrScope = undefined;
-      const view = this.view = _factory.create($controller).setLocation(_location);
-      const scope = Scope.fromParent($controller.scope, value === void 0 ? {} : value);
-      return view.activate(view, $controller, scope);
-    }
-
-    this.view = result.view;
-    $controller.ssrScope = undefined;
-    const scope = Scope.fromParent($controller.scope, value === void 0 ? {} : value);
-    return result.view.activate(result.view, $controller, scope);
   }
 
   public detaching(

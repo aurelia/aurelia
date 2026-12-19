@@ -54,6 +54,7 @@ describe('3-runtime-html/ssr-round-trip.spec.ts', function () {
     const au = new Aurelia(clientCtx.container);
     const root = await au.hydrate({ host, component: Component, ssrScope });
     return {
+      au,
       host,
       parsedElements,
       markup,
@@ -64,6 +65,31 @@ describe('3-runtime-html/ssr-round-trip.spec.ts', function () {
         host.remove();
       },
     };
+  }
+
+  for (const adopted of [true, false]) {
+    it(`reuses the ${adopted ? 'adopted' : 'client-created'} with view and binds the current value after a restart`, async function () {
+      const { au, host, vm, dispose } = await roundTrip(
+        'rt-with',
+        '<span with.bind="item">${label}</span>',
+        () => ({ item: { label: 'first' } }),
+        { name: 'rt-with', children: [{ type: 'with', views: adopted ? [{ nodeCount: 1, children: [] }] : [] }] },
+        { alterMarkup: markup => adopted ? markup.replace('<span>', '<span data-ssr>') : markup.replace(/<span>.*?<\/span>/, '') },
+      );
+      try {
+        const span = host.querySelector('span');
+        assert.strictEqual(span.hasAttribute('data-ssr'), adopted);
+        assert.strictEqual(host.textContent, 'first');
+
+        await au.stop(false);
+        vm.item = { label: 'second' };
+        await au.start();
+        assert.strictEqual(host.querySelector('span'), span);
+        assert.strictEqual(host.textContent, 'second');
+      } finally {
+        await dispose();
+      }
+    });
   }
 
   it('hydrates an indented <template repeat.for> with 5 items and keeps updating', async function () {

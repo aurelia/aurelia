@@ -38,8 +38,9 @@ Sometimes you don’t want to pass the whole object through — just a few value
 
 ## Updates and lifecycle
 
-- `with` does **not** add/remove DOM like `if` or `repeat`.
-- When the `with` value changes, Aurelia **re-binds** the existing view to the new scope (it does not recreate the view).
+Suppose you put `<section with.bind="user">` inside a cached `if`. Hide the section, select a different user, then show it again. The heading shows the new user’s name. Aurelia reuses the same view and child components.
+
+Whether `with` creates the view or adopts it during hydration, Aurelia disposes of the view when it disposes of the `with` controller.
 
 ## Gotchas
 

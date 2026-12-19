@@ -453,6 +453,33 @@ describe('3-runtime-html/ssr-round-trip.spec.ts', function () {
     }
   });
 
+  for (const adopted of [true, false]) {
+    it(`rebinds the ${adopted ? 'adopted' : 'client-created'} with view in place after hydration`, async function () {
+      const { host, vm, dispose } = await roundTrip(
+        'rt-with-selection',
+        '<div with.bind="item"><span ref="labelElement">${label}</span></div>',
+        () => ({ item: { label: 'first', labelElement: null as HTMLSpanElement | null } }),
+        { name: 'rt-with-selection', children: [{ type: 'with', views: adopted ? [{ nodeCount: 1, children: [] }] : [] }] },
+        { alterMarkup: markup => adopted ? markup.replace('<span>', '<span data-ssr>') : markup.replace(/<div>.*?<\/div>/, '') },
+      );
+      try {
+        const first = vm.item;
+        const span = host.querySelector('span');
+        assert.strictEqual(span.hasAttribute('data-ssr'), adopted);
+        assert.strictEqual(first.labelElement, span);
+
+        vm.item = { label: 'second', labelElement: null };
+        await tasksSettled();
+        assert.strictEqual(host.querySelector('span'), span);
+        assert.strictEqual(host.textContent, 'second');
+        assert.strictEqual(first.labelElement, null);
+        assert.strictEqual(vm.item.labelElement, span);
+      } finally {
+        await dispose();
+      }
+    });
+  }
+
   describe('restoreSSRTextNodes', function () {
     it('pairs with prepareSSRForSerialization on a document root', function () {
       const { doc } = TestContext.create();

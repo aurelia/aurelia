@@ -54,6 +54,7 @@ import type { IWatchDefinition, IWatcherCallback } from '../watch';
 import type { LifecycleHooksLookup } from './lifecycle-hooks';
 import type { IViewFactory } from './view';
 import { IBinding } from '../binding/interfaces-bindings';
+import { trackScopeChanges } from './scope-bindings';
 
 export class Controller<C extends IViewModel = IViewModel> implements IController<C> {
 
@@ -709,6 +710,22 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     return this.$promise;
   }
 
+  /** @internal */
+  public _scopeChanging(): void {
+    for (const binding of this.bindings!) {
+      if (!binding._isScopeLocal) binding.unbind();
+    }
+  }
+
+  /** @internal */
+  public _scopeChanged(): void {
+    // Rebinding the containing view may have started our teardown.
+    if (!this.isActive) return;
+    for (const binding of this.bindings!) {
+      if (!binding.isBound) binding.bind(this.scope!);
+    }
+  }
+
   private bind(): void {
     /* istanbul ignore next */
     if (__DEV__ && this.debug) { this.logger!.trace(`bind()`); }
@@ -718,6 +735,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     let ret: void | Promise<void> = void 0;
 
     if (this.bindings !== null) {
+      if (this.vmKind === vmkSynth) trackScopeChanges(this.scope!, this, true);
       i = 0;
       ii = this.bindings.length;
       while (ii > i) {
@@ -973,6 +991,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     let i = 0;
 
     if (this.bindings !== null) {
+      if (this.vmKind === vmkSynth) trackScopeChanges(this.scope!, this, false);
       for (; i < this.bindings.length; ++i) {
         this.bindings[i].unbind();
       }

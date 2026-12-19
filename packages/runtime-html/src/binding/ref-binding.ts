@@ -1,6 +1,7 @@
 import type { IServiceLocator } from '@aurelia/kernel';
 import {
   type ICollectionSubscriber,
+  type IBindingContext,
   type IObserverLocatorBasedConnectable,
   type ISubscriber,
   type Scope,
@@ -53,8 +54,16 @@ export class RefBinding implements IBinding, ISubscriber, ICollectionSubscriber 
     }
   }
 
-  public handleChange(): void {
+  public handleChange(): void;
+  public handleChange(_value?: unknown, oldValue?: unknown): void {
     if (this.isBound) {
+      const { ast, target } = this;
+      // For a direct `$parent` ref, oldValue is the previous parent object.
+      // Clear its ref only if the app hasn't reassigned it.
+      if (oldValue != null && ast.$kind === 'AccessScope' && ast.ancestor > 0) {
+        const previous = oldValue as IBindingContext;
+        if (previous[ast.name] === target) previous[ast.name] = null;
+      }
       this.updateSource();
     }
   }

@@ -20,6 +20,7 @@ import { IRendering } from '../templating/rendering';
 import { createPrototypeMixer, mixinAstEvaluator, mixinUseScope, mixingBindingLimited } from './binding-utils';
 import { IBinding, IBindingController } from './interfaces-bindings';
 import { PropertyBinding } from './property-binding';
+import { trackScopeChanges } from '../templating/scope-bindings';
 
 /**
  * The public methods of this binding emulates the necessary of an IHydratableController,
@@ -33,6 +34,7 @@ export class SpreadBinding implements IBinding, IHasController {
    * from a container
    */
   public static create(
+    owner: IHydratableController,
     hydrationContext: IHydrationContext,
     target: HTMLElement,
     /**
@@ -63,7 +65,7 @@ export class SpreadBinding implements IBinding, IHasController {
     };
     const renderSpreadInstruction = (ancestor: number) => {
       const context = getHydrationContext(ancestor);
-      const spreadBinding = new SpreadBinding(context) as SpreadBinding & IHydratableController;
+      const spreadBinding = new SpreadBinding(context, owner) as SpreadBinding & IHydratableController;
       const instructions = compiler.compileSpread(
         context.controller.definition,
         context.instruction?.captures ?? emptyArray,
@@ -120,6 +122,7 @@ export class SpreadBinding implements IBinding, IHasController {
 
   public constructor(
     hydrationContext: IHydrationContext<object>,
+    /** @internal */ private readonly _owner: IHydratableController,
   ) {
     this.locator = (this.$controller = (this._hydrationContext = hydrationContext).controller).container;
   }
@@ -136,12 +139,29 @@ export class SpreadBinding implements IBinding, IHasController {
       throw createMappedError(ErrorNames.no_spread_scope_context_found);
     }
 
+    trackScopeChanges(innerScope, this, true);
     this._innerBindings.forEach(b => b.bind(innerScope));
   }
 
   public unbind(): void {
-    this._innerBindings.forEach(b => b.unbind());
+    trackScopeChanges(this.scope!, this, false);
+    this._scopeChanging();
     this.isBound = false;
+  }
+
+  /** @internal */
+  public _scopeChanging(): void {
+    for (const binding of this._innerBindings) binding.unbind();
+  }
+
+  /** @internal */
+  public _scopeChanged(): void {
+    // Captured expressions use the caller's scope, but the view rendering
+    // the input can start detaching while the component stays active.
+    if (!this._owner.isActive) return;
+    for (const binding of this._innerBindings) {
+      if (!binding.isBound) binding.bind(this.scope!);
+    }
   }
 
   public addBinding(binding: IBinding) {

@@ -79,6 +79,31 @@ describe('3-runtime-html/template-compiler.spec.ts', function () {
 
     describe('compileElement()', function () {
 
+      it('returns a skipped definition unchanged without adding instruction lists', function () {
+        const definition = { type: 'custom-element', name: 'status-label' } as const;
+        for (const input of [
+          definition,
+          { ...definition, template: null },
+          { ...definition, template: '<span></span>', needsCompile: false },
+        ]) {
+          const result = ctx.templateCompiler.compile(input, container);
+          assert.strictEqual(result, input);
+          assert.strictEqual(result.instructions, undefined);
+          assert.strictEqual(result.surrogates, undefined);
+        }
+      });
+
+      it('keeps host instructions flat and groups child instructions by target', function () {
+        const result = ctx.templateCompiler.compile({
+          type: 'custom-element',
+          name: 'status-label',
+          template: '<template title.bind="status"><span textcontent.bind="status"></span></template>',
+        }, container);
+        assert.strictEqual(result.surrogates?.[0]?.type, itPropertyBinding);
+        assert.strictEqual(result.instructions?.[0]?.[0]?.type, itPropertyBinding);
+        assert.strictEqual(ctx.templateCompiler.compile(result, container), result);
+      });
+
       describe('with compilation hooks', function () {
         it('invokes hook before compilation', function () {
           let i = 0;

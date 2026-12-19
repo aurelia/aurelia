@@ -112,9 +112,9 @@ export class TemplateCompiler implements ITemplateCompiler {
   public compile(
     definition: IElementComponentDefinition,
     container: IContainer,
-  ): ICompiledElementComponentDefinition {
+  ): IElementComponentDefinition {
     if (definition.template == null || definition.needsCompile === false) {
-      return definition as ICompiledElementComponentDefinition;
+      return definition;
     }
 
     const context = new CompilationContext(definition, container, null, null, void 0);

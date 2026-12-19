@@ -55,6 +55,7 @@ Create a test file for your custom attribute, such as `color-square.spec.ts`, an
 {% code title="color-square.spec.ts" %}
 ```typescript
 import { createFixture } from '@aurelia/testing';
+import { CustomAttribute } from 'aurelia';
 import { ColorSquareCustomAttribute } from './color-square';
 import { bootstrapTestEnvironment } from './path-to-your-initialization-code';
 
@@ -94,7 +95,8 @@ describe('ColorSquareCustomAttribute', () => {
 
     await startPromise;
 
-    const colorSquareAttribute = component.viewModel as ColorSquareCustomAttribute;
+    const el = appHost.firstElementChild as HTMLElement;
+    const colorSquareAttribute = CustomAttribute.for(el, 'color-square')!.viewModel as ColorSquareCustomAttribute;
 
     // Test initial state
     expect(appHost.firstElementChild.style.backgroundColor).toBe('blue');

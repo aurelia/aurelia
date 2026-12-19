@@ -147,6 +147,12 @@ export class BindingCommandDefinition<T extends Constructable = Constructable> i
 const bindingCommandTypeName = 'binding-command';
 const cmdBaseName = /*@__PURE__*/getResourceKeyFor(bindingCommandTypeName);
 const getCommandKeyFrom = (name: string): string => `${cmdBaseName}:${name}`;
+/** @internal */
+export function hasBindingCommand(container: IServiceLocator, name: string): boolean {
+  const key = getCommandKeyFrom(name);
+  return container.has(key, false) || container.root.has(key, false);
+}
+
 const getCommandAnnotation = <K extends keyof PartialBindingCommandDefinition>(
   Type: Constructable,
   prop: K,
@@ -195,16 +201,12 @@ export const BindingCommand = /*@__PURE__*/ (() => {
         : getMetadata<BindingCommandDefinition>(cmdBaseName, Type) ?? getDefinitionFromStaticAu<BindingCommandDefinition, BindingCommandType>(Type, bindingCommandTypeName, BindingCommandDefinition.create) ?? null;
     },
     get(container, name) {
-      if (__DEV__) {
-        try {
-          return container.get<BindingCommandInstance>(resource(getCommandKeyFrom(name)));
-        } catch (ex) {
-          // eslint-disable-next-line no-console
-          console.log(`\n\n\n[DEV:aurelia] Cannot retrieve binding command with name\n\n\n\n\n`, name);
-          throw ex;
-        }
+      try {
+        return container.get<BindingCommandInstance>(resource(getCommandKeyFrom(name)));
+      } catch (error) {
+        if (hasBindingCommand(container, name)) throw error;
+        throw createMappedError(ErrorNames.compiler_unknown_binding_command, name);
       }
-      return container.get<BindingCommandInstance>(resource(getCommandKeyFrom(name)));
     },
   });
 })();

@@ -86,9 +86,8 @@ const getMessageByCode = (name: ErrorNames, ...details: unknown[]) => {
   let cooked: string = errorsMap[name];
   for (let i = 0; i < details.length; ++i) {
     const regex = new RegExp(`{{${i}(:.*)?}}`, 'g');
-    let matches = regex.exec(cooked);
-    while (matches != null) {
-      const method = matches[1]?.slice(1);
+    cooked = cooked.replace(regex, (_, suffix: string | undefined) => {
+      const method = suffix?.slice(1);
       let value = details[i] as any;
       if (value != null) {
         switch (method) {
@@ -112,9 +111,8 @@ const getMessageByCode = (name: ErrorNames, ...details: unknown[]) => {
           }
         }
       }
-      cooked = cooked.slice(0, matches.index) + value + cooked.slice(regex.lastIndex);
-      matches = regex.exec(cooked);
-    }
+      return String(value);
+    });
   }
   return cooked;
 };

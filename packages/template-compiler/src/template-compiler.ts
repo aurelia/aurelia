@@ -5,6 +5,7 @@
 /* eslint-disable @typescript-eslint/strict-boolean-expressions */
 import {
   emptyArray,
+  createLookup,
   toArray,
   ILogger,
   camelCase,
@@ -1707,7 +1708,7 @@ export const IBindingCommandResolver = /*@__PURE__*/ tcCreateInterface<IBindingC
     public get(c: IContainer, name: string): BindingCommandInstance | null {
       let record = this._cache.get(c);
       if (!record) {
-        this._cache.set(c, record = {});
+        this._cache.set(c, record = createLookup<BindingCommandInstance>());
       }
       return name in record ? record[name] : (record[name] = BindingCommand.get(c, name));
     }

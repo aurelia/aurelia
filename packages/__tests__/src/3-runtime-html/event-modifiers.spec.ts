@@ -205,4 +205,27 @@ describe('3-runtime-html/event-modifiers.spec.ts', function () {
     );
     assert.strictEqual(getBy('button').title, 'Save');
   });
+
+  it('warns only about unsupported mouse modifiers in development, without logging keystrokes', function () {
+    const { trigger, component } = createFixture(
+      `<button keydown.trigger:ctrl+enter="keys = keys + 1" keyup.trigger:entr="keys = keys + 1"
+               click.trigger:ctrl+meta="clicks = clicks + 1" mousedown.trigger:unknown=""></button>`,
+      { keys: 0, clicks: 0 },
+    );
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = message => warnings.push(message);
+    try {
+      trigger.keydown('button', { ctrlKey: true, key: 'Escape' });
+      trigger.keydown('button', { ctrlKey: true, key: 'Enter' });
+      trigger.keyup('button', { key: 'a' });
+      trigger.click('button', { ctrlKey: true });
+      trigger.click('button', { ctrlKey: true, metaKey: true });
+      trigger.mousedown('button');
+    } finally {
+      console.warn = warn;
+    }
+    assert.deepStrictEqual([component.keys, component.clicks], [1, 1]);
+    assert.deepStrictEqual(warnings, ["[DEV:aurelia]Modifier 'unknown' is not supported for mouse events."]);
+  });
 });

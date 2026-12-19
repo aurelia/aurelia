@@ -842,8 +842,8 @@ spy('arg1', 'arg2');
 spy('arg3');
 
 expect(spy.calls.length).toBe(2);
-expect(spy.calls[0].args).toEqual(['arg1', 'arg2']);
-expect(spy.calls[1].args).toEqual(['arg3']);
+expect(spy.calls[0]).toEqual(['arg1', 'arg2']);
+expect(spy.calls[1]).toEqual(['arg3']);
 ```
 
 ### How do I spy on a method?

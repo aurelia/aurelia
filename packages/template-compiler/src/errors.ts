@@ -86,6 +86,8 @@ const getMessageByCode = (name: ErrorNames, ...details: unknown[]) => {
   let cooked: string = errorsMap[name];
   for (let i = 0; i < details.length; ++i) {
     const regex = new RegExp(`{{${i}(:.*)?}}`, 'g');
+    // AUR0713 uses the same argument for the command name and its help text.
+    // Editing the string between matches can move the second placeholder behind lastIndex.
     cooked = cooked.replace(regex, (_, suffix: string | undefined) => {
       const method = suffix?.slice(1);
       let value = details[i] as any;

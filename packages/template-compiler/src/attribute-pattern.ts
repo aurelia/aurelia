@@ -150,6 +150,8 @@ class CompiledPattern {
         }
         pos += value.length;
       } else if (this.fallback !== void 0 && t === tokens.length - 1) {
+        // A custom handler may give the separators their own meaning. Validate the
+        // last PART as a whole so the handler gets the original text.
         const tail = input.slice(pos);
         if (tail.search(this.fallback.tail) !== 0) return null;
         parts.push(tail);
@@ -227,7 +229,8 @@ export class SyntaxInterpreter implements ISyntaxInterpreter {
       match = { pattern: primary?.def.pattern ?? null, parts: primary?.parts ?? emptyArray };
       // Ordinary patterns compete on syntax alone. In `click.trigger:left.stop`,
       // `stop` may be a command registered only in the consuming container.
-      // Cache both readings by name, without running a handler that may lose.
+      // Cache the possible readings, not a choice made in one container.
+      // Trying the alternative's handler could construct a resource we never use.
       if (primary === null || primary.def.allowCommandFallback === true) {
         const alternative = this._match(name, this._fallbacks);
         if (alternative !== null) {
@@ -384,6 +387,8 @@ export class RefAttributePattern {
   }
 }
 
+// After .trigger: or .capture: the event name is unambiguous, so another colon
+// can separate modifiers. Don't turn a typo like left..stop into a live listener.
 const modifierList = /^[^:+.]+(?:[:+.][^:+.]+)*$/;
 
 export class EventAttributePattern {
@@ -424,7 +429,8 @@ export class AtPrefixedTriggerAttributePattern {
     [registrableMetadataKey]: /*@__PURE__*/AttributePattern.create(
       [
         { pattern: '@PART', symbols: '@' },
-        // Additional colons can belong to a literal event name, e.g. `@order:line:changed`.
+        // Don't reuse the longhand list here: @order:line:changed must still listen
+        // for the literal event order:line:changed, not for order with two modifiers.
         { pattern: '@PART:PART', symbols: '@:', commandFallback: { command: 'trigger', symbols: '@.:', tail: /^[^@:+.]+(?:[+.][^@:+.]+)*$/ } },
       ],
       AtPrefixedTriggerAttributePattern

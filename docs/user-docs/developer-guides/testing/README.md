@@ -969,8 +969,6 @@ assertText('async data');
 ### How do I test dynamic composition?
 
 ```typescript
-import { au-compose } from 'aurelia';
-
 const { component } = await createFixture
   .component(class {
     currentView = MyComponent;

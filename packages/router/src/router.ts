@@ -1413,14 +1413,14 @@ export class Router {
       restoreRouteTreeContextNodes(tr.previousRouteTree.root);
 
       const guardsResult = tr.guardsResult;
-      // A navigation that a guard refused or redirected ends before this event, as it always did. After a failure
-      // (the guards passed) the router is busy during the event as well: a navigation that a subscriber asks for
-      // waits, and comes after the restore.
+      // On guard refusal or redirect, clear the busy flag before the cancel event.
+      // Clearing it again could mark a subscriber's new navigation idle.
+      // After a failure, stay busy through the event so subscriber loads wait for any restore.
       if (guardsResult !== true) this._isNavigating = false;
       try {
         this._events.publish(new NavigationCancelEvent(tr.id, tr.instructions, `guardsResult is ${guardsResult}`));
       } finally {
-        this._isNavigating = false;
+        if (guardsResult === true) this._isNavigating = false;
       }
 
       if (guardsResult === false) {

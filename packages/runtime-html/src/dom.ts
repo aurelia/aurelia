@@ -1,7 +1,8 @@
 import { IResolver, InstanceProvider, emptyArray, type IContainer } from '@aurelia/kernel';
+import { itHydrateElement, type HydrateElementInstruction, type IInstruction } from '@aurelia/template-compiler';
 import { IAppRoot } from './app-root';
 import { IPlatform } from './platform';
-import { findElementControllerFor } from './resources/custom-element';
+import { CustomElement, findElementControllerFor } from './resources/custom-element';
 import { MountTarget } from './templating/controller';
 import { createInterface, registerResolver } from './utilities-di';
 import { INode } from './dom.node';
@@ -62,6 +63,8 @@ export interface INodeSequence<T extends INode = INode> {
    * Find all instruction targets in this sequence.
    */
   findTargets(): ArrayLike<T>;
+  /** @internal */
+  _prepareAdoptedTargets?(rows: readonly IInstruction[][], container: IContainer): void;
 
   /**
    * Insert this sequence as a sibling before refNode
@@ -285,7 +288,14 @@ function collectMarkerComments(fragment: DocumentFragment): Comment[] {
   return markers;
 }
 
-function collectAdoptedTargets(nodes: ArrayLike<Node>, targets: Node[] = []): Node[] {
+function ownsChildContent(this: IContainer, instruction: IInstruction): boolean {
+  if (instruction.type !== itHydrateElement) return false;
+  const res = (instruction as HydrateElementInstruction).res;
+  const definition = typeof res === 'string' ? CustomElement.find(this, res) : res;
+  return definition?.shadowOptions == null;
+}
+
+function collectAdoptedTargets(nodes: ArrayLike<Node>, rows?: readonly IInstruction[][], container?: IContainer, targets: Node[] = []): Node[] {
   // The partition includes nodes rendered by nested controllers.
   // Their views collect their own binding targets, even at this level.
   let depth = 0;
@@ -308,8 +318,17 @@ function collectAdoptedTargets(nodes: ArrayLike<Node>, targets: Node[] = []): No
         }
         targets.push(target);
       }
-    } else if (depth === 0 && node.nodeType === NodeType.Element && !(node as Element).tagName.includes('-')) {
-      collectAdoptedTargets(node.childNodes, targets);
+    } else if (depth === 0 && node.nodeType === NodeType.Element) {
+      // When rows are available, use the instruction and its resolved definition.
+      // A <section> can host a child view via as-element, while the parent can still
+      // own light DOM bindings inside a Web Component or a host with a shadow root.
+      const index = targets.length - 1;
+      if (rows === void 0
+        ? (node as Element).tagName.includes('-')
+        : targets[index] === node && rows[index]?.some(ownsChildContent, container)) {
+        continue;
+      }
+      collectAdoptedTargets(node.childNodes, rows, container, targets);
     }
   }
   return targets;
@@ -342,7 +361,7 @@ export class FragmentNodeSequence implements INodeSequence {
   private ref?: Node | null = null;
 
   /** @internal */
-  private t: ArrayLike<Node>;
+  private t: ArrayLike<Node> | undefined;
 
   /** @internal */
   private readonly f: DocumentFragment;
@@ -400,6 +419,16 @@ export class FragmentNodeSequence implements INodeSequence {
 
   /** Adopt sibling nodes for SSR hydration of TC views (nodes between au-start/au-end). */
   public static adoptSiblings(platform: IPlatform, nodes: Node[]): FragmentNodeSequence {
+    const seq = FragmentNodeSequence._wrapAdoptedNodes(platform, nodes);
+    // Standalone callers need the marker snapshot and $start links immediately.
+    // During hydration the controller supplies its compiled rows and container,
+    // so we can walk the markers once, before hydrated() or rendering can change the DOM.
+    seq.t = collectAdoptedTargets(nodes);
+    return seq;
+  }
+
+  /** @internal */
+  public static _wrapAdoptedNodes(platform: IPlatform, nodes: Node[]): FragmentNodeSequence {
     const fragment = platform.document.createDocumentFragment();
     const seq = new FragmentNodeSequence(platform, fragment);
 
@@ -407,13 +436,18 @@ export class FragmentNodeSequence implements INodeSequence {
     seq._firstChild = nodes[0] ?? null;
     seq._lastChild = nodes[nodes.length - 1] ?? null;
     seq._isMounted = true;
-    seq.t = collectAdoptedTargets(nodes);
+    seq.t = void 0;
 
     return seq;
   }
 
+  /** @internal */
+  public _prepareAdoptedTargets(rows: readonly IInstruction[][], container: IContainer): void {
+    this.t = collectAdoptedTargets(this.childNodes, rows, container);
+  }
+
   public findTargets(): ArrayLike<Node> {
-    return this.t;
+    return this.t ??= collectAdoptedTargets(this.childNodes);
   }
 
   public insertBefore(refNode: IRenderLocation & Comment): void {

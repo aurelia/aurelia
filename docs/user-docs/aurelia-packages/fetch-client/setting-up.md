@@ -587,9 +587,9 @@ config.withRetry({
   },
   
   // Modify request before retry
-  beforeRetry: (request, client) => {
+  beforeRetry: (request: IRetryableRequest, client) => {
     // Add a retry header
-    request.headers.set('X-Retry-Count', retryCount.toString());
+    request.headers.set('X-Retry-Count', String(request.retryConfig?.counter));
     return request;
   }
 });

@@ -99,7 +99,7 @@ The `<bindable>` tag accepts:
 - `attribute` (optional): The DOM attribute name. If unspecified, Aurelia will convert the property name to dash-case by default.
 - `mode` (optional): The binding mode (`toView`, `fromView`, `twoWay`, `oneTime`, or `default`). Defaults to `default` (which resolves to the element/bindable default; typically `toView`).
 
-This is functionally equivalent to using the @bindable decorator in a separate .ts file.
+Each bindable in a local element needs its own property name and HTML attribute. For example, `<bindable name="unitPrice">` already uses `unit-price`. Giving another property `attribute="unit-price"` causes [AUR0712](../developer-guides/error-messages/0088-to-0723/aur0712.md). Give one of them a different attribute, such as `attribute="sale-price"`.
 
 ---
 

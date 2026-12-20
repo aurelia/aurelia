@@ -133,7 +133,7 @@ export function adoptSSRView(
     return null;
   }
 
-  const adoptedNodes = FragmentNodeSequence.adoptSiblings(platform, partitions[0]);
+  const adoptedNodes = FragmentNodeSequence._wrapAdoptedNodes(platform, partitions[0]);
   const view = factory.createAdopted(controller, adoptedNodes, viewScope);
   view.setLocation(location);
 
@@ -160,7 +160,7 @@ export function adoptSSRViews(
 
   for (let i = 0; i < viewCount; ++i) {
     const nodes = partitions[i] ?? [];
-    const adoptedNodes = FragmentNodeSequence.adoptSiblings(platform, nodes);
+    const adoptedNodes = FragmentNodeSequence._wrapAdoptedNodes(platform, nodes);
     const view = factory.createAdopted(controller, adoptedNodes, viewScopes[i]);
     view.setLocation(location);
     views[i] = view;

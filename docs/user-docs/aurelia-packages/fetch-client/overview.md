@@ -61,9 +61,7 @@ class UserService {
   }
   
   async createUser(userData) {
-    return this.http.post('/users', {
-      body: json(userData)
-    });
+    return this.http.post('/users', json(userData));
   }
   
   async getUser(id) {
@@ -79,10 +77,10 @@ class UserService {
 Full support for all HTTP verbs with consistent interfaces:
 ```typescript
 http.get(url, options?)
-http.post(url, options?)
-http.put(url, options?)
-http.patch(url, options?)
-http.delete(url, options?)
+http.post(url, body, options?)
+http.put(url, body, options?)
+http.patch(url, body, options?)
+http.delete(url, body, options?)
 http.fetch(url, options?) // For custom methods
 ```
 

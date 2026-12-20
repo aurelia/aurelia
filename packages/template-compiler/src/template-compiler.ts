@@ -1172,17 +1172,14 @@ export class TemplateCompiler implements ITemplateCompiler {
           throw createMappedError(ErrorNames.compiler_local_el_bindable_name_missing, bindableEl, name);
         }
         const attribute = bindableEl.getAttribute(LocalTemplateBindableAttributes.attribute);
-        if (attribute !== null
-          && attributes.has(attribute)
-          || properties.has(property)
-        ) {
-          throw createMappedError(ErrorNames.compiler_local_el_bindable_duplicate, properties, attribute);
-        } else {
-          if (attribute !== null) {
-            attributes.add(attribute);
-          }
-          properties.add(property);
+        // Match BindableDefinition.toAttr without importing runtime-html.
+        // kebabCase would turn imageURL into image-url instead of image-u-r-l.
+        const effectiveAttribute = attribute ?? property.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`);
+        if (properties.has(property) || attributes.has(effectiveAttribute)) {
+          throw createMappedError(ErrorNames.compiler_local_el_bindable_duplicate, property, effectiveAttribute);
         }
+        properties.add(property);
+        attributes.add(effectiveAttribute);
         const ignoredAttributes = toArray(bindableEl.attributes).filter((attr) => !allowedLocalTemplateBindableAttributes.includes(attr.name));
         if (ignoredAttributes.length > 0) {
           if (__DEV__)

@@ -15,6 +15,7 @@ import { runTasks } from '@aurelia/runtime';
 import { HydrateElementInstruction, itHydrateElement, IInstruction } from '@aurelia/template-compiler';
 import {
   assert,
+  createFixture,
   generateCartesianProduct,
   TestContext,
 } from '@aurelia/testing';
@@ -390,30 +391,38 @@ describe('3-runtime-html/template-compiler.local-templates.spec.ts', function ()
       assert.throws(() => sut.compile({ name: 'lorem-ipsum', template }, container), 'The attribute \'property\' is missing in <bindable attribute="prop"></bindable>');
     });
 
-    it('throws error if duplicate bindable properties are found', async function () {
-      const template = `<template as-custom-element="foo-bar">
-        <bindable name="prop" attribute="bar"></bindable>
-        <bindable name="prop" attribute="baz"></bindable>
-      </template>
-      <div></div>`;
-      const { container, sut } = $$createFixture();
-      assert.throws(
-        () => sut.compile({ name: 'lorem-ipsum', template }, container),
-        'Bindable property and attribute needs to be unique; found property: prop, attribute: '
-      );
-    });
+    for (const [first, second, property, attribute] of [
+      ['name="price" attribute="unit"', 'name="price" attribute="total"', 'price', 'total'],
+      ['name="price" attribute="unit-price"', 'name="amount" attribute="unit-price"', 'amount', 'unit-price'],
+      ['name="unitPrice"', 'name="amount" attribute="unit-price"', 'amount', 'unit-price'],
+      ['name="amount" attribute="unit-price"', 'name="unitPrice"', 'unitPrice', 'unit-price'],
+      ['name="unitPrice"', 'name="unit-price"', 'unit-price', 'unit-price'],
+      ['name="imageURL"', 'name="src" attribute="image-u-r-l"', 'src', 'image-u-r-l'],
+    ]) {
+      it(`rejects colliding local bindables: ${first} and ${second}`, function () {
+        const { container, sut } = $$createFixture();
+        const template = `<template as-custom-element="price-tag">
+          <bindable ${first}></bindable>
+          <bindable ${second}></bindable>
+        </template>
+        <price-tag></price-tag>`;
+        assert.throws(
+          () => sut.compile({ name: 'product-list', template }, container),
+          (e: Error) => e.message.startsWith('AUR0712:') && e.message.includes(property) && e.message.includes(attribute),
+        );
+      });
+    }
 
-    it('throws error if duplicate bindable attributes are found', async function () {
-      const template = `<template as-custom-element="foo-bar">
-        <bindable name="prop1" attribute="bar"></bindable>
-        <bindable name="prop2" attribute="bar"></bindable>
+    it('binds distinct aliases and convention-based attributes to their own properties', function () {
+      const fixture = createFixture(`<template as-custom-element="product-card">
+        <bindable name="unitPrice" attribute="sale-price"></bindable>
+        <bindable name="amount" attribute="unit-price"></bindable>
+        <bindable name="imageURL"></bindable>
+        <bindable name="thumbnail" attribute="image-url"></bindable>
+        \${unitPrice}/\${amount}/\${imageURL}/\${thumbnail}
       </template>
-      <div></div>`;
-      const { container, sut } = $$createFixture();
-      assert.throws(
-        () => sut.compile({ name: 'lorem-ipsum', template }, container),
-        'Bindable property and attribute needs to be unique; found property: prop2, attribute: bar'
-      );
+      <product-card sale-price="4" unit-price="5" image-u-r-l="full" image-url="small"></product-card>`, {});
+      assert.strictEqual(fixture.appHost.textContent.trim(), '4/5/full/small');
     });
 
     for (const attr of ['if.bind="true"', 'if.bind="false"', 'else', 'repeat.for="item of items"', 'with.bind="{a:1}"', 'switch.bind="cond"', 'case="case1"']) {

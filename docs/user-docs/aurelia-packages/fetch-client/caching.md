@@ -18,14 +18,15 @@ The caching system consists of several key components:
 
 ```typescript
 import { IHttpClient, CacheInterceptor } from '@aurelia/fetch-client';
-import { DI, resolve } from '@aurelia/kernel';
+import { IContainer, resolve } from '@aurelia/kernel';
 
 export class CachedApiService {
   private http = resolve(IHttpClient);
+  private container = resolve(IContainer);
 
   constructor() {
     // Create cache interceptor with basic configuration
-    const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+    const cacheInterceptor = this.container.invoke(CacheInterceptor, [{
       cacheTime: 300_000,  // Cache valid for 5 minutes
       staleTime: 60_000,   // Data becomes stale after 1 minute
     }]);
@@ -585,11 +586,12 @@ import {
   CacheEvent,
   BrowserLocalStorage
 } from '@aurelia/fetch-client';
-import { DI, resolve } from '@aurelia/kernel';
+import { IContainer, resolve } from '@aurelia/kernel';
 
 export class AdvancedCachingService {
   private http = resolve(IHttpClient);
   private cacheService = resolve(ICacheService);
+  private container = resolve(IContainer);
 
   constructor() {
     this.setupCaching();
@@ -598,7 +600,7 @@ export class AdvancedCachingService {
 
   private setupCaching() {
     // Create cache interceptor with persistent storage
-    const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+    const cacheInterceptor = this.container.invoke(CacheInterceptor, [{
       cacheTime: 600_000,      // 10 minutes
       staleTime: 120_000,      // 2 minutes
       refreshStaleImmediate: false,  // Use stale data while refreshing

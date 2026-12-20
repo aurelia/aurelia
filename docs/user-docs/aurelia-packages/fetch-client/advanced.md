@@ -125,10 +125,11 @@ The fetch client includes a sophisticated caching system with multiple storage o
 
 ```typescript
 import { IHttpClient, CacheInterceptor } from '@aurelia/fetch-client';
-import { DI } from '@aurelia/kernel';
+import { IContainer, resolve } from '@aurelia/kernel';
 
 export class CachedApiService {
   private http = resolve(IHttpClient);
+  private container = resolve(IContainer);
 
   constructor() {
     this.setupCaching();
@@ -136,7 +137,7 @@ export class CachedApiService {
 
   private setupCaching() {
     // Create cache interceptor with configuration
-    const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+    const cacheInterceptor = this.container.invoke(CacheInterceptor, [{
       cacheTime: 300_000,        // Cache for 5 minutes
       staleTime: 60_000,         // Data becomes stale after 1 minute
       refreshStaleImmediate: false, // Don't block on stale refresh

@@ -65,9 +65,8 @@ Use these patterns when you know the experience you want - resilient API calls, 
 1. Instantiate the cache interceptor via DI (it needs access to `ICacheService`):
    ```typescript
    import { CacheInterceptor } from '@aurelia/fetch-client';
-   import { resolve } from '@aurelia/kernel';
 
-   const cacheInterceptor = resolve(CacheInterceptor, [{
+   const cacheInterceptor = container.invoke(CacheInterceptor, [{
      cacheTime: 300_000,        // keep entries for 5 minutes
      staleTime: 30_000,         // mark as stale after 30s
      refreshStaleImmediate: true,

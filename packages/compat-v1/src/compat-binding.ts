@@ -1,5 +1,5 @@
 /* eslint-disable no-console */
-import { IsExpressionOrStatement, Unparser } from '@aurelia/expression-parser';
+import { type AnyBindingExpression, astVisit, Unparser } from '@aurelia/expression-parser';
 import { AttributeBinding, ContentBinding, InterpolationPartBinding, LetBinding, ListenerBinding, PropertyBinding, RefBinding } from '@aurelia/runtime-html';
 import { CallBinding } from './compat-call';
 import { DelegateListenerBinding } from './compat-event';
@@ -27,16 +27,20 @@ export const defineBindingMethods = () => {
         configurable: true,
         enumerable: false,
         get(this: InstanceType<typeof b>) {
-          console.warn(getMessage(name, this.ast));
+          warn(name, this.ast);
           return this.ast;
         },
         set(this: InstanceType<typeof b>, v: unknown) {
-          console.warn(getMessage(name, this.ast));
+          warn(name, this.ast);
           Reflect.set(this, 'ast', v);
         }
        }
     );
   });
 
-  const getMessage = (name: string, ast: IsExpressionOrStatement) => console.warn(`[DEV:aurelia] @deprecated "sourceExpression" property for expression on ${name}. It has been renamed to "ast". expression: "${Unparser.unparse(ast)}"`);
+  function warn(name: string, ast: AnyBindingExpression) {
+    const visitor = new Unparser();
+    astVisit(ast, visitor);
+    console.warn(`[aurelia] ${name}: "sourceExpression" is deprecated. Use "ast" instead. Current expression: "${visitor.text}"`);
+  }
 };

@@ -5,6 +5,7 @@ import {
   IFetchFn,
   IHttpClient,
   IRetryableRequest,
+  RetryInterceptor,
   RetryStrategy,
 } from '@aurelia/fetch-client';
 import { assert } from '@aurelia/testing';
@@ -49,7 +50,7 @@ describe('fetch-client/http-client.spec.ts', function () {
       Registration.instance(IPlatform, platform),
       Registration.instance(IFetchFn, ((request: Request) => fetchFn(request, record)) as typeof fetch),
     );
-    return { client: container.get(IHttpClient), delays, requests, record, platform };
+    return { client: container.get(IHttpClient), container, delays, requests, record, platform };
   }
 
   function serverError(): Promise<Response> {
@@ -95,6 +96,178 @@ describe('fetch-client/http-client.spec.ts', function () {
       assert.strictEqual((err as Response).status, 500);
       // 1 original call plus 3 retries
       assert.strictEqual(requests.length, 4);
+    });
+
+    for (const [result, request] of [
+      ['the same request', (r: Request) => r],
+      ['a clone', (r: Request) => r.clone()],
+      ['a promise for a clone', (r: Request) => Promise.resolve(r.clone())],
+    ] as const) {
+      it(`stops after one retry when an earlier interceptor returns ${result}`, async function () {
+        const failures = [new TypeError('first attempt'), new TypeError('second attempt')];
+        const { client, requests } = createTestClient(async (request, record) => {
+          await record(request);
+          if (requests.length <= failures.length) {
+            throw failures[requests.length - 1];
+          }
+          return new Response(null, { status: 204 });
+        });
+        client.configure(config => config
+          .withInterceptor({ request })
+          .withRetry({ maxRetries: 1, interval: 0 }));
+
+        const error = await client.fetch(baseUrl).then(() => null, (reason: unknown) => reason);
+
+        assert.strictEqual(requests.length, 2);
+        assert.strictEqual(error, failures[1]);
+      });
+    }
+
+    it('preserves the retry count and the latest POST body through both replacement hooks', async function () {
+      const counters: number[] = [];
+      const { client, requests } = createTestClient(async (request, record) => {
+        await record(request);
+        return requests.length <= 3 ? serverError() : new Response(null, { status: 204 });
+      });
+      client.configure(config => config
+        .withInterceptor({ request: r => new Request(r, { body: `version ${requests.length}` }) })
+        .rejectErrorResponses()
+        .withRetry({
+          maxRetries: 2,
+          interval: 0,
+          doRetry: () => true,
+          beforeRetry: async (request: IRetryableRequest) => {
+            counters.push(request.retryConfig.counter);
+            return new Request(request, { headers: { 'x-previous': await request.clone().text() } });
+          },
+        }));
+
+      const error = await rejector(client.post(baseUrl, 'original'));
+
+      assert.instanceOf(error, Response);
+      assert.deepStrictEqual(counters, [1, 2]);
+      assert.deepStrictEqual(requests.map(r => [r.method, r.body, r.headers['x-previous']]), [
+        ['POST', 'version 0', undefined],
+        ['POST', 'version 1', 'version 0'],
+        ['POST', 'version 2', 'version 1'],
+      ]);
+    });
+
+    it('honors the same explicit retry configuration on two separate requests', async function () {
+      const failure = new TypeError('offline');
+      const { client, requests } = createTestClient(async (request, record) => {
+        await record(request);
+        throw failure;
+      });
+      client.configure(config => config.withRetry({ maxRetries: 1, interval: 0 }));
+      const override: IRetryableRequest['retryConfig'] = { maxRetries: 0, counter: 0, interval: 0, strategy: RetryStrategy.fixed };
+
+      for (const [index, path] of ['first', 'second'].entries()) {
+        const request: IRetryableRequest = new Request(`${baseUrl}${path}`);
+        request.retryConfig = override;
+        assert.strictEqual(await rejector(client.fetch(request)), failure);
+        assert.strictEqual(requests.length, index + 1);
+        assert.strictEqual(override.requestClone.url, request.url);
+        assert.strictEqual(override.counter, 0);
+      }
+    });
+
+    it('keeps independent retries when two calls use the same GET request', async function () {
+      const input = new Request(baseUrl);
+      const sent: Request[] = [];
+      let rejectFirst!: (error: Error) => void;
+      const firstAttempt = new Promise<Response>((_, reject) => { rejectFirst = reject; });
+      const { client } = createTestClient(request => {
+        sent.push(request);
+        return sent.length === 1 ? firstAttempt : Promise.resolve(new Response(null, { status: 204 }));
+      });
+      client.configure(config => config.withRetry({ maxRetries: 1, interval: 0 }));
+
+      const calls = [client.fetch(input), client.fetch(input)];
+      await Promise.race(calls);
+      rejectFirst(new TypeError('first attempt'));
+
+      const responses = await Promise.all(calls);
+      assert.deepStrictEqual(responses.map(r => r.status), [204, 204]);
+      assert.strictEqual(sent.length, 3);
+      assert.strictEqual(sent[0], input);
+      assert.strictEqual(sent[1], input);
+      assert.strictEqual(client.activeRequestCount, 0);
+    });
+
+    it('gives an explicit fetch in responseError its own retry limit', async function () {
+      const { client, requests } = createTestClient(async (request, record) => {
+        await record(request);
+        if (requests.length <= 3) {
+          throw new TypeError('Failed to fetch');
+        }
+        return new Response(null, { status: 204 });
+      });
+      client.configure(config => config
+        .withInterceptor({
+          responseError(error, request, http) {
+            if (requests.length === 2) {
+              return http.fetch(request);
+            }
+            throw error;
+          },
+        })
+        .withRetry({ maxRetries: 1, interval: 0 }));
+
+      const response = await client.fetch(baseUrl);
+
+      assert.strictEqual(response.status, 204);
+      assert.strictEqual(requests.length, 4);
+      assert.strictEqual(client.activeRequestCount, 0);
+    });
+
+    it('preserves request error recovery and response hooks on a retry subclass', async function () {
+      class Recover extends RetryInterceptor {
+        public readonly calls: string[] = [];
+
+        public requestError(): Request {
+          this.calls.push('requestError');
+          return new Request(baseUrl);
+        }
+
+        public override response(response: Response, request: Request): Response {
+          this.calls.push('response');
+          return super.response(response, request);
+        }
+      }
+      const { client, container, requests } = createTestClient(async (request, record) => {
+        await record(request);
+        return new Response(null, { status: 204 });
+      });
+      const retry = container.get(Recover);
+      client.configure(config => config
+        .withInterceptor({ request() { throw new Error('recoverable'); } })
+        .withInterceptor(retry));
+
+      const response = await client.fetch(baseUrl);
+
+      assert.strictEqual(response.status, 204);
+      assert.strictEqual(requests.length, 1);
+      assert.deepStrictEqual(retry.calls, ['requestError', 'response']);
+    });
+
+    it('does not retry a short-circuit response during redispatch', async function () {
+      const stopped = new Response(null, { status: 409 });
+      let attempts = 0;
+      const { client, requests } = createTestClient(async (request, record) => {
+        await record(request);
+        return requests.length === 1 ? serverError() : new Response(null, { status: 204 });
+      });
+      client.configure(config => config
+        .withInterceptor({ request: request => ++attempts === 2 ? stopped : request })
+        .rejectErrorResponses()
+        .withRetry({ maxRetries: 2, interval: 0 }));
+
+      const error = await client.fetch(baseUrl).then(() => null, (reason: unknown) => reason);
+
+      assert.strictEqual(requests.length, 1);
+      assert.strictEqual(attempts, 2);
+      assert.strictEqual(error, stopped);
     });
 
     it('continues with retry when doRetry returns true', async function () {

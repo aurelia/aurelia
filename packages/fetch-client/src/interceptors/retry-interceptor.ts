@@ -22,6 +22,71 @@ const defaultRetryConfig: IRetryConfiguration = {
 // fetch normalizes method names to upper case; TRACE is forbidden and POST/PATCH are not idempotent
 const idempotentMethods = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'];
 
+const retryState = Symbol();
+type RetryRequest = IRetryableRequest & { [retryState]?: 'pending' | IRetryConfiguration };
+
+// A request hook can return a clone without retryConfig, and two fetches can
+// share one Request. Neither the Request nor the interceptor identifies a call.
+/** @internal */
+export class RetryAttempt implements IFetchInterceptor {
+  public readonly requestError?: IFetchInterceptor['requestError'];
+  private readonly previous?: IRetryConfiguration;
+  private config?: IRetryConfiguration;
+
+  public constructor(public readonly interceptor: RetryInterceptor, private readonly input: RetryRequest) {
+    this.requestError = (interceptor as IFetchInterceptor).requestError?.bind(interceptor);
+    // Only the built-in retry carries the count forward. Consume the marker once:
+    // an explicit fetch from responseError can reuse this Request for a new call.
+    if (input[retryState] === 'pending') {
+      this.previous = input.retryConfig;
+      input[retryState] = this.previous;
+    }
+  }
+
+  public request(request: RetryRequest, client?: HttpClient): Request {
+    if (this.previous != null) {
+      if (request !== this.input) {
+        release(this.input, this.previous);
+      }
+      request.retryConfig = this.previous;
+    } else if (request.retryConfig != null && request[retryState] === request.retryConfig) {
+      delete request.retryConfig;
+    }
+    const result: RetryRequest = this.interceptor.request.call(this.interceptor, request, client);
+    this.config = result.retryConfig;
+    result[retryState] = this.config;
+    return result;
+  }
+
+  public response(response: Response, request: IRetryableRequest, client?: HttpClient): Response {
+    this.restore(request);
+    return this.interceptor.response.call(this.interceptor, response, request, client);
+  }
+
+  public responseError(error: unknown, request: IRetryableRequest, client: HttpClient): Response | Promise<Response> {
+    this.restore(request);
+    return this.interceptor.responseError(error, request, client);
+  }
+
+  private restore(request: RetryRequest): void {
+    // An earlier interceptor can return a response before our request hook runs.
+    // A previous attempt's config alone must not make that response retryable.
+    if (this.config == null) {
+      release(request);
+    } else if (request.retryConfig !== this.config) {
+      request.retryConfig = this.config;
+      request[retryState] = this.config;
+    }
+  }
+}
+
+function release(request: RetryRequest, config?: IRetryConfiguration): void {
+  if (config == null || request.retryConfig === config) {
+    delete request.retryConfig;
+    Reflect.deleteProperty(request, retryState);
+  }
+}
+
 /**
  * Interceptor that retries requests on error, based on a given RetryConfiguration.
  */
@@ -68,7 +133,7 @@ export class RetryInterceptor implements IFetchInterceptor {
    */
   public response(response: Response, request: IRetryableRequest): Response {
     // retry was successful, so clean up after ourselves
-    delete request.retryConfig;
+    release(request);
     return response;
   }
 
@@ -95,7 +160,7 @@ export class RetryInterceptor implements IFetchInterceptor {
       if (retryConfig.counter >= retryConfig.maxRetries
         || signal?.aborted === true
         || (error as { name?: unknown } | null)?.name === 'AbortError') {
-        delete request.retryConfig;
+        release(request, retryConfig);
         throw error;
       }
 
@@ -109,7 +174,7 @@ export class RetryInterceptor implements IFetchInterceptor {
         if (doRetry) {
           // The caller can abort while an asynchronous retry decision is pending.
           if (signal?.aborted === true) {
-            delete request.retryConfig;
+            release(request, retryConfig);
             throw abortReason(signal);
           }
           retryConfig.counter++;
@@ -123,7 +188,7 @@ export class RetryInterceptor implements IFetchInterceptor {
             // settle as soon as the caller aborts instead of holding the call open until the delay elapses
             const onAbort = () => {
               this.p.clearTimeout(timer);
-              delete request.retryConfig;
+              release(request, retryConfig);
               reject(abortReason(signal));
             };
             const timer = this.p.setTimeout(() => {
@@ -139,7 +204,7 @@ export class RetryInterceptor implements IFetchInterceptor {
               return retryConfig.beforeRetry?.(newRequest, httpClient) ?? newRequest;
             })
             .then(retryRequest => {
-              delete request.retryConfig;
+              release(request, retryConfig);
               // the caller may have aborted while an async beforeRetry was pending
               if (signal?.aborted === true) {
                 throw abortReason(signal);
@@ -152,12 +217,13 @@ export class RetryInterceptor implements IFetchInterceptor {
               // beforeRetry may return a brand-new Request; the config must live on a real
               // Request - a spread would produce a plain object that buildRequest treats as a url
               (retryRequest as IRetryableRequest).retryConfig = retryConfig;
+              (retryRequest as RetryRequest)[retryState] = 'pending';
               return httpClient.fetch(retryRequest);
             });
         }
 
         // no more retries, so clean up
-        delete request.retryConfig;
+        release(request, retryConfig);
         throw error;
       });
     });

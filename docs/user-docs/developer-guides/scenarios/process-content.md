@@ -5,80 +5,81 @@ description: >-
 
 # The 'processContent' hook
 
-There are scenarios where we would like to transform the template provided by the usage-side.
-The 'processContent' hook lets us define a pre-compilation hook to make that transformation.
+Use `processContent` to read or transform the markup a caller supplies to a custom element. The hook receives the host element, not the component's own template.
 
-The signature of the hook function is as follows.
-
-```typescript
-// pseudo-code; `typeof TCustomElement` doesn't work in Generics form.
-<TCustomElement>(this: typeof TCustomElement, node: INode, platform: IPlatform) => boolean | void;
-```
-
-There are two important things to note here.
-
-First is the `node` argument.
-It is the DOM tree on the usage-side for the custom element.
-For example, if there is a custom element named `my-element`, on which a 'processContent' hook is defined, and it is used somewhere as shown in the following markup, then when the hook is invoked, the `node` argument will provide the DOM tree that represents the following markup.
+For example, this panel reads a label from a child and uses it in its own template:
 
 ```html
-<my-element>
- <foo></foo>
- <bar></bar>
-</my-element>
+<x-panel title.bind="heading">
+  <span au-slot="value" data-label="Status">${status}</span>
+</x-panel>
 ```
-Then inside the hook this DOM tree can be transformed/mutated into a different DOM tree.
-The mutation can be addition/removal of attributes or element nodes.
-
-Second is the return type `boolean | void`.
-Returning from this function is optional.
-Only an explicit `false` return value results in skipping the compilation (and thereby enhancing) of the child nodes in the DOM tree.
-The implication of skipping the compilation of the child nodes is that Aurelia will not touch those DOM fragments and will be kept as it is.
-In other words, if the mutated node contains custom elements, custom attributes, or template controllers, those will not be hydrated.
-
-The `platform` argument is just the helper to have platform-agnostic operations as it abstracts the platform.
-Lastly the `this` argument signifies that the hook function always gets bound to the custom element class function for which the hook is defined.
-
-The most straight forward way to define the hook is to use the `processContent` property while defining the custom-element.
 
 ```typescript
-import { customElement, INode, IPlatform } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+import { bindable, customElement } from '@aurelia/runtime-html';
+import { IInstruction, type HydrateElementInstruction } from '@aurelia/template-compiler';
+
+@customElement({
+  name: 'x-panel',
+  template: '<p>${title} ${label}<au-slot name="value"></au-slot></p>',
+  processContent(node, _platform, data) {
+    data.label = node.firstElementChild?.getAttribute('data-label');
+    return false;
+  }
+})
+export class Panel {
+  @bindable title = '';
+  readonly label = (resolve(IInstruction) as HydrateElementInstruction).data.label;
+}
+```
+
+**Only an explicit `false` skips automatic compilation and projection of the supplied children.** Aurelia still processes `title.bind` and renders the panel's own template. If `heading` is `'Order'`, the paragraph reads “Order Status”. Aurelia doesn't evaluate `${status}` or project the span into the slot.
+
+If the hook leaves the span in place, what happens to it depends on the host:
+
+- On a regular host, the span can remain inside `<x-panel>` as uncompiled markup. Remove it in the hook if you only need its data.
+- With `containerless` on the definition or on `<x-panel>`, Aurelia removes the host along with any children left inside it.
+
+**Return `true` or nothing** to let Aurelia process the remaining markup normally. In the example above, the span then goes into the `value` slot and `${status}` is evaluated, even with `containerless`.
+
+The hook's second argument provides platform APIs. The third, `data`, passes values to the component through its hydration instruction. For a registered class, `this` in the hook refers to the class, not an instance.
+
+You can pass a standalone function to `@customElement` or use a static method named `processContent`:
+
+```typescript
+import { customElement } from '@aurelia/runtime-html';
 
 // Use a standalone function
-function processContent(node: INode, platform: IPlatform) { }
+function processContent(node: HTMLElement) { }
 @customElement({ name: 'my-element', processContent })
 export class MyElement { }
 
 // ... or use a static method named 'processContent' (convention)
-@customElement({ name: 'my-element' })
-export class MyElement {
-  static processContent(node: INode, platform: IPlatform) { }
+@customElement({ name: 'other-element' })
+export class OtherElement {
+  static processContent(node: HTMLElement) { }
 }
 ```
 
-Apart from this, there is also the `@processContent` decorator which can used class-level or method-level.
+You can also use `@processContent` on the class or on a static method:
 
 ```typescript
-import { customElement, INode, IPlatform, processContent } from '@aurelia/runtime-html';
+import { customElement, processContent } from '@aurelia/runtime-html';
 
-// ...or a standalone method
-function processContent(this: typeof MyElement, node: INode, platform: IPlatform) { }
-@processContent(processContent)
-export class MyElement {
-}
+function processChildren(node: HTMLElement) { }
+@customElement('my-element')
+@processContent(processChildren)
+export class MyElement { }
 
-// ...or the method-level decorator
-export class MyElement {
+@customElement('other-element')
+export class OtherElement {
   @processContent()
-  static processContent(node: INode, platform: IPlatform) { }
+  static processChildren(node: HTMLElement) { }
 }
 ```
 
-That's the API.
-Now let us say consider an example.
-Let us say that we want to create a custom elements that behaves as a tabs control.
-That is this custom element shows different sets of information grouped under a set of headers, and when the header is clicked the associated content is shown.
-To this end, we can conceptualize the markup for this custom element as follows.
+The tabs control below needs Aurelia to compile the bindings the hook creates. Its template has a slot for the headers and one for the content:
 
 ```html
 <!--tabs.html-->
@@ -94,8 +95,7 @@ The markup has 2 slots for the header and content projection.
 While using the `tabs` custom element we want to have the following markup.
 
 {% hint style="info" %}
-If you are unfamiliar with the `au-slot` then visit the [documentation](#au-slot).
-'processContent' can be very potent with `au-slot`.
+See [Aurelia slots](../../components/shadow-dom-and-slots.md#au-slot) for how `au-slot` matches content to a named slot.
 {% endhint %}
 
 ```html
@@ -113,34 +113,29 @@ If you are unfamiliar with the `au-slot` then visit the [documentation](#au-slot
 </tabs>
 ```
 
-Now note that there is no custom element named `tab`.
-The idea is to keep the usage-markup as much dev-friendly as possible, so that it is easy to maintain, and the semantics are quite clear.
-Also it is easy to refactor as now we know which parts belong together.
-To support this usage-syntax we will use the 'processContent' hook to rearrange the DOM tree, so that the nodes are correctly projected at the end.
-A prototype implementation is shown below.
+There is no `tab` component. The hook replaces each `<tab>` with a header button and a content panel. It returns nothing so Aurelia can compile the new `click.trigger` and `if.bind` expressions and project both templates.
 
 {% hint style="info" %}
-Note the use of `$host` scope reference that is used when generating markup that will be projected into the slot. Host is required to access the `activeTabId` property and the `showTab` function of the `Tabs` custom element that is _hosting_ the projected markup. More details available at [Slotted content](components/shadow-dom-and-slots.md).
+Note the use of `$host` scope reference that is used when generating markup that will be projected into the slot. Host is required to access the `activeTabId` property and the `showTab` function of the `Tabs` custom element that is _hosting_ the projected markup. More details available at [Slotted content](../../components/shadow-dom-and-slots.md#binding-scope).
 {% endhint %}
 
 ```typescript
 // tabs.ts
-import { INode, IPlatform, processContent } from '@aurelia/runtime-html';
+import { bindable, processContent } from '@aurelia/runtime-html';
+import type { IDomPlatform } from '@aurelia/template-compiler';
 
-class Tabs {
+export class Tabs {
 
   @processContent()
-  public static processTabs(node: INode, p: IPlatform): boolean {
-    const el = node as Element;
-
+  public static processTabs(el: HTMLElement, p: IDomPlatform): void {
     // At first we prepare two templates that will provide the projections to the `header` and `content` slot respectively.
     const headerTemplate = p.document.createElement('template');
     headerTemplate.setAttribute('au-slot', 'header');
     const contentTemplate = p.document.createElement('template');
     contentTemplate.setAttribute('au-slot', 'content');
 
-    // Query the `<tab>` elements present in the `node`.
-    const tabs = toArray(el.querySelectorAll('tab'));
+    // Read the caller’s <tab> elements before replacing them.
+    const tabs = Array.from(el.querySelectorAll('tab'));
     for (let i = 0; i < tabs.length; i++) {
       const tab = tabs[i];
 
@@ -148,16 +143,16 @@ class Tabs {
       const header = p.document.createElement('button');
       // Add a class binding to mark the active tab.
       header.setAttribute('class.bind', `$host.activeTabId=='${i}'?'active':''`);
-      // Add a click delegate to activate a tab.
+      // Activate the tab when its header is clicked.
       header.setAttribute('click.trigger', `$host.showTab('${i}')`);
-      header.appendChild(p.document.createTextNode(tab.getAttribute('header')));
+      header.appendChild(p.document.createTextNode(tab.getAttribute('header') ?? ''));
       headerTemplate.content.appendChild(header);
 
       // Add content.
       const content = p.document.createElement('div');
       // Show the content if the tab is activated.
       content.setAttribute('if.bind', `$host.activeTabId=='${i}'`);
-      content.append(...toArray(tab.childNodes));
+      content.append(...Array.from(tab.childNodes));
       contentTemplate.content.appendChild(content);
 
       el.removeChild(tab);
@@ -168,7 +163,7 @@ class Tabs {
     el.append(headerTemplate, contentTemplate);
   }
 
-  @bindable public activeTabId: string;
+  @bindable public activeTabId!: string;
   public showTab(tabId: string) {
     this.activeTabId = tabId;
   }
@@ -177,24 +172,6 @@ class Tabs {
 
 <!-- TODO add a live example later after a new dev version is released post merge of #1068. -->
 
-**Example transformation function for default `[au-slot]`**
+**Projecting into the default slot**
 
-If you have used [`au-slot`](#au-slot), you might have noticed that in order to provide a projection the usage of `[au-slot]` attribute is mandatory, even if the projections are targeted to the default `au-slot`.
-With the help of the 'processContent' hook we can workaround this minor inconvenience.
-The following is a sample transformation function that loops over the direct children under `node` and demotes the nodes without any `[au-slot]` attribute to a synthetic `template[au-slot]` node.
-
-```typescript
-processContent(node: INode, p: IPlatform) {
-  const projection = p.document.createElement('template');
-  projection.setAttribute('au-slot', '');
-  const content = projection.content;
-  for (const child of toArray(node.childNodes)) {
-    if (!(child as Element).hasAttribute('au-slot')) {
-      content.append(child);
-    }
-  }
-  if (content.childElementCount > 0) {
-    node.appendChild(projection);
-  }
-}
-```
+For a custom element without Shadow DOM, children without an `au-slot` attribute go to the [default slot](../../components/shadow-dom-and-slots.md#basic-templating-usage) automatically. You don't need a hook to wrap them. If a hook transforms those children, return `true` or nothing to keep that projection.

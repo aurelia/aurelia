@@ -132,7 +132,7 @@ Every repeat iteration provides rich contextual information:
 | `$even` | `boolean` | `true` for even indices (0, 2, 4...) |
 | `$odd` | `boolean` | `true` for odd indices (1, 3, 5...) |
 | `$length` | `number` | Total number of items |
-| `$previous` | `any` | `null` | Previous iteration's item (computed; undefined when contextual is disabled) |
+| `$previous` | `any` | Previous item, or `undefined` on the first row or when `contextual` is disabled |
 | `$parent` | `object` | Parent binding context |
 
 ### Nested Repeats and $parent
@@ -155,7 +155,9 @@ Access parent contexts in nested structures:
 
 ### Accessing Previous Items with $previous
 
-The `$previous` contextual property provides access to the previous iteration's item, enabling powerful comparison and rendering patterns. It is a computed property available by default as part of repeat's contextual values. You can disable all contextual computed values (including `$previous`) using the `contextual` option.
+`$previous` is enabled by default. It holds the item in the preceding row, or `undefined` on the first row. For example, repeating over `[null, 'a', 'b']` gives `undefined`, `null` and `'a'` as the three values of `$previous`.
+
+Use `$first` to check the row's position. A previous item can itself be `null`, `undefined`, `0` or `false`.
 
 **Basic usage:**
 ```html
@@ -163,7 +165,7 @@ The `$previous` contextual property provides access to the previous iteration's 
 <div repeat.for="item of items">
   <div class="item">
     ${item.name}
-    <span if.bind="$previous !== null">
+    <span if.bind="!$first">
       (Previous: ${$previous.name})
     </span>
   </div>
@@ -171,8 +173,7 @@ The `$previous` contextual property provides access to the previous iteration's 
 ```
 
 **Key characteristics:**
-- `$previous` is `null` for the first item
-- `$previous` is `undefined` when `contextual` is disabled
+- `$previous` is `undefined` on every row when `contextual: false`
 - Computed property with minimal overhead when enabled (contextual is enabled by default)
 - Works with all collection types (arrays, Maps, Sets, etc.)
 - Compatible with keyed repeats
@@ -244,15 +245,15 @@ export class StockTracker {
 
 #### Combining with Keys
 
-`$previous` works seamlessly with keyed repeats:
+In a keyed repeat, `$previous` refers to the preceding row, not an earlier value of the current item.
 
 ```html
 <!-- Multiple iterator properties separated by semicolons -->
 <div repeat.for="item of items; key: id">
   <div class="item-${item.id}">
     ${item.name}
-    <span if.bind="$previous">
-      Changed from: ${$previous.name}
+    <span if.bind="!$first">
+      Previous: ${$previous.name}
     </span>
   </div>
 </div>
@@ -260,19 +261,20 @@ export class StockTracker {
 
 #### Conditional Contextual Properties
 
-Control contextual computed properties (including `$previous`) based on view model properties:
+Use `contextual.bind` to choose whether `$previous` is available. Aurelia evaluates the expression once when the repeat binds:
 
 ```typescript
 export class ConfigurableList {
-  items = [...];
-  showContextual = true; // Toggle contextual on/off
+  items = [{ name: 'Tea' }, { name: 'Coffee' }];
+  showContextual = true;
 }
 ```
 
 ```html
 <!-- Enable/disable contextual based on component state -->
 <div repeat.for="item of items; contextual.bind: showContextual">
-  <!-- $previous is only available when contextual is true -->
+  ${item.name}
+  <span if.bind="$previous !== undefined">(Previous: ${$previous.name})</span>
 </div>
 ```
 

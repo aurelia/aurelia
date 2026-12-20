@@ -12,22 +12,20 @@ When testing components, we will focus on integration tests that involve both th
 
 For demonstration purposes, we will use a simple `PersonDetail` component with bindable properties `name` and `age`.
 
-{% code title="person-detail.ts" %}
+Add the TypeScript examples on this page to the same `person-detail.spec.ts` file. The examples include the templates inline so Jest doesn't need an HTML loader.
+
+{% code title="person-detail.spec.ts" %}
 ```typescript
-import { bindable } from 'aurelia';
+import { bindable, customElement } from 'aurelia';
 
+@customElement({
+    name: 'person-detail',
+    template: '<p>Person is called ${name} and is ${age} years old.</p>'
+})
 export class PersonDetail {
-    @bindable name: string;
-    @bindable age: number;
+    @bindable name = '';
+    @bindable age = 0;
 }
-```
-{% endcode %}
-
-{% code title="person-detail.html" %}
-```html
-<template>
-    <p>Person is called ${name} and is ${age} years old.</p>
-</template>
 ```
 {% endcode %}
 
@@ -37,25 +35,20 @@ We aim to test that the `PersonDetail` component renders the expected text when 
 
 #### Test Setup
 
-Before writing the test, ensure your environment is correctly set up for testing. Refer to the [Overview](developer-guides/testing/overview.md) section for details on how to initialize the Aurelia testing platform.
+Before writing the test, ensure your environment is correctly set up for testing. Refer to the [Jest and JSDOM setup](README.md#getting-started) section for details on how to initialize the Aurelia testing platform.
 
 #### Test Implementation
 
 Create a test file for your component, such as `person-detail.spec.ts`, and implement your tests using the syntax of your chosen test runner. The following example uses Jest:
 
+{% code title="person-detail.spec.ts" %}
 ```typescript
 import { createFixture } from '@aurelia/testing';
-import { PersonDetail } from './person-detail';
-import { bootstrapTestEnvironment } from './path-to-your-initialization-code';
+import { tasksSettled } from '@aurelia/runtime';
 
 describe('PersonDetail component', () => {
-  beforeAll(() => {
-    // Initialize the test environment before running the tests
-    bootstrapTestEnvironment();
-  });
-
   it('renders the name and age correctly', async () => {
-    const { appHost, startPromise, stop } = createFixture(
+    const { appHost, component, startPromise, stop } = createFixture(
       '<person-detail name.bind="testName" age.bind="testAge"></person-detail>',
       class App {
         testName = 'Alice';
@@ -68,6 +61,10 @@ describe('PersonDetail component', () => {
 
     expect(appHost.textContent).toContain('Person is called Alice and is 30 years old.');
 
+    component.testName = 'Bob';
+    await tasksSettled();
+    expect(appHost.textContent).toContain('Person is called Bob and is 30 years old.');
+
     // Use stop(true) instead of deprecated tearDown()
     await stop(true);
   });
@@ -75,6 +72,9 @@ describe('PersonDetail component', () => {
   // Additional tests...
 });
 ```
+{% endcode %}
+
+`component` is the root view model (`App`), not the nested `PersonDetail`. Try replacing `name.bind="testName"` with `name="Alice"`. The first assertion still passes, but the second catches the broken binding.
 
 In this example, `createFixture` is used to instantiate the component with a test context, binding `name` and `age` to specified values. We then assert that the component's text content includes the correct information. After the test completes, `stop(true)` cleans up the component instance to avoid memory leaks and ensure test isolation.
 
@@ -84,16 +84,22 @@ If your component has dependencies, such as services or other custom elements, y
 
 ### Example with a Dependency
 
-Assume `PersonDetail` depends on a `PersonFormatter` service:
+Assume `PersonDetail` depends on a `PersonFormatter` service. We'll call this version `FormattedPersonDetail` to keep both examples in the same file:
 
 ```typescript
-import { resolve } from 'aurelia';
-import { PersonFormatter } from './person-formatter';
+import { resolve } from '@aurelia/kernel';
 
-export class PersonDetail {
+export class PersonFormatter {
+    format(name: string, age: number) {
+        return `${name}, ${age}`;
+    }
+}
+
+@customElement({ name: 'person-detail', template: '<p>${formattedDetails}</p>' })
+export class FormattedPersonDetail {
     private personFormatter = resolve(PersonFormatter);
-    @bindable name: string;
-    @bindable age: number;
+    @bindable name = '';
+    @bindable age = 0;
 
     get formattedDetails() {
         return this.personFormatter.format(this.name, this.age);
@@ -104,10 +110,7 @@ export class PersonDetail {
 To test this component, you can create a mock `PersonFormatter` and register it with the Aurelia container:
 
 ```typescript
-import { createFixture } from '@aurelia/testing';
 import { Registration } from 'aurelia';
-import { PersonDetail } from './person-detail';
-import { PersonFormatter } from './person-formatter';
 
 describe('PersonDetail with PersonFormatter dependency', () => {
   it('formats the details using PersonFormatter', async () => {
@@ -121,8 +124,7 @@ describe('PersonDetail with PersonFormatter dependency', () => {
         testName = 'Bob';
         testAge = 40;
       },
-      [PersonDetail],
-      [Registration.instance(PersonFormatter, mockPersonFormatter)]
+      [FormattedPersonDetail, Registration.instance(PersonFormatter, mockPersonFormatter)]
     );
 
     await startPromise;
@@ -144,6 +146,7 @@ In the test above, we use Jest's `jest.fn()` to create a mock implementation of 
 Components have lifecycle hooks that can be tested to ensure proper behavior:
 
 ```typescript
+@customElement({ name: 'lifecycle-component', template: '' })
 export class LifecycleComponent {
   created(): void {
     this.initializeData();
@@ -175,6 +178,10 @@ Test the lifecycle hooks:
 
 ```typescript
 describe('LifecycleComponent', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('calls lifecycle hooks in correct order', async () => {
     const initializeSpy = jest.spyOn(LifecycleComponent.prototype, 'initializeData');
     const setupSpy = jest.spyOn(LifecycleComponent.prototype, 'setupEventListeners');
@@ -190,6 +197,7 @@ describe('LifecycleComponent', () => {
 
     expect(initializeSpy).toHaveBeenCalled();
     expect(setupSpy).toHaveBeenCalled();
+    expect(initializeSpy.mock.invocationCallOrder[0]).toBeLessThan(setupSpy.mock.invocationCallOrder[0]);
     expect(cleanupSpy).not.toHaveBeenCalled();
 
     await stop(true);
@@ -201,13 +209,17 @@ describe('LifecycleComponent', () => {
 
 ### Testing Component Events and Communication
 
-Test components that emit custom events:
+Test components that publish messages through the event aggregator. For DOM events, see [Testing Custom Events](#testing-custom-events).
 
 ```typescript
 import { EventAggregator } from 'aurelia';
 
+@customElement({
+  name: 'event-component',
+  template: '<button click.trigger="handleClick()">Select</button>'
+})
 export class EventComponent {
-  constructor(private ea: EventAggregator) {}
+  private ea = resolve(EventAggregator);
 
   @bindable item: any;
 
@@ -231,13 +243,13 @@ describe('EventComponent', () => {
       class App {
         testItem = { id: 1, name: 'Test' };
       },
-      [EventComponent],
-      [Registration.instance(EventAggregator, mockEA)]
+      [EventComponent, Registration.instance(EventAggregator, mockEA)]
     );
 
     await startPromise;
 
-    const button = appHost.querySelector('button');
+    expect(mockEA.publish).not.toHaveBeenCalled();
+    const button = appHost.querySelector('button')!;
     button.click();
 
     expect(mockEA.publish).toHaveBeenCalledWith('item-selected', { id: 1, name: 'Test' });
@@ -252,17 +264,20 @@ describe('EventComponent', () => {
 Test components with async operations using task queue utilities:
 
 ```typescript
-import { bindable } from 'aurelia';
+import { DI } from '@aurelia/kernel';
+
+const DataService = DI.createInterface<{
+  fetchData(): Promise<{ data: number[] }>;
+}>('DataService');
 
 export class AsyncComponent {
   @bindable loading = false;
   @bindable data: any[] = [];
 
-  constructor(private dataService: DataService) {}
+  private dataService = resolve(DataService);
 
   async loadData(): Promise<void> {
     this.loading = true;
-    
     try {
       const response = await this.dataService.fetchData();
       this.data = response.data;
@@ -276,19 +291,19 @@ export class AsyncComponent {
 Test async operations:
 
 ```typescript
-import { tasksSettled } from '@aurelia/runtime';
-import { Registration } from '@aurelia/kernel';
-
 describe('AsyncComponent', () => {
   it('handles async data loading', async () => {
+    let finish!: (response: { data: number[] }) => void;
+    const request = new Promise<{ data: number[] }>(resolveRequest => {
+      finish = resolveRequest;
+    });
     const mockDataService = {
-      fetchData: jest.fn().mockResolvedValue({ data: [1, 2, 3] })
+      fetchData: jest.fn().mockReturnValue(request)
     };
 
-    const { component, startPromise, stop } = createFixture(
-      '<async-component></async-component>',
-      class App {},
-      [AsyncComponent],
+    const { appHost, component, startPromise, stop } = createFixture(
+      '<span if.bind="loading">Loading...</span><span>${data.length} items</span>',
+      AsyncComponent,
       [Registration.instance(DataService, mockDataService)]
     );
 
@@ -296,21 +311,23 @@ describe('AsyncComponent', () => {
 
     // Access the component instance through the fixture's component property
     const componentInstance = component;
-    
     // Start the async operation
     const loadPromise = componentInstance.loadData();
-    
     // Verify loading state
     expect(componentInstance.loading).toBe(true);
-    
+    await tasksSettled();
+    expect(appHost.textContent).toContain('Loading...');
+
     // Wait for completion
+    finish({ data: [1, 2, 3] });
     await loadPromise;
     await tasksSettled();
-    
     // Verify final state
     expect(componentInstance.loading).toBe(false);
     expect(componentInstance.data).toEqual([1, 2, 3]);
     expect(mockDataService.fetchData).toHaveBeenCalled();
+    expect(appHost.textContent).not.toContain('Loading...');
+    expect(appHost.textContent).toContain('3 items');
 
     await stop(true);
   });
@@ -322,37 +339,37 @@ describe('AsyncComponent', () => {
 Test components that use state management:
 
 ```typescript
-import { fromState, StateBinding } from '@aurelia/state';
+import { fromState, IStore, StateDefaultConfiguration } from '@aurelia/state';
+
+interface State {
+  user: { name: string; isLoggedIn: boolean };
+}
 
 export class StateComponent {
-  @fromState(state => state.user.name)
-  userName: string;
+  @fromState((state: State) => state.user.name)
+  userName = '';
 
-  @fromState(state => state.user.isLoggedIn)
-  isLoggedIn: boolean;
+  @fromState((state: State) => state.user.isLoggedIn)
+  isLoggedIn = false;
 }
 ```
 
 Test state bindings:
 
 ```typescript
-import { Registration } from '@aurelia/kernel';
-
 describe('StateComponent', () => {
   it('updates when state changes', async () => {
-    const mockStore = {
-      state: {
-        user: { name: 'John', isLoggedIn: true }
-      },
-      subscribe: jest.fn(),
-      dispatch: jest.fn()
-    };
+    const state = StateDefaultConfiguration.init(
+      { user: { name: 'John', isLoggedIn: true } },
+      (current, action) => action === 'sign-out'
+        ? { user: { name: 'Guest', isLoggedIn: false } }
+        : current
+    );
 
-    const { component, startPromise, stop } = createFixture(
-      '<state-component></state-component>',
-      class App {},
-      [StateComponent],
-      [Registration.instance(Store, mockStore)]
+    const { component, container, appHost, startPromise, stop } = createFixture(
+      '<p>${userName}</p>',
+      StateComponent,
+      [state]
     );
 
     await startPromise;
@@ -360,6 +377,12 @@ describe('StateComponent', () => {
     // Access component instance directly through fixture's component property
     expect(component.userName).toBe('John');
     expect(component.isLoggedIn).toBe(true);
+    expect(appHost.textContent).toContain('John');
+
+    await container.get(IStore).dispatch('sign-out');
+    await tasksSettled();
+    expect(component.isLoggedIn).toBe(false);
+    expect(appHost.textContent).toContain('Guest');
 
     await stop(true);
   });
@@ -371,6 +394,13 @@ describe('StateComponent', () => {
 Test components with conditional rendering logic:
 
 ```typescript
+@customElement({
+  name: 'conditional-component',
+  template: `<div if.bind="showContent">
+    <p if.bind="hasItems">Found \${items.length} items</p>
+    <p else>No items found</p>
+  </div>`
+})
 export class ConditionalComponent {
   @bindable showContent = false;
   @bindable items: any[] = [];
@@ -381,22 +411,9 @@ export class ConditionalComponent {
 }
 ```
 
-With template:
-
-```html
-<template>
-  <div if.bind="showContent">
-    <p if.bind="hasItems">Found ${items.length} items</p>
-    <p else>No items found</p>
-  </div>
-</template>
-```
-
 Test conditional rendering:
 
 ```typescript
-import { tasksSettled } from '@aurelia/runtime';
-
 describe('ConditionalComponent', () => {
   it('shows content based on conditions', async () => {
     const { appHost, component, startPromise, stop } = createFixture(
@@ -425,6 +442,7 @@ describe('ConditionalComponent', () => {
     await tasksSettled();
 
     expect(appHost.textContent).toContain('Found 3 items');
+    expect(appHost.textContent).not.toContain('No items found');
 
     await stop(true);
   });
@@ -433,14 +451,20 @@ describe('ConditionalComponent', () => {
 
 ### Testing Component Performance
 
-Test component render performance and memory usage:
+Check that the large data set actually renders and that stopping the fixture removes its host:
 
 ```typescript
-describe('PerformanceComponent', () => {
-  it('renders within acceptable time limits', async () => {
-    const startTime = performance.now();
+@customElement({
+  name: 'performance-component',
+  template: '<ul><li repeat.for="item of items">${item.value}</li></ul>'
+})
+export class PerformanceComponent {
+  @bindable items: { id: number; value: string }[] = [];
+}
 
-    const { startPromise, stop } = createFixture(
+describe('PerformanceComponent', () => {
+  it('renders the large data set', async () => {
+    const { getAllBy, assertText, startPromise, stop } = createFixture(
       '<performance-component items.bind="largeDataSet"></performance-component>',
       class App {
         largeDataSet = Array.from({ length: 1000 }, (_, i) => ({ id: i, value: `Item ${i}` }));
@@ -450,39 +474,30 @@ describe('PerformanceComponent', () => {
 
     await startPromise;
 
-    const renderTime = performance.now() - startTime;
-    expect(renderTime).toBeLessThan(100); // Should render in under 100ms
+    expect(getAllBy('li')).toHaveLength(1000);
+    assertText('li:last-child', 'Item 999');
 
     await stop(true);
   });
 
-  it('does not leak memory on repeated renders', async () => {
-    const initialMemory = (performance as any).memory?.usedJSHeapSize || 0;
-    
+  it('removes the host after each render', async () => {
     for (let i = 0; i < 10; i++) {
-      const { startPromise, stop } = createFixture(
+      const { testHost, startPromise, stop } = createFixture(
         '<performance-component></performance-component>',
         class App {},
         [PerformanceComponent]
       );
 
       await startPromise;
+      expect(testHost.isConnected).toBe(true);
       await stop(true);
+      expect(testHost.isConnected).toBe(false);
     }
-
-    // Force garbage collection if available
-    if ((global as any).gc) {
-      (global as any).gc();
-    }
-
-    const finalMemory = (performance as any).memory?.usedJSHeapSize || 0;
-    const memoryIncrease = finalMemory - initialMemory;
-    
-    // Memory increase should be minimal
-    expect(memoryIncrease).toBeLessThan(1024 * 1024); // Less than 1MB
   });
 });
 ```
+
+These checks don't measure paint time or prove there are no memory leaks. Measure rendering in a browser on the devices you support. Compare heap snapshots after repeated renders to check for retained components.
 
 ## Best Practices for Advanced Testing
 
@@ -493,7 +508,7 @@ describe('PerformanceComponent', () => {
 
 ### 2. **Async Testing**
 - Always use `await` with `startPromise` and `stop(true)`
-- Use `tasksSettled()` when testing async operations
+- Await the operation you're testing, then use `tasksSettled()` to wait for queued view updates
 - Handle promise rejections properly in tests
 - Note: `tearDown()` is deprecated, use `stop(true)` instead
 
@@ -501,7 +516,7 @@ describe('PerformanceComponent', () => {
 - Mock external dependencies using `Registration.instance` from `@aurelia/kernel`
 - Use Jest spies to verify method calls
 - Mock only what's necessary for the test
-- Register mocks in the fourth parameter of `createFixture`
+- Register mocks in the third parameter of `createFixture`
 
 ### 4. **Performance Testing**
 - Use `performance.now()` for timing measurements
@@ -532,81 +547,142 @@ The patterns shown here cover lifecycle testing, event handling, async operation
 
 The `createFixture` function returns a comprehensive fixture object with many utility methods for testing:
 
+The next four examples use this form:
+
+```typescript
+function createFormFixture() {
+  return createFixture(
+    `<h1>Expected heading</h1>
+     <div class="content" style="color: red; font-size: 16px"><span>Expected</span></div>
+     <input type="text" autocomplete="name" value.bind="name" keydown.trigger="onKey($event)">
+     <input type="checkbox" checked>
+     <button class="btn btn-primary" click.trigger="save()"><svg><use xlink:href="#save"></use></svg>Save</button>
+     <output>\${saved}</output>`,
+    class App {
+      name = 'test-value';
+      saved = '';
+
+      onKey(event: KeyboardEvent) {
+        if (event.key === 'Enter') this.save();
+      }
+
+      save() {
+        this.saved = this.name;
+      }
+    }
+  );
+}
+```
+
 ### Query Methods
 
 ```typescript
-// Get a single element (throws if multiple or none found)
-const button = fixture.getBy('button');
-const input = fixture.getBy<HTMLInputElement>('input[type="text"]');
+it('finds the form controls', async () => {
+  const fixture = createFormFixture();
+  await fixture.startPromise;
 
-// Get all matching elements
-const allButtons = fixture.getAllBy('button');
+  // Get a single element (throws if multiple or none found)
+  const button = fixture.getBy('button');
+  const input = fixture.getBy<HTMLInputElement>('input[type="text"]');
+  expect(button.disabled).toBe(false);
+  expect(input?.value).toBe('test-value');
 
-// Get single element or null (throws if multiple found)
-const optionalElement = fixture.queryBy('.optional-class');
+  // Get all matching elements
+  const allButtons = fixture.getAllBy('button');
+  expect(allButtons).toHaveLength(1);
+
+  // Get single element or null (throws if multiple found)
+  const optionalElement = fixture.queryBy('.optional-class');
+  expect(optionalElement).toBeNull();
+  await fixture.stop(true);
+});
 ```
 
 ### Assertion Methods
 
 ```typescript
-// Text content assertions
-fixture.assertText('Expected text content'); // Whole app
-fixture.assertText('h1', 'Expected heading'); // Specific element
-fixture.assertTextContain('partial text'); // Contains check
+it('checks the initial form', async () => {
+  const fixture = createFormFixture();
+  await fixture.startPromise;
 
-// HTML content assertions
-fixture.assertHtml('<p>Expected HTML</p>');
-fixture.assertHtml('.content', '<span>Expected</span>');
+  // Text and HTML content assertions
+  fixture.assertText('Expected heading Expected Save', { compact: true }); // Whole app
+  fixture.assertText('h1', 'Expected heading');
+  fixture.assertTextContain('Save');
+  fixture.assertHtml('.content', '<span>Expected</span>');
 
-// Attribute assertions
-fixture.assertAttr('button', 'disabled', null); // No disabled attribute
-fixture.assertAttr('input', 'value', 'test-value');
-fixture.assertAttrNS('svg', 'http://www.w3.org/2000/svg', 'viewBox', '0 0 100 100');
+  // Attribute assertions
+  fixture.assertAttr('input[type="text"]', 'autocomplete', 'name');
+  fixture.assertAttrNS('use', 'http://www.w3.org/1999/xlink', 'href', '#save');
 
-// CSS class assertions
-fixture.assertClass('button', 'btn', 'btn-primary'); // Has these classes
-fixture.assertClassStrict('button', 'btn', 'btn-primary'); // Has only these classes
+  // CSS class assertions
+  fixture.assertClass('button', 'btn', 'btn-primary'); // Has these classes
+  fixture.assertClassStrict('button', 'btn', 'btn-primary'); // Has only these classes
 
-// Style assertions
-fixture.assertStyles('div', { color: 'red', fontSize: '16px' });
+  // Style assertions
+  fixture.assertStyles('div', { color: 'red', fontSize: '16px' });
 
-// Form element assertions
-fixture.assertValue('input', 'expected value');
-fixture.assertChecked('input[type="checkbox"]', true);
+  // Form element assertions
+  fixture.assertValue('input[type="text"]', 'test-value');
+  fixture.assertChecked('input[type="checkbox"]', true);
+  await fixture.stop(true);
+});
 ```
+
+For an input, `assertValue` checks its current value, which can differ from the HTML `value` attribute.
 
 ### Event Triggering
 
 ```typescript
-// Generic event triggering
-fixture.trigger('button', 'click');
-fixture.trigger('input', 'change', { bubbles: true });
+it('saves the typed value with Enter or a click', async () => {
+  const fixture = createFormFixture();
+  await fixture.startPromise;
 
-// Specific event methods
-fixture.trigger.click('button');
-fixture.trigger.keydown('input', { key: 'Enter' });
-fixture.trigger.mousedown('.draggable', { clientX: 100, clientY: 50 });
+  // Input simulation
+  const inputElement = fixture.getBy<HTMLInputElement>('input[type="text"]')!;
+  fixture.type('input[type="text"]', 'Hello World');
 
-// Input simulation
-fixture.type('input[type="text"]', 'Hello World');
-fixture.type(inputElement, 'Direct element typing');
+  // Specific event methods
+  fixture.trigger.keydown('input[type="text"]', { key: 'Tab' });
+  await tasksSettled();
+  fixture.assertText('output', '');
+  fixture.trigger.keydown('input[type="text"]', { key: 'Enter' });
+  await tasksSettled();
+  fixture.assertText('output', 'Hello World');
 
-// Scroll simulation
-fixture.scrollBy('.scrollable', 100); // Scroll down 100px
-fixture.scrollBy('.scrollable', { top: 50, left: 25 });
+  // Generic event triggering
+  fixture.type(inputElement, 'Direct element typing');
+  fixture.trigger('button', 'click');
+  await tasksSettled();
+  fixture.assertText('output', 'Direct element typing');
+  await fixture.stop(true);
+});
 ```
+
+Other examples include `fixture.trigger.click('button')` and `fixture.trigger.mousedown('button', { clientX: 100, clientY: 50 })`. In a browser with a scrollable element, use `fixture.scrollBy('.scrollable', 100)` or `fixture.scrollBy('.scrollable', { top: 50, left: 25 })`. JSDOM doesn't implement element scrolling.
 
 ### Utility Methods
 
 ```typescript
-// Debug output
-const html = fixture.printHtml(); // Logs and returns innerHTML
+it('creates elements and events in the fixture document', async () => {
+  const fixture = createFormFixture();
+  await fixture.startPromise;
 
-// Event creation
-const customEvent = fixture.createEvent('my-event', { detail: { data: 'test' } });
+  // Debug output
+  const html = fixture.printHtml(); // Logs and returns innerHTML
+  expect(html).toBe(fixture.appHost.innerHTML);
 
-// JSX-like element creation (for complex setups)
-const element = fixture.hJsx('div', { class: 'test' }, 'Content');
+  // Event creation
+  const customEvent = fixture.createEvent('my-event', { detail: { data: 'test' } });
+
+  // JSX-like element creation (for complex setups)
+  const element = fixture.hJsx('div', { class: 'test' }, 'Content');
+  const listener = jest.fn();
+  element.addEventListener('my-event', listener);
+  element.dispatchEvent(customEvent);
+  expect(listener).toHaveBeenCalledWith(expect.objectContaining({ detail: { data: 'test' } }));
+  await fixture.stop(true);
+});
 ```
 
 ### Error Testing Patterns
@@ -614,16 +690,30 @@ const element = fixture.hJsx('div', { class: 'test' }, 'Content');
 Test error conditions and recovery:
 
 ```typescript
+class ErrorComponent extends AsyncComponent {
+  error = '';
+
+  async loadData() {
+    this.error = '';
+    try {
+      await super.loadData();
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : 'Unknown error';
+    }
+  }
+}
+
 describe('ErrorComponent', () => {
   it('handles service errors gracefully', async () => {
     const mockService = {
-      fetchData: jest.fn().mockRejectedValue(new Error('Service unavailable'))
+      fetchData: jest.fn()
+        .mockRejectedValueOnce(new Error('Service unavailable'))
+        .mockResolvedValueOnce({ data: [1, 2, 3] })
     };
 
-    const { appHost, component, startPromise, stop } = createFixture(
-      '<error-component></error-component>',
-      class App {},
-      [ErrorComponent],
+    const { appHost, component, assertClass, startPromise, stop } = createFixture(
+      '<p if.bind="error" class="error-message visible">Error loading data: ${error}</p>',
+      ErrorComponent,
       [Registration.instance(DataService, mockService)]
     );
 
@@ -636,9 +726,15 @@ describe('ErrorComponent', () => {
     // Verify error state
     expect(component.error).toBe('Service unavailable');
     expect(appHost.textContent).toContain('Error loading data');
-    
+    expect(component.loading).toBe(false);
+
     // Verify UI shows error state
-    fixture.assertClass('.error-message', 'visible');
+    assertClass('.error-message', 'visible');
+
+    await component.loadData();
+    await tasksSettled();
+    expect(appHost.querySelector('.error-message')).toBeNull();
+    expect(component.data).toEqual([1, 2, 3]);
 
     await stop(true);
   });
@@ -648,11 +744,28 @@ describe('ErrorComponent', () => {
 ### Testing Custom Events
 
 ```typescript
+import { INode } from 'aurelia';
+
+@customElement({
+  name: 'custom-event-component',
+  template: '<button class="trigger-button" click.trigger="select()">Select</button>'
+})
+class CustomEventComponent {
+  private host = resolve(INode);
+
+  select() {
+    this.host.dispatchEvent(new CustomEvent('custom-event', {
+      bubbles: true,
+      detail: { id: 1 }
+    }));
+  }
+}
+
 describe('CustomEventComponent', () => {
   it('emits custom events', async () => {
     const eventSpy = jest.fn();
-    
-    const { appHost, startPromise, stop } = createFixture(
+
+    const { appHost, trigger, startPromise, stop } = createFixture(
       '<custom-event-component></custom-event-component>',
       class App {},
       [CustomEventComponent]
@@ -664,17 +777,19 @@ describe('CustomEventComponent', () => {
     appHost.addEventListener('custom-event', eventSpy);
 
     // Trigger the event
-    fixture.trigger.click('.trigger-button');
+    trigger.click('.trigger-button');
     await tasksSettled();
 
     // Verify event was emitted
+    expect(eventSpy).toHaveBeenCalledTimes(1);
     expect(eventSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'custom-event',
-        detail: expect.any(Object)
+        detail: { id: 1 }
       })
     );
 
+    appHost.removeEventListener('custom-event', eventSpy);
     await stop(true);
   });
 });

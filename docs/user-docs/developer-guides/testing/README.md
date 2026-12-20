@@ -23,9 +23,13 @@ Practical answers to common testing questions in Aurelia 2.
 
 ### How do I set up my test environment?
 
+These examples use Aurelia 2 RC.2, Jest with JSDOM and TypeScript with standard decorators. Use matching versions of `aurelia`, `@aurelia/testing`, `@aurelia/platform-browser`, `@aurelia/kernel` and `@aurelia/runtime`. Install `jest-environment-jsdom` and `@types/jest` for your Jest version. Add the options below to your existing Jest configuration with its TypeScript transform.
+
+In `test-setup.ts`, register the platform and clean up fixtures after each test, even when an assertion fails:
+
 ```typescript
 import { BrowserPlatform } from '@aurelia/platform-browser';
-import { setPlatform } from '@aurelia/testing';
+import { type IFixture, onFixtureCreated, setPlatform } from '@aurelia/testing';
 
 export function bootstrapTestEnvironment() {
   if (!(globalThis as any).__aureliaTestPlatform__) {
@@ -38,6 +42,15 @@ export function bootstrapTestEnvironment() {
 
 // Call once globally
 bootstrapTestEnvironment();
+
+// Dispose fixtures even when an assertion fails.
+const fixtures: IFixture<object>[] = [];
+onFixtureCreated(fixture => fixtures.push(fixture));
+afterEach(async () => {
+  for (const fixture of fixtures.splice(0)) {
+    if (!fixture.torn) await fixture.stop(true);
+  }
+});
 ```
 
 **Configure Jest** (`jest.config.js`):
@@ -48,33 +61,44 @@ module.exports = {
 };
 ```
 
-**Configure Mocha** (`test/setup.ts`):
-```typescript
-import './test-bootstrap';
-// Import this file at the top of each test file or via --require
-```
+**Configure Mocha** (`test/setup.ts`): load the same setup after the DOM and test hooks are available, and substitute your assertion and mocking libraries for Jest’s.
 
 ### How do I create a simple test fixture?
 
+Here’s a complete test. For each of the other recipes, put any imports and shared declarations at the top of the file. Paste the rest inside its own async `it` block. The setup above handles cleanup if a test doesn't call `stop(true)` itself.
+
 ```typescript
+import { queueTask, tasksSettled } from '@aurelia/runtime';
 import { createFixture } from '@aurelia/testing';
 
-const { component, startPromise, stop } = createFixture(
-  '<div>${message}</div>',
-  class App { message = 'Hello World'; }
-);
+it('renders a message', async () => {
+  const { appHost, startPromise, stop } = createFixture(
+    '<div>${message}</div>',
+    class App { message = 'Hello World'; }
+  );
 
-await startPromise;
-// ... assertions
-await stop(true);
+  await startPromise;
+  expect(appHost.textContent).toBe('Hello World');
+  await stop(true);
+});
 ```
 
 ### How do I test a component with a template file?
 
-```typescript
-import { createFixture } from '@aurelia/testing';
-import { MyComponent } from './my-component';
+Register the component from your template loader in the third argument. Without a loader, use this equivalent inline component at the top of your spec file:
 
+```typescript
+import { bindable, customAttribute, customElement } from 'aurelia';
+
+@customElement({ name: 'my-component', template: '<span>${value}</span>' })
+class MyComponent {
+  @bindable value = '';
+}
+```
+
+In your test:
+
+```typescript
 const { appHost, startPromise, stop } = createFixture(
   '<my-component value.bind="testValue"></my-component>',
   class App { testValue = 'test'; },
@@ -88,11 +112,12 @@ await stop(true);
 
 ### How do I use the builder pattern for fixtures?
 
+Escape `${...}` in a tagged template so Aurelia receives the expression.
+
 ```typescript
 const fixture = await createFixture
   .component(class App { items = [1, 2, 3]; })
-  .html`<div repeat.for="i of items">${i}</div>`
-  .deps(MyService, MyCustomElement)
+  .html`<div repeat.for="i of items">\${i}</div>`
   .build()
   .started;
 
@@ -108,7 +133,7 @@ await fixture.stop(true);
 
 ```typescript
 const { assertText } = await createFixture
-  .html`<div>${message}</div>`
+  .html`<div>\${message}</div>`
   .component(class { message = 'Hello'; })
   .build()
   .started;
@@ -118,9 +143,9 @@ assertText('Hello');
 
 ### How do I test bindable properties?
 
-```typescript
-import { MyComponent } from './my-component';
+Use `MyComponent` from the [template example](#how-do-i-test-a-component-with-a-template-file).
 
+```typescript
 const { component, getBy } = await createFixture
   .html`<my-component value.bind="testValue"></my-component>`
   .component(class App { testValue = 'initial'; })
@@ -128,11 +153,12 @@ const { component, getBy } = await createFixture
   .build()
   .started;
 
-expect(getBy('my-component').textContent).toContain('initial');
+expect(getBy('my-component')!.textContent).toContain('initial');
 
 // Change the value
 component.testValue = 'updated';
-expect(getBy('my-component').textContent).toContain('updated');
+await tasksSettled();
+expect(getBy('my-component')!.textContent).toContain('updated');
 ```
 
 ### How do I test computed properties?
@@ -143,7 +169,7 @@ const { component, assertText } = await createFixture
   .component(class {
     firstName = 'John';
     lastName = 'Doe';
-    get fullName() { return `\${this.firstName} \${this.lastName}`; }
+    get fullName() { return `${this.firstName} ${this.lastName}`; }
   })
   .build()
   .started;
@@ -151,13 +177,14 @@ const { component, assertText } = await createFixture
 assertText('John Doe');
 
 component.firstName = 'Jane';
+await tasksSettled();
 assertText('Jane Doe');
 ```
 
 ### How do I test conditional rendering?
 
 ```typescript
-const { component, assertText, assertHtml } = await createFixture
+const { component, assertText, queryBy } = await createFixture
   .html`<div if.bind="show">Visible</div>`
   .component(class { show = true; })
   .build()
@@ -166,7 +193,7 @@ const { component, assertText, assertHtml } = await createFixture
 assertText('Visible');
 
 component.show = false;
-assertHtml(''); // Empty when hidden
+expect(queryBy('div')).toBeNull();
 ```
 
 ### How do I test repeat.for?
@@ -196,7 +223,8 @@ assertText('xy');
 ### How do I assert text content?
 
 ```typescript
-const { assertText } = fixture;
+const fixture = await createFixture('<span class="my-class">Expected text</span>').started;
+const { assertText, assertTextContain } = fixture;
 
 // Assert text of root element
 assertText('Expected text');
@@ -205,31 +233,34 @@ assertText('Expected text');
 assertText('.my-class', 'Expected text');
 
 // Assert text contains substring
-assertTextContain('partial text');
+assertTextContain('Expected');
 ```
 
 ### How do I assert HTML content?
 
 ```typescript
+const fixture = await createFixture('<div class="container"><span>Content</span></div>').started;
 const { assertHtml } = fixture;
 
 // Assert innerHTML of root
-assertHtml('<div>Hello</div>');
+assertHtml('<div class="container"><span>Content</span></div>');
 
 // Assert innerHTML of specific element
 assertHtml('.container', '<span>Content</span>');
 
 // With options
-assertHtml('.container', '<div>Text</div>', { compact: true });
+assertHtml('.container', '<span>Content</span>', { compact: true });
 ```
 
 ### How do I query DOM elements?
 
 ```typescript
+const fixture = await createFixture('<button>Save</button><i class="item"></i><i class="item"></i><i class="item"></i>').started;
 const { getBy, getAllBy, queryBy } = fixture;
 
 // Get single element (throws if not found or multiple)
 const button = getBy('button');
+expect(button.textContent).toBe('Save');
 
 // Get all matching elements
 const items = getAllBy('.item');
@@ -243,18 +274,20 @@ expect(optional).toBeNull();
 ### How do I assert CSS classes?
 
 ```typescript
+const fixture = await createFixture('<div id="my-element" class="active selected"></div>').started;
 const { assertClass, assertClassStrict } = fixture;
 
 // Check element has classes (can have others)
-assertClass('.my-element', 'active', 'selected');
+assertClass('#my-element', 'active', 'selected');
 
 // Check element has ONLY these classes
-assertClassStrict('.my-element', 'active', 'selected');
+assertClassStrict('#my-element', 'active', 'selected');
 ```
 
 ### How do I assert attributes?
 
 ```typescript
+const fixture = await createFixture('<input type="text"><a href="/home">Home</a><svg><use xlink:href="#icon"></use></svg>').started;
 const { assertAttr, assertAttrNS } = fixture;
 
 // Assert attribute value
@@ -262,24 +295,30 @@ assertAttr('input', 'type', 'text');
 assertAttr('a', 'href', '/home');
 
 // Assert namespaced attribute
-assertAttrNS('svg', 'http://www.w3.org/2000/svg', 'viewBox', '0 0 100 100');
+assertAttrNS('use', 'http://www.w3.org/1999/xlink', 'href', '#icon');
 ```
 
 ### How do I assert computed styles?
 
+`assertStyles` checks inline styles. Use `getComputedStyle` for computed values.
+
 ```typescript
-const { assertStyles } = fixture;
+const fixture = await createFixture('<div class="my-element" style="display: flex; color: red; font-size: 16px"></div>').started;
+const { assertStyles, getBy } = fixture;
 
 assertStyles('.my-element', {
   display: 'flex',
-  color: 'rgb(255, 0, 0)',
+  color: 'red',
   fontSize: '16px'
 });
+
+expect(getComputedStyle(getBy('div')).display).toBe('flex');
 ```
 
 ### How do I assert form values?
 
 ```typescript
+const fixture = await createFixture('<input name="username" value="john"><input type="checkbox" checked>').started;
 const { assertValue, assertChecked } = fixture;
 
 // Assert input value
@@ -295,11 +334,20 @@ assertChecked('input[type="checkbox"]', true);
 
 ### How do I inject a service into my test component?
 
-```typescript
-import { resolve } from 'aurelia';
-import { MyService } from './my-service';
+Use this service for the following examples. Declare it at the top of your spec file:
 
-const { component } = await createFixture
+```typescript
+import { Registration, resolve } from '@aurelia/kernel';
+
+class MyService {
+  getData(key?: string) { return key ?? 'real data'; }
+}
+```
+
+In your test:
+
+```typescript
+const { component, assertText } = await createFixture
   .component(class App {
     private service = resolve(MyService);
     get data() { return this.service.getData(); }
@@ -308,52 +356,71 @@ const { component } = await createFixture
   .deps(MyService)
   .build()
   .started;
+
+expect(component.data).toBe('real data');
+assertText('real data');
 ```
 
 ### How do I mock a service?
 
-```typescript
-import { Registration } from '@aurelia/kernel';
+Use the same `MyService` key as in the [previous example](#how-do-i-inject-a-service-into-my-test-component).
 
+```typescript
 class MockMyService {
   getData() { return 'mock data'; }
 }
 
-const { component } = await createFixture
+const { assertText } = await createFixture
   .component(class App {
-    private service = resolve(IMyService);
+    service = resolve(MyService);
   })
   .html`<div>\${service.getData()}</div>`
   .deps(
-    Registration.instance(IMyService, new MockMyService())
+    Registration.instance(MyService, new MockMyService())
   )
   .build()
   .started;
+
+assertText('mock data');
 ```
 
 ### How do I test with custom elements/attributes?
 
+Use `MyComponent` from the [template example](#how-do-i-test-a-component-with-a-template-file). Import `customAttribute` from `aurelia`.
+
 ```typescript
-import { MyButton } from './my-button';
-import { HighlightAttribute } from './highlight';
+@customAttribute('highlight')
+class HighlightAttribute {
+  private host = resolve(HTMLElement);
+  binding() { this.host.style.backgroundColor = 'yellow'; }
+}
 
 const fixture = await createFixture
-  .html`
-    <my-button value="Click">
-      <div highlight.bind="color">Text</div>
-    </my-button>
-  `
-  .component(class { color = 'yellow'; })
-  .deps(MyButton, HighlightAttribute)
+  .html`<my-component highlight value="Click"></my-component>`
+  .deps(MyComponent, HighlightAttribute)
   .build()
   .started;
+
+fixture.assertText('my-component', 'Click');
+fixture.assertStyles('my-component', { backgroundColor: 'yellow' });
 ```
 
 ### How do I test with value converters?
 
-```typescript
-import { UppercaseValueConverter } from './uppercase';
+Declare the converter in your spec file:
 
+```typescript
+import { valueConverter } from 'aurelia';
+
+@valueConverter('uppercase')
+class UppercaseValueConverter {
+  toView(value: string) { return value.toUpperCase(); }
+}
+```
+
+In your test:
+
+```typescript
 const fixture = await createFixture
   .html`<div>\${message | uppercase}</div>`
   .component(class { message = 'hello'; })
@@ -366,19 +433,21 @@ fixture.assertText('HELLO');
 
 ### How do I register multiple dependencies?
 
+Use `MyComponent`, `MyService` and `UppercaseValueConverter` from the examples above.
+
 ```typescript
 const fixture = await createFixture
-  .html`...`
-  .component(class App {})
+  .html`<my-component value.bind="data | uppercase"></my-component>`
+  .component(class App { data = resolve(MyService).getData(); })
   .deps(
     MyComponent,
     MyService,
-    MyValueConverter,
-    MyAttribute,
-    Registration.singleton(ILogger, ConsoleLogger)
+    UppercaseValueConverter
   )
   .build()
   .started;
+
+fixture.assertText('my-component', 'REAL DATA');
 ```
 
 ---
@@ -386,6 +455,8 @@ const fixture = await createFixture
 ## Async Testing
 
 ### How do I wait for component initialization?
+
+Use `MyComponent` from the [template example](#how-do-i-test-a-component-with-a-template-file).
 
 ```typescript
 const fixture = createFixture(
@@ -396,13 +467,16 @@ const fixture = createFixture(
 
 // Wait for startup to complete
 await fixture.startPromise;
+expect(fixture.getBy('my-component')).toBeTruthy();
 
 // OR use .started
-const fixture = await createFixture
+const startedFixture = await createFixture
   .html`<my-component></my-component>`
   .deps(MyComponent)
   .build()
   .started;
+
+expect(startedFixture.getBy('my-component')).toBeTruthy();
 ```
 
 ### How do I test async lifecycle hooks?
@@ -448,11 +522,10 @@ assertText('Loaded');
 
 ### How do I test task queue operations?
 
-```typescript
-import { IPlatform } from '@aurelia/runtime-html';
-import { queueTask, tasksSettled } from '@aurelia/runtime';
+Import `queueTask` and `tasksSettled` from `@aurelia/runtime`.
 
-const { component, platform, assertText } = await createFixture
+```typescript
+const { component, assertText } = await createFixture
   .component(class {
     message = 'initial';
 
@@ -480,22 +553,29 @@ assertText('updated'); // Now updated
 ### How do I trigger a click event?
 
 ```typescript
-const { getBy, trigger, component } = fixture;
-
-let clicked = false;
-component.handleClick = () => { clicked = true; };
+const { trigger, component } = await createFixture(
+  '<button click.trigger="handleClick()">Save</button>',
+  class {
+    clicks = 0;
+    handleClick() { this.clicks++; }
+  }
+).started;
 
 trigger.click('button');
-expect(clicked).toBe(true);
+expect(component.clicks).toBe(1);
 
 // With event init options
 trigger.click('button', { bubbles: true, cancelable: true });
+expect(component.clicks).toBe(2);
 ```
 
 ### How do I type into an input?
 
 ```typescript
-const { type, assertValue, component } = fixture;
+const { type, assertValue, component } = await createFixture(
+  '<input name="username" value.bind="username">',
+  class { username = ''; }
+).started;
 
 // Type into input (sets value and triggers 'input' event)
 type('input[name="username"]', 'john_doe');
@@ -510,39 +590,40 @@ expect(component.username).toBe('john_doe');
 ### How do I trigger keyboard events?
 
 ```typescript
-const { trigger } = fixture;
+const { trigger, component } = await createFixture(
+  '<input keydown.trigger="down = $event.key" keyup.trigger="up = $event.code">',
+  class { down = ''; up = ''; }
+).started;
 
 trigger.keydown('input', { key: 'Enter', code: 'Enter' });
+expect(component.down).toBe('Enter');
 trigger.keydown('input', { key: 'Escape', code: 'Escape' });
+expect(component.down).toBe('Escape');
 trigger.keyup('input', { key: 'a', code: 'KeyA' });
+expect(component.up).toBe('KeyA');
 ```
 
 ### How do I trigger form submission?
 
 ```typescript
-const { trigger, component } = fixture;
-
-let submitted = false;
-component.onSubmit = () => { submitted = true; };
+const { trigger, component } = await createFixture(
+  '<form submit.trigger="submitted = true"></form>',
+  class { submitted = false; }
+).started;
 
 trigger('form', 'submit');
-expect(submitted).toBe(true);
+expect(component.submitted).toBe(true);
 ```
 
 ### How do I trigger custom events?
 
 ```typescript
-const { trigger, createEvent, component } = fixture;
+const { trigger, component } = await createFixture(
+  '<div custom-event.trigger="receivedData = $event.detail.data"></div>',
+  class { receivedData = ''; }
+).started;
 
-component.onCustom = (event) => {
-  component.receivedData = event.detail.data;
-};
-
-const customEvent = createEvent('custom-event', {
-  detail: { data: 'test' }
-});
-
-trigger('.my-element', customEvent);
+trigger('div', 'custom-event', { detail: { data: 'test' } });
 expect(component.receivedData).toBe('test');
 ```
 
@@ -563,6 +644,7 @@ expect(component.name).toBe('updated');
 
 // Programmatic change
 component.name = 'changed';
+await tasksSettled();
 assertValue('input', 'changed');
 ```
 
@@ -572,75 +654,71 @@ assertValue('input', 'changed');
 
 ### How do I test router navigation?
 
+Add `@aurelia/router` and put these routes and the shared `startRouter` helper in your spec file:
+
 ```typescript
-import { IRouter } from '@aurelia/router';
-import { resolve } from 'aurelia';
+import { IRouter, type Params, RouterConfiguration } from '@aurelia/router';
 
-const { component } = await createFixture
-  .component(class {
-    private router = resolve(IRouter);
+@customElement({ name: 'index-page', template: 'Index' })
+class IndexPage {}
 
-    async navigateToHome() {
-      await this.router.load('/home');
-    }
-  })
-  .html`<div>Content</div>`
-  .build()
-  .started;
+@customElement({ name: 'home-page', template: 'Home' })
+class HomePage {}
 
-await component.navigateToHome();
-expect(component.router.currentRoute?.path).toBe('/home');
+@customElement({ name: 'user-detail', template: 'User ${userId}' })
+class UserDetail {
+  userId = '';
+  canLoad(params: Params) { return params.id !== 'forbidden'; }
+  loading(params: Params) { this.userId = params.id ?? ''; }
+}
+
+function startRouter() {
+  return createFixture(
+    '<au-viewport></au-viewport>',
+    class App {
+      static routes = [
+        { path: '', component: IndexPage },
+        { path: 'home', component: HomePage },
+        { path: 'users/:id', component: UserDetail },
+      ];
+    },
+    [RouterConfiguration.customize({ historyStrategy: 'none' })]
+  ).started;
+}
+```
+
+In your test:
+
+```typescript
+const fixture = await startRouter();
+fixture.assertText('Index');
+
+await fixture.container.get(IRouter).load('home');
+fixture.assertText('Home');
 ```
 
 ### How do I test route parameters?
 
+Use the [router setup above](#how-do-i-test-router-navigation).
+
 ```typescript
-import { IRouter } from '@aurelia/router';
+const fixture = await startRouter();
+await fixture.container.get(IRouter).load('users/123');
 
-// Setup router with routes
-const fixture = await createFixture
-  .component(class App {
-    static routes = [
-      { path: 'users/:id', component: UserDetail }
-    ];
-  })
-  .html`<au-viewport></au-viewport>`
-  .deps(UserDetail)
-  .build()
-  .started;
-
-await fixture.component.router.load('users/123');
-
-// Verify route parameter
-const userDetail = fixture.getBy('user-detail');
-expect(userDetail.userId).toBe('123');
+fixture.assertText('user-detail', 'User 123');
 ```
 
 ### How do I test route hooks?
 
+The `canLoad` hook in the [router setup above](#how-do-i-test-router-navigation) rejects this ID.
+
 ```typescript
-export class MyComponent {
-  canLoad(params, next, current) {
-    // Test this hook
-    return params.id !== 'forbidden';
-  }
+const fixture = await startRouter();
+const loaded = await fixture.container.get(IRouter).load('users/forbidden');
 
-  async loading(params, next, current) {
-    // Test async loading
-    this.data = await fetchData(params.id);
-  }
-}
-
-// In test
-const fixture = await createFixture
-  .component(MyComponent)
-  .html`<div>\${data}</div>`
-  .build()
-  .started;
-
-// Manually invoke hooks if needed
-const canProceed = fixture.component.canLoad({ id: '123' }, null, null);
-expect(canProceed).toBe(true);
+expect(loaded).toBe(false);
+fixture.assertText('Index');
+expect(fixture.queryBy('user-detail')).toBeNull();
 ```
 
 ---
@@ -718,29 +796,32 @@ expect(component.selected).toBe('2');
 
 ### How do I test form validation?
 
+Install `@aurelia/validation` and `@aurelia/validation-html` at your app’s Aurelia version. This example uses `resolve` from `@aurelia/kernel`.
+
 ```typescript
-import { ValidationController } from '@aurelia/validation';
+import { newInstanceForScope } from '@aurelia/kernel';
+import { IValidationRules } from '@aurelia/validation';
+import { IValidationController, ValidationHtmlConfiguration } from '@aurelia/validation-html';
 
-const { component } = await createFixture
-  .component(class {
-    private controller = resolve(ValidationController);
-    username = '';
+class Signup {
+  username = '';
+  controller = resolve(newInstanceForScope(IValidationController));
 
-    async submit() {
-      const result = await this.controller.validate();
-      return result.valid;
-    }
-  })
-  .html`<input value.bind="username & validate">`
-  .build()
-  .started;
+  constructor() {
+    resolve(IValidationRules).on(this).ensure('username').required();
+  }
+}
 
-const isValid = await component.submit();
-expect(isValid).toBe(false); // Empty username
+const { component, type } = await createFixture(
+  '<input value.bind="username & validate">',
+  Signup,
+  [ValidationHtmlConfiguration]
+).started;
 
-component.username = 'john';
-const isValidNow = await component.submit();
-expect(isValidNow).toBe(true);
+expect((await component.controller.validate()).valid).toBe(false);
+
+type('input', 'john');
+expect((await component.controller.validate()).valid).toBe(true);
 ```
 
 ---
@@ -793,7 +874,7 @@ import { observable } from 'aurelia';
 const { component } = await createFixture
   .component(class {
     @observable count = 0;
-    countChanged(newValue, oldValue) {
+    countChanged(newValue: number, oldValue: number) {
       this.changeLog = { newValue, oldValue };
     }
     changeLog = { newValue: 0, oldValue: 0 };
@@ -842,18 +923,20 @@ spy('arg1', 'arg2');
 spy('arg3');
 
 expect(spy.calls.length).toBe(2);
-expect(spy.calls[0].args).toEqual(['arg1', 'arg2']);
-expect(spy.calls[1].args).toEqual(['arg3']);
+expect(spy.calls[0]).toEqual(['arg1', 'arg2']);
+expect(spy.calls[1]).toEqual(['arg3']);
 ```
 
 ### How do I spy on a method?
+
+Use [`MyService`](#how-do-i-inject-a-service-into-my-test-component) for the next three tests.
 
 ```typescript
 const service = new MyService();
 const originalMethod = service.getData;
 const calls: any[] = [];
 
-service.getData = (...args) => {
+service.getData = (...args: [string?]) => {
   calls.push(args);
   return originalMethod.call(service, ...args);
 };
@@ -868,29 +951,31 @@ expect(calls[0]).toEqual(['test']);
 ```typescript
 import { MockServiceLocator } from '@aurelia/testing';
 
-const mockLocator = new MockServiceLocator();
-mockLocator.registerService(IMyService, new MyMockService());
+class MyMockService extends MyService {}
+const mockLocator = new MockServiceLocator(new Map([[MyService, new MyMockService()]]));
 
-const service = mockLocator.get(IMyService);
+const service = mockLocator.get(MyService);
 expect(service).toBeInstanceOf(MyMockService);
 ```
 
 ### How do I verify method calls?
 
 ```typescript
-import { recordCalls, stopRecordingCalls } from '@aurelia/testing';
+import { CallCollection, recordCalls, stopRecordingCalls } from '@aurelia/testing';
 
-const service = new MyService();
-const calls = recordCalls(service, 'getData');
+const calls = new CallCollection();
+recordCalls(MyService, calls);
+try {
+  const service = new MyService();
+  service.getData('param1');
+  service.getData('param2');
+} finally {
+  stopRecordingCalls(MyService);
+}
 
-service.getData('param1');
-service.getData('param2');
-
-stopRecordingCalls(calls);
-
-expect(calls.length).toBe(2);
-expect(calls[0].args).toEqual(['param1']);
-expect(calls[1].args).toEqual(['param2']);
+expect(calls.calls.length).toBe(2);
+expect(calls.calls[0].args).toEqual(['param1']);
+expect(calls.calls[1].args).toEqual(['param2']);
 ```
 
 ---
@@ -900,15 +985,17 @@ expect(calls[1].args).toEqual(['param2']);
 ### How do I test error handling?
 
 ```typescript
-const { component } = await createFixture
+const fetchData = jest.fn().mockRejectedValue(new Error('Offline'));
+const { component, assertText } = await createFixture
   .component(class {
     error = '';
+    data = '';
 
     async loadData() {
       try {
         this.data = await fetchData();
       } catch (e) {
-        this.error = e.message;
+        this.error = e instanceof Error ? e.message : 'Unknown error';
       }
     }
   })
@@ -919,16 +1006,18 @@ const { component } = await createFixture
 // Trigger error
 await component.loadData();
 
-expect(component.error).toBeTruthy();
+await tasksSettled();
+expect(component.error).toBe('Offline');
+assertText('Offline');
 ```
 
 ### How do I test conditional display?
 
 ```typescript
-const { component, assertText, assertHtml } = await createFixture
+const { component, assertText } = await createFixture
   .component(class {
     loading = true;
-    data = null;
+    data: string | null = null;
   })
   .html`
     <div if.bind="loading">Loading...</div>
@@ -937,56 +1026,59 @@ const { component, assertText, assertHtml } = await createFixture
   .build()
   .started;
 
-assertText('Loading...');
+assertText('Loading...', { compact: true });
 
 component.loading = false;
 component.data = 'Ready';
-assertText('Data: Ready');
+assertText('Data: Ready', { compact: true });
 ```
 
 ### How do I test promise templates?
 
 ```typescript
+let finish!: (value: string) => void;
+const request = new Promise<string>(resolve => { finish = resolve; });
+
 const { assertText } = await createFixture
-  .component(class {
-    dataPromise = Promise.resolve('async data');
-  })
-  .html`
-    <div promise.bind="dataPromise">
-      <span pending>Loading...</span>
-      <span then.from-view="data">\${data}</span>
-    </div>
-  `
+  .component(class { dataPromise = request; })
+  .html`<div promise.bind="dataPromise">
+    <span pending>Loading...</span>
+    <span then.from-view="data">\${data}</span>
+  </div>`
   .build()
   .started;
 
-// Wait for promise resolution
-await new Promise(resolve => setTimeout(resolve, 10));
+await tasksSettled();
+assertText('Loading...', { compact: true });
 
-assertText('async data');
+finish('async data');
+await request;
+await tasksSettled();
+assertText('async data', { compact: true });
 ```
 
 ### How do I test dynamic composition?
 
-```typescript
-import { au-compose } from 'aurelia';
+Import `customElement` from `aurelia`.
 
-const { component } = await createFixture
+```typescript
+@customElement({ name: 'result-card', template: '<span>${data}</span>' })
+class ResultCard {
+  data = '';
+  activate(model: { data: string }) { this.data = model.data; }
+}
+
+const fixture = await createFixture
   .component(class {
-    currentView = MyComponent;
+    currentView = ResultCard;
     currentModel = { data: 'test' };
   })
-  .html`
-    <au-compose component.bind="currentView" model.bind="currentModel">
-    </au-compose>
-  `
-  .deps(MyComponent)
+  .html`<au-compose component.bind="currentView" model.bind="currentModel"></au-compose>`
+  .deps(ResultCard)
   .build()
   .started;
 
-// Verify composed component
-const composed = fixture.getBy('my-component');
-expect(composed).toBeTruthy();
+fixture.assertText('result-card', 'test');
 ```
 
 ---
@@ -997,17 +1089,7 @@ expect(composed).toBeTruthy();
 
 **Problem:** Test runs before platform initialization.
 
-**Solution:** Ensure `bootstrapTestEnvironment()` is called before `createFixture()`:
-
-```typescript
-// In test setup file
-bootstrapTestEnvironment();
-
-// OR in beforeAll
-beforeAll(() => {
-  bootstrapTestEnvironment();
-});
-```
+**Solution:** Ensure `bootstrapTestEnvironment()` runs in [the setup file](#how-do-i-set-up-my-test-environment) before `createFixture()`.
 
 ### Why is my component not updating after property change?
 
@@ -1016,15 +1098,13 @@ beforeAll(() => {
 **Solution:** Wait for task queue:
 
 ```typescript
-const { component, platform, assertText } = fixture;
+const { component, assertText } = await createFixture(
+  '<span>${value}</span>', class { value = 'old'; }
+).started;
 
 component.value = 'new';
 
-// Option 1: Wait for task queue
 await tasksSettled();
-
-// Option 2: flush straight away
-await runTasks();
 
 assertText('new');
 ```
@@ -1033,31 +1113,20 @@ assertText('new');
 
 **Problem:** Test environment doesn't provide browser APIs.
 
-**Solution:** Configure test runner to use jsdom:
-
-```javascript
-// jest.config.js
-module.exports = {
-  testEnvironment: 'jsdom'
-};
-```
+**Solution:** [Configure the test runner](#how-do-i-set-up-my-test-environment) to use jsdom.
 
 ### Why is my test fixture not cleaning up?
 
-**Problem:** Using deprecated `tearDown()` or not calling `stop()`.
+**Problem:** The fixture hasn't been disposed.
 
 **Solution:** Always use `stop(true)`:
 
 ```typescript
-const fixture = await createFixture
-  .html`<div>Test</div>`
-  .build()
-  .started;
+const fixture = await createFixture('<div>Test</div>').started;
+expect(fixture.testHost.isConnected).toBe(true);
 
-// ... tests
-
-// Cleanup (always in afterEach or after test)
-await fixture.stop(true); // true = dispose
+await fixture.stop(true);
+expect(fixture.testHost.isConnected).toBe(false);
 ```
 
 ### Why can't I find my element with getBy()?
@@ -1067,6 +1136,9 @@ await fixture.stop(true); // true = dispose
 **Solution:** Verify element exists and check selector:
 
 ```typescript
+const fixture = await createFixture(
+  '<button class="my-class" id="my-id" data-test="value">Save</button>'
+).started;
 const { getBy, queryBy, printHtml } = fixture;
 
 // Use queryBy to check if element exists
@@ -1087,7 +1159,7 @@ getBy('[data-test="value"]'); // Attribute selector
 
 **Problem:** Fixture not started or component not activated.
 
-**Solution:** Always await `.started`:
+**Solution:** Await `.started` for automatic startup. For manual startup, await `fixture.start()`:
 
 ```typescript
 const fixture = await createFixture
@@ -1109,13 +1181,15 @@ expect(fixture.component.ready).toBe(true);
 Use `printHtml()` to log current DOM state:
 
 ```typescript
-const { printHtml, assertText } = fixture;
+const fixture = await createFixture('<button>Save</button>').started;
+const { printHtml } = fixture;
 
 printHtml(); // Logs innerHTML to console
 
 // Or manually inspect
 console.log(fixture.appHost.innerHTML);
 console.log(fixture.testHost.innerHTML);
+expect(fixture.appHost.textContent).toBe('Save');
 ```
 
 ### Why is my mock not being used?
@@ -1125,17 +1199,22 @@ console.log(fixture.testHost.innerHTML);
 **Solution:** Register mock before building fixture:
 
 ```typescript
+const mockService = { getData: jest.fn(() => 'mock data') };
+
 // Correct order
 const fixture = await createFixture
   .component(class App {
-    private service = resolve(IMyService);
+    data = resolve(MyService).getData();
   })
   .html`<div></div>`
   .deps(
-    Registration.instance(IMyService, mockService) // Register first!
+    Registration.instance(MyService, mockService) // Register first!
   )
   .build()
   .started;
+
+expect(fixture.component.data).toBe('mock data');
+expect(mockService.getData).toHaveBeenCalledTimes(1);
 ```
 
 ---

@@ -4,18 +4,19 @@ Testing custom attributes in Aurelia is analogous to testing components, with th
 
 ## Example Custom Attribute
 
-Let's consider a `ColorSquareCustomAttribute` that we previously created. This attribute applies a color border and sets the size of an element, resulting in a square of uniform dimensions with a colored background.
+Let's consider a `ColorSquareCustomAttribute` that we previously created. This attribute sets the size of an element, resulting in a square of uniform dimensions with a colored background.
 
 {% code title="color-square.ts" %}
 ```typescript
-import { bindable, customAttribute, INode, resolve } from 'aurelia';
+import { resolve } from '@aurelia/kernel';
+import { bindable, customAttribute } from 'aurelia';
 
 @customAttribute('color-square')
 export class ColorSquareCustomAttribute {
   @bindable color: string = 'red';
   @bindable size: string = '100px';
 
-  private element: HTMLElement = resolve(INode)
+  private element: HTMLElement = resolve(HTMLElement);
   constructor() {
     this.element.style.width = this.size;
     this.element.style.height = this.size;
@@ -46,7 +47,7 @@ We will now write tests to ensure that the `ColorSquareCustomAttribute` behaves 
 
 ### Test Setup
 
-Before writing tests, ensure that your test environment is properly configured. The setup for testing custom attributes is the same as for components, so refer to the [Overview](developer-guides/testing/overview.md) section.
+Before writing tests, ensure that your test environment is properly configured. The setup for testing custom attributes is the same as for components, so refer to the [Jest setup](README.md#how-do-i-set-up-my-test-environment) section.
 
 ### Writing Tests
 
@@ -54,18 +55,13 @@ Create a test file for your custom attribute, such as `color-square.spec.ts`, an
 
 {% code title="color-square.spec.ts" %}
 ```typescript
+import { tasksSettled } from '@aurelia/runtime';
 import { createFixture } from '@aurelia/testing';
 import { ColorSquareCustomAttribute } from './color-square';
-import { bootstrapTestEnvironment } from './path-to-your-initialization-code';
 
 describe('ColorSquareCustomAttribute', () => {
-  beforeAll(() => {
-    // Initialize the test environment before running the tests
-    bootstrapTestEnvironment();
-  });
-
   it('applies default width and color', async () => {
-    const { appHost, startPromise, tearDown } = createFixture(
+    const { appHost, startPromise, stop } = createFixture(
       '<div id="attributeel" color-square></div>',
       class App {},
       [ColorSquareCustomAttribute]
@@ -79,11 +75,11 @@ describe('ColorSquareCustomAttribute', () => {
     expect(el.style.height).toBe('100px');
     expect(el.style.backgroundColor).toBe('red');
 
-    await tearDown();
+    await stop(true);
   });
 
-  it('reacts to color changes', async () => {
-    const { appHost, component, startPromise, tearDown } = createFixture(
+  it('reacts to color and size changes', async () => {
+    const { appHost, component, startPromise, stop } = createFixture(
       '<div color-square="color.bind: newColor; size.bind: newSize"></div>',
       class App {
         newColor = 'blue';
@@ -94,20 +90,29 @@ describe('ColorSquareCustomAttribute', () => {
 
     await startPromise;
 
-    const colorSquareAttribute = component.viewModel as ColorSquareCustomAttribute;
+    const el = appHost.firstElementChild as HTMLElement;
 
     // Test initial state
-    expect(appHost.firstElementChild.style.backgroundColor).toBe('blue');
-    expect(appHost.firstElementChild.style.width).toBe('150px');
-    expect(appHost.firstElementChild.style.height).toBe('150px');
+    expect(el.style.backgroundColor).toBe('blue');
+    expect(el.style.width).toBe('150px');
+    expect(el.style.height).toBe('150px');
 
     // Change color property
-    colorSquareAttribute.color = 'green';
-    colorSquareAttribute.colorChanged('green', 'blue');
+    component.newColor = 'green';
+    await tasksSettled();
 
-    expect(appHost.firstElementChild.style.backgroundColor).toBe('green');
+    expect(el.style.backgroundColor).toBe('green');
+    expect(el.style.width).toBe('150px');
 
-    await tearDown();
+    // Change size property
+    component.newSize = '80px';
+    await tasksSettled();
+
+    expect(el.style.width).toBe('80px');
+    expect(el.style.height).toBe('80px');
+    expect(el.style.backgroundColor).toBe('green');
+
+    await stop(true);
   });
 
   // Additional tests...
@@ -115,7 +120,7 @@ describe('ColorSquareCustomAttribute', () => {
 ```
 {% endcode %}
 
-In the first test, we verify that the default size and color are applied to an element when the custom attribute is used without any bindings. In the second test, we bind the color and size properties and then change the color to ensure the `colorChanged` method updates the element's style as expected.
+In the first test, we verify that the default size and color are applied to an element when the custom attribute is used without any bindings. In the second test, we bind the color and size properties and then change `component.newColor` and `component.newSize` to ensure that Aurelia calls `colorChanged` and `sizeChanged` to update the element's style as expected.
 
 ### Testing Approach
 

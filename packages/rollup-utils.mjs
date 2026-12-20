@@ -54,7 +54,9 @@ export function rollupTypeScript(overrides, isDevMode) {
     tsconfig: 'tsconfig.build.json',
     sourceMap: true,
     include: ['../../global.d.ts', './**/*.ts'],
-    noEmitOnError: false,
+    // Keep source checks separate from RELEASE_BUILD, which also changes
+    // the files we produce. Turbo must distinguish strict and ordinary builds.
+    noEmitOnError: process.env.AURELIA_STRICT_BUILD === 'true',
     removeComments: false,
     inlineSourceMap: isDevMode,
     ...overrides,

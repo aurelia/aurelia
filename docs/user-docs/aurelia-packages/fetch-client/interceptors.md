@@ -4,7 +4,7 @@ Interceptors are a powerful feature of Aurelia's Fetch Client, allowing you to m
 
 ## Understanding Interceptors
 
-Interceptors can be attached to the Fetch Client configuration and consist of four optional methods: `request`, `requestError`, `response`, and `responseError`. Here’s how each method operates:
+Interceptors can be attached to the Fetch Client configuration and consist of four optional methods: `request`, `requestError`, `response`, and `responseError`, plus an optional `dispose` that runs when the client is disposed. Here’s how each method operates:
 
 - `request`: Invoked before a request is sent. This method receives the `Request` object and can modify it or return a new one. It can also return a `Response` object to short-circuit the fetch operation.
 - `requestError`: Triggered if an error occurs during the request generation or in a `request` interceptor. This method can handle the error and potentially recover by returning a new `Request` object.

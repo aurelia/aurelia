@@ -7,7 +7,7 @@ import { PrimitiveObserver } from './primitive-observer';
 import { PropertyAccessor } from './property-accessor';
 import { SetObserver, getSetObserver } from './set-observer';
 import { SetterObserver } from './setter-observer';
-import { rtDef, hasOwnProp, rtCreateInterface, rtObjectAssign, getOwnPropDesc, getProto } from './utilities';
+import { rtDef, hasOwnProp, rtCreateInterface, rtObjectAssign, getPropertyDescriptor } from './utilities';
 
 import type {
   Collection,
@@ -198,19 +198,7 @@ export class ObserverLocator {
         break;
     }
 
-    let pd = getOwnPropDesc(obj, key) as ExtendedPropertyDescriptor;
-    // Only instance properties will yield a descriptor here, otherwise walk up the proto chain
-    if (pd === void 0) {
-      let proto = getProto(obj) as object | null;
-      while (proto !== null) {
-        pd = getOwnPropDesc(proto, key) as ExtendedPropertyDescriptor;
-        if (pd === void 0) {
-          proto = getProto(proto) as object | null;
-        } else {
-          break;
-        }
-      }
-    }
+    const pd: ExtendedPropertyDescriptor | undefined = getPropertyDescriptor(obj, key);
 
     // If the descriptor does not have a 'value' prop, it must have a getter and/or setter
     if (pd !== void 0 && !hasOwnProp.call(pd, 'value')) {

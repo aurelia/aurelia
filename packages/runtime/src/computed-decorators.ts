@@ -3,7 +3,7 @@ import { createMappedError, ErrorNames } from './errors';
 import { type IObserver } from './interfaces';
 import { type ComputedPropertyDependency, type ComputedPropertyInfo } from './object-property-info';
 import { type IObserverLocator } from './observer-locator';
-import { rtObjectAssign } from './utilities';
+import { getPropertyDescriptor, rtObjectAssign } from './utilities';
 import { getRaw } from './proxy-observation';
 import { astTrackableMethodMarker } from './ast.eval';
 
@@ -164,7 +164,15 @@ export function computed<TThis extends object>(
       getObserver(obj: TThis, requestor: IObserverLocator): IObserver {
         let observer = cache.get(obj);
         if (observer == null) {
-          observer = requestor.getComputedObserver(obj, getterContext.name, { get: getterTarget }, getterOptions);
+          const key = getterContext.name;
+          const descriptor: PropertyDescriptor = { get: getterTarget };
+          // A getter decorator doesn't receive the setter. Only automatic tracking replaces
+          // the property, so it needs the setter from the first matching descriptor.
+          // A getter-only override hides any setter further up the prototype chain.
+          if (getterOptions.deps == null) {
+            descriptor.set = getPropertyDescriptor(obj, key)?.set;
+          }
+          observer = requestor.getComputedObserver(obj, key, descriptor, getterOptions);
           cache.set(obj, observer);
         }
         return observer;

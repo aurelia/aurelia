@@ -1097,8 +1097,8 @@ interface IRepeatOverrideContext extends IOverrideContext {
   $middle: boolean;
   $last: boolean;
   $length: number; // new in v2, there are a few requests, not sure if it should stay
-  __items__?: unknown[]; // opt-in: the array being iterated (undefined when disabled)
-  $previous?: unknown; // opt-in: previous iteration's item (null for first, undefined when disabled)
+  __items__?: unknown[]; // The array being iterated (undefined when disabled).
+  $previous?: unknown; // Enabled by default; undefined on the first row or when contextual is disabled.
 }
 
 class RepeatOverrideContext implements IRepeatOverrideContext {

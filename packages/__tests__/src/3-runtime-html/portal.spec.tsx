@@ -417,6 +417,27 @@ describe('3-runtime-html/portal.spec.tsx', function () {
       });
     }
 
+    it('releases a queued move when the running callback throws synchronously', async function () {
+      const failure = new Error('deactivating failed');
+      const { component, appHost, tearDown } = createFixture(
+        `${targets}<span class="p" portal="target.bind: target; ${callbacks}">x</span>`,
+        class extends CallbackLog {
+          public deactivating = () => {
+            if (this.target === '#b') {
+              this.target = '#c';
+              throw failure;
+            }
+          };
+        },
+      );
+
+      assert.throws(() => component.target = '#b', (err: unknown) => err === failure);
+      assert.notEqual(appHost.querySelector('#a > .p'), null);
+      await Promise.resolve();
+      assert.notEqual(appHost.querySelector('#c > .p'), null);
+      await tearDown();
+    });
+
     it('waits for a change made by a callback even when the running move rejects', async function () {
       const reasons: unknown[] = [];
       let dispose: () => void;

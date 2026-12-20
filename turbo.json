@@ -51,6 +51,7 @@
     },
     "rollup": {
       "dependsOn": ["^rollup"],
+      "env": ["AURELIA_STRICT_BUILD"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "./src/**/*.ts",

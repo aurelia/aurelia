@@ -49,7 +49,7 @@ export function rollupTypeScript(overrides) {
     tsconfig: 'tsconfig.build.json',
     sourceMap: true,
     include: ['./**/*.ts'],
-    noEmitOnError: false,
+    noEmitOnError: process.env.AURELIA_STRICT_BUILD === 'true',
     removeComments: true,
     ...overrides,
   });

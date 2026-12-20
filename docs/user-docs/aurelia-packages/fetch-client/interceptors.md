@@ -20,21 +20,27 @@ Each method can return either their respective expected object (`Request` or `Re
 The logging interceptor tracks all outgoing requests and incoming responses, which is useful for debugging and monitoring.
 
 ```typescript
-import { HttpClient } from '@aurelia/fetch-client';
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
 
-const http = new HttpClient();
-http.configure(config => {
-    config.withInterceptor({
-        request(request) {
-            console.log(`Requesting: ${request.method} ${request.url}`);
-            return request;
-        },
-        response(response) {
-            console.log(`Received: ${response.status} ${response.url}`);
-            return response;
-        }
+export class LoggingInterceptorService {
+  private http = resolve(IHttpClient);
+
+  constructor() {
+    this.http.configure(config => {
+      config.withInterceptor({
+          request(request) {
+              console.log(`Requesting: ${request.method} ${request.url}`);
+              return request;
+          },
+          response(response) {
+              console.log(`Received: ${response.status} ${response.url}`);
+              return response;
+          }
+      });
     });
-});
+  }
+}
 ```
 
 ### Authentication Interceptor
@@ -42,18 +48,24 @@ http.configure(config => {
 The authentication interceptor appends a bearer token to each request, centralizing the authentication handling for secured API endpoints.
 
 ```typescript
-import { HttpClient } from '@aurelia/fetch-client';
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
 
-const http = new HttpClient();
-http.configure(config => {
-    config.withInterceptor({
-        request(request) {
-            const token = 'YOUR_AUTH_TOKEN';
-            request.headers.append('Authorization', `Bearer ${token}`);
-            return request;
-        }
+export class AuthInterceptorService {
+  private http = resolve(IHttpClient);
+
+  constructor() {
+    this.http.configure(config => {
+      config.withInterceptor({
+          request(request) {
+              const token = 'YOUR_AUTH_TOKEN';
+              request.headers.append('Authorization', `Bearer ${token}`);
+              return request;
+          }
+      });
     });
-});
+  }
+}
 ```
 
 ### Error Handling Interceptor
@@ -61,23 +73,29 @@ http.configure(config => {
 A robust error handling interceptor intercepts responses and response errors to manage API errors centrally.
 
 ```typescript
-import { HttpClient } from '@aurelia/fetch-client';
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
 
-const http = new HttpClient();
-http.configure(config => {
-    config.withInterceptor({
-        response(response) {
-            if (!response.ok) {
-                handleError(response);
-            }
-            return response;
-        },
-        responseError(error) {
-            handleError(error);
-            throw error; // Rethrow error after handling
-        }
+export class ErrorHandlingInterceptorService {
+  private http = resolve(IHttpClient);
+
+  constructor() {
+    this.http.configure(config => {
+      config.withInterceptor({
+          response(response) {
+              if (!response.ok) {
+                  handleError(response);
+              }
+              return response;
+          },
+          responseError(error) {
+              handleError(error);
+              throw error; // Rethrow error after handling
+          }
+      });
     });
-});
+  }
+}
 
 function handleError(error) {
     console.error('Fetch Error:', error);

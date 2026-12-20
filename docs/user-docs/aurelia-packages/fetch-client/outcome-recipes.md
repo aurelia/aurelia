@@ -14,39 +14,39 @@ Use these patterns when you know the experience you want - resilient API calls, 
 
 1. Configure the shared `IHttpClient` once during app startup:
    ```typescript
+   import Aurelia, { AppTask } from 'aurelia';
    import { IHttpClient } from '@aurelia/fetch-client';
-   import { resolve } from '@aurelia/kernel';
 
-   const http = resolve(IHttpClient);
-
-   http.configure(config => config
-     .withBaseUrl('https://api.example.com/')
-     .withDefaults({
-       headers: {
-         'Content-Type': 'application/json'
-       }
-     })
-     .withRetry({
-       maxRetries: 3,
-       strategy: RetryStrategy.exponential,
-       interval: 2000,
-       doRetry: (error) => error.status >= 500
-     })
-     .withInterceptor({
-       request(request) {
-         request.headers.set('Authorization', `Bearer ${tokenStore.current}`);
-         return request;
-       },
-       async responseError(error, request, client) {
-         if (error.status === 401) {
-           await tokenStore.refresh();
-           return client.fetch(request);
+   Aurelia.register(AppTask.creating(IHttpClient, http => {
+     http.configure(config => config
+       .withBaseUrl('https://api.example.com/')
+       .withDefaults({
+         headers: {
+           'Content-Type': 'application/json'
          }
-         throw error;
-       }
-     })
-     .rejectErrorResponses()
-   );
+       })
+       .withRetry({
+         maxRetries: 3,
+         strategy: RetryStrategy.exponential,
+         interval: 2000,
+         doRetry: (error) => error.status >= 500
+       })
+       .withInterceptor({
+         request(request) {
+           request.headers.set('Authorization', `Bearer ${tokenStore.current}`);
+           return request;
+         },
+         async responseError(error, request, client) {
+           if (error.status === 401) {
+             await tokenStore.refresh();
+             return client.fetch(request);
+           }
+           throw error;
+         }
+       })
+       .rejectErrorResponses()
+     ));
+   }));
    ```
 2. Use helper methods (`http.get`, `http.post`, etc.) everywhere else - each call now benefits from the shared interceptors and retry policy.
 

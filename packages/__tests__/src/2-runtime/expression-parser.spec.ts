@@ -773,7 +773,9 @@ describe('2-runtime/expression-parser.spec.ts', function () {
     [`\\r`,  `\r`],
     [`\\t`,  `\t`],
     [`\\b`,  `\b`],
-    [`\\v`,  `\v`]
+    [`\\v`,  `\v`],
+    [`\\u0061`, `a`],
+    [`\\u00E9`, `\u00E9`],
   ].map(([raw, cooked]) => [
     [raw,         cooked],
     [`${raw}`,   `${cooked}`],
@@ -812,10 +814,32 @@ describe('2-runtime/expression-parser.spec.ts', function () {
     ['9007199254740992.90071992547409929007199254740992',                 createPrimitiveLiteralExpression(9007199254740992.90071992547409929007199254740992)],
     ['90071992547409929007199254740992',                                  createPrimitiveLiteralExpression(90071992547409929007199254740992)],
     ['90071992547409929007199254740992.9007199254740992',                 createPrimitiveLiteralExpression(90071992547409929007199254740992.9007199254740992)],
-    ['90071992547409929007199254740992.90071992547409929007199254740992', createPrimitiveLiteralExpression(90071992547409929007199254740992.90071992547409929007199254740992)]
+    ['90071992547409929007199254740992.90071992547409929007199254740992', createPrimitiveLiteralExpression(90071992547409929007199254740992.90071992547409929007199254740992)],
+    // exponent notation (#2586)
+    ['10e3',                                                              createPrimitiveLiteralExpression(10e3)],
+    ['10E3',                                                              createPrimitiveLiteralExpression(10E3)],
+    ['1.5e3',                                                             createPrimitiveLiteralExpression(1.5e3)],
+    ['.5e3',                                                              createPrimitiveLiteralExpression(.5e3)],
+    ['1e+3',                                                              createPrimitiveLiteralExpression(1e+3)],
+    ['1e-3',                                                              createPrimitiveLiteralExpression(1e-3)],
+    ['1.5E-3',                                                            createPrimitiveLiteralExpression(1.5E-3)]
   ];
   describe('parse ComplexNumberList', function () {
     for (const [input, expected] of ComplexNumberList) {
+      it(input, function () {
+        assert.deepStrictEqual(parseExpression(input), expected, input);
+      });
+    }
+  });
+
+  // The exponent's sign is only read right after the `e`, so an operator after the exponent digits stays an operator
+  const ExponentInExpressionList: [string, any][] = [
+    ['1e3-1',  createBinaryExpression('-', createPrimitiveLiteralExpression(1000), createPrimitiveLiteralExpression(1))],
+    ['1e-3+1', createBinaryExpression('+', createPrimitiveLiteralExpression(0.001), createPrimitiveLiteralExpression(1))],
+    ['2*1e3',  createBinaryExpression('*', createPrimitiveLiteralExpression(2), createPrimitiveLiteralExpression(1000))],
+  ];
+  describe('parse ExponentInExpressionList', function () {
+    for (const [input, expected] of ExponentInExpressionList) {
       it(input, function () {
         assert.deepStrictEqual(parseExpression(input), expected, input);
       });

@@ -265,6 +265,15 @@ function unescapeCode(code: number): number {
     case Char.DoubleQuote: return Char.DoubleQuote;
     case Char.SingleQuote: return Char.SingleQuote;
     case Char.Backslash: return Char.Backslash;
+    case Char.LowerU: {
+      // \uXXXX: consume the four hex digits, leaving $index on the last one like the other escapes
+      const hex = $input.slice($index + 1, $index + 5);
+      if (/^[\da-f]{4}$/i.test(hex)) {
+        $currentChar = $charCodeAt($index += 4);
+        return parseInt(hex, 16);
+      }
+      return code;
+    }
     default: return code;
   }
 }
@@ -1608,7 +1617,7 @@ function scanNumber(isFloat: boolean): Token {
     } while (char <= Char.Nine && char >= Char.Zero);
 
     if (char !== Char.Dot) {
-      $tokenValue = parseInt($tokenRaw(), 10);
+      $tokenValue = scanExponent(char) ? parseFloat($tokenRaw()) : parseInt($tokenRaw(), 10);
       return Token.NumericLiteral;
     }
     // past this point it's always a float
@@ -1625,12 +1634,36 @@ function scanNumber(isFloat: boolean): Token {
     do {
       char = nextChar();
     } while (char <= Char.Nine && char >= Char.Zero);
+    scanExponent(char);
   } else {
     $currentChar = $charCodeAt(--$index);
   }
 
   $tokenValue = parseFloat($tokenRaw());
   return Token.NumericLiteral;
+}
+
+/**
+ * Consume an exponent part (`e3`, `E+3`, `e-3`) if one follows the digits of a number.
+ * An `e` that is not followed by digits is left alone, so it is scanned as the next token.
+ */
+function scanExponent(char: number): boolean {
+  if (char !== Char.LowerE && char !== Char.UpperE) {
+    return false;
+  }
+  let index = $index + 1;
+  char = $charCodeAt(index);
+  if (char === Char.Plus || char === Char.Minus) {
+    char = $charCodeAt(++index);
+  }
+  if (char <= Char.Nine && char >= Char.Zero) {
+    $index = index;
+    do {
+      char = nextChar();
+    } while (char <= Char.Nine && char >= Char.Zero);
+    return true;
+  }
+  return false;
 }
 
 function scanString(): Token {

@@ -182,25 +182,37 @@ export class I18nService implements I18N {
   }
 
   public uf(numberLike: string, locale?: string): number {
-    // Unfortunately the Intl specs does not specify a way to get the thousand and decimal separators for a given locale.
-    // Only straightforward way would be to include the CLDR data and query for the separators, which certainly is a overkill.
-    const comparer = this.nf(10000 / 3, undefined, locale);
+    // Read the separators and the minus sign from formatToParts. Taking them from fixed positions of a
+    // formatted number fails for locales that don't group four-digit numbers, such as es or pl.
+    let groupSeparator = '';
+    let decimalSeparator = '.';
+    let minusSign = '-';
+    for (const { type, value } of this.createNumberFormat(void 0, locale).formatToParts(-12345.6)) {
+      switch (type) {
+        case 'group': groupSeparator = value; break;
+        case 'decimal': decimalSeparator = value; break;
+        case 'minusSign': minusSign = value; break;
+      }
+    }
+    // Locales such as ar-EG format with their own digits; this lists them from 0 to 9.
+    const digits = Array.from(this.nf(9876543210, { useGrouping: false }, locale)).reverse().join('');
 
-    let thousandSeparator = comparer[1];
-    const decimalSeparator = comparer[5];
-
-    if (thousandSeparator === '.') {
-      thousandSeparator = '\\.';
+    let result = '';
+    for (const char of numberLike) {
+      if (char === groupSeparator) {
+        continue;
+      }
+      if (char === decimalSeparator) {
+        result += '.';
+      } else if (char === minusSign) {
+        result += '-';
+      } else if ('0123456789.,-'.includes(char)) {
+        result += char;
+      } else if (digits.length === 10 && digits.includes(char)) {
+        result += digits.indexOf(char);
+      }
     }
 
-    // remove all thousand separators
-    const result = numberLike.replace(new RegExp(thousandSeparator, 'g'), '')
-      // remove non-numeric signs except -> , .
-      .replace(/[^\d.,-]/g, '')
-      // replace original decimalSeparator with english one
-      .replace(decimalSeparator, '.');
-
-    // return real number
     return Number(result);
   }
 

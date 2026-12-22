@@ -65,11 +65,18 @@ export class ExpressionObserver implements IObserverLocatorBasedConnectable, ISu
   }
 
   public handleChange(): void {
-    this.run();
+    // A subscriber collection notifies a snapshot of its subscribers, so this observer can still be
+    // called after its last subscriber left during the same notification. Running then would
+    // subscribe it to its dependencies again even though nothing listens to it anymore.
+    if (this.subs.count > 0) {
+      this.run();
+    }
   }
 
   public handleCollectionChange(): void {
-    this.run();
+    if (this.subs.count > 0) {
+      this.run();
+    }
   }
 
   public run(): void {

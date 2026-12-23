@@ -38,6 +38,8 @@ export interface IRendering {
    * @returns A node sequence wrapping the existing children
    */
   adoptNodes(host: Element): INodeSequence;
+  /** @internal */
+  adoptNodes(host: Element, deferTargets: true): INodeSequence;
 
   render(
     controller: IHydratableController,
@@ -166,8 +168,11 @@ export class Rendering implements IRendering {
     );
   }
 
-  public adoptNodes(host: Element): INodeSequence {
-    return FragmentNodeSequence.adoptChildren(this._platform, host);
+  public adoptNodes(host: Element): INodeSequence;
+  public adoptNodes(host: Element, deferTargets = false): INodeSequence {
+    return deferTargets
+      ? FragmentNodeSequence._wrapAdoptedNodes(this._platform, Array.from(host.childNodes))
+      : FragmentNodeSequence.adoptChildren(this._platform, host);
   }
 
   public render(

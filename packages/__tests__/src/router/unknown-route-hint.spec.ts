@@ -1397,7 +1397,7 @@ describe('router/unknown-route-hint.spec.ts', function () {
 
     // A name written in a page without child routes is looked up among the routes of that page, and there are none.
     // Nothing answers for it there, so there is nothing to warn about: the navigation fails, with or without a fallback.
-    it('a name written in a page without child routes is AUR3401, and AUR3174 where the page inherits a fallback, and no warning is written', async function () {
+    it('a name written in a page without child routes is AUR3401, also where the page inherits a fallback, and no warning is written', async function () {
       async function startAtNote(rootFallback: boolean) {
         const app = await startEntriesApp(rootFallback);
         const { au, host, router, log } = app;
@@ -1418,12 +1418,12 @@ describe('router/unknown-route-hint.spec.ts', function () {
       assert.deepStrictEqual(log.lines, [], 'warnings without a fallback');
       await au.stop(true);
 
-      // The fallback of the root is inherited by the page and is asked for the name. The page has no viewport to show
-      // it in, so the navigation fails on that. AUR3410 would say that the fallback is shown.
+      // The fallback of the root is inherited by the page, but it is not asked for the name: the page has no viewport
+      // to show it in. So the name is unknown here as well, and the message names the same spelling.
       ({ au, host, log, note } = await startAtNote(true));
       assert.strictEqual(
         firstLine(await rejection(() => note.contextRouter.load('settings'))),
-        `AUR3174: Failed to resolve VR(viewport:'default',component:'missing-page') at:`,
+        notFound('settings', 'app-root/notes-layout/note-page') + routeOfAncestor('settings', 'app-root', 'note-page', '../../settings'),
       );
       assert.html.textContent(host, 'notes note', 'with an inherited fallback the page stays as it was');
       assert.deepStrictEqual(log.lines, [], 'warnings with an inherited fallback');

@@ -72,6 +72,14 @@ export class NameComponent {
 
 You can then use the component in this way,\``<name-component first-name="John" last-name="Smith"></name-component>`
 
+## Inheriting bindable properties
+
+If `CustomerName` and `EmployeeName` extend `NameComponent`, both inherit `firstName` and `lastName`. Adding `@bindable middleName = ''` to `CustomerName` doesn't make `middleName` bindable on `EmployeeName`. To support `middle-name.bind` on both components, declare `middleName` on `NameComponent` instead.
+
+Subclasses also inherit bindables you declare on the base class through `@customElement`, `@customAttribute`, or a `bindables` annotation. If you define the resource in code, declare shared inputs in a fresh definition passed to `CustomElement.define` or `CustomAttribute.define`.
+
+If you use `static bindables`, a subclass's own static list replaces the base class's static list. Aurelia doesn't merge the two lists.
+
 ## Calling a change function when bindable is modified
 
 By default, Aurelia will call a change callback (if it exists) which takes the bindable property name followed by `Changed` added to the end. For example, `firstNameChanged(newVal, previousVal)` would fire every time the `firstName` bindable property is changed.
@@ -174,10 +182,10 @@ Like almost everything in Aurelia, you can configure how bindable properties wor
 
 ### Change the binding mode using mode
 
-You can specify the binding mode using the `mode` property and passing in a valid `BindingMode` to it; `@bindable({ mode: BindingMode.twoWay})` - this determines which way changes flow in your binding. By default, this will be `BindingMode.oneWay`
+You can specify the binding mode using the `mode` property and passing in a valid `BindingMode` to it; `@bindable({ mode: BindingMode.twoWay})` - this determines which way changes flow in your binding. By default, this will be `BindingMode.toView`
 
 {% hint style="info" %}
-Please consult the [binding modes](bindable-properties.md#one-way-binding) documentation below to learn how to change the binding modes. By default, the binding mode for bindable properties will be `one-way`
+Please consult the [binding modes](bindable-properties.md#one-way-binding) documentation below to learn how to change the binding modes. By default, the binding mode for bindable properties will be `to-view` (one-way from the source to the view)
 {% endhint %}
 
 ### Change the name of the change callback

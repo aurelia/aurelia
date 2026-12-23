@@ -272,6 +272,7 @@ export {
 
 export {
   AuCompose,
+  type ICompositionController,
   type IDynamicComponentActivate,
 } from './resources/custom-elements/au-compose';
 

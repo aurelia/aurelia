@@ -1,6 +1,7 @@
 import { areEqual } from '@aurelia/kernel';
 import {
   createIndexMap,
+  hasChanges,
   type ISubscriberRecord,
   type ICollectionSubscriber,
   type IndexMap,
@@ -20,12 +21,16 @@ type CollectionBatchRecord = [
   IndexMap,
 ];
 type BatchRecord = ValueBatchRecord | CollectionBatchRecord;
+interface CollectionRecheck {
+  recheck(delivered: IndexMap | undefined): void;
+}
 interface Batch {
   records: Map<ISubscriberRecord<IAnySubscriber>, BatchRecord>;
   parent: Batch | null;
 }
 
 let currBatch: Batch | null = null;
+let collectionRechecks: WeakMap<ICollectionChangeTracker<Collection>, Set<CollectionRecheck>> | undefined;
 // eslint-disable-next-line import/no-mutable-exports
 export let batching = false;
 // eslint-disable-next-line import/no-mutable-exports
@@ -47,10 +52,7 @@ export function batch(fn: () => unknown): void {
       let subs: ISubscriberRecord<IAnySubscriber>;
       let batchRecord: BatchRecord;
       let observer: ICollectionChangeTracker<Collection>;
-      let indexMap: IndexMap;
-      let hasChanges = false;
-      let i: number;
-      let ii: number;
+      let indexMap: IndexMap | undefined;
       for (pair of newBatch.records) {
         subs = pair[0];
         batchRecord = pair[1];
@@ -65,31 +67,33 @@ export function batch(fn: () => unknown): void {
         } else {
           observer = batchRecord[1];
           indexMap = batchRecord[2];
+          const rechecks = collectionRechecks?.get(observer);
+          if (rechecks !== void 0) {
+            collectionRechecks!.delete(observer);
+          }
           // A preceding subscriber may already have mutated and delivered this
           // collection. Its old batch record must not be delivered twice.
-          if (observer.indexMap !== indexMap) {
-            continue;
-          }
-          // Start the next map before subscribers can mutate the collection again.
-          observer.indexMap = createIndexMap(indexMap.length);
-          hasChanges = false;
-          if (indexMap.deletedIndices.length > 0) {
-            hasChanges = true;
-          } else {
-            for (i = 0, ii = indexMap.length; i < ii; ++i) {
-              if (indexMap[i] !== i) {
-                hasChanges = true;
-                break;
-              }
+          if (observer.indexMap === indexMap) {
+            // Start the next map before subscribers can mutate the collection again.
+            observer.indexMap = createIndexMap(indexMap.length);
+            if (hasChanges(indexMap)) {
+              subs.notifyCollection(observer.collection, indexMap);
+            } else {
+              indexMap = void 0;
             }
           }
-          if (hasChanges) {
-            subs.notifyCollection(observer.collection, indexMap);
+          if (rechecks !== void 0) {
+            for (const entry of rechecks) {
+              entry.recheck(indexMap);
+            }
           }
         }
       }
     } finally {
       currBatch = prevBatch;
+      if (prevBatch === null) {
+        collectionRechecks = void 0;
+      }
       batching = wasBatching;
       flushing = wasFlushing;
     }
@@ -120,6 +124,19 @@ export function addValueBatch(
   } else {
     batchRecord[1] = newValue;
   }
+}
+
+/** @internal */
+export function addCollectionRecheck(observer: ICollectionChangeTracker<Collection>, entry: CollectionRecheck): void {
+  // Dirty callbacks can subscribe before the collection is queued. Queuing it earlier would
+  // change notification order. Keep rechecks with the observer, since a nested batch can
+  // replace the index map before delivery.
+  const rechecks = collectionRechecks ??= new WeakMap();
+  let pending = rechecks.get(observer);
+  if (pending === void 0) {
+    rechecks.set(observer, pending = new Set());
+  }
+  pending.add(entry);
 }
 
 export function takeBatchRecord(subs: ISubscriberRecord<IAnySubscriber>): BatchRecord | undefined {

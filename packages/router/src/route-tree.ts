@@ -68,6 +68,7 @@ export interface IRouteNodeInitializationOptions {
   queryParams?: Readonly<URLSearchParams>;
   fragment?: string | null;
   data?: Record<string, unknown>;
+  /** @internal */
   _viewport?: string | null;
   title?: string | ((node: RouteNode) => string | null) | null;
   component: CustomElementDefinition;
@@ -229,7 +230,9 @@ export class RouteNode {
   public _clearChildren(): void {
     for (const c of this.children) {
       c._clearChildren();
-      c.context.vpa._cancelUpdate(null);
+      // This only takes back what the navigation that is starting has scheduled so far. What a failed navigation left
+      // to deactivate was canceled, and waited for, before this (`Router#_cancelUncanceled`).
+      void c.context.vpa._cancelUpdate(null);
     }
     this.children.length = 0;
   }
@@ -1336,7 +1339,11 @@ function createFallbackNode(
     ? null
     : vpa !== null
       ? vpa.viewport._getFallback(vi, node, ctx)
-      : ctx.routeConfigContext.config._getFallback(vi, node, ctx);
+      // A page without child routes and without a viewport can show nothing below itself, a fallback included.
+      // So the fallback that its route configuration has, mostly inherited from the root, does not answer for it:
+      // that fails on the missing viewport (AUR3174) or as an unknown element (AUR3552) and hides the mistake,
+      // which mostly is a path to a sibling page written without '../'.
+      : ctx._isLeaf ? null : ctx.routeConfigContext.config._getFallback(vi, node, ctx);
   if (__DEV__) explainUnknownRoute(log, node, authoredVi, path, vp, fallback !== null);
   if (fallback === null) {
     // A production build prints the code and the parameters only. It has no hint, and the parameters that earlier

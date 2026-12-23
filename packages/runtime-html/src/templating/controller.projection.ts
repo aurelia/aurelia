@@ -1,14 +1,12 @@
-import { emptyArray, type IContainer, type IIndexable, type IServiceLocator, type Key } from '@aurelia/kernel';
+import { emptyArray, type IContainer, type IIndexable, type IServiceLocator } from '@aurelia/kernel';
 import { subscriberCollection, type ISubscribable, type ISubscriberCollection } from '@aurelia/runtime';
 import { ErrorNames, createMappedError } from '../errors';
-import { PartialCustomElementDefinition } from '../resources/custom-element';
+import { addContentHook, type PartialCustomElementDefinition } from '../resources/custom-element';
 import { def, objectAssign, safeString } from '../utilities';
 import { createInterface, instanceRegistration } from '../utilities-di';
 import { isElement } from '../utilities-dom';
 import { type ICustomElementController, type ICustomElementViewModel } from './controller';
 import { ILifecycleHooks, lifecycleHooks } from './lifecycle-hooks';
-
-import { getAnnotationKeyFor } from '../utilities-metadata';
 
 /** @internal */
 export const defaultSlotName = 'default';
@@ -230,23 +228,11 @@ export function slotted(queryOrDef?: string | PartialSlottedDefinition, slotName
     subscriberCollection(AuSlotWatcherBinding, null!);
     lifecycleHooks()(SlottedLifecycleHooks, null!);
   }
-  const dependenciesKey = getAnnotationKeyFor('dependencies');
-
-  // function decorator($target: {}, $prop: symbol | string, desc?: PropertyDecorator): void {
   function decorator(_: undefined, context: ClassFieldDecoratorContext): void {
     if (context.kind !== 'field') throw createMappedError(ErrorNames.slotted_decorator_invalid_usage);
 
-    const config = (typeof queryOrDef === 'object'
-      ? queryOrDef
-      : {
-        query: queryOrDef,
-        slotName,
-        name: ''
-      }) as SlottedPropDefinition;
-    config.name = context.name;
-
-    const dependencies = (context.metadata[dependenciesKey] ??= []) as Key[];
-    dependencies.push(new SlottedLifecycleHooks(config));
+    const config = typeof queryOrDef === 'object' ? queryOrDef : { query: queryOrDef, slotName };
+    addContentHook(context, new SlottedLifecycleHooks({ ...config, name: context.name }));
   }
 
   return decorator;

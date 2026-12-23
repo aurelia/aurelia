@@ -1,5 +1,4 @@
-import { type ModifyCodeResult } from 'modify-code';
-import { IFileUnit, IPreprocessOptions } from './options';
+import { IFileUnit, IPreprocessOptions, IPreprocessResult } from './options';
 import { stripMetaData } from './strip-meta-data';
 import { resourceName } from './resource-name';
 import { modifyCode } from './modify-code';
@@ -18,7 +17,7 @@ export function preprocessHtmlTemplate(
   options: IPreprocessOptions,
   hasViewModel?: boolean,
   fileExists: (unit: IFileUnit, path: string) => boolean = () => false,
-): ModifyCodeResult {
+): IPreprocessResult {
   const name = resourceName(unit.path);
   const stripped = stripMetaData(unit.contents);
   const { html, deps, depsAliases, containerless, hasSlot, bindables, aliases, capture } = stripped;

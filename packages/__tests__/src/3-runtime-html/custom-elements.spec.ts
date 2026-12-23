@@ -514,6 +514,30 @@ describe('3-runtime-html/custom-elements.spec.ts', function () {
       assert.strictEqual(entered, 1);
     });
 
+    it('works with keyboard modifier space', async function () {
+      let entered = 0;
+      const { trigger } = createFixture(
+        '<button keydown.trigger:space="enter()"></button>',
+        { enter: () => entered = 1 }
+      );
+      trigger('button', 'keydown', { key: 'a' });
+      assert.strictEqual(entered, 0);
+      trigger('button', 'keydown', { key: ' ' });
+      assert.strictEqual(entered, 1);
+    });
+
+    it('works with keyboard modifier tab', async function () {
+      let entered = 0;
+      const { trigger } = createFixture(
+        '<button keydown.trigger:tab="enter()"></button>',
+        { enter: () => entered = 1 }
+      );
+      trigger('button', 'keydown', { key: 'a' });
+      assert.strictEqual(entered, 0);
+      trigger('button', 'keydown', { key: 'Tab' });
+      assert.strictEqual(entered, 1);
+    });
+
     it('works with multiple keyboard modifiers', async function () {
       let entered = 0;
       const { trigger } = createFixture(

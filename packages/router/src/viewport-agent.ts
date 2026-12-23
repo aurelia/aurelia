@@ -814,24 +814,52 @@ export class ViewportAgent {
     if (__DEV__) trace(this._logger, Events.vpaScheduleUpdate, this);
   }
 
-  /** @internal */
-  public _cancelUpdate(b: Batch | null): void {
+  /**
+   * Cancels what this agent and the agents in its components are in the middle of.
+   *
+   * @param keepInPlace - Whether a component that the navigation left as it was (plan 'none') stays. It has to when
+   * nothing restores the previous route tree afterwards. A restore creates it again.
+   * @returns What is still being deactivated because of that, when a component does not deactivate synchronously.
+   *
+   * @internal
+   */
+  public _cancelUpdate(b: Batch | null, keepInPlace: boolean = false): void | Promise<void> {
     // route tree does not have an easy access to a Batch.
-    // Hence we allow passing null here.
-    // If need be, we can later think about creating a Batch from route-tree or provide it with one.
+    // Hence we allow passing null here. A caller without a Batch can wait for the promise that is returned.
     b?._push();
+    let pending: void | Promise<void> = void 0;
     if (this._currNode !== null) {
       this._currNode.children.forEach(function (node) {
-        node.context.vpa._cancelUpdate(b);
+        pending = onResolveAll(pending, node.context.vpa._cancelUpdate(b, keepInPlace));
       });
     }
     if (this._nextNode !== null) {
       this._nextNode.children.forEach(function (node) {
-        node.context.vpa._cancelUpdate(b);
+        pending = onResolveAll(pending, node.context.vpa._cancelUpdate(b, keepInPlace));
       });
     }
 
     if(__DEV__) trace(this._logger, Events.vpaCancelUpdate, this._nextNode);
+
+    // The agents in the components first: a component is deactivated after what is in its viewports.
+    return onResolve(pending, () => this._cancelOwnUpdate(b, keepInPlace));
+  }
+
+  /** @internal */
+  private _cancelOwnUpdate(b: Batch | null, keepInPlace: boolean): void | Promise<void> {
+    // The navigation asked nothing of a component that it left as it was, in whichever state its agent is by now.
+    // Only the bookkeeping of the agent is undone ('replace' is the plan of an agent that has nothing scheduled).
+    // A component whose hooks it invoked again ('invoke-lifecycles') goes like one that it was replacing: what those
+    // hooks did with the parameters of the failed navigation is not known here.
+    if (keepInPlace && this._$plan === 'none' && this._nextState !== State.nextIsEmpty) {
+      this._currState = State.currIsActive;
+      this._nextState = State.nextIsEmpty;
+      this._nextNode = null;
+      this._$plan = 'replace';
+      this._currTransition = null;
+      b?._pop();
+      return;
+    }
 
     let currentDeactivationPromise: void | Promise<void> | null = null;
     let nextDeactivationPromise: void | Promise<void> | null = null;
@@ -883,7 +911,7 @@ export class ViewportAgent {
       return;
     }
 
-    void onResolve(onResolveAll(currentDeactivationPromise, nextDeactivationPromise), () => {
+    return onResolve(onResolveAll(currentDeactivationPromise, nextDeactivationPromise), () => {
       this._currTransition = null;
       b?._pop();
     });

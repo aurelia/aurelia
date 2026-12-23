@@ -805,9 +805,6 @@ export class NavigationStrategy {
 }
 
 _START_CONST_ENUM();
-/**
- * @internal
- */
 export const enum NavigationInstructionType {
   string,
   ViewportInstruction,
@@ -826,6 +823,7 @@ export interface ITypedNavigationInstruction<
   readonly value: TInstruction;
   equals(other: ITypedNavigationInstruction_T): boolean;
   toUrlComponent(): string;
+  /** @internal */
   _clone(): this;
 }
 export interface ITypedNavigationInstruction_string extends ITypedNavigationInstruction<string, NavigationInstructionType.string> { }

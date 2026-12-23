@@ -1,4 +1,4 @@
-import { IContainer, ILogger, DI, IDisposable, noop, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction, optional } from '@aurelia/kernel';
+import { IContainer, ILogger, DI, IDisposable, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction, optional } from '@aurelia/kernel';
 import { CustomElement, CustomElementDefinition, IPlatform } from '@aurelia/runtime-html';
 
 import { IRouteContext, RouteConfigContext, RouteContext, validateEagerInstructions } from './route-context';
@@ -311,15 +311,21 @@ export class Router {
    * The instructions of the page that is shown: those that the last navigation ended with, which have the path
    * that was written for them. Before a navigation has ended they are those of the start page.
    *
-   * They are set where a navigation ends, and nowhere else: a navigation that is cancelled leaves them as they
-   * are. What such a navigation goes back to is another matter (`Transition.prevInstructions`). That can be the
-   * instructions of a request that a guard refused, which never were on screen.
+   * They are set where a navigation ends, and nowhere else: a navigation that is canceled leaves them as they are.
+   * They are also what a navigation that fails goes back to (`Transition.prevInstructions`).
    *
    * @internal
    */
   private _instructions: ViewportInstructionTree;
 
   /** @internal */ private _nextTr: Transition | null = null;
+  /**
+   * A failed navigation whose viewport agents are still as the failure left them: they are canceled when the next
+   * navigation starts (`restorePreviousRouteTreeOnError: false`, or the cancellation itself failed).
+   *
+   * @internal
+   */
+  private _uncanceledTr: Transition | null = null;
   /** @internal */ private _locationChangeSubscription: IDisposable | null = null;
 
   /** @internal */ public readonly _hasTitleBuilder: boolean = false;
@@ -535,8 +541,8 @@ export class Router {
    *
    * The route of the component is looked up as it is for a ViewportInstruction. Where no known route has the
    * component, the routes that are loaded on demand are loaded to find it, so the navigation can start later than
-   * the call. Should a later call start its navigation in the meantime, this one starts none, and its promise never
-   * settles: it ends as a navigation does that a newer one replaced before it started.
+   * the call. Should a later call start its navigation in the meantime, this one starts none, and its promise resolves
+   * to `false`: it ends as a navigation does that a newer one replaced before it started.
    *
    * Examples:
    *
@@ -612,9 +618,9 @@ export class Router {
           }
 
           // While this call waited, a later request has started its navigation. This one starts none, and ends as a
-          // navigation does that a newer one replaced before it started: its promise is left as it is.
+          // navigation does that a newer one replaced before it started: its promise resolves to false.
           // An earlier request is no reason for that, whenever it started: this call is the later one of the two.
-          if (request < this._startedRequest) return new Promise<boolean>(noop);
+          if (request < this._startedRequest) return false;
 
           if (__DEV__) trace(this._logger, Events.rtrLoading, instructions);
 
@@ -944,11 +950,16 @@ export class Router {
     // This is an intentional overwrite: if a new transition is scheduled while the currently scheduled transition hasn't even started yet,
     // then the currently scheduled transition is effectively canceled/ignored.
     // This is consistent with the runtime's controller behavior, where if you rapidly call async activate -> deactivate -> activate (for example), then the deactivate is canceled.
+    // Whoever asked for the transition that is replaced gets an answer: it did not happen.
+    this._nextTr?.resolve!(false);
     const nextTr = this._nextTr = Transition._create({
       id: ++this._navigationId,
       trigger,
       managedState: state,
-      prevInstructions: lastTr.finalInstructions,
+      // Where it starts from (`prevInstructions`, `previousRouteTree`, `routeTree`) is set when it starts (`_run`).
+      // Until then these three are placeholders. `instructionsChanged` is not part of that: it compares with the
+      // navigation that is current when this one is asked for, as it always did, and nothing in the router reads it.
+      prevInstructions: this._instructions,
       finalInstructions: instructions,
       instructionsChanged: !lastTr.finalInstructions.equals(instructions),
       instructions,
@@ -957,7 +968,7 @@ export class Router {
       resolve,
       reject,
       previousRouteTree: this.routeTree,
-      routeTree: this._routeTree = this.routeTree._clone(),
+      routeTree: this.routeTree,
       guardsResult: true,
       error: void 0,
     });
@@ -988,28 +999,31 @@ export class Router {
       if (__DEV__) debug(logger, Events.rtrTrSucceeded, nextTr);
       return ret;
     }).catch(err => {
-      // The transition that failed is `nextTr`, or the last guard redirect that continued on its promise. Such a
-      // redirect has to restore what `nextTr` would have restored. Its own previous instructions are those of the
-      // cancelled transition, which were never committed: restoring them runs the guard, and so the redirect, again.
+      // The transition that failed is `nextTr`, or the last guard redirect that continued on its promise.
       const tr = this.currentTr.promise === promise ? this.currentTr : nextTr;
-      (tr as Writable<Transition>).prevInstructions = nextTr.prevInstructions;
       error(logger, Events.rtrTrFailed, tr, err);
-      if (tr.erredWithUnknownRoute) {
-        this._cancelNavigation(tr);
-      } else {
-        this._isNavigating = false;
-        this._events.publish(new NavigationErrorEvent(tr.id, tr.instructions, err));
-        if (restorePrevRT) {
+      // The router is busy until the failure is handled: a navigation that a subscriber of the error event asks for
+      // waits, like one that was asked for while the failed navigation ran, and starts afterwards. It is still busy
+      // here, unless the navigation failed after it had ended (a subscriber of the end event threw, say).
+      // If another navigation has started since then, that one is left alone: the error is published, and nothing is
+      // canceled or restored on top of it.
+      const superseded = this.currentTr !== tr;
+      if (!superseded) this._isNavigating = true;
+      try {
+        if (tr.erredWithUnknownRoute) {
           this._cancelNavigation(tr);
         } else {
-          const $nextTr = this._nextTr;
-          // because the navigation failed it makes sense to restore the previous route-tree so that with next navigation, lifecycle hooks are correctly invoked.
-          if ($nextTr !== null) {
-            ($nextTr as Writable<Transition>).previousRouteTree = tr.previousRouteTree;
+          this._events.publish(new NavigationErrorEvent(tr.id, tr.instructions, err));
+          if (restorePrevRT && !superseded) {
+            this._cancelNavigation(tr);
           } else {
-            this._routeTree = tr.previousRouteTree;
+            this._endFailedNavigation(tr);
           }
         }
+      } catch (handlingErr) {
+        // A subscriber or the cancellation threw. The handling ends here, and the router is no longer busy.
+        this._endFailedNavigation(tr);
+        throw handlingErr;
       }
       throw err;
     });
@@ -1139,6 +1153,12 @@ export class Router {
   private _run(tr: Transition): void {
     this.currentTr = tr;
     this._nextTr = null;
+    // A navigation starts from the page that is shown when it starts. If it waited for another navigation, that is not
+    // the page from when it was asked for: the other one has ended, was refused or failed since.
+    const routeTree = this.routeTree;
+    (tr as Writable<Transition>).prevInstructions = this._instructions;
+    (tr as Writable<Transition>).previousRouteTree = routeTree;
+    (tr as Writable<Transition>).routeTree = this._routeTree = routeTree._clone();
 
     /**
      * Future optimization scope:
@@ -1166,7 +1186,15 @@ export class Router {
     // (in which case `this.nextTransition` will NOT be null), we short-circuit here and go straight to processing the next one.
     if (this._nextTr !== null) {
       if (__DEV__) debug(logger, Events.rtrRunCancelled, tr);
-      return this._start(this._nextTr);
+      tr.resolve!(false);
+      // What goes wrong from here on is the failure of the navigation that takes over, not of this one.
+      // (The cast: the compiler takes the field for still null, as it was set above.)
+      const nextTr = this._nextTr as Transition;
+      try {
+        return this._start(nextTr);
+      } catch (err) {
+        return nextTr._handleError(err);
+      }
     }
 
     tr._run(() => {
@@ -1209,7 +1237,10 @@ export class Router {
       log.trace(`updateRouteTree(rootCtx:%s,rt:%s,vit:%s)${suffix}`, rootCtx, rt, vit);
       // Wait till the promises to resolve the child routes are resolved.
       // Note that a route configuration can be a promise.
-      return onResolve(navigationContext.routeConfigContext.allResolved, () => updateNode(log, vit, navigationContext, rootCtx.node, tr._keepsPage));
+      return onResolve(
+        this._cancelUncanceled(),
+        () => onResolve(navigationContext.routeConfigContext.allResolved, () => updateNode(log, vit, navigationContext, rootCtx.node, tr._keepsPage)),
+      );
     }, () => {
       const prev = tr.previousRouteTree.root.children;
       const next = tr.routeTree.root.children;
@@ -1365,10 +1396,11 @@ export class Router {
     const prev = tr.previousRouteTree.root.children;
     const next = tr.routeTree.root.children;
     const all = mergeDistinct(prev, next);
+    let pending: void | Promise<void> = void 0;
     Batch._start(b => {
       // order doesn't matter for this operation
       all.forEach(function (node) {
-        node.context.vpa._cancelUpdate(b);
+        pending = onResolveAll(pending, node.context.vpa._cancelUpdate(b));
       });
     })._continueWith(_b => {
 
@@ -1380,9 +1412,16 @@ export class Router {
       // cancelled so that IRouteContext.node stays consistent with the active tree.
       restoreRouteTreeContextNodes(tr.previousRouteTree.root);
 
-      this._isNavigating = false;
       const guardsResult = tr.guardsResult;
-      this._events.publish(new NavigationCancelEvent(tr.id, tr.instructions, `guardsResult is ${guardsResult}`));
+      // On guard refusal or redirect, clear the busy flag before the cancel event.
+      // Clearing it again could mark a subscriber's new navigation idle.
+      // After a failure, stay busy through the event so subscriber loads wait for any restore.
+      if (guardsResult !== true) this._isNavigating = false;
+      try {
+        this._events.publish(new NavigationCancelEvent(tr.id, tr.instructions, `guardsResult is ${guardsResult}`));
+      } finally {
+        if (guardsResult === true) this._isNavigating = false;
+      }
 
       if (guardsResult === false) {
         tr.resolve!(false);
@@ -1390,6 +1429,9 @@ export class Router {
         // In case a new navigation was requested in the meantime, immediately start processing it
         this._runNextTransition();
       } else {
+        // After a failure, the navigation that waits gives way to the restore and starts after it.
+        const queued = guardsResult === true ? this._nextTr : null;
+        if (queued !== null) this._nextTr = null;
 
         let instructions: ViewportInstructionTree;
         let state = tr.managedState;
@@ -1406,20 +1448,94 @@ export class Router {
           const locationMgr = this._locationMgr;
           const current = locationMgr._getState === void 0 ? tr.managedState : locationMgr._getState() ?? null;
           state = entry === void 0 ? null : { ...entry, [AuNavId]: isManagedState(current) ? current[AuNavId] : tr.id };
-        } else if (guardsResult === true) return;
+        } else if (guardsResult === true) return this._requeue(queued);
         else instructions = guardsResult;
 
         void onResolve(this._enqueue(instructions, 'api', state, tr, void 0, restoresPage), () => {
           if (__DEV__) trace(this._logger, Events.rtrCancelNavigationCompleted, tr);
         });
+        this._requeue(queued);
       }
     })._start();
 
-    function restoreRouteTreeContextNodes(node: RouteNode): void {
-      node.context.node = node;
-      for (const child of node.children) {
-        restoreRouteTreeContextNodes(child);
-      }
+    // A component that fails to deactivate leaves the batch unfinished. Nothing is restored then. The error is logged
+    // and the router is no longer busy. The `load()` of a failed navigation has rejected by now. That of a navigation
+    // which a guard refused or redirected still waits for the batch, and resolves to false here. (A component that
+    // throws right away does not get here: its error reaches the caller.)
+    // The cast: the first step of a batch runs at once, so `pending` is assigned by now, which the compiler cannot see.
+    (pending as void | Promise<void>)?.catch((cancelErr: unknown) => {
+      error(logger, Events.rtrTrFailed, tr, cancelErr);
+      if (tr.guardsResult !== true) tr.resolve!(false);
+      this._endFailedNavigation(tr);
+    });
+  }
+
+  /**
+   * Ends the handling of a navigation without a restore: of a failed one when the previous route tree is not to be
+   * restored (`restorePreviousRouteTreeOnError: false`), and of any one whose handling or cancellation failed.
+   *
+   * @internal
+   */
+  private _endFailedNavigation(failedTr: Transition): void {
+    // Another navigation may have started since: then there is nothing left to end.
+    if (this.currentTr !== failedTr) return;
+    this._isNavigating = false;
+    // A navigation that failed after it had ended (a subscriber of the end event threw, say) is on screen: nothing
+    // goes back, and nothing is left in the viewport agents. Its instructions are final only once it has ended.
+    if (failedTr.finalInstructions === failedTr.instructions) {
+      // The route tree is again the one of the page that is shown, and so is what the route contexts point to: the
+      // next navigation starts from them.
+      this._routeTree = failedTr.previousRouteTree;
+      restoreRouteTreeContextNodes(failedTr.previousRouteTree.root);
+      // The viewport agents stay as the failure left them until the next navigation starts. If an earlier failure
+      // still waits for that, this navigation failed before it got to the agents, and the earlier one stays.
+      this._uncanceledTr ??= failedTr;
+    }
+    const queued = this._nextTr;
+    this._nextTr = null;
+    this._requeue(queued);
+  }
+
+  /**
+   * Cancels what a failed navigation left in the viewport agents, if that was not done when it failed.
+   *
+   * @internal
+   */
+  private _cancelUncanceled(): void | Promise<void> {
+    const failedTr = this._uncanceledTr;
+    if (failedTr === null) return;
+    this._uncanceledTr = null;
+    let pending: void | Promise<void> = void 0;
+    for (const node of mergeDistinct(failedTr.previousRouteTree.root.children, failedTr.routeTree.root.children)) {
+      // Nothing restores the previous route tree here, so a component that the failed navigation had left in place
+      // (a parent page, say) stays. The page that it was leaving, and whose unloading hook has run, goes, as before.
+      pending = onResolveAll(pending, node.context.vpa._cancelUpdate(null, true));
+    }
+    return pending;
+  }
+
+  /**
+   * Puts back the navigation that waited while another one failed, and starts it when the router is free: after the
+   * restore, if there is one.
+   *
+   * @internal
+   */
+  private _requeue(queued: Transition | null): void {
+    if (queued === null) return;
+    // Something that was asked for later stays, for example by a hook of the page that is restored.
+    if (this._nextTr !== null) {
+      queued.resolve!(false);
+      return;
+    }
+    // The restore was asked for after it and starts before it. The ids follow the order in which navigations start:
+    // the detection of Back and Forward relies on that.
+    if (queued.id !== this._navigationId) (queued as Writable<Transition>).id = ++this._navigationId;
+    this._nextTr = queued;
+    if (this._isNavigating) return;
+    try {
+      this._start(queued);
+    } catch (err) {
+      queued._handleError(err);
     }
   }
 
@@ -1440,6 +1556,13 @@ export class Router {
         }
       },
     );
+  }
+}
+
+function restoreRouteTreeContextNodes(node: RouteNode): void {
+  node.context.node = node;
+  for (const child of node.children) {
+    restoreRouteTreeContextNodes(child);
   }
 }
 

@@ -21,20 +21,21 @@ describe('3-runtime-html/repeat.previous.spec.ts', function () {
 
   describe('$previous contextual property', function () {
 
-    it('$previous is null for first item (contextual: true)', async function () {
-      const { assertText } = createFixture(
-        `<div repeat.for=\"item of items; contextual: true\">\${$previous === undefined ? 'null' : $previous}:\${item} </div>`,
-        class { items = ['a', 'b', 'c']; }
+    it('$previous is undefined on the first row and preserves a preceding null item', function () {
+      const { getAllBy } = createFixture(
+        '<div repeat.for="item of items" previous.bind="$previous"></div>',
+        { items: [null, 'a', 'b'] },
       );
-      assertText('null:a a:b b:c ');
+      const rows = getAllBy<HTMLElement & { previous: unknown }>('div');
+      assert.deepStrictEqual(rows.map(row => row.previous), [undefined, null, 'a']);
     });
 
-    it('$previous is undefined when contextual: false', async function () {
+    it('$previous is undefined on every row when contextual is disabled', function () {
       const { assertText } = createFixture(
-        `<div repeat.for="item of items; contextual: false">\${typeof $previous}:\${item} </div>`,
-        class { items = ['a', 'b', 'c']; }
+        '<div repeat.for="item of items; contextual: false">${$previous === undefined}:${item} </div>',
+        { items: ['a', 'b', 'c'] },
       );
-      assertText('undefined:a undefined:b undefined:c ');
+      assertText('true:a true:b true:c ');
     });
 
     it('$previous tracks previous item in array of primitives', async function () {

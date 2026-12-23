@@ -4,6 +4,10 @@ import { clearMetadata, defineMetadata, getMetadata } from '../utilities-metadat
 /** @internal */ export const dtElement = 'custom-element';
 /** @internal */ export const dtAttribute = 'custom-attribute';
 
+// The compiler spreads definitions, so the marker must survive a shallow copy.
+// Tie it to the original Type: a fresh definition can also set needsCompile: false.
+/** @internal */ export const materializedBy = /*@__PURE__*/Symbol();
+
 /**
  * Default metadata key for cached resource definitions.
  * @internal

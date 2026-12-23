@@ -62,7 +62,7 @@ export class Portal implements ICustomAttributeViewModel {
    *
    * @internal
    */
-  private _pending: void | Promise<void> = void 0;
+  private _pending: Promise<void> | undefined = void 0;
   /** Whether a step is running synchronously, outside of `_pending`. @internal */
   private _running: boolean = false;
   /** Starts the changes a synchronous callback queued behind the running step. @internal */
@@ -85,9 +85,6 @@ export class Portal implements ICustomAttributeViewModel {
   public attaching(
     initiator: IHydratedController,
   ): void | Promise<void> {
-    if (this.callbackContext == null) {
-      this.callbackContext = this.$controller.scope.bindingContext;
-    }
     return this._enqueue(() => {
       const target = this._resolvedTarget = this._getTarget();
       this._moveLocation(target, this._resolvedPosition = this.position);
@@ -118,11 +115,14 @@ export class Portal implements ICustomAttributeViewModel {
     if (this._running) {
       // a synchronous callback of the running step made this change. Applying it now would let the
       // step carry on with the old placement afterwards, so it waits until the step is done
-      this._pending ??= new Promise<void>(r => { this._release = r; });
+      if (this._pending === void 0) {
+        this._pending = new Promise<void>(r => { this._release = r; });
+      }
     }
-    let ret: void | Promise<void>;
-    if (this._pending !== void 0) {
-      ret = this._pending.then(fn);
+    let ret: void | Promise<void> = void 0;
+    const current = this._pending;
+    if (current !== void 0) {
+      ret = current.then(fn);
     } else {
       this._running = true;
       try {
@@ -132,7 +132,9 @@ export class Portal implements ICustomAttributeViewModel {
         const release = this._release;
         if (release !== null) {
           this._release = null;
-          const queued: Promise<void> = this._pending;
+          // A synchronous callback can replace the gate with queued work.
+          // Its cleanup runs later, so a release here still implies a pending promise.
+          const queued = this._pending!;
           // start the queued changes once the step settles, even if it failed, and keep the queue
           // busy until they're done. `queued` never rejects, so a failure is passed on after it
           ret = isPromise(ret)
@@ -178,17 +180,20 @@ export class Portal implements ICustomAttributeViewModel {
     );
   }
 
+  // A cached portal can reattach with a different binding context. Storing the
+  // default in callbackContext would make it look like an explicit override.
+  /** @internal */
+  private get _callbackReceiver(): unknown {
+    return this.callbackContext ?? this.$controller.scope.bindingContext;
+  }
+
   /** @internal */
   private _activating(
     initiator: IHydratedController | null,
     target: ResolvedTarget,
   ): void | Promise<void> {
-    const { activating, callbackContext, view } = this;
-
-    // view.setHost(target);
-
     return onResolve(
-      activating?.call(callbackContext, target, view),
+      this.activating?.call(this._callbackReceiver, target, this.view),
       () => {
         return this._activate(initiator, target);
       },
@@ -221,9 +226,7 @@ export class Portal implements ICustomAttributeViewModel {
   private _activated(
     target: ResolvedTarget,
   ): void | Promise<void> {
-    const { activated, callbackContext, view } = this;
-
-    return activated?.call(callbackContext, target, view);
+    return this.activated?.call(this._callbackReceiver, target, this.view);
   }
 
   /** @internal */
@@ -231,10 +234,8 @@ export class Portal implements ICustomAttributeViewModel {
     initiator: IHydratedController | null,
     target: ResolvedTarget,
   ): void | Promise<void> {
-    const { deactivating, callbackContext, view } = this;
-
     return onResolve(
-      deactivating?.call(callbackContext, target, view),
+      this.deactivating?.call(this._callbackReceiver, target, this.view),
       () => {
         return this._deactivate(initiator, target);
       },
@@ -266,10 +267,8 @@ export class Portal implements ICustomAttributeViewModel {
   private _deactivated(
     target: ResolvedTarget,
   ): void | Promise<void> {
-    const { deactivated, callbackContext, view } = this;
-
     return onResolve(
-      deactivated?.call(callbackContext, target, view),
+      this.deactivated?.call(this._callbackReceiver, target, this.view),
       () => this._removeLocation()
     );
   }

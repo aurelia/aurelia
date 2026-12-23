@@ -61,7 +61,14 @@ export function exitConnectable(connectable: IConnectable): void {
   connecting = _currentConnectable != null;
 }
 
-export const ConnectableSwitcher = /*@__PURE__*/ rtObjectFreeze({
+export const ConnectableSwitcher: Readonly<{
+  current: IConnectable | null;
+  connecting: boolean;
+  enter: (connectable: IConnectable) => void;
+  exit: (connectable: IConnectable) => void;
+  pause: () => void;
+  resume: () => void;
+}> = /*@__PURE__*/ rtObjectFreeze({
   get current() {
     return _currentConnectable;
   },

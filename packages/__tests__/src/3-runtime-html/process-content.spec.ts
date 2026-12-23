@@ -1,7 +1,8 @@
-import { IContainer, noop, toArray } from '@aurelia/kernel';
+import { IContainer, noop, resolve, toArray } from '@aurelia/kernel';
 import { tasksSettled } from '@aurelia/runtime';
 import { Aurelia, BindingMode, bindable, CustomElement, customElement, INode, IPlatform, processContent } from '@aurelia/runtime-html';
-import { assert, TestContext } from '@aurelia/testing';
+import { IInstruction, type HydrateElementInstruction } from '@aurelia/template-compiler';
+import { assert, createFixture, TestContext } from '@aurelia/testing';
 import { createSpecFunction, TestExecutionContext as $TestExecutionContext, TestFunction } from '../util.js';
 
 describe('3-runtime-html/process-content.spec.ts', function () {
@@ -580,6 +581,43 @@ describe('3-runtime-html/process-content.spec.ts', function () {
       },
       { template, registrations, enhance });
   }
+
+  describe('using child markup as configuration', function () {
+    const child = '<span au-slot="value" data-label="Status">${status}</span>';
+    const panel = '<p>Order Status</p>';
+    const projected = '<p>Order Status<span data-label="Status">Ready</span></p>';
+    for (const [description, containerless, attributes, compile, expected] of [
+      ['keeps uncompiled children on a regular host', false, '', false, `<x-panel>${child}${panel}</x-panel>`],
+      ['omits uncompiled children with a containerless definition', true, '', false, panel],
+      ['omits uncompiled children with the containerless attribute', false, 'containerless', false, panel],
+      ['omits uncompiled children with containerless and if.bind', false, 'containerless if.bind="true"', false, panel],
+      ['projects children without a host when the hook returns true', true, '', true, projected],
+      ['projects children without a host by default', false, 'containerless if.bind="true"', undefined, projected],
+    ] as const) {
+      it(description, function () {
+        @customElement({
+          name: 'x-panel',
+          template: '<p>${title} ${label}<au-slot name="value"></au-slot></p>',
+          containerless,
+          processContent(node, _platform, data) {
+            data.label = node.firstElementChild.getAttribute('data-label');
+            return compile;
+          },
+        })
+        class Panel {
+          @bindable public title: string;
+          public readonly label = (resolve(IInstruction) as HydrateElementInstruction).data.label;
+        }
+
+        const { appHost } = createFixture(
+          `<x-panel title.bind="heading" ${attributes}>${child}</x-panel>`,
+          { heading: 'Order', status: 'Ready' },
+          [Panel],
+        );
+        assert.html.innerEqual(appHost, expected);
+      });
+    }
+  });
 
   // A semi-real-life example
   {

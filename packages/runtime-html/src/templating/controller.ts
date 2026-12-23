@@ -501,7 +501,8 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
 
     // SSR hydration: adopt existing DOM instead of cloning from template
     if (this.ssrScope != null) {
-      this.nodes = this._rendering.adoptNodes(host);
+      this.nodes = this._rendering.adoptNodes(host, true);
+      this.nodes._prepareAdoptedTargets?.(compiledDef.instructions, this.container);
     } else {
       this.nodes = this._rendering.createNodes(compiledDef);
     }
@@ -587,6 +588,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     // Use adopted nodes instead of cloning from template
     this.nodes = adoptedNodes;
     // Render to the adopted nodes' targets
+    adoptedNodes._prepareAdoptedTargets?.(this._compiledDef.instructions, this.container);
     const targets = adoptedNodes.findTargets();
     this._rendering.render(
       /* controller */this as ISyntheticView,
@@ -1561,7 +1563,7 @@ const defaultShadowOptions = {
 /** @internal */ export const vmkCe = 'customElement' as const;
 /** @internal */ export const vmkCa = 'customAttribute' as const;
 const vmkSynth = 'synthetic' as const;
-export type ViewModelKind = typeof vmkCe | typeof vmkCa | typeof vmkSynth;
+export type ViewModelKind = 'customElement' | 'customAttribute' | 'synthetic';
 
 /**
  * A controller that is ready for activation. It can be `ISyntheticView`, `ICustomElementController` or `ICustomAttributeController`.

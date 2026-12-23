@@ -182,7 +182,9 @@ export class MyComponent {
 }
 ```
 
-Each callback can return a `Promise`. The portal waits for that promise to settle before continuing so you can perform async work (such as measuring the DOM or loading data) without race conditions. By default `this` inside the callbacks is set to the component's binding context, but you can override it via `callbackContext`.
+Each callback can return a `Promise`. The portal waits for that promise to settle before continuing so you can perform async work (such as measuring the DOM or loading data) without race conditions. By default, the portal uses its current binding context as `this` each time it calls a lifecycle callback. Set `callbackContext` to override it. If you set it to `null` or `undefined`, the next callback uses the current binding context again.
+
+Reading `callbackContext` gives you the override, not the default. For example, with `callback-context.two-way: receiver`, if `receiver` starts out `undefined`, attaching the portal leaves it `undefined`.
 
 ```typescript
 import { ILogger, resolve } from '@aurelia/kernel';
@@ -339,7 +341,7 @@ The portal attribute supports the following bindable properties:
 | `activated` | `PortalLifecycleCallback` | `undefined` | Callback called after portal activation. Receives `(target, view)` parameters |
 | `deactivating` | `PortalLifecycleCallback` | `undefined` | Callback called before portal deactivation. Receives `(target, view)` parameters |
 | `deactivated` | `PortalLifecycleCallback` | `undefined` | Callback called after portal deactivation. Receives `(target, view)` parameters |
-| `callbackContext` | `unknown` | Current binding context | The `this` context for lifecycle callback functions |
+| `callbackContext` | `unknown` | `undefined` | Overrides `this` for lifecycle callbacks. With `null` or `undefined`, the portal uses its binding context at the time of each call. |
 
 ### Types
 

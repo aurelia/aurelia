@@ -1,5 +1,5 @@
 import { Class, Constructable } from '@aurelia/kernel';
-import { rtDefineHiddenProp, rtSafeString } from './utilities';
+import { getProto, rtDefineHiddenProp, rtSafeString } from './utilities';
 import { nowrapClassKey, nowrapPropKey } from './proxy-observation';
 
 export function nowrap(): (target: unknown, context: ClassDecoratorContext | ClassFieldDecoratorContext) => void;
@@ -37,7 +37,7 @@ export function nowrap<
         break;
       case 'field':
         context.addInitializer(function (this: object) {
-          const target = this.constructor;
+          const target = (getProto(this) as object).constructor;
           const property = `${nowrapPropKey}_${rtSafeString(context.name)}__`;
           if (property in target) return;
           rtDefineHiddenProp(target, property, true);

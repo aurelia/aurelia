@@ -54,7 +54,9 @@ export function rollupTypeScript(overrides, isDevMode) {
     tsconfig: 'tsconfig.build.json',
     sourceMap: true,
     include: ['../../global.d.ts', './**/*.ts'],
-    noEmitOnError: false,
+    // Keep source checks separate from RELEASE_BUILD, which also changes
+    // the files we produce. Turbo must distinguish strict and ordinary builds.
+    noEmitOnError: process.env.AURELIA_STRICT_BUILD === 'true',
     removeComments: false,
     inlineSourceMap: isDevMode,
     ...overrides,
@@ -70,7 +72,9 @@ export function rollupTerser(overrides) {
     mangle: {
       properties: {
         regex: /^_/,
-        reserved: ['__esModule', '_stateSubscriptions', '_state', '__REDUX_DEVTOOLS_EXTENSION__']
+        // Subclasses write the protected fallback _messageKey directly. Renaming
+        // _explicitMessageKey can also collide with a subclass field, e.g. t for translation.
+        reserved: ['__esModule', '_stateSubscriptions', '_state', '__REDUX_DEVTOOLS_EXTENSION__', '_messageKey', '_explicitMessageKey']
       }
     },
     nameCache: terserNameCache,

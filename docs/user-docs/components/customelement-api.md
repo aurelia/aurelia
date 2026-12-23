@@ -207,6 +207,8 @@ CustomElement.getDefinition<T>(Type: Constructable<T>): CustomElementDefinition<
 
 Returns a `CustomElementDefinition` object containing all metadata about the custom element.
 
+A shallow copy of `CustomElement.getDefinition(AdvancedElement)` for the same `Type` can have its own `bindables` map. Adding `amount` to that map doesn't make it an input on future subclasses. To share it, declare it alongside `title` and `size` when you define `AdvancedElement`.
+
 #### Example
 
 ```typescript

@@ -105,7 +105,7 @@ export class TranslationBindBindingCommand implements BindingCommandInstance {
 }
 
 export const TranslationBindBindingRenderer = /*@__PURE__*/ renderer(class TranslationBindBindingRenderer implements IRenderer {
-  public target = itTranslationBind;
+  public readonly target = itTranslationBind;
   public render(
     renderingCtrl: IHydratableController,
     target: HTMLElement,

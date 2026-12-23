@@ -72,7 +72,6 @@ class MySharedHooks {
   loading(viewModel, params: Params, instruction: RoutingInstruction, navigation: Navigation);
   canUnload(viewModel, instruction: RoutingInstruction, navigation: Navigation);
   unloading(viewModel, instruction: RoutingInstruction, navigation: Navigation);
-  unload(viewModel, instruction: RoutingInstruction, navigation: Navigation);
 }
 ```
 

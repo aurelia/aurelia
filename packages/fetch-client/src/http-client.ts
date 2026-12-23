@@ -1,7 +1,7 @@
 import { DI, IIndexable, factory, resolve } from '@aurelia/kernel';
 import { HttpClientConfiguration } from './http-client-configuration';
 import { IFetchInterceptor } from './interfaces';
-import { RetryInterceptor } from './interceptors';
+import { RetryAttempt, RetryInterceptor } from './interceptors';
 import { ErrorNames, createMappedError } from './errors';
 
 const absoluteUrlRegexp = /^([a-z][a-z0-9+\-.]*:)?\/\//i;
@@ -165,7 +165,9 @@ export class HttpClient {
     this._trackRequestStart();
 
     let request = this.buildRequest(input, init);
-    return this.processRequest(request, this._interceptors)
+    const last = this._interceptors[this._interceptors.length - 1];
+    const attempt = last instanceof RetryInterceptor ? new RetryAttempt(last, request) : undefined;
+    return this.processRequest(request, attempt)
       .then(result => {
         let response: Promise<Response>;
 
@@ -180,7 +182,7 @@ export class HttpClient {
           throw createMappedError(ErrorNames.http_client_invalid_request_from_interceptor, result);
         }
 
-        return this.processResponse(response, this._interceptors, request);
+        return this.processResponse(response, attempt, request);
       })
       .then(result => {
         if (result instanceof Request) {
@@ -223,9 +225,13 @@ export class HttpClient {
       requestContentType = new Headers(requestInit.headers as Headers).get('Content-Type');
       request = new Request(getRequestUrl(this.baseUrl, input), requestInit);
     }
-    if (!requestContentType) {
+    // new Request() derives Content-Type from these bodies, including the multipart boundary
+    const bodySetsContentType = body instanceof FormData
+      || body instanceof URLSearchParams
+      || (body instanceof Blob && !!body.type);
+    if (!requestContentType && !bodySetsContentType) {
       if (new Headers(parsedDefaultHeaders).has('content-type')) {
-        if (__DEV__) {
+        if (__DEV__ && 'content-type' in parsedDefaultHeaders) {
           // eslint-disable-next-line no-console
           console.warn('Request was created with header "content-type", converted to "Content-Type" instead.');
         }
@@ -337,26 +343,29 @@ export class HttpClient {
     }
   }
 
-  private processRequest(request: Request, interceptors: IFetchInterceptor[]): Promise<Request | Response> {
-    return this._applyInterceptors(request, interceptors, 'request', 'requestError', Request, this);
+  private processRequest(request: Request, attempt: RetryAttempt | undefined): Promise<Request | Response> {
+    return this._applyInterceptors(request, attempt, 'request', 'requestError', Request, this);
   }
 
-  private processResponse(response: Promise<Response>, interceptors: IFetchInterceptor[], request: Request): Promise<Request | Response> {
-    return this._applyInterceptors(response, interceptors, 'response', 'responseError', Response, request, this);
+  private processResponse(response: Promise<Response>, attempt: RetryAttempt | undefined, request: Request): Promise<Request | Response> {
+    return this._applyInterceptors(response, attempt, 'response', 'responseError', Response, request, this);
   }
 
   /** @internal */
   private _applyInterceptors(
     input: Request | Response | Promise<Response | Request>,
-    interceptors: IFetchInterceptor[] | undefined,
+    attempt: RetryAttempt | undefined,
     successName: 'request' | 'response',
     errorName: 'requestError' | 'responseError',
     Type: typeof Request | typeof Response,
     ...interceptorArgs: unknown[]
   ): Promise<Request | Response> {
-    return (interceptors ?? [])
+    return this._interceptors
       .reduce(
         (chain, interceptor) => {
+          if (attempt != null && interceptor === attempt.interceptor) {
+            interceptor = attempt;
+          }
           const successHandler = interceptor[successName];
           const errorHandler = interceptor[errorName];
 

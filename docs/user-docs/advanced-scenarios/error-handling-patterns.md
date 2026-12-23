@@ -384,7 +384,7 @@ These patterns show you how to handle errors gracefully across different layers 
    }
    ```
 
-   Register the router with `restorePreviousRouteTreeOnError: false`. With the default, the router puts back the page that was shown before the failed navigation after the handler has loaded `/error`, and the user ends on that page instead of the error page:
+   This works with the default configuration: the router first puts back the page that was shown before the failed navigation, and then loads `/error`. To go to `/error` without putting that page back first, register the router with `restorePreviousRouteTreeOnError: false`:
    ```typescript
    import Aurelia from 'aurelia';
    import { RouterConfiguration } from '@aurelia/router';

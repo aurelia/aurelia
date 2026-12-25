@@ -809,11 +809,11 @@ config.withInterceptor({
 
 ### AUR5007: Invalid Exponential Interval
 
-**Error Message**: "An interval less than or equal to 1 second is not allowed when using the exponential retry strategy. Received: {interval}"
+**Error Message**: "An interval less than 1 second is not allowed when using the exponential retry strategy. Received: {interval}"
 
 **Cause**: Exponential retry strategy configured with too short an interval.
 
-**Solution**: Use an interval > 1000ms for exponential strategy:
+**Solution**: Use an interval of at least 1000ms for exponential strategy:
 
 ```typescript
 // Wrong - interval too short for exponential

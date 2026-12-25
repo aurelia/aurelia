@@ -37,7 +37,7 @@ export class RetryInterceptor implements IFetchInterceptor {
     this.retryConfig = {...defaultRetryConfig, ...(retryConfig ?? {})};
 
     if (this.retryConfig.strategy === RetryStrategy.exponential
-      && (this.retryConfig.interval as number) <= 1000) {
+      && (this.retryConfig.interval as number) < 1000) {
       throw createMappedError(ErrorNames.retry_interceptor_invalid_exponential_interval, this.retryConfig.interval);
     }
   }
@@ -198,7 +198,7 @@ const retryStrategies = [
   (retryCount, interval) => interval * retryCount,
 
   // exponential
-  (retryCount, interval) => retryCount === 1 ? interval : interval ** retryCount / 1000,
+  (retryCount, interval) => interval * 2 ** (retryCount - 1),
 
   // random
   (retryCount, interval, minRandomInterval = 0, maxRandomInterval = 60000) => {

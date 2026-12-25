@@ -79,6 +79,27 @@ describe('fetch-client/http-client.spec.ts', function () {
       );
     });
 
+    it('throws AUR5007 when the exponential retry interval is less than one second', function () {
+      const { client } = createTestClient(() => Promise.resolve(new Response('ok')));
+
+      assert.throws(
+        () => client.configure(config => config.withRetry({ maxRetries: 3, interval: 999, strategy: RetryStrategy.exponential })),
+        /AUR5007/,
+      );
+    });
+
+    it('waits doubling intervals starting from an exponential interval of one second', async function () {
+      const { client, delays } = createTestClient(async () => serverError());
+      client.configure(config => config
+        .withBaseUrl(baseUrl)
+        .rejectErrorResponses()
+        .withRetry({ maxRetries: 3, interval: 1000, strategy: RetryStrategy.exponential }));
+
+      await rejector(client.fetch('users/1'));
+
+      assert.deepStrictEqual(delays, [1000, 2000, 4000]);
+    });
+
     it('retries the request maxRetries times', async function () {
       const { client, requests } = createTestClient(async (req, record) => {
         await record(req);
@@ -256,11 +277,11 @@ describe('fetch-client/http-client.spec.ts', function () {
       client.configure(config => config
         .withBaseUrl(baseUrl)
         .rejectErrorResponses()
-        .withRetry({ maxRetries: 2, interval: 2000, strategy: RetryStrategy.exponential }));
+        .withRetry({ maxRetries: 3, interval: 2000, strategy: RetryStrategy.exponential }));
 
       await rejector(client.fetch('users/1'));
 
-      assert.deepStrictEqual(delays, [2000, 4000]);
+      assert.deepStrictEqual(delays, [2000, 4000, 8000]);
     });
 
     it('waits random intervals within the configured bounds with the random retry strategy', async function () {

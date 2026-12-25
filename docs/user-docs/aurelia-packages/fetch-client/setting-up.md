@@ -539,7 +539,7 @@ config.withRetry({
 ```
 
 #### Exponential Backoff
-Doubles the delay with each retry:
+Doubles the delay with each retry. The first retry waits `interval`; an interval below 1000 ms throws `AUR5007`:
 ```typescript
 config.withRetry({
   maxRetries: 3,

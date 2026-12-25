@@ -125,10 +125,11 @@ The fetch client includes a sophisticated caching system with multiple storage o
 
 ```typescript
 import { IHttpClient, CacheInterceptor } from '@aurelia/fetch-client';
-import { DI } from '@aurelia/kernel';
+import { IContainer, resolve } from '@aurelia/kernel';
 
 export class CachedApiService {
   private http = resolve(IHttpClient);
+  private container = resolve(IContainer);
 
   constructor() {
     this.setupCaching();
@@ -136,7 +137,7 @@ export class CachedApiService {
 
   private setupCaching() {
     // Create cache interceptor with configuration
-    const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+    const cacheInterceptor = this.container.invoke(CacheInterceptor, [{
       cacheTime: 300_000,        // Cache for 5 minutes
       staleTime: 60_000,         // Data becomes stale after 1 minute
       refreshStaleImmediate: false, // Don't block on stale refresh
@@ -162,48 +163,36 @@ export class CachedApiService {
 
 ### Custom Cache Storage
 
-Use different storage backends for caching:
+The cache keeps its entries in the storage registered for `ICacheStorage`. `CacheService` resolves it when the container creates the service, and every `CacheInterceptor` shares that service. `MemoryStorage` is the default. To use another backend, register it once, before the app starts:
 
 ```typescript
-import { 
-  CacheInterceptor, 
-  BrowserLocalStorage, 
-  BrowserSessionStorage,
-  BrowserIndexDBStorage,
-  MemoryStorage 
-} from '@aurelia/fetch-client';
+import Aurelia, { Registration } from 'aurelia';
+import { BrowserLocalStorage, ICacheStorage } from '@aurelia/fetch-client';
+import { MyApp } from './my-app';
+
+Aurelia
+  .register(Registration.singleton(ICacheStorage, BrowserLocalStorage))
+  .app(MyApp)
+  .start();
+```
+
+`BrowserSessionStorage` and `BrowserIndexDBStorage` are registered the same way. The interceptor configuration only controls how long entries stay valid:
+
+```typescript
+import { IHttpClient, CacheInterceptor } from '@aurelia/fetch-client';
+import { IContainer, resolve } from '@aurelia/kernel';
 
 export class CustomCacheService {
   private http = resolve(IHttpClient);
+  private container = resolve(IContainer);
 
   setupPersistentCaching() {
     // Use localStorage for persistent caching across sessions
-    const persistentCache = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+    const persistentCache = this.container.invoke(CacheInterceptor, [{
       cacheTime: 3600_000, // 1 hour
-      storage: new BrowserLocalStorage()
     }]);
 
     this.http.configure(config => config.withInterceptor(persistentCache));
-  }
-
-  setupSessionCaching() {
-    // Use sessionStorage for session-only caching
-    const sessionCache = DI.getGlobalContainer().invoke(CacheInterceptor, [{
-      cacheTime: 1800_000, // 30 minutes
-      storage: new BrowserSessionStorage()
-    }]);
-
-    this.http.configure(config => config.withInterceptor(sessionCache));
-  }
-
-  setupIndexDBCaching() {
-    // Use IndexedDB for large data caching
-    const indexDbCache = DI.getGlobalContainer().invoke(CacheInterceptor, [{
-      cacheTime: 7200_000, // 2 hours
-      storage: new BrowserIndexDBStorage()
-    }]);
-
-    this.http.configure(config => config.withInterceptor(indexDbCache));
   }
 }
 ```

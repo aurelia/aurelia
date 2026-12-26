@@ -172,6 +172,124 @@ describe('3-runtime-html/if-view-lifecycle.spec.ts', function () {
     await fixture.stop(true);
   });
 
+  for (const cache of [true, false]) {
+    it(`waits for all three interrupted bindings before reopening (cache: ${cache})`, async function () {
+      const loads = [new Deferred(), new Deferred(), new Deferred()];
+      const reopened = new Deferred();
+      let bindings = 0;
+      let attached = 0;
+      let disposed = 0;
+      const Tile = CustomElement.define({ name: 'panel-tile', template: 'tile' }, class {
+        public binding(): void | Promise<void> { return loads[bindings++]?.promise; }
+        public attached(): void { if (++attached === 3) reopened.resolve(); }
+        public dispose(): void { ++disposed; }
+      });
+      const fixture = await createFixture(
+        '<button click.trigger="show = !show"></button>' +
+        `<section if="value.bind: show; cache: ${cache}">` +
+          '<panel-tile></panel-tile><panel-tile></panel-tile><panel-tile></panel-tile>' +
+        '</section><aside else>closed</aside>',
+        class { public show = false; },
+        [Tile],
+      ).started;
+      const toggle = fixture.getBy('button');
+      toggle.click();
+      const panel = fixture.getBy('section');
+      toggle.click();
+      toggle.click();
+
+      for (const load of [loads[2], loads[0]]) {
+        load.resolve();
+        // tasksSettled() doesn't track this swap. Give an early continuation a chance to run.
+        await new Promise(resolve => fixture.ctx.platform.requestAnimationFrame(resolve));
+        assert.deepStrictEqual({ bindings, attached, disposed }, { bindings: 3, attached: 0, disposed: 0 });
+      }
+
+      loads[1].resolve();
+      await reopened.promise;
+      assert.strictEqual(bindings, 6);
+      assert.strictEqual(attached, 3);
+      assert.strictEqual(disposed, cache ? 0 : 3);
+      assert.strictEqual(fixture.getBy('section') === panel, cache);
+      fixture.assertText('tiletiletile');
+      toggle.click();
+      fixture.assertText('closed');
+      toggle.click();
+      fixture.assertText('tiletiletile');
+      await fixture.stop(true);
+      assert.strictEqual(disposed, cache ? 3 : 9);
+    });
+  }
+
+  it('keeps a second opening behind a sibling still detaching when the last load finishes', async function () {
+    const first = new Deferred();
+    const second = new Deferred();
+    const exit = new Deferred();
+    const exiting = new Deferred();
+    const reopened = new Deferred();
+    let starts = 0;
+    const Chart = CustomElement.define({ name: 'panel-chart', template: 'chart' }, class {
+      public attaching(): void | Promise<void> { if (++starts === 1) return first.promise; }
+      public attached(): void { reopened.resolve(); }
+      public detaching(): Promise<void> { exiting.resolve(); return exit.promise; }
+    });
+    const Legend = CustomElement.define({ name: 'panel-legend', template: 'legend' }, class {
+      public attaching(): Promise<void> { return second.promise; }
+    });
+    const fixture = await createFixture(
+      '<div if.bind="show"><panel-chart></panel-chart><panel-legend></panel-legend></div>',
+      class { public show = false; },
+      [Chart, Legend],
+    ).started;
+
+    fixture.component.show = true;
+    fixture.component.show = false;
+    fixture.component.show = true;
+    first.resolve();
+    await exiting.promise;
+    second.resolve();
+    await new Promise(resolve => fixture.ctx.platform.requestAnimationFrame(resolve));
+    const startsDuringExit = starts;
+    exit.resolve();
+    assert.strictEqual(startsDuringExit, 1);
+    await reopened.promise;
+    assert.strictEqual(starts, 2);
+    fixture.assertText('chartlegend');
+    await fixture.stop(true);
+  });
+
+  it('waits for the parent to finish attaching even when its child finishes first', async function () {
+    const parent = new Deferred();
+    const child = new Deferred();
+    const reopened = new Deferred();
+    let starts = 0;
+    const Child = CustomElement.define({ name: 'panel-child', template: 'child' }, class {
+      public binding(): Promise<void> { return child.promise; }
+    });
+    const Parent = CustomElement.define({ name: 'panel-parent', template: '<panel-child></panel-child>', dependencies: [Child] }, class {
+      public attaching(): void | Promise<void> { if (++starts === 1) return parent.promise; }
+      public attached(): void { reopened.resolve(); }
+    });
+    const fixture = await createFixture(
+      '<panel-parent if.bind="show"></panel-parent><span else>closed</span>',
+      class { public show = false; },
+      [Parent],
+    ).started;
+
+    fixture.component.show = true;
+    fixture.component.show = false;
+    fixture.component.show = true;
+    child.resolve();
+    await new Promise(resolve => fixture.ctx.platform.requestAnimationFrame(resolve));
+    const startsWhileLoading = starts;
+    parent.resolve();
+    assert.strictEqual(startsWhileLoading, 1);
+    await reopened.promise;
+    assert.strictEqual(starts, 2);
+    fixture.assertText('child');
+    await fixture.stop(true);
+  });
+
   it('throws a synchronous deactivation error when no swap is pending', async function () {
     const lifecycleError = new Error('synchronous if deactivation failed');
     const Branch = CustomElement.define({ name: 'synchronous-error-if-branch', template: 'if' }, class {

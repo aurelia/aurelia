@@ -703,9 +703,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
           } else {
             this.bind();
           }
-        }).catch((err: Error) => {
-          this._rejectActivation(err, hooks);
-        });
+        }).catch(this._onActivationFailure(hooks));
         return this.$promise;
       }
 
@@ -763,9 +761,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
         } else {
           this._attach();
         }
-      }).catch((err: Error) => {
-        this._rejectActivation(err, hooks);
-      });
+      }).catch(this._onActivationFailure(hooks));
       return;
     }
 
@@ -839,9 +835,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
       this._enterActivating();
       ret.then(() => {
         this._leaveActivating();
-      }).catch((err: Error) => {
-        this._rejectActivation(err, hooks);
-      });
+      }).catch(this._onActivationFailure(hooks));
     }
 
     // attaching() and child activation run in parallel, and attached() is called when both are finished
@@ -1082,13 +1076,17 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
   private _activationDrain?: Promise<void>;
 
   /** @internal */
-  private _rejectActivation(err: unknown, hooks: (void | Promise<void>)[] | undefined): void {
-    this._reject(err, true);
-    if (hooks !== void 0 && hooks.filter(isPromise).length > 1) {
-      void Promise.allSettled(hooks).then(() => this._leaveActivating());
-    } else {
-      this._leaveActivating();
-    }
+  private _onActivationFailure(hooks: (void | Promise<void>)[] | undefined): (err: unknown) => void {
+    // Capture hooks here rather than in the activation methods so V8 doesn't
+    // allocate a closure context for them on the synchronous path.
+    return err => {
+      this._reject(err, true);
+      if (hooks !== void 0 && hooks.filter(isPromise).length > 1) {
+        void Promise.allSettled(hooks).then(() => this._leaveActivating());
+      } else {
+        this._leaveActivating();
+      }
+    };
   }
 
   /** @internal */
@@ -1140,9 +1138,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
           if (this.$initiator !== this) {
             (this.parent as Controller)._leaveActivating();
           }
-        }).catch((err: Error) => {
-          this._rejectActivation(err, hooks);
-        });
+        }).catch(this._onActivationFailure(hooks));
         return;
       }
 

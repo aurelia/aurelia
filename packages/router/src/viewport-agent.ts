@@ -861,6 +861,7 @@ export class ViewportAgent {
       return;
     }
 
+    const isGuardCancellation = this._currTransition !== null && this._currTransition.guardsResult !== true;
     let currentDeactivationPromise: void | Promise<void> | null = null;
     let nextDeactivationPromise: void | Promise<void> | null = null;
     switch (this._currState) {
@@ -891,6 +892,9 @@ export class ViewportAgent {
       case State.nextCanLoadDone:
         this._nextNode = null;
         this._nextState = State.nextIsEmpty;
+        // A guard refusal or redirect discards the reuse plan so a later navigation
+        // can remove this page. Error recovery may still need the plan to restore it.
+        if (isGuardCancellation) this._$plan = 'replace';
         break;
       case State.nextLoad:
       case State.nextLoadDone:

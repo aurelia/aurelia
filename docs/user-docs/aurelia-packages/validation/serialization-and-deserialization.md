@@ -16,7 +16,7 @@ The `ValidationSerializer` class converts validation rules and property rules in
 
 ### Supported Rule Types
 
-The serializer supports all built-in validation rules:
+The serializer supports these built-in validation rules:
 - `RequiredRule`
 - `RegexRule` (including email)
 - `LengthRule` (minLength, maxLength)
@@ -138,6 +138,8 @@ Here's an example of what serialized rules look like:
 ]
 ```
 
+The values of `name` (except inside `expression`), `displayName`, `tag`, and `source` are wrapped in an extra pair of quotes, for example `"\"email\""`. So is `expectedValue` if it is a string. Only the quotes are added; a backslash in a pattern isn't escaped a second time. A missing `tag` or `displayName` is written as `"undefined"`. A server that generates rules has to use the same format, but it can leave `expression` as `null`.
+
 ### Serializing Individual Rules
 
 You can serialize individual rules, properties, or property rules:
@@ -165,19 +167,15 @@ The `ValidationDeserializer` class converts JSON strings back into validation ru
 
 ### Setup
 
-Before using the deserializer, you must register it with your DI container:
+The validation plugin registers the deserializer for you:
 
 ```typescript
 import Aurelia from 'aurelia';
-import { ValidationConfiguration, ValidationDeserializer } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { MyApp } from './my-app';
 
 Aurelia
-  .register(
-    ValidationHtmlConfiguration,
-    ValidationDeserializer  // Register the deserializer
-  )
+  .register(ValidationHtmlConfiguration)
   .app(MyApp)
   .start();
 ```
@@ -326,16 +324,16 @@ The following rule types **cannot** be serialized:
 
 1. **StateRule** - State-based validation rules use functions that cannot be serialized to JSON
 2. **GroupRule** - Group validation rules also use functions
-3. **Custom rules with function properties** - Any custom validation rule that includes functions
+3. **Custom rules without their own `accept` method** - Rules that extend `BaseValidationRule`, including those added with `.satisfies()`, throw an error. A rule that extends a built-in rule is written as that built-in rule, without a warning
 
-When attempting to serialize these rules in development mode, you'll receive a warning in the console.
+A `StateRule` or a `GroupRule` is left out of the result. If the property has other rules, the result usually isn't valid JSON, and parsing it throws an error. In development mode, you'll also receive a warning in the console.
 
 ### Functions and Closures
 
 Since JSON cannot represent functions, any rule that depends on function execution cannot be fully serialized:
 
 ```typescript
-// This rule CANNOT be serialized
+// This rule is serialized WITHOUT its condition, so it always applies after deserialization
 validationRules
   .on(this)
   .ensure('username')
@@ -370,9 +368,9 @@ const serialized = validationRules.rules.map(rule => ValidationSerializer.serial
 
 ## Advanced: Custom Rule Serialization
 
-If you have custom validation rules that you want to serialize, you'll need to extend both the serializer and deserializer.
+If you have custom validation rules that you want to serialize, you'll need to give each rule an `accept` method that generates its JSON, and extend the deserializer.
 
-### Extending the Serializer
+### Serializing the Rule
 
 ```typescript
 import { BaseValidationRule, serializePrimitive, ValidationSerializer } from '@aurelia/validation';
@@ -422,7 +420,7 @@ export class CustomValidationDeserializer extends ValidationDeserializer {
 }
 ```
 
-Then register your custom deserializer:
+Then create an instance in a component or service, and call its `hydrate()` method instead of `ValidationDeserializer.deserialize()`:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';

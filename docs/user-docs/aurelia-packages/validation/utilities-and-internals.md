@@ -71,7 +71,7 @@ export class CustomValidationManager {
   }
 
   public hasRules(target: any): boolean {
-    // Check if target has any validation rules
+    // False for an object whose rules were set on its class
     return validationRulesRegistrar.isValidationRulesSet(target);
   }
 }
@@ -324,7 +324,7 @@ export class PropertyParser {
   }
 }
 
-// Example usage:
+// Example usage, in the constructor of a component:
 const parser = new PropertyParser();
 parser.parseProperty('user.address.city');
 // Property name: "user.address.city"

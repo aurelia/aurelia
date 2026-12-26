@@ -147,7 +147,7 @@ ValidationHtmlConfiguration.customize((options) => {
 ```
 
 **Template Context:**
-The template has access to an `error` property with the following structure:
+The template needs a `<slot></slot>` for the inputs inside the container, and has access to an `errors` array containing the failed validation results. Each item has the following structure:
 ```typescript
 {
   result: ValidationResult  // Contains: valid, message, propertyName, object, rule, etc.

@@ -16,7 +16,7 @@ Note that the binding behavior has three optional arguments: trigger, validation
 
 ## Validation trigger
 
-This dictates when the validation is performed. The valid values are as follows.
+This dictates when the validation is performed. The value is a string, so put it in quotes, for example `& validate:'blur'`. The valid values are as follows.
 
 * `manual`: Use the validation controller's `validate()` method to validate all bindings.
 

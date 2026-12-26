@@ -8,7 +8,7 @@ These recipes start with the result you want and walk through the minimal steps 
 
 ## 1. Instant inline validation feedback
 
-**Goal:** Highlight invalid inputs as soon as a user blurs a field, with errors listed next to each control.
+**Goal:** Highlight invalid inputs as soon as a user edits and leaves a field, with errors listed next to each control.
 
 ### Steps
 
@@ -34,7 +34,7 @@ These recipes start with the result you want and walk through the minimal steps 
      }
    }
    ```
-3. Use the `validate` binding behavior with a trigger (`changeOrBlur` fires on blur and subsequent edits) and capture errors with the `validation-errors` attribute:
+3. Use the `validate` binding behavior with a trigger (`changeOrBlur` validates an edited field on blur, and then on every change) and capture errors with the `validation-errors` attribute:
    ```html
    <form submit.trigger="controller.validate()">
      <div validation-errors.from-view="nameErrors">
@@ -172,8 +172,8 @@ These recipes start with the result you want and walk through the minimal steps 
      }
    }
    ```
-2. Bind both inputs with `& validate:'changeOrBlur'` so the confirmation field updates when either value changes.
-3. Optionally call `controller.validate({ object: this.account, propertyName: 'confirmPassword' })` inside a watcher for instant feedback.
+2. Bind both inputs with `& validate:'changeOrBlur'`. An edit only validates its own field.
+3. In a watcher on the password, call `controller.validate({ object: this.account, propertyName: 'confirmPassword' })` if a confirmation has been entered, so that it is checked against the new password.
 
 ### Checklist
 

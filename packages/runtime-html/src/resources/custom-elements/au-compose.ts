@@ -93,6 +93,7 @@ export class AuCompose {
 
   /** @internal */
   private _composing?: Promise<void> | void;
+  /** @internal */ private _initialComposition?: Promise<void>;
   public get composing(): Promise<void> | void {
     return this._composing;
   }
@@ -139,13 +140,17 @@ export class AuCompose {
   /** @internal */ private readonly _observerLocator = resolve(IObserverLocator);
 
   public attaching(initiator: IHydratedController, _parent: IHydratedController): void | Promise<void> {
-    return this._enqueueComposition(() =>
+    const initial = this._enqueueComposition(() =>
       this.queue(new ChangeInfo(this.template, this.component, this.model, void 0), initiator)
     );
+    if (isPromise(initial)) this._initialComposition = initial;
+    return initial;
   }
 
   public detaching(initiator: IHydratedController): void | Promise<void> {
     const pending = this._composing;
+    const initial = this._initialComposition;
+    this._initialComposition = void 0;
     // Close admission immediately. The prior tail must still settle, but no
     // queued bindable callback may publish work outside this teardown snapshot.
     ++this._queueVersion;
@@ -155,7 +160,9 @@ export class AuCompose {
     if (!isPromise(pending)) {
       return deactivate();
     }
-    return pending.then(deactivate);
+    // The enclosing activation already receives the initial failure. Don't let it
+    // block disposal, but don't swallow a later composition's own failure.
+    return pending.then(deactivate, pending === initial ? deactivate : void 0);
   }
 
   /** @internal */
@@ -275,12 +282,16 @@ export class AuCompose {
   /** @internal */
   private _enqueueComposition(work: () => unknown): void | Promise<void> {
     const current = this._composing;
-    // If teardown invalidated this queued successor, do not run it. A rejected
-    // predecessor also stops its queued successors and remains the public error.
+    // If teardown invalidated this queued successor, do not run it.
     let result: unknown;
     if (isPromise(current)) {
       const version = this._queueVersion;
-      result = current.then(() => version === this._queueVersion ? work() : void 0);
+      result = current.then(
+        () => version === this._queueVersion ? work() : void 0,
+        // A failed first composition also invalidates replacements queued behind it.
+        // Skip them without passing the same error back through the queue to detaching().
+        current === this._initialComposition ? () => { ++this._queueVersion; } : void 0,
+      );
     } else {
       result = work();
       const reentrant = this._composing;
@@ -296,6 +307,7 @@ export class AuCompose {
     }
 
     const composing = result.then(() => {
+      if (this._initialComposition === composing) this._initialComposition = void 0;
       // An older tail must not clear a newer queued tail.
       if (this._composing === composing) {
         this._composing = void 0;

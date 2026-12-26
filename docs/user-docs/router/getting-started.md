@@ -145,7 +145,7 @@ The `nav>a` elements are added to navigate from one view to another.
 
 See this in action:
 
-{% embed url="https://stackblitz.com/edit/router-lite-getting-started?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/getting-started?file=src/my-app.ts" %}
 
 ## Using pushstate
 
@@ -157,7 +157,7 @@ To this end, you need set the [`useUrlFragmentHash` to `false`](./router-configu
 
 For the documentation of router, many live examples are prepared.
 It is recommended to use the live examples as you read along the documentation.
-However, if you are feeling adventurous enough to explore the features by yourself, here is the complete [collection of the live examples](https://stackblitz.com/@Sayan751/collections/router-lite) at your disposal.
+However, if you are feeling adventurous enough to explore the features by yourself, here is the complete [collection of the live examples](https://github.com/aurelia/docs-demos/tree/main/examples/router) at your disposal.
 
 {% hint style="info" %}
 The examples are created using StackBlitz.

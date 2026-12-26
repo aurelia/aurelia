@@ -157,7 +157,9 @@ export class MyApp {
 - **Function Re-execution**: Aurelia re-executes `fetchAdvice` only when `adviceIndex` changes, ensuring efficient handling of function-based promises.
 - **Error Handling**: The `.catch` template gracefully handles fetch errors, providing user-friendly feedback and a "Try Again" button.
 
-{% embed url="https://stackblitz.com/edit/au2-promise-binding-using-functions-improved?ctl=1&embed=1&file=src/my-app.ts" %}
+In the live example below, a local function stands in for the API. Every third request fails, so that you can also see the `catch` template.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/templates/promise-function-call?file=src/my-app.html" %}
 
 ## Isolated Promise Binding Scope
 

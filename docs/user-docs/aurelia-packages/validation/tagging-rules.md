@@ -48,4 +48,4 @@ validator.validate(new ValidateInstruction(person, undefined, 'ruleset1'));
 validator.validate(new ValidateInstruction(person, 'name', undefined, 'ruleset1'));
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-tagging-rules?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/tagged-rules?file=src/my-app.ts" %}

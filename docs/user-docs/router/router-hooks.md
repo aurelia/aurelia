@@ -357,7 +357,7 @@ To know more about the order of invocation, please refer the respective [section
 And that's the crux of it.
 You can see this example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-lifecycle-hooks-auth?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/auth-hooks?file=src/my-app.ts" %}
 
 Note that even though in the example we limit the the hooks to only `canLoad` method, more than one lifecycle methods/hooks can also be leveraged in a shared lifecycle hook (a class decorated by the `@lifecycleHooks()` decorator).
 
@@ -648,7 +648,7 @@ On the other hand, when a hook is registered as a dependency of a particular com
 
 This is shown in the example below, where there are two globally registered hooks, which are invoked for every components.
 
-{% embed url="https://stackblitz.com/edit/router-lite-globally-registered-hooks?ctl=1&embed=1&file=src/hooks.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/global-hooks?file=src/hooks.ts" %}
 
 Note that the globally registered hooks in the example above do nothing significant other than logging the invocations.
 This is shown below.
@@ -763,12 +763,12 @@ Below is an example log from one of such test runs.
 
 You can see the example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hook-as-dependencies?ctl=1&embed=1&file=src/child1.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/hook-dependencies?file=src/child1.ts" %}
 
 You can of course choose to use both kind of registrations.
 The following example shows that `Hook3` is registered globally and therefore is invoked for every components whereas `Hook1` is only invoked for `ChildOne` and `Hook2` is only invoked for `ChildTwo`.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hook-mixed-registration?ctl=1&embed=1&file=src/child1.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/mixed-hooks?file=src/main.ts" %}
 
 ## Preemption
 
@@ -781,7 +781,7 @@ The example shows that there are two hooks, namely `hook1` and `hook2`.
 
 You can see the example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hooks-preemption?ctl=1&embed=1&file=src/hooks.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/hook-preemption?file=src/hooks.ts" %}
 
 If you run the example and try clicking the links, you can observe that once `hook1` returns `false`, `hook2` is not invoked.
 One such example log is shown below.
@@ -800,13 +800,13 @@ One such example log is shown below.
 
 The thumb rule is that the hooks are invoked in the order they are registered.
 That is if some `Hook1` is registered before `Hook2` in DI then `Hook1` will be invoked before the `Hook2`.
-You can see this in the example of [globally registered hooks](https://stackblitz.com/edit/router-lite-globally-registered-hooks?ctl=1&embed=1&file=src/hooks.ts).
+You can see this in the example of [globally registered hooks](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/global-hooks?file=src/main.ts).
 
 That is also true, when registering hooks as one of the `dependencies` for a custom element.
-You can see this in the example of [hooks as dependencies](https://stackblitz.com/edit/router-lite-hook-as-dependencies?ctl=1&embed=1&file=src/child1.ts).
+You can see this in the example of [hooks as dependencies](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/hook-dependencies?file=src/child1.ts).
 
 When using both globally registered hooks as well as local dependencies, the global hooks are invoked before the locally registered hooks.
-You can see this in action in [this example](https://stackblitz.com/edit/router-lite-hook-mixed-registration?ctl=1&embed=1&file=src/child1.ts).
+You can see this in action in [this example](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/mixed-hooks?file=src/main.ts).
 
 Lastly, the shared lifecycle hooks are invoked before the instance lifecycle hooks.
 

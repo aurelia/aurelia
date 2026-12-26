@@ -176,10 +176,10 @@ And the extra style is added to display the list and the details side by side.
 And that's pretty much all you need for a simple hierarchical routing configuration.
 You can see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hierarchical-viewport?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/hierarchical-viewport?file=src/my-app.ts" %}
 
-If you open the example in a new tab, you can see how the URL paths are constructed.
-For example, when you click a product link, the URL is `/products/42/details`.
+The address bar above the running example shows how the URL paths are constructed.
+For example, when you click the second product, the URL is `/products/2/details`.
 This also means that when you try to navigate to that URL directly, the product details will be loaded from the start.
 It essentially creates shareable URLs.
 
@@ -270,7 +270,7 @@ Let us get that done.
 
 Even though we are not yet done, you can check out our work so far in the live example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-sibling-viewport-duplicate?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/sibling-viewports-duplicate?file=src/my-app.html" %}
 
 If you run the example, you can immediately see a "problem" that both the viewports are loading the products' list.
 Although it is not an error per se, with natural use-case in mind, you probably like to avoid that.
@@ -295,9 +295,8 @@ To this end, we can bind `null` to the `default` attribute of a viewport, which 
 ```
 {% endcode %}
 
-You can see in the live example below that this fixes the duplication issue.
-
-{% embed url="https://stackblitz.com/edit/router-lite-sibling-viewport-no-duplicate?ctl=1&embed=1&file=src/my-app.html" %}
+This fixes the duplication issue: the products' list is shown once, and the second viewport is empty.
+You can try the change in the live example above.
 
 We still need a way to load the product details on the second viewport.
 Note that till now, the two viewports cannot be referentially differentiated from one another; that is if you want to load a component specifically on the first or on the second viewport, there is no way to do this for now.
@@ -368,7 +367,7 @@ Refer to [Path syntax](./route-expression-syntax.md) for the rules.
 Now, when someone clicks a product link the associated details are loaded in the `details` viewport.
 You can see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-sibling-viewport?ctl=1&embed=1&file=src/products.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/sibling-viewports?file=src/my-app.html" %}
 
 When you click a product link, the URL is `/details/42`.
 The URL names neither a viewport nor the products' list, and it does not need to.
@@ -466,7 +465,7 @@ To this end, the instruction is an object with the path and the name of the view
 
 The live example below shows this.
 
-{% embed url="https://stackblitz.com/edit/router-lite-named-viewport?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/named-viewports?file=src/my-app.html" %}
 
 Note the `load` attributes in the `anchor` elements.
 
@@ -524,7 +523,7 @@ In this example, we are specifying that the `Products` component needs to be loa
 A path never tries such a route in another viewport, neither at the start nor in an array: when the component has no free viewport of that name, the navigation fails with [AUR3174](../developer-guides/error-messages/router/aur3174.md); only an instruction that names another viewport, or the `default` of another viewport, puts the route there.
 You can also see this in the live example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-named-viewport-route-config?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-on-route?file=src/my-app.ts" %}
 
 Note the `anchor`s in the example that show that the viewport names can now be dropped from the links.
 
@@ -558,9 +557,7 @@ In other words, you are instructing the router that no other components apart fr
 ```
 
 In this example, we are instructing the router to reserve the first viewport for `ce-two` custom element and the reserve the second viewport for `ce-one` custom element.
-You can see this in the live example below, by clicking the links and observing how the components are loaded into the reserved viewports.
-
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-used-by?ctl=1&embed=1&file=src/my-app.ts" %}
+You can see this in the live example at the end of this section, under "One component", by clicking the links and observing how the components are loaded into the reserved viewports.
 
 You can reserve a viewport for more than one component.
 To this end, you can use comma-separated values for the `used-by` attribute.
@@ -570,15 +567,13 @@ To this end, you can use comma-separated values for the `used-by` attribute.
 <au-viewport used-by="ce-one"></au-viewport>
 ```
 
-The live example below shows this in action
-
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-used-by-multiple-values?ctl=1&embed=1&file=src/my-app.ts" %}
+The live example shows this under "Two components".
 
 Although the `used-by` attribute feels like a markup alternative of the [`viewport` configuration option](#specifying-a-viewport-name-on-a-route) on route configuration, there is a subtle difference.
 Having the `used-by` property on a particular viewport set to `X` component, does not prevent a preceding viewport without any value for the `used-by` property to load the `X` component.
-This is shown in action in the example below.
+This is shown in action in the example below, under "Not reserved".
 
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-used-by-with-default?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-used-by?file=src/one-component.html" %}
 
 Note how clicking the links load the components also in the first viewport without any value for the `used-by`.
 
@@ -617,7 +612,7 @@ These components are loaded into the viewport, by default when the application i
 
 The example below shows this in action.
 
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-default?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-default?file=src/my-app.html" %}
 
 Note that `default` attribute can also be bound to `null`, to instruct the router not to load any component into ths viewport when no component is scheduled (either by explicit instruction of implicit availability check) to be loaded into the viewport.
 This is useful when you have more than one viewports and you want to load the route with the empty route path (assuming it is configured) in a particular viewport.
@@ -635,9 +630,9 @@ Such fallback can be configured using the `fallback` property of the [route conf
 `au-viewport` also offers a similar `fallback` attribute, using which a fallback component can be configured for a particular viewport.
 The `fallback` attribute is similar to its route configuration counterpart, with only one difference.
 The `fallback` attribute in the `au-viewport`, when configured, always takes precedence over the `fallback` route configuration option.
-This is shown in the live example below.
+This is shown in the live example below: both of its pages have a `fallback` in the route configuration, and the second one has a `fallback` on its viewport as well.
 
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-fallback?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-fallback?file=src/route-and-viewport.html" %}
 
 A function for the value of `fallback` is also supported.
 An example looks like as follows, where the example redirects the user to `NF1` component if an attempt to load a path `/foo` is made.
@@ -689,7 +684,7 @@ export class MyApp {
 
 You can also see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-fallback-using-function-vafyn8?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-fallback-function?file=src/my-app.ts" %}
 
 ## Advanced Viewport Patterns
 

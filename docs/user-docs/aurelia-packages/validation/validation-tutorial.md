@@ -20,11 +20,11 @@ While building our form application, we will cover the following:
 * Highlighting input fields using a custom renderer and displaying errors
 * Working with multiple objects
 
-A working demo and code for the following tutorial can also be found [here](https://stackblitz.com/edit/au2-conventions-xk8z3e?file=src/my-app.html).
+A working demo and code for the following tutorial can also be found [here](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/tutorial?file=src/my-app.html).
 
 ## Installation
 
-To do this tutorial, you'll need a working Aurelia application. We highly recommend following the [Quick Start](../../getting-started/quick-install-guide.md) guide to do this. However, for this tutorial, we have a [starter Aurelia 2 application](https://stackblitz.com/edit/au2-conventions-6kuayx) ready to go that we recommend. It will allow you to follow along and live code.
+To do this tutorial, you'll need a working Aurelia application. We highly recommend following the [Quick Start](../../getting-started/quick-install-guide.md) guide to do this. However, for this tutorial, we have a [starter Aurelia 2 application](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/tutorial-starter?file=src/my-app.html) ready to go that we recommend. It will allow you to follow along and live code.
 
 Because the validation packages do not come with Aurelia out-of-the-box, you will need to install them as detailed in the [Validation section](./). The linked code environment already has these dependencies added for you.
 
@@ -322,6 +322,6 @@ The cool thing about this is that we also get back all the validation rules (the
 
 While we only scratched the surface of what the validator can do, we have covered all of the essential aspects of validation. We highly recommend reading over the validation documentation to better understand the validation library.
 
-The code above can be found in a working demo application [here](https://stackblitz.com/edit/au2-conventions-xk8z3e?file=src/my-app.html).
+The code above can be found in a working demo application:
 
-{% embed url="https://stackblitz.com/edit/au2-conventions-xk8z3e?file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/tutorial?file=src/my-app.html" %}

@@ -20,27 +20,19 @@ This dictates when the validation is performed. The valid values are as follows.
 
 * `manual`: Use the validation controller's `validate()` method to validate all bindings.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-trigger-manual?ctl=1" %}
-
 * `blur`: Validate the binding when the binding's target element fires a DOM "blur" event.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-trigger-blur?ctl=1" %}
-
-* `focusout`: Validate the binding when the target element fires a DOM "focusout" event. This is useful when the actual input is wrapped in a custom element, and the `validate` binding behavior is used on the custom element. In that case, the `blur` trigger does not work as the `blur` event does not bubble. See the difference in action below.
-
-{% embed url="https://stackblitz.com/edit/au2-validation-trigger-focusout?ctl=1" %}
+* `focusout`: Validate the binding when the target element fires a DOM "focusout" event. This is useful when the actual input is wrapped in a custom element, and the `validate` binding behavior is used on the custom element. In that case, the `blur` trigger does not work as the `blur` event does not bubble. See the difference in the demo below.
 
 * `change`: Validate the binding when the source property is updated (usually triggered by some change in view).
 
-{% embed url="https://stackblitz.com/edit/au2-validation-trigger-change?ctl=1" %}
-
 * `changeOrBlur`: Validate the binding when the binding's target element fires a DOM "blur" event and when the source property is updated.
-
-{% embed url="https://stackblitz.com/edit/au2-validation-trigger-changeorblur?ctl=1" %}
 
 * `changeOrFocusout`: Validate the binding when the binding's target element fires a DOM "focusout" event and when the source property is updated.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-trigger-changeorfocusout?ctl=1" %}
+The demo has an input for each trigger.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/triggers?file=src/my-app.html" %}
 
 There is an important point to note about the `changeOrEVENT` triggers. The change-triggered validation is ineffective till the associated property is validated once, either by manually calling `ValidationController#validate` or by event-triggered (`blur` or `focusout`) validation. This prevents showing a validation failure message immediately in case of an incomplete input, which might be the case if validation is triggered for every change.&#x20;
 
@@ -69,4 +61,4 @@ However, an instance of validation can be explicitly bound to the binding behavi
 
 In the example below, there are two injected controllers and the property `person.age` the `validationController2` is used. Playing with the example, you can see that the `person.age` does not get validated by the scoped validation controller instance.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validate-controller?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/explicit-controller?file=src/my-app.html" %}

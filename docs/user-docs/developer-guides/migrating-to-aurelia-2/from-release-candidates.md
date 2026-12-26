@@ -1,0 +1,261 @@
+---
+description: What can change in your application when you upgrade from an Aurelia 2 release candidate to 2.0, and how to find the places in your code.
+---
+
+# Upgrading from a release candidate
+
+This page is for applications that run on a release candidate of Aurelia 2. Most of them need only a few changes. The page covers what an ordinary application can run into. The [changelog](https://github.com/aurelia/aurelia/blob/master/docs/CHANGELOG.md) has the rest.
+
+You can go to 2.0 directly from any release candidate or beta. If you aren't on RC.2 yet, also read [From a version before RC.2](#from-a-version-before-rc2). Update all Aurelia packages together: `npm ls @aurelia/runtime-html` must show a single version.
+
+## Does this concern you?
+
+| If your application… | After the upgrade |
+| --- | --- |
+| uses the router | Some links need a different path or a route id, and URLs that your users have saved can stop working. The router has [a page of its own](router-from-release-candidates.md). |
+| loads data in a component behind an `if` | [A failed request can keep the whole page from opening.](#components-behind-if-that-fail-to-load) |
+| has a `repeat` or a `with` inside an `if` or a `switch` | [The components inside keep their state.](#lists-and-with-keep-their-components) |
+| has HTML in its translations | [The tags show up as text.](#html-in-translations) |
+| passes `t-params` values to a component that renders HTML | [The values are no longer escaped.](#values-in-translations) |
+| sends errors to a tracker, or has no logging set up in production | [Failed link clicks now go to Aurelia's log. In production, that log writes nothing until you set it up.](#errors-in-the-console-and-in-your-error-tracker) |
+| repeats requests with `withRetry` | [Retries work now, and yours may repeat a POST request.](#retries-in-the-fetch-client) |
+| is built with Vite | [`vite build` uses Aurelia's production build, and errors show only codes, unless your configuration says `useDev: true`, as the Vite starter's does.](#building-your-application) |
+| has a value converter or a custom attribute in the file of a component | [It has to be exported.](#building-your-application) |
+
+There are also three [smaller changes](#smaller-changes): key handlers for the space bar and Tab, dots between event modifiers, and `reduce()` in getters.
+
+"Before" means RC.0, RC.1, and RC.2, except in the last section, where each row names its versions. The searches are [ripgrep](https://github.com/BurntSushi/ripgrep) commands for a POSIX shell. On Windows, run them in Git Bash or WSL.
+
+## Components behind `if` that fail to load
+
+**Before.** A component behind an `if` could fail in an async `binding`, `bound`, `attaching`, or `attached` while its page was loading. The page then opened without that component.
+
+**Now.** The whole page fails to open. The navigation fails, and the previous page comes back. If it's the first page of the application, `start()` rejects. The menu and the rest of the root component appear, but the viewport stays empty. A component without an `if` has always worked this way.
+
+You only see this when something fails, such as a request. Testing with a healthy server doesn't show it.
+
+**What to write.** If the page should open without the failed part, catch the error in the component:
+
+```typescript
+// user-panel.ts
+import { resolve } from 'aurelia';
+import { IUserApi, type User } from './user-api';
+
+export class UserPanel {
+  user: User | null = null;
+  error: unknown = null;
+  private readonly api = resolve(IUserApi);
+
+  async binding(): Promise<void> {
+    try {
+      this.user = await this.api.loadUser();
+    } catch (error) {
+      this.error = error;
+    }
+  }
+}
+```
+
+```html
+<!-- user-panel.html -->
+<p if.bind="error">The user isn't available right now.</p>
+<p else>${user.name}</p>
+```
+
+If the `if` only becomes true after the page has opened, a failure in the component doesn't affect the page. As before, the error becomes an unhandled promise rejection. What's new is that the component can be hidden and shown again afterward.
+
+**How to find it.** Look for hooks that are `async` or return a promise and have no `catch`, and check whether their component is behind an `if`:
+
+```bash
+rg -n "\b(binding|bound|attaching|attached)\(" src
+```
+
+## Lists and `with` keep their components
+
+**Before.** When an `if` or a `switch` hid its content, the components inside a `repeat` or a `with` were thrown away. Each time the content was shown again, they were created from scratch.
+
+**Now.** They are kept, just like a component that sits directly inside an `if`. `binding` and `attached` run again, but the constructor and `created` don't.
+
+So a form that you open for one record can still contain the text that somebody typed for another. A row that loads its data in the constructor still shows the old data. Nothing is logged.
+
+**What to write.** To get new components each time, turn off the cache of the `if`:
+
+```html
+<section if="value.bind: open; cache: false">
+  <template with.bind="selectedOrder">
+    <order-form order.bind="$this"></order-form>
+  </template>
+</section>
+```
+
+Or reset the state in the component. In a `switch`, which has no `cache` setting, do it this way:
+
+```typescript
+binding(): void {
+  this.note = '';
+}
+```
+
+**How to find it.** Look at the components in your lists and inside `with`. Check the ones that contain form fields, or that load data in the constructor or in `created`. The `if` or `switch` can also be in the template of a parent: if `<order-list>` is behind an `if`, the rows inside it are kept as well.
+
+```bash
+rg -n "repeat\.for|with\.bind" src
+```
+
+## HTML in translations
+
+**Before.** The `t` attribute rendered a translation as HTML.
+
+**Now.** It renders text. `Press <b>Save</b>` shows up with its tags, and `&copy;` shows up as `&copy;` instead of ©. Nothing is logged.
+
+**What to write.** Add `[html]` where a translation contains HTML:
+
+```html
+<!-- "save": "Press <b>Save</b>" -->
+<p t="[html]save"></p>
+<p t.bind="`[html]${key}`"></p>
+```
+
+If it's only a single entity, write the character itself into the translation: `©` instead of `&copy;`.
+
+**How to find it.** Search your translation files for tags and entities, here in `src/locales`. Then look for the keys in your templates:
+
+```bash
+rg -n -g '*.json' '<[a-zA-Z/][^>]*>|&(#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z]+[0-9]*);' src/locales
+```
+
+### Values in translations
+
+A value from `t-params` is no longer escaped in attributes or bindable properties, so a tooltip that read `Hi O&#39;Brien` now reads `Hi O'Brien`. If one of your components renders such a value with `innerhtml`, any HTML in the value is now rendered, too. That's a security risk if the value comes from a user. Show it as text, or escape it:
+
+```html
+<my-tooltip
+  t="[label]greeting"
+  t-params.bind="{ name: userName, interpolation: { escapeValue: true } }">
+</my-tooltip>
+```
+
+To find these components, search for `innerhtml`, and check whether a translation is passed to them.
+
+## Errors in the console and in your error tracker
+
+**Before.** Aurelia's logger wrote nothing until the application registered a sink, such as `ConsoleSink`. When a click on a link led to a page that failed, or to a path that no route has, the error became an unhandled promise rejection.
+
+**Now.** The router logs a failed link click ([AUR3271](../error-messages/router/aur3271.md), with the original error), and it's no longer an unhandled rejection. In development, warnings and errors go to the console without any setup. In production, the logger still writes nothing without a sink, so there a failed link click leaves no trace.
+
+**If you send errors to a tracker,** it no longer hears about failed link clicks through unhandled rejections. Pass them on from the log:
+
+```typescript
+import Aurelia, { ConsoleSink, LoggerConfiguration, LogLevel } from 'aurelia';
+import type { ILogEvent, ISink } from '@aurelia/kernel';
+import { MyApp } from './my-app';
+import { tracker } from './tracker'; // your error tracker
+
+class ErrorTrackerSink implements ISink {
+  handleEvent(event: ILogEvent): void {
+    if (event.severity < LogLevel.error) return;
+    const error = [event.message, ...(event.optionalParams ?? [])].find(x => x instanceof Error);
+    tracker.captureException(error ?? new Error(event.toString()));
+  }
+}
+
+Aurelia
+  .register(LoggerConfiguration.create({ sinks: [ConsoleSink, ErrorTrackerSink] }))
+  .app(MyApp)
+  .start();
+```
+
+Your own sink replaces the console, so keep `ConsoleSink` in the list if you want both. Also keep listening for unhandled rejections, because not every error goes through the log. An error from `router.load()` that your code doesn't catch arrives both ways, so your tracker gets it twice.
+
+**If you set a level but no sink,** everything from that level up now goes to the console during development.
+
+**If you don't want any logging,** for example in tests that fail on console output, set the level to `none`:
+
+```typescript
+Aurelia.register(LoggerConfiguration.create({ level: LogLevel.none }));
+```
+
+**How to find it.** Most trackers listen for unhandled rejections on their own, so also search for the name of yours, here Sentry:
+
+```bash
+rg -n "unhandledrejection|LoggerConfiguration|Sentry" src
+```
+
+## Retries in the fetch client
+
+**Before.** `withRetry` never repeated your request. Each retry was a GET request to `[object Object]`, and if that failed too, the retries never stopped.
+
+**Now.** The same request is sent again, up to `maxRetries` times. After that, the call rejects. Without a `doRetry` function, POST and PATCH requests aren't repeated.
+
+**What to write.** If you pass a `doRetry` function, it alone decides what is repeated, POST and PATCH included. If yours only looks at the status, your server may, for example, create the same order twice. Check the method as well:
+
+```typescript
+http.configure(config => config.rejectErrorResponses().withRetry({
+  maxRetries: 3,
+  doRetry: (response, request) =>
+    request.method !== 'POST' && request.method !== 'PATCH' && response.status >= 500,
+}));
+```
+
+**How to find it.**
+
+```bash
+rg -n "withRetry|doRetry" src
+```
+
+## Building your application
+
+**`vite build` now uses Aurelia's production build,** unless your `vite.config.ts` says `useDev: true`. Projects that were created with the Vite starter have that line, so look there first and remove it. Otherwise you keep shipping the development build, and its warnings now appear in your visitors' consoles. Before, `vite build` bundled the development build unless you set `useDev: false` or passed `--mode production`.
+
+With the production build, the bundle gets smaller, and errors from the deployed application show only a code and a value, such as `AUR0713:delegate`. [Error messages](../error-messages/README.md) explains the codes. A build with a different mode, such as `vite build --mode staging`, still gets the development build. Set `useDev: false` to change that.
+
+**Helpers in the file of a component must be exported.** A value converter, a binding behavior, or a custom attribute next to a component is no longer registered without `export`, and the build doesn't complain. A template that uses such a converter fails with AUR0009. A custom attribute does nothing, and nothing is logged. This concerns every build that uses Aurelia's conventions, not only Vite.
+
+```typescript
+// my-app.ts
+export class ShoutValueConverter {
+  toView(value: string) { return value.toUpperCase(); }
+}
+
+export class MyApp {
+  message = 'Hello';
+}
+```
+
+```bash
+rg -n "^(abstract )?class \w+(ValueConverter|BindingBehavior|BindingCommand|CustomAttribute|TemplateController)\b" src
+rg -nU "@(valueConverter|bindingBehavior|bindingCommand|customAttribute|templateController)\(.*\)\s+class " src
+```
+
+**Vite bundles files with a relative path in a template.** `<img src="./logo.svg">` now works for a file next to the template. For a file in `public/`, start the path with a slash: `src="/images/hero.svg"`. Without the slash, Vite warns that it can't find the file, and the path stays as you wrote it. If your `vite.config.ts` sets a `base`, don't add the slash, because the path would then leave out the `base`. Keep the path without it, and add `au-vite-ignore` to the element. [Asset Handling](../bundlers/README.md#asset-handling) has the details.
+
+## Smaller changes
+
+| What you have | What changed | What to do |
+| --- | --- | --- |
+| `keydown.trigger:space` or `keydown.trigger:tab` | The handler never ran. Now it does. On a button that also has a `click` handler, the space bar runs the action twice. | Remove the `:space` handler from buttons. The browser already turns the space bar into a click. |
+| Dots between modifiers, as in `click.trigger:left.stop.prevent` | The handler never ran. Now it does. | Check that you still want it, and write `+` instead: `click.trigger:left+stop+prevent`. |
+| A getter that is used in a template and calls `reduce()` without an initial value | On an empty array, it now throws, as it does everywhere else in JavaScript. If the array is empty at the start, the page stays blank. If it becomes empty later, the old value stays on the page. | Pass an initial value, or check the length first. |
+
+The first search finds the handlers, the second finds every `reduce()`. Check whether each has a second argument:
+
+```bash
+rg -n "(trigger|capture):\S*\b(space|tab)\b|(trigger|capture):[^=\s]*\.\w" src
+rg -n "\.reduce(Right)?\(" src
+```
+
+## From a version before RC.2
+
+These changes come on top of the rest of this page. Every row that includes your version applies to you. On beta.25, for example, that's all but the last two.
+
+| You have | What changed | What to write |
+| --- | --- | --- |
+| RC.1 or older | In a layout or a page, a link that starts with `/` starts at the root of the application. Before, `load="/members"` in a layout opened its child route. | `load="members"`, or the whole path: `load="/users/members"` |
+| RC.1 or older | `<let order_id.bind="...">` now creates `order_id` instead of `orderId`. A template that reads `orderId` shows nothing. | `<let order-id.bind="...">` |
+| RC.1 or older | The Vite plugin now uses the version of Vite that your project installs. | Vite 7 or 8 in your `package.json` |
+| beta.27 or older | `my-attr="red"` sets the property `value`. Before, it set the bindable with `primary`, or else the first bindable. `primary` and the `defaultBindingMode` of a custom attribute are ignored. Nothing is logged. | [`defaultProperty`](../../components/bindable-properties.md) on every custom attribute whose main property isn't called `value`, and `mode` on the bindable |
+| beta.26 or older | `platform.taskQueue` and `platform.domQueue` are gone. | [`queueAsyncTask`, `queueRecurringTask`, and `tasksSettled`](../../getting-to-know-aurelia/task-queue.md) |
+| beta.24 or older | `@aurelia/router-lite` is now `@aurelia/router`. The router that had this name is now `@aurelia/router-direct`. | The new name in your `package.json` and in your imports |
+| beta.24 or older | `DialogDefaultConfiguration` is now `DialogConfigurationClassic`. Settings such as `lock` and `keyboard` are ignored outside of `options`. | `open({ component, options: { lock: false } })` |
+
+If `npm ls @aurelia/runtime-html` shows a second version, it usually comes from a package that you haven't replaced, such as `@aurelia/router-lite`, which ends at beta.24.

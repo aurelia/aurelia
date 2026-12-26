@@ -23,7 +23,7 @@ In development builds, Aurelia errors typically include a human-readable message
 
 ### Vite
 
-`@aurelia/vite-plugin` automatically picks the development build when `process.env.NODE_ENV` is not `production`. You can also override this using the `useDev` option:
+`@aurelia/vite-plugin` automatically picks the development build unless Vite's mode is `production`, as it is for `vite build`. You can also override this using the `useDev` option:
 
 ```ts
 import { defineConfig } from 'vite';

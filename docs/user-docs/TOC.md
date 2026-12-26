@@ -640,6 +640,7 @@
 * [Migrating to Aurelia 2](developer-guides/migrating-to-aurelia-2/README.md)
   * [For plugin authors](developer-guides/migrating-to-aurelia-2/for-plugin-authors.md)
   * [Side-by-side comparison](developer-guides/migrating-to-aurelia-2/side-by-side-comparison.md)
+  * [Upgrading from a release candidate](developer-guides/migrating-to-aurelia-2/from-release-candidates.md)
   * [Router: from the 2.0 release candidates](developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md)
 * [Cheat Sheet](developer-guides/cheat-sheet.md)
 

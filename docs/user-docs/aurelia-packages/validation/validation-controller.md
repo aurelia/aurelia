@@ -136,8 +136,8 @@ class ValidationResultTarget {
 class ValidationResult<TRule extends IValidationRule = IValidationRule> {
     public valid: boolean;
     public message: string | undefined;
-    public propertyName: string | undefined;
-    public object: any;
+    public propertyName: string | number | undefined;
+    public object: IValidateable | undefined;
     public rule: TRule | undefined;
     public propertyRule: PropertyRule | undefined;
     // `true` if the validation result is added manually.

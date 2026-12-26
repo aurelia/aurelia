@@ -40,7 +40,7 @@ These recipes start with the result you want and walk through the minimal steps 
      <div validation-errors.from-view="nameErrors">
        <label>
          Name
-         <input value.bind="person.name & validate:changeOrBlur">
+         <input value.bind="person.name & validate:'changeOrBlur'">
        </label>
        <ul if.bind="nameErrors?.length">
          <li repeat.for="error of nameErrors">${error.result.message}</li>
@@ -50,7 +50,7 @@ These recipes start with the result you want and walk through the minimal steps 
      <div validation-errors.from-view="emailErrors">
        <label>
          Email
-         <input value.bind="person.email & validate:changeOrBlur">
+         <input value.bind="person.email & validate:'changeOrBlur'">
        </label>
        <p class="error" repeat.for="error of emailErrors">${error.result.message}</p>
      </div>
@@ -139,12 +139,12 @@ These recipes start with the result you want and walk through the minimal steps 
 ### Steps
 
 1. Leave the global configuration at the default `focusout` trigger.
-2. Override the behavior per binding using `& validate:manual` for fields that should only validate on submit.
+2. Override the behavior per binding using `& validate:'manual'` for fields that should only validate on submit.
 3. Call `controller.validate({ object: this.model, propertyName: 'taxId' })` inside a watcher or setter when you do want to validate a single property.
 
 ### Checklist
 
-- Fields marked with `validate:manual` don’t show inline errors until submit.
+- Fields marked with `validate:'manual'` don’t show inline errors until submit.
 - Calling `validate({ propertyName })` updates only the specified property’s errors.
 - The controller’s `results` array stays small even on big forms.
 
@@ -172,7 +172,7 @@ These recipes start with the result you want and walk through the minimal steps 
      }
    }
    ```
-2. Bind both inputs with `& validate:changeOrBlur` so the confirmation field updates when either value changes.
+2. Bind both inputs with `& validate:'changeOrBlur'` so the confirmation field updates when either value changes.
 3. Optionally call `controller.validate({ object: this.account, propertyName: 'confirmPassword' })` inside a watcher for instant feedback.
 
 ### Checklist
@@ -224,7 +224,7 @@ These recipes start with the result you want and walk through the minimal steps 
 | --- | --- | --- |
 | Validate everything before submit | `controller.validate()` | `& validate` on inputs |
 | Validate one object/step | `controller.validate({ object })` | Bind errors via `validation-errors` |
-| Validate one property on demand | `controller.validate({ object, propertyName: 'email' })` | `validate:manual` on that input |
+| Validate one property on demand | `controller.validate({ object, propertyName: 'email' })` | `validate:'manual'` on that input |
 | Display API errors | `controller.addError(message, object, 'property')` | Render via `validation-errors` |
 
 Refer back to the core docs for deeper dives:

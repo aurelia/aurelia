@@ -42,6 +42,38 @@ export class ToNumberValueConverter {
   public fromView(value: string): number { return Number(value) || void 0; }
 }
 
+export function observeUnhandledRejections(): { readonly reasons: unknown[]; readonly dispose: () => void } {
+  const reasons: unknown[] = [];
+  let dispose: () => void;
+
+  if (typeof process !== 'undefined' && typeof process.on === 'function') {
+    // Mocha re-emits the same Promise. Distinct rejections with the same reason still count.
+    const seen = new Set<Promise<unknown>>();
+    const handler = (reason: unknown, promise: Promise<unknown>): void => {
+      if (!seen.has(promise)) {
+        seen.add(promise);
+        reasons.push(reason);
+      }
+    };
+    process.on('unhandledRejection', handler);
+    dispose = () => { process.off('unhandledRejection', handler); };
+  } else {
+    const handler = (event: PromiseRejectionEvent): void => {
+      reasons.push(event.reason);
+      event.preventDefault();
+    };
+    addEventListener('unhandledrejection', handler);
+    dispose = () => { removeEventListener('unhandledrejection', handler); };
+  }
+
+  return { reasons, dispose };
+}
+
+export function waitForUnhandledRejection(): Promise<void> {
+  // Chrome reports unhandled rejections on a later host turn than Node.
+  return new Promise(resolve => setTimeout(resolve, 50));
+}
+
 export class TickLogger {
   public ticks: number = 0;
   private running: boolean = false;

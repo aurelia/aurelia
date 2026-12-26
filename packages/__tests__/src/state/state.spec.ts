@@ -1,8 +1,8 @@
 import { ValueConverter, customAttribute, customElement, ICustomAttributeController, IWindow } from '@aurelia/runtime-html';
 
 import { tasksSettled } from '@aurelia/runtime';
-import { StateDefaultConfiguration, fromState, createStateMemoizer, Store, IStoreRegistry } from '@aurelia/state';
-import { assert, createFixture, onFixtureCreated } from '@aurelia/testing';
+import { StateBinding, StateDispatchBinding, StateDefaultConfiguration, fromState, createStateMemoizer, Store, IStoreRegistry } from '@aurelia/state';
+import { assert, createFixture, createSink, onFixtureCreated } from '@aurelia/testing';
 
 describe('state/state.spec.ts', function () {
   this.beforeEach(function () {
@@ -251,6 +251,64 @@ describe('state/state.spec.ts', function () {
   });
 
   describe('multiple stores', function () {
+    it('binds and rebinds .state and .dispatch to the selected store without subscription warnings', async function () {
+      const warnings: string[] = [];
+      const increment = (state: { count: number }) => ({ count: state.count + 1 });
+      const { component, container, getBy, trigger, assertText, stop } = await createFixture(
+        `<button if.bind="open" textcontent.state="count & state:selected" click.dispatch="'increment' & state:selected"></button>`,
+        { open: true, selected: 'cart' },
+        [
+          createSink.warn(message => warnings.push(message)),
+          StateDefaultConfiguration.init({ count: 0 }, increment).withStore('cart', { count: 10 }, increment),
+        ],
+      ).started;
+
+      const button = getBy('button');
+      trigger.click('button');
+      await tasksSettled();
+      assertText('button', '11');
+
+      component.open = false;
+      await tasksSettled();
+      button.click();
+      component.open = true;
+      await tasksSettled();
+      assert.strictEqual(getBy('button'), button);
+      assertText('button', '11');
+
+      component.open = false;
+      await tasksSettled();
+      component.selected = 'default';
+      component.open = true;
+      await tasksSettled();
+      assertText('button', '0');
+      trigger.click('button');
+      await tasksSettled();
+      assertText('button', '1');
+      assert.deepStrictEqual(container.get(IStoreRegistry).getStore('cart').getState(), { count: 11 });
+      await stop();
+      assert.deepStrictEqual(warnings, []);
+    });
+
+    it('switches an already bound read and dispatch to another store', async function () {
+      const { au, container, trigger, assertText } = await createFixture(
+        `<button textcontent.state="count" click.dispatch="count + 1"></button>`,
+        {},
+        [StateDefaultConfiguration.init({ count: 0 })
+          .withStore('cart', { count: 10 }, (_state, count) => ({ count: Number(count) }))],
+      ).started;
+      const cart = container.get(IStoreRegistry).getStore('cart');
+      for (const binding of au.root.controller.bindings!) {
+        if (binding instanceof StateBinding || binding instanceof StateDispatchBinding) {
+          binding.useStore(cart);
+        }
+      }
+      assertText('button', '10');
+      trigger.click('button');
+      await tasksSettled();
+      assertText('button', '11');
+    });
+
     it('binds to named stores via store name', async function () {
       const { getBy } = await createFixture
         .html`

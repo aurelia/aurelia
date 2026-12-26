@@ -20,13 +20,12 @@ describe('router/page-without-child-routes.spec.ts', function () {
   }
 
   // The warnings of a development build, each by its first line, for the tests that start the application with the
-  // log level for them. One warning is left out, which every application with a start page gets for its empty route
-  // path.
+  // log level for them.
   class WarningLog implements ISink {
     public readonly lines: string[] = [];
     public handleEvent(event: ILogEvent): void {
       const message = String(event.message);
-      if (event.severity === LogLevel.warn && !message.startsWith('AUR3176:')) this.lines.push(message.split('\n')[0]);
+      if (event.severity === LogLevel.warn) this.lines.push(message.split('\n')[0]);
     }
   }
 

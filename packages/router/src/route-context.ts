@@ -1572,7 +1572,7 @@ export class RouteConfigContext {
 
   /** @internal */
   private _$addRoute(path: string, caseSensitive: boolean, handler: RouteTableEntry): void {
-    if (__DEV__ && path === '') {
+    if (__DEV__ && path === '' && this._options.useEagerLoading) {
       warn(this._logger, Events.rcUnexpectedEmptyPathForEagerLoading, isPromise(handler) ? 'Promise' : handler);
     }
     ++(this._options.useEagerLoading ? this.root : this)._added;

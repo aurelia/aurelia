@@ -389,6 +389,12 @@ export class ConsoleSink implements ISink {
   }
 }
 
+function resolveSinks(): ISink[] {
+  const sinks = resolve(all(ISink));
+  // A container can use ILogger before it has a platform.
+  return sinks.length > 0 ? sinks : [new ConsoleSink(globalThis as unknown as IPlatform)];
+}
+
 export class DefaultLogger {
   /**
    * The root `ILogger` instance. On the root logger itself, this property circularly references the root. It is never null.
@@ -432,7 +438,7 @@ export class DefaultLogger {
      */
     config = resolve(ILogConfig),
     factory = resolve(ILogEventFactory),
-    sinks = resolve(all(ISink)),
+    sinks = resolveSinks(),
     /**
      * The scopes that this logger was created for, if any.
      */
@@ -701,25 +707,20 @@ export class DefaultLogger {
 }
 
 /**
- * A basic `ILogger` configuration that configures a single `console` sink based on provided options.
- *
- * NOTE: You *must* register the return value of `.create` with the container / au instance, not this `LoggerConfiguration` object itself.
- *
- * @example
- * ```ts
- * container.register(LoggerConfiguration.create());
- *
- * container.register(LoggerConfiguration.create({sinks: [ConsoleSink]}))
- *
- * container.register(LoggerConfiguration.create({sinks: [ConsoleSink], level: LogLevel.debug}))
- *
- * ```
+ * By default, Aurelia logs warnings and errors to the global console, even in production.
+ * To change the defaults, register the result of `LoggerConfiguration.create()`
+ * before `ILogger` is first resolved.
  */
 export const LoggerConfiguration = /*@__PURE__*/ toLookup({
   /**
-   * @param $console - The `console` object to use. Can be the native `window.console` / `global.console`, but can also be a wrapper or mock that implements the same interface.
-   * @param level - The global `LogLevel` to configure. Defaults to `warn` or higher.
-   * @param colorOptions - Whether to use colors or not. Defaults to `noColors`. Colors are especially nice in nodejs environments but don't necessarily work (well) in all environments, such as browsers.
+   * The minimum level defaults to `LogLevel.warn`. Registered sinks replace the default;
+   * include `ConsoleSink` alongside your own sinks to keep console output.
+   * To silence logging, use `LogLevel.none`, not `sinks: []`.
+   *
+   * @example
+   * ```ts
+   * container.register(LoggerConfiguration.create({ level: LogLevel.none }));
+   * ```
    */
   create(
     {

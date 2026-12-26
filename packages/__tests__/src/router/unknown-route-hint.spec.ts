@@ -1508,7 +1508,7 @@ describe('router/unknown-route-hint.spec.ts', function () {
       public readonly lines: string[] = [];
       public handleEvent(event: ILogEvent): void {
         const message = String(event.message);
-        if (event.severity === LogLevel.warn && !message.startsWith('AUR3176:')) this.lines.push(message.split('\n')[0]);
+        if (event.severity === LogLevel.warn) this.lines.push(message.split('\n')[0]);
       }
     }
 
@@ -1795,7 +1795,7 @@ describe('router/unknown-route-hint.spec.ts', function () {
       public readonly lines: string[] = [];
       public handleEvent(event: ILogEvent): void {
         const message = String(event.message);
-        if (event.severity === LogLevel.warn && !message.startsWith('AUR3176:')) this.lines.push(message.split('\n')[0]);
+        if (event.severity === LogLevel.warn) this.lines.push(message.split('\n')[0]);
       }
     }
 

@@ -93,6 +93,49 @@ const levels = [
 ] as const;
 
 describe('1-kernel/logger.spec.ts', function () {
+  describe('console fallback', function () {
+    let output: ConsoleMock;
+    let original: IConsoleLike;
+    beforeEach(function () {
+      original = { debug: console.debug, info: console.info, warn: console.warn, error: console.error };
+      output = new ConsoleMock();
+      console.debug = output.debug.bind(output);
+      console.info = output.info.bind(output);
+      console.warn = output.warn.bind(output);
+      console.error = output.error.bind(output);
+    });
+    afterEach(function () {
+      Object.assign(console, original);
+    });
+
+    it('reports warnings and errors from a scoped logger in a container without a platform', function () {
+      const logger = DI.createContainer().get(ILogger).scopeTo('app');
+      logger.info('starting');
+      logger.warn('retrying');
+      logger.error('failed');
+
+      assert.deepStrictEqual(output.calls.map(([method]) => method), ['warn', 'error']);
+      assert.match(String(output.calls[0][1][0]), /\[WRN app\] retrying$/);
+      assert.match(String(output.calls[1][1][0]), /\[ERR app\] failed$/);
+    });
+
+    it('uses the configured level even without explicit sinks', function () {
+      const container = DI.createContainer().register(LoggerConfiguration.create({ level: LogLevel.debug }));
+      container.get(ILogger).debug('starting');
+      assert.strictEqual(output.calls.length, 1);
+      assert.strictEqual(output.calls[0][0], 'debug');
+    });
+
+    it('does not fall back for levels that the registered sink filters out', function () {
+      const container = DI.createContainer().register(LoggerConfiguration.create({ sinks: [EventLog] }));
+      const logger = container.get(ILogger);
+      logger.warn('retrying');
+      logger.error('failed');
+      assert.strictEqual((logger.sinks[0] as EventLog).log.length, 1);
+      assert.deepStrictEqual(output.calls, []);
+    });
+  });
+
   function createFixture(level: LogLevel, colorOpts: ColorOptions, scopeTo: string[], deactivateConsoleLog = false) {
     const container = DI.createContainer();
     const mock = new ConsoleMock();

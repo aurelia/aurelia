@@ -25,8 +25,7 @@ import { TestRouterConfiguration } from './_shared/configuration.js';
  * such a path or a path is generated for one.
  */
 describe('router/route-id-as-path.spec.ts', function () {
-  // What a developer reads in the console: the first line of each warning. One warning is left out, which every
-  // application with a start page gets for its empty route path.
+  // The first line of each warning, apart from the empty path warning with useEagerLoading.
   class WarningLog implements ISink {
     public readonly lines: string[] = [];
     public handleEvent(event: ILogEvent): void {

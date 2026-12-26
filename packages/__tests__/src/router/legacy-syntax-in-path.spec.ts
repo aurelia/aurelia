@@ -27,7 +27,7 @@ import { TestRouterConfiguration } from './_shared/configuration.js';
  */
 describe('router/legacy-syntax-in-path.spec.ts', function () {
   // What a developer reads in the console: the first line of each warning, and of the error of each navigation that
-  // failed. One warning is left out, which every application with a start page gets for its empty route path.
+  // failed. The empty path warning with useEagerLoading is left out.
   class Console implements ISink {
     public readonly warnings: string[] = [];
     public readonly errors: string[] = [];

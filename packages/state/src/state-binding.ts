@@ -57,7 +57,6 @@ export class StateBinding implements IBinding, ISubscriber, IStoreSubscriber<obj
   /** @internal */ private _value: unknown = void 0;
   /** @internal */ private _sub?: IDisposable | Unsubscribable | (() => void) = void 0;
   /** @internal */ private _updateCount = 0;
-  /** @internal */ private _originalScope?: Scope;
 
   // see Listener binding for explanation
   /** @internal */
@@ -121,7 +120,6 @@ export class StateBinding implements IBinding, ISubscriber, IStoreSubscriber<obj
       return;
     }
     astBind(this.ast, scope, this);
-    this._originalScope = scope;
     this._targetObserver = this.oL.getAccessor(this.target, this.targetProperty);
     this.updateTarget(this._value = astEvaluate(
       this.ast,
@@ -189,13 +187,16 @@ export class StateBinding implements IBinding, ISubscriber, IStoreSubscriber<obj
   }
 
   public useStore(store: IStore<object>): void {
-    if (this._store === store) {
+    const previous = this._store;
+    if (previous === store) {
       return;
     }
-    this._store.unsubscribe(this);
-    (this._store = store).subscribe(this);
-    this._scope = createStateBindingScope(store.getState(), this._originalScope!);
+    this._store = store;
+    // The state behavior can select a store during bind(), before the binding
+    // has subscribed to any store. bind() will subscribe to the selected one.
     if (this.isBound) {
+      previous.unsubscribe(this);
+      store.subscribe(this);
       this.handleStateChange();
     }
   }

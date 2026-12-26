@@ -955,6 +955,11 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
       }
 
       this._leaveDetaching();
+      // The last child to finish activating can clear $promise while a sibling is still detaching.
+      // Keep the caller waiting so it can't reuse or dispose of the view too soon.
+      if (prevActivation !== void 0 && this._detachingStack > 0) {
+        this._ensurePromise();
+      }
       return this.$promise;
     });
   }
@@ -1062,9 +1067,11 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
   /** @internal */
   private _leaveActivating(): void {
     if (this.state !== activating) {
-      --this._activatingStack;
-      // skip doing rest of the work if the controller is deactivated.
-      this._resolve();
+      // An interrupted view can't reopen while other activation hooks are pending.
+      // The parent counted each entry, so it still needs each leave.
+      if (--this._activatingStack === 0) {
+        this._resolve();
+      }
       if (this.$initiator !== this) {
         (this.parent as Controller)._leaveActivating();
       }

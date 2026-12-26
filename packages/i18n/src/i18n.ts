@@ -37,6 +37,8 @@ export class I18nKeyEvaluationResult {
   }
 }
 
+type OptionsForKey = (attributes: readonly string[]) => i18next.TOptions | undefined;
+
 export interface I18N {
   i18next: i18next.i18n;
   readonly initPromise: Promise<void>;
@@ -52,6 +54,8 @@ export interface I18N {
    *  ]
    */
   evaluate(keyExpr: string, options?: i18next.TOptions): I18nKeyEvaluationResult[];
+  /** @internal */
+  evaluate(keyExpr: string, options: i18next.TOptions | undefined, optionsForKey: OptionsForKey): I18nKeyEvaluationResult[];
   tr(key: string | string[], options?: i18next.TOptions): string;
   getLocale(): string;
   setLocale(newLocale: string): Promise<void>;
@@ -128,13 +132,20 @@ export class I18nService implements I18N {
     this.initPromise = this._initializeI18next(resolve(I18nInitOptions));
   }
 
-  public evaluate(keyExpr: string, options?: i18next.TOptions): I18nKeyEvaluationResult[] {
+  public evaluate(keyExpr: string, options?: i18next.TOptions): I18nKeyEvaluationResult[];
+  public evaluate(
+    keyExpr: string,
+    options?: i18next.TOptions,
+    optionsForKey: OptionsForKey | undefined = void 0,
+  ): I18nKeyEvaluationResult[] {
     const parts = keyExpr.split(';');
     const results: I18nKeyEvaluationResult[] = [];
     for (const part of parts) {
       const result = new I18nKeyEvaluationResult(part);
       const key = result.key;
-      const translation = this.tr(key, options);
+      // Each key can target text or HTML. Let the binding choose how to escape
+      // its values without duplicating parsing or missing-key handling.
+      const translation = this.tr(key, typeof optionsForKey === 'function' ? optionsForKey(result.attributes) : options);
       if (this.options.skipTranslationOnMissingKey && translation === key) {
         // TODO change this once the logging infra is there.
         // eslint-disable-next-line no-console

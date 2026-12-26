@@ -141,7 +141,7 @@ To find these components, search for `innerhtml`, and check whether a translatio
 
 **Before.** Aurelia's logger wrote nothing until the application registered a sink, such as `ConsoleSink`. When a click on a link led to a page that failed, or to a path that no route has, the error became an unhandled promise rejection.
 
-**Now.** The router logs a failed link click ([AUR3271](../error-messages/router/aur3271.md), with the original error), and it's no longer an unhandled rejection. In development, warnings and errors go to the console without any setup. In production, the logger still writes nothing without a sink, so there a failed link click leaves no trace.
+**Now.** The router logs a failed link click ([AUR3271](../error-messages/router/aur3271.md), with the original error), and it's no longer an unhandled rejection. In development, warnings and errors go to the console without any setup. In production, the logger still writes nothing without a sink, so there you don't see failed link clicks until you register one.
 
 **If you send errors to a tracker,** it no longer hears about failed link clicks through unhandled rejections. Pass them on from the log:
 

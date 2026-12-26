@@ -383,7 +383,8 @@ Two ways to implement lifecycle logic:
 │      next: RouteNode                                         │
 │    ): boolean {                                              │
 │      // 'this' is the hook instance, not the component      │
-│      return next.path === 'login'                           │
+│      // The login page needs data: { public: true }         │
+│      return next.data?.public === true                      │
 │        || this.authService.isAuthenticated();               │
 │    }                                                         │
 │  }                                                           │
@@ -432,11 +433,12 @@ Pattern 1: Authentication (Router Hook)
 @lifecycleHooks()
 class AuthHook {
   canLoad(vm, params, next) {
-    if (!isLoggedIn && next.path !== 'login') return 'login';
+    if (!next.data?.public && !isLoggedIn) return 'login';
     return true;
   }
 }
-→ Applies to all routes except the login page
+→ Applies to all routes without data: { public: true }
+→ The login page has to be public
 → Centralized auth logic
 
 

@@ -164,13 +164,19 @@ export class AuthenticationHook {
     // Optional: Log navigation direction
     console.log(`Navigation direction: ${options.isBack ? 'back' : 'forward'}`);
 
-    // Without the second condition, nobody could open the login page (path: 'login')
-    return isLoggedIn || next.path === 'login';
+    // Every page needs a signed-in user, unless its route is marked as public
+    return isLoggedIn || next.data?.public === true;
   }
 }
 ```
 
-Then register it in your main configuration:
+Mark the login page as public, or nobody can open it. If it's inside a layout, mark the route of the layout as well, because the hook runs for both:
+
+```typescript
+{ path: 'login', component: Login, data: { public: true } }
+```
+
+Then register the hook in your main configuration:
 
 ```typescript
 import { RouterConfiguration } from '@aurelia/router';
@@ -489,8 +495,8 @@ export class RoleHook {
     const fallbackRoute = next.data?.fallbackRoute as string;
 
     const user = this.userService.getCurrentUser();
-    // Skip the login page (path: 'login'), or it will redirect to itself forever
-    if (!user && next.path !== 'login') {
+    // Public pages need no user. The login page has to be one, or it redirects to itself forever
+    if (!user && !next.data?.public) {
       return 'login';
     }
 
@@ -538,7 +544,7 @@ Usage with route configuration:
         fallbackRoute: 'access-denied'
       },
     },
-    { path: 'login', component: Login },
+    { path: 'login', component: Login, data: { public: true } },
     { path: 'unauthorized', component: Unauthorized },
     { path: 'access-denied', component: AccessDenied },
   ],
@@ -886,8 +892,8 @@ export class ComprehensiveHook {
     params: Params,
     next: RouteNode
   ): Promise<boolean | NavigationInstruction> {
-    // 1. Check authentication. Skip the login page (path: 'login'), or it will redirect to itself forever
-    if (next.path !== 'login' && !this.authService.isAuthenticated()) {
+    // 1. Check authentication. The login page needs data: { public: true }, or it redirects to itself forever
+    if (!next.data?.public && !this.authService.isAuthenticated()) {
       return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
     }
 

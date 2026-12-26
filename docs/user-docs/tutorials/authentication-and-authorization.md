@@ -577,14 +577,16 @@ export class AuthHook implements ILifecycleHooks<IRouteViewModel, 'canLoad'> {
     current: RouteNode | null,
     options: INavigationOptions
   ): boolean | NavigationInstruction {
-    if (next.data?.requiresAuth && !this.authService.isAuthenticated) {
+    if (!next.data?.public && !this.authService.isAuthenticated) {
       // If the token has expired, sign the user out, so that the navigation bar shows the Login link again
       if (this.authService.user) {
         this.authService.logout();
       }
 
+      // For a layout, next.residue has the rest of the path
+      const path = [next.computeAbsolutePath(), ...next.residue.map(x => x.toUrlComponent())].join('/');
       const query = next.queryParams.toString();
-      const returnUrl = encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''));
+      const returnUrl = encodeURIComponent(path + (query ? `?${query}` : ''));
       return `login?returnUrl=${returnUrl}`;
     }
 
@@ -597,7 +599,7 @@ export class AuthHook implements ILifecycleHooks<IRouteViewModel, 'canLoad'> {
 
 The routes below lead to two pages that don't exist yet. Create `src/pages/home.ts` with `export class Home {}` and `src/pages/home.html` with `<h1>Home</h1>`, and do the same for `profile`.
 
-The hook runs for every route. Use `requiresAuth` to mark the ones that need a signed-in user:
+The hook runs for every route, and every page needs a signed-in user unless you mark its route as public. If you forget the mark on a new page, users have to sign in to see it, so no page is open by accident. If a public page is inside a layout, mark the route of the layout as well.
 
 ```typescript
 // src/app.ts
@@ -613,28 +615,28 @@ import { route } from '@aurelia/router';
     {
       path: 'home',
       component: () => import('./pages/home'),
-      title: 'Home'
+      title: 'Home',
+      data: {
+        public: true
+      }
     },
     {
       path: 'login',
       component: () => import('./pages/login'),
-      title: 'Login'
+      title: 'Login',
+      data: {
+        public: true
+      }
     },
     {
       path: 'dashboard',
       component: () => import('./pages/dashboard'),
-      title: 'Dashboard',
-      data: {
-        requiresAuth: true
-      }
+      title: 'Dashboard'
     },
     {
       path: 'profile',
       component: () => import('./pages/profile'),
-      title: 'Profile',
-      data: {
-        requiresAuth: true
-      }
+      title: 'Profile'
     }
   ]
 })
@@ -866,28 +868,28 @@ import { IAuthService } from './services/auth-service';
     {
       path: 'home',
       component: () => import('./pages/home'),
-      title: 'Home'
+      title: 'Home',
+      data: {
+        public: true
+      }
     },
     {
       path: 'login',
       component: () => import('./pages/login'),
-      title: 'Login'
+      title: 'Login',
+      data: {
+        public: true
+      }
     },
     {
       path: 'dashboard',
       component: () => import('./pages/dashboard'),
-      title: 'Dashboard',
-      data: {
-        requiresAuth: true
-      }
+      title: 'Dashboard'
     },
     {
       path: 'profile',
       component: () => import('./pages/profile'),
-      title: 'Profile',
-      data: {
-        requiresAuth: true
-      }
+      title: 'Profile'
     }
   ]
 })

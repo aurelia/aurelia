@@ -88,7 +88,7 @@ Each navigation has an `id` of its own, and its `navigation-start`, `navigation-
 |--------------|--------|-----------------|
 | The navigation succeeds | `navigation-start`, `navigation-end` | resolves to `true` |
 | Back or Forward | `location-change` and `navigation-start` with the trigger `popstate` (`hashchange` with `useUrlFragmentHash`), then `navigation-end` | |
-| A `canLoad` or `canUnload` hook returns `false` | `navigation-start`, `navigation-cancel`; the page stays | resolves to `false` |
+| A `canLoad` or `canUnload` hook returns `false` | `navigation-start`, `navigation-cancel`; the page stays. If `canLoad` of a page inside a layout returns `false` while the layout isn't on the screen, the viewport stays empty until the next navigation | resolves to `false` |
 | A `canLoad` hook returns a path to redirect to | `navigation-start`, `navigation-cancel`, then `navigation-start` and `navigation-end` of a second navigation (trigger `api`) to that path | resolves to `true` |
 | The path matches no route, and no fallback is configured; or the path starts with a name and is written in a page (a routed component that has no child routes and no `<au-viewport>`), also when a fallback is configured | `navigation-start`, `navigation-cancel`, then `navigation-start` and `navigation-end` of a second navigation (trigger `api`) that restores the previous page; at the start of the application, where there is no previous page, the first two only. `navigation-error` is not published | rejects with AUR3401 |
 | The path matches no route, and a fallback is configured (except a path that starts with a name and is written in a page, the row above) | `navigation-start`, `navigation-end`; the fallback is shown | resolves to `true` |

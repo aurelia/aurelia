@@ -14,7 +14,7 @@ Aurelia's primary router gives you a declarative, component-first navigation sys
 - **Viewport-first layouts** allow flexible page composition: declare multiple `<au-viewport>` elements, name them, and target them from route definitions. This makes responsive shells and split views straightforward.
 - **Lifecycle hooks and events** mirror the intent of Angular guards (`canLoad`, `canActivate`, etc.) while using Aurelia conventions (`canLoad`, `loading`, `canUnload`, `unloading`). Hooks execute in well-defined order and support async work.
 - **Navigation state management** gives you centralized insight into route activation, title building, and analytics hooks, ideal for larger apps.
-- **Progressive enhancement** via the `load` and `href` attributes keeps markup readable and usable even before hydration.
+- **Links in plain markup** via the `load` and `href` attributes keep templates readable.
 
 If your application uses a release candidate of the router, read [Migrating from the release candidates](../../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md): it lists what changes in your templates and code, and how to find it. The exports of the package are in the [API reference](../../router/api-reference.md).
 

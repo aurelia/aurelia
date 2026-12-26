@@ -218,38 +218,6 @@ Aurelia.register(
 
 `BrowserLocationManager` is only the default implementation of `ILocationManager`, so registering your custom implementation replaces it everywhere. Match the method contracts of `BrowserLocationManager` so the router keeps receiving normalized URLs and can keep raising `au:router:location-change`.
 
-## Swap the URL parser
-
-`RouterOptions` stores an `_urlParser` instance that is derived from `useUrlFragmentHash`. Advanced apps can replace that parser before any navigation happens. The `_urlParser` field is marked `readonly`, so use `Writable<T>` from `@aurelia/kernel` when mutating:
-
-```typescript
-import Aurelia from 'aurelia';
-import { RouterConfiguration, RouterOptions, IRouterOptions, type IUrlParser } from '@aurelia/router';
-import { AppTask } from '@aurelia/runtime-html';
-import type { Writable } from '@aurelia/kernel';
-
-const createSignedParser = (baseParser: IUrlParser): IUrlParser => ({
-  parse(value) {
-    const raw = value.replace(/;sig=.*$/, '');
-    return baseParser.parse(raw);
-  },
-  stringify(path, query, fragment, isRooted) {
-    const base = baseParser.stringify(path, query, fragment, isRooted);
-    return `${base};sig=${sessionStorage.getItem('signature') ?? ''}`;
-  },
-});
-
-Aurelia.register(
-  RouterConfiguration.customize(),
-  AppTask.creating(IRouterOptions, (options: RouterOptions) => {
-    (options as Writable<RouterOptions>)._urlParser = createSignedParser(options._urlParser);
-  }),
-);
-```
-
-Every call to `ViewportInstruction.toUrl`, `router.load`, or `router.generatePath` now runs through your parser while still using the same API surface as the built-in implementation.
-With [`LegacyUrlSyntax`](#legacy-url-syntax) registered as well, the router writes the URL in the legacy URL syntax and then passes it through your parser, for example `/about+items/42;sig=...`.
-
 ## Legacy URL syntax
 
 By default, the router reads and writes the URL as a plain path, such as `/users/42/settings`. The URL names no viewport, and `+`, `@` and parentheses are ordinary characters in it.
@@ -502,7 +470,7 @@ As you interact with this example, you can see that new states are replacing old
 
 ### `none`
 
-Use this if you don't want the router to interact with the history at all.
+Use this if you don't want the router to interact with the history at all. The router then doesn't update the title of the document after a navigation either.
 Check out the following example to see this in action.
 Note that the following example is identical with the previous example, with the difference of using the `none`-value as the history strategy.
 
@@ -768,7 +736,7 @@ RouterConfiguration.customize({
 
 ```typescript
 RouterConfiguration.customize({
-  historyStrategy: 'replace',           // Reduce memory usage on mobile
+  historyStrategy: 'push',              // The Back button goes to the previous page
   useNavigationModel: false,            // Disable if using custom mobile navigation
   restorePreviousRouteTreeOnError: true, // Important for unreliable mobile networks
 })

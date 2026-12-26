@@ -561,8 +561,8 @@ One last point to note here is that when un-configured parameters are included i
 The `load` custom attribute exposes an `attribute` bindable that defaults to `href`. Whatever attribute name you supply becomes the target for the generated URL, while routing still works because the `load` behavior listens for clicks on the host element rather than relying on `href`.
 
 ```html
-<!-- Drive aria-controls with the generated URL -->
-<button load="route: settings; attribute: aria-controls">
+<!-- Keep the generated URL on the button -->
+<button load="route: settings; attribute: data-url">
   Open settings
 </button>
 
@@ -572,7 +572,7 @@ The `load` custom attribute exposes an `attribute` bindable that defaults to `hr
 </button>
 ```
 
-When these elements bind, the router sets `aria-controls` on the first button and `data-route` on the second to the resolved URL, such as `http://localhost/settings` and `http://localhost/reports/2024` for an application at `http://localhost/` with the route paths `settings` and `reports/:year`, where the second route has the route id `reports`. Because click handling is managed by `load`, you can still navigate with buttons, spans, or any element that makes sense for your UI, and the `active.bind` flag remains available no matter which attribute you choose.
+When these elements bind, the router sets `data-url` on the first button and `data-route` on the second to the resolved URL, such as `http://localhost/settings` and `http://localhost/reports/2024` for an application at `http://localhost/` with the route paths `settings` and `reports/:year`, where the second route has the route id `reports`. Because click handling is managed by `load`, you can still navigate with buttons, spans, or any element that makes sense for your UI, and the `active.bind` flag remains available no matter which attribute you choose.
 
 ### Using the route view-model class as `route`
 

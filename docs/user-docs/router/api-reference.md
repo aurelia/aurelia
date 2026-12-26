@@ -1119,7 +1119,9 @@ Interface for routed components with lifecycle hooks.
 ```typescript
 interface IRouteViewModel extends ICustomElementViewModel {
   /**
-   * Dynamically provide route configuration.
+   * Provide the child routes from code, as `routes`. In a component that a route loads, the hook is
+   * called only when the class has no `routes` in `@route` or as a static property, and other fields
+   * of the result, such as `title`, `data` and `fallback`, are not used.
    * Called once per class, after its first instance is created and before canLoad. The router keeps the result.
    */
   getRouteConfig?(
@@ -1342,7 +1344,7 @@ interface IStateManager {
 }
 ```
 
-The default implementation (`ScrollStateManager`, which `@aurelia/router` does not export) automatically saves and restores scroll positions during route transitions.
+The router does not call this service. The default implementation (`ScrollStateManager`, which `@aurelia/router` does not export) scrolls the same elements that it saved. When the user comes back to a page, the router creates the page with new elements, so their scroll positions are not restored.
 
 ---
 

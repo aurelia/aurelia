@@ -945,7 +945,7 @@ CONFIGURATION
 
 Global configuration:
 @route({
-  transitionPlan: 'invoke-lifecycles',  ← All routes
+  transitionPlan: 'invoke-lifecycles',  ← All routes written as objects
   routes: [...]
 })
 

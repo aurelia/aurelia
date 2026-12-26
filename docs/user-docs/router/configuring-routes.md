@@ -521,6 +521,7 @@ A `fallback` defined on parent is inherited by the children (to know more about 
 This works if the fallback is a class, the name of a registered custom element, or a function that returns one of them.
 A route id is looked up only among the routes of the child, and so is a route path if the child has a route with an empty path. If nothing is found there, the navigation fails with [AUR3552](../developer-guides/error-messages/router/aur3552.md).
 However, every child can override the fallback as needed.
+A child that is listed as a class, as in `routes: [Child]`, doesn't inherit the fallback. Give it a `fallback` of its own, or list it as `{ component: Child }`.
 The following example demonstrate this.
 The root has two [sibling viewports](./viewports.md#sibling-viewports) and two children components can be loaded into each of those by clicking the link.
 Every child defines their own child routing configuration.

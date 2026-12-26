@@ -619,7 +619,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 - Confirmation dialog is shown on navigation attempt
 - Saving clears the unsaved changes flag
 - Navigation is prevented if user cancels
-- Works with browser back button
+- Works with browser back button. If the user cancels, the form stays, but the address bar shows the previous page
 
 ## 4. Query parameter state management
 

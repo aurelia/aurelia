@@ -56,6 +56,7 @@ export class MyComponent implements IRouteViewModel {
 Using the `canLoad` and `canUnload` hooks you can determine whether to allow or disallow navigation to and from a route respectively.
 The `loading`, `loaded`, and `unloading` hooks are meant to be used for performing setup, post-activation work, and clean up activities respectively for a view.
 Note that all of these hooks can return a promise, which will be awaited by the router pipeline.
+In `canLoad`, `loading`, and `loaded`, `current` isn't the page that the user comes from. It's the route node that the component was created for, so for a new component it's the same as `next`.
 These hooks are discussed in details in the following section.
 
 {% hint style="info" %}
@@ -432,6 +433,7 @@ This can also be seen in the live example below.
 
 To detect the direction of navigation, you can use the `isBack` property from the `options: INavigationOptions` parameter in the lifecycle hooks.
 The `isBack` property will be `true` if the navigation is a backward navigation (e.g., user clicked the browser's back button) and `false` for forward navigation.
+The router can't always tell the two apart. If the user goes back and then opens new pages, the next Back to one of these new pages reports `false`. The first Forward after a reload reports `true`. In [hash mode](./route-expression-syntax.md#hash-mode), Back and Forward both report `true`.
 
 ```typescript
 import { IRouteViewModel, INavigationOptions, Params, RouteNode } from '@aurelia/router';

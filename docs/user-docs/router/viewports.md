@@ -861,6 +861,11 @@ export class ConditionalApp {
 }
 ```
 
+{% hint style="warning" %}
+A viewport that appears without a navigation, for example in an `if`, a `switch`, or a `repeat`, stays empty until the next navigation, even when it has a `default`.
+When the user signs in or out in this example, the layout changes. Wait until the new layout is in the page, with `await tasksSettled()` from `@aurelia/runtime`, and then load a path, for example `await this.router.load('user')`.
+{% endhint %}
+
 ### Dynamic Viewport Creation
 
 Create viewports dynamically based on configuration or user preferences:
@@ -1037,42 +1042,6 @@ Each `router.load()` call in this example loads one route, so it resets the two 
 To keep several of these viewports loaded, pass a path for each of them in one call, for example `this.router.load(['projects', 'project-tools', 'outline'])`.
 The URL names only one of these routes; refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url).
 {% endhint %}
-
-```css
-/* modal.css */
-.modal-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  transition: opacity 0.3s ease;
-}
-
-.modal-backdrop.hidden {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.modal-backdrop.visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.modal-container {
-  background: white;
-  border-radius: 8px;
-  max-width: 90vw;
-  max-height: 90vh;
-  overflow: auto;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-}
-```
 
 ### Responsive Viewport Layouts
 

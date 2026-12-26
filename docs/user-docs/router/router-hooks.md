@@ -42,6 +42,8 @@ Aurelia 2 provides five router hooks (similar to router guards in other framewor
 
 **Returns:** `boolean`, `NavigationInstruction`, `NavigationInstruction[]`, or Promise of these types
 
+With `false`, the page that is open stays. For a page inside a layout, return a path such as `'login'` instead: if the layout isn't on the screen yet, `false` leaves the viewport empty until the next navigation.
+
 ### loading
 **Purpose:** Performs actions after `canLoad` has allowed the component but before the component is fully loaded.
 **Use Cases:**
@@ -541,6 +543,7 @@ export class MyApp {}
 
 You can leverage the `isBack` property from the `options: INavigationOptions` parameter in the lifecycle hooks to animate page transitions for forward and backward navigation.
 The `isBack` property will be `true` if the navigation is a backward navigation (e.g., user clicked the browser's back button) and `false` for forward navigation.
+The router can't always tell the two apart. If the user goes back and then opens new pages, the next Back to one of these new pages reports `false`. The first Forward after a reload reports `true`. In [hash mode](./route-expression-syntax.md#hash-mode), Back and Forward both report `true`.
 
 Here's a comprehensive example that implements smooth page transitions using AnimeJS, with different animations based on navigation direction:
 

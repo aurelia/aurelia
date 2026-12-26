@@ -20,6 +20,7 @@ A plan that you pass with a call, in the `transitionPlan` [navigation option](./
 ## How does it work
 
 The child routes inherits the `transitionPlan` from the parent.
+A child that is listed as a class, as in `routes: [Child]`, doesn't inherit it. List it as `{ component: Child }`.
 
 When the `transitionPlan` property in the [routing configuration](./configuring-routes.md#advanced-route-configuration-options) is not configured, router uses `replace` when the route path or the parameters are changed and `none` otherwise.
 

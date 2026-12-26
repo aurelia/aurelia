@@ -320,7 +320,7 @@ export class ChildTwo {
 
   loading(params: Params) {
     console.log('child params', params);
-    console.log('parent params', this.ctx.parent?.params);
+    console.log('parent params', this.ctx.parent?.node.params);
   }
 }
 ```
@@ -352,7 +352,7 @@ The `loaded` hook runs after the router has activated your component, swapped it
 
 ```typescript
 import { IRouteViewModel, Params, RouteNode, INavigationOptions } from '@aurelia/router';
-import { customElement } from '@aurelia/runtime-html';
+import { customElement, type ICustomElementController } from '@aurelia/runtime-html';
 
 @customElement({
   name: 'product-page',
@@ -361,6 +361,8 @@ import { customElement } from '@aurelia/runtime-html';
   `
 })
 export class ProductPage implements IRouteViewModel {
+  public readonly $controller!: ICustomElementController<this>;
+
   public loaded(params: Params, _next: RouteNode, _current: RouteNode | null, _options: INavigationOptions) {
     console.log('Product page fully loaded', params.id);
     this.$controller.host.querySelector<HTMLButtonElement>('button.buy')?.focus();

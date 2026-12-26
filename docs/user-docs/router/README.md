@@ -23,7 +23,9 @@ If your application uses a release candidate of the router, read [Migrating from
 npm i @aurelia/router
 
 // Configure in main.ts
+import Aurelia from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(RouterConfiguration.customize({
@@ -275,7 +277,7 @@ A string that a hook returns is a path and never a route id ([Redirect from canL
 @lifecycleHooks()
 export class AuthorizationHook {
   canLoad(viewModel: IRouteViewModel, params: Params, next: RouteNode) {
-    const requiredPermission = next.data?.permission;
+    const requiredPermission = next.data?.permission as string | undefined;
 
     if (requiredPermission && !this.hasPermission(requiredPermission)) {
       return 'forbidden';
@@ -388,6 +390,7 @@ export class Dashboard implements IRouteViewModel {
 export class MyComponent implements IRouteViewModel {
   canLoad(params: Params) {
     // Runs only for this component
+    return true;
   }
 }
 
@@ -648,10 +651,10 @@ export class MyComponent {
 
 **Solution**: Implement the `IRouteViewModel` interface
 ```typescript
-import { IRouteViewModel } from '@aurelia/router';
+import { IRouteViewModel, Params } from '@aurelia/router';
 
 export class MyComponent implements IRouteViewModel {
-  canLoad(params: Params) { /* ... */ }
+  canLoad(params: Params) { /* ... */ return true; }
 }
 ```
 [Lifecycle hooks →](./routing-lifecycle.md)

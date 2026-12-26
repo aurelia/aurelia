@@ -3,14 +3,14 @@
 Visual explanations of Aurelia 2's router architecture and concepts.
 
 ## Table of Contents
-1. [Route Matching Pipeline](#1-route-matching-pipeline)
-2. [Navigation Flow](#2-navigation-flow)
-3. [Lifecycle Hook Execution Order](#3-lifecycle-hook-execution-order)
-4. [Component vs Router Hooks](#4-component-vs-router-hooks)
-5. [Viewport Hierarchy](#5-viewport-hierarchy)
-6. [History Strategy](#6-history-strategy)
-7. [Transition Plans](#7-transition-plans)
-8. [Route Parameter Flow](#8-route-parameter-flow)
+1. [Route Matching Pipeline](#id-1.-route-matching-pipeline)
+2. [Navigation Flow](#id-2.-navigation-flow)
+3. [Lifecycle Hook Execution Order](#id-3.-lifecycle-hook-execution-order)
+4. [Component vs Router Hooks](#id-4.-component-vs-router-hooks)
+5. [Viewport Hierarchy](#id-5.-viewport-hierarchy)
+6. [History Strategy](#id-6.-history-strategy)
+7. [Transition Plans](#id-7.-transition-plans)
+8. [Route Parameter Flow](#id-8.-route-parameter-flow)
 
 ---
 
@@ -20,7 +20,7 @@ How the router resolves a URL to components:
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ User navigates to: /products/42/reviews                  │
+│ User opens: /products/42/reviews?sort=date#section2      │
 └──────────────────┬───────────────────────────────────────┘
                    ↓
         ┌──────────────────────┐
@@ -70,8 +70,8 @@ routes: [
     ]
   },
   {
-    path: 'products/:id{{^\\d+$}}', ✓ Only if :id is numeric
-    component: ProductDetail
+    path: 'orders/:id{{^\\d+$}}',   ✓ Only if :id is numeric
+    component: OrderDetail
   }
 ]
 ```
@@ -514,6 +514,7 @@ HIERARCHICAL (NESTED VIEWPORTS)
       <au-viewport></au-viewport>    ← Child viewport
         ↓
         <product-detail>
+          <au-viewport></au-viewport> ← Viewport for the reviews
         </product-detail>
     </products-page>
 </my-app>
@@ -755,10 +756,8 @@ REAL-WORLD EXAMPLE: Login Flow
 // User tries to access protected route
 canLoad() {
   if (!isLoggedIn) {
-    // Redirect to login WITH replace
-    // So after login, "back" doesn't go to login page
-    router.load('login', { historyStrategy: 'replace' });
-    return false;
+    // Redirect to login, which adds an entry for /login
+    return 'login';
   }
 }
 
@@ -961,7 +960,7 @@ class UserProfile implements IRouteViewModel {
   userData: User;
   selectedTab = 'overview';  ← Component state
 
-  loading(params: Params) {
+  async loading(params: Params) {
     if (this.userId !== params.id) {
       // Different user - fetch new data
       this.userId = params.id;
@@ -1019,7 +1018,7 @@ class ProductDetail implements IRouteViewModel {
 class ProductDetail implements IRouteViewModel {
   product: Product;
 
-  loading(params: Params) {
+  async loading(params: Params) {
     this.product = await fetchProduct(params.id);  ← Correct!
   }
 }
@@ -1117,7 +1116,9 @@ import { resolve } from '@aurelia/kernel';
 class ProductDetail {
   private readonly currentRoute = resolve(ICurrentRoute);
 
-  attached() {
+  // Call this after the navigation, for example when a button is clicked.
+  // In attached(), the values are still those of the previous page.
+  showRoute() {
     // Current path
     console.log(this.currentRoute.path);  // 'products/42/reviews'
 
@@ -1218,7 +1219,7 @@ PROGRAMMATIC WITH OPTIONS
 router.load('products/42', {
   queryParams: {
     sort: 'price',
-    page: 1
+    page: '1'
   },
   fragment: 'reviews'
 });

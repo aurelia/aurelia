@@ -91,6 +91,8 @@ Clicking those links the users can navigate to the desired components, as it is 
   <a href="home">Home</a>
   <a href="about">About</a>
 </nav>
+
+<au-viewport></au-viewport>
 ```
 {% endtab %}
 {% tab title="my-app.ts" %}
@@ -133,6 +135,8 @@ The markup has three anchor tags as follows:
   <a href="about">About</a>
   <a href="about/42">About/42</a>
 </nav>
+
+<au-viewport></au-viewport>
 ```
 {% endtab %}
 {% tab title="my-app.ts" %}
@@ -175,8 +179,10 @@ This is shown in the example below.
 {% tab title="my-app.ts" %}
 ```typescript
 import { route } from '@aurelia/router';
+import { customElement } from '@aurelia/runtime-html';
 import { ChildOne } from './child1';
 import { ChildTwo } from './child2';
+import template from './my-app.html?raw';
 import { NotFound } from './not-found';
 
 @route({
@@ -532,6 +538,8 @@ export class MyApp {}
 
 <!-- constructed path: /c2/9/foo/10/bar/11?p4=awesome&p5=possum -->
 <a load="route: r2; params.bind: {p1: 9, p2: 10, p3: 11, p4: 'awesome', p5: 'possum'};">C2 {p1: 9, p2: 10, p3: 11, p4: 'awesome', p5: 'possum'}</a>
+
+<au-viewport></au-viewport>
 ```
 {% endtab %}
 {% endtabs %}
@@ -573,9 +581,22 @@ The following example demonstrates [the `params`-example](#binding-the-route-par
 
 ```typescript
 // my-app.ts
+import { route } from '@aurelia/router';
 import { ChildOne } from './child1';
 import { ChildTwo } from './child2';
 
+@route({
+  routes: [
+    {
+      path: ['', 'c1'],
+      component: ChildOne,
+    },
+    {
+      path: ['c2/:p1/foo/:p2?', 'c2/:p1/foo/:p2/bar/:p3'],
+      component: ChildTwo,
+    },
+  ],
+})
 export class MyApp {
   private readonly child1: typeof ChildOne = ChildOne;
   private readonly child2: typeof ChildTwo = ChildTwo;
@@ -590,6 +611,8 @@ export class MyApp {
 <a load="route.bind: child2; params.bind: {p1: 4, p3: 5};">C2 {p1: 4, p3: 5}</a>
 <a load="route.bind: child2; params.bind: {p1: 6, p2: 7, p3: 8};">C2 {p1: 6, p2: 7, p3: 8}</a>
 <a load="route.bind: child2; params.bind: {p1: 9, p2: 10, p3: 11, p4: 'awesome', p5: 'possum'};">C2 {p1: 9, p2: 10, p3: 11, p4: 'awesome', p5: 'possum'}</a>
+
+<au-viewport></au-viewport>
 ```
 
 You can see this in action below.
@@ -667,6 +690,7 @@ Then one can use `context.parent`, `context.parent?.parent` etc. to select an an
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
+import { IRouteContext } from '@aurelia/router';
 
 export class ChildOne {
   private readonly parentCtx: IRouteContext = resolve(IRouteContext).parent;
@@ -1364,6 +1388,12 @@ Using this navigation option, you can override the [configured transition plan](
 The following example demonstrates that even though the routes are configured with a specific transition plans, using the router API, the transition plans can be overridden.
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter, route } from '@aurelia/router';
+import { customElement } from '@aurelia/runtime-html';
+import { CeOne } from './ce-one';
+import { CeTwo } from './ce-two';
+
 @route({
   transitionPlan: 'replace',
   routes: [
@@ -1618,6 +1648,9 @@ export class NavigationMenuComponent {
 ### Navigation with Loading States
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class AppComponent {
   private readonly router = resolve(IRouter);
   private isNavigating = false;
@@ -1646,6 +1679,9 @@ export class AppComponent {
 For applications that need to perform multiple navigation operations:
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class NavigationBatchService {
   private readonly router = resolve(IRouter);
   private navigationQueue: Array<{ route: string; options?: any }> = [];
@@ -1813,9 +1849,7 @@ import { IRouteContext } from '@aurelia/router';
 
 export class DetailsView {
   private readonly params = resolve(IRouteContext)
-    .getRouteParameters<{ companyId: string; projectId: string; userId: string; detailId: string }>({
-      includeQueryParams: true,
-    });
+    .getRouteParameters<{ companyId: string; projectId: string; userId: string; detailId: string }>();
 }
 ```
 
@@ -1828,7 +1862,7 @@ const allValues = routeContext.getRouteParameters({ mergeStrategy: 'append' });
 // allValues.id -> ['parent', 'child']
 
 const byRoute = routeContext.getRouteParameters({ mergeStrategy: 'by-route' });
-// perRoute.id -> { 'company-route': 'parent', 'details-route': 'child' }
+// byRoute.id -> { 'company-route': 'parent', 'details-route': 'child' }
 ```
 
 Because the returned object uses the same identity for the lifetime of the navigation, you can safely cache it on the instance (as above) or read it on demand inside lifecycle hooks.
@@ -1862,6 +1896,9 @@ Call it on `IContextRouter` in a component, and on `IRouter` in the root compone
 Always handle navigation failures gracefully:
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class NavigationService {
   private readonly router = resolve(IRouter);
 
@@ -1900,6 +1937,9 @@ export class NavigationService {
 2. **Cache generated paths** when generating many URLs:
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class LinkGeneratorService {
   private readonly router = resolve(IRouter);
   private readonly pathCache = new Map<string, string>();

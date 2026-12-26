@@ -24,12 +24,17 @@ Viewports are the foundation of Aurelia's routing system. The `<au-viewport>` el
 The `<au-viewport>` element supports several configuration attributes:
 
 ```html
-<au-viewport
-  name="main"                    <!-- Viewport identifier -->
-  used-by="specific-component"   <!-- Reserve for specific component -->
-  default="home-component"       <!-- Default component to load -->
-  fallback="not-found">          <!-- Fallback for unknown routes -->
-</au-viewport>
+<!-- Viewport identifier -->
+<au-viewport name="main"></au-viewport>
+
+<!-- Reserve for specific component -->
+<au-viewport used-by="specific-component"></au-viewport>
+
+<!-- Default route to load -->
+<au-viewport default="home"></au-viewport>
+
+<!-- Fallback for unknown routes -->
+<au-viewport fallback="not-found"></au-viewport>
 ```
 
 | Attribute | Type | Description |
@@ -306,7 +311,8 @@ To this end, we need to [name the viewports](#named-viewports).
 {% code title="my-app.html" %}
 ```diff
   <div class="content">
--   <au-viewport></au-viewport>
+-   <!-- instruct the router to load the products component by default -->
+-   <au-viewport default="products"></au-viewport>
 -   <au-viewport default.bind="null"></au-viewport>
 +   <au-viewport name="list" default="products"></au-viewport>
 +   <au-viewport name="details" default.bind="null"></au-viewport>
@@ -786,14 +792,15 @@ Refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url).
 Show different viewport configurations based on user permissions or application state:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
-import { customElement, observable } from '@aurelia/runtime-html';
+import { DI, resolve } from '@aurelia/kernel';
+import { customElement } from '@aurelia/runtime-html';
 import { route, IRouter } from '@aurelia/router';
 
 interface UserService {
   currentUser: { role: string; permissions: string[] } | null;
   hasPermission(permission: string): boolean;
 }
+const UserService = DI.createInterface<UserService>('UserService');
 
 @route({
   routes: [
@@ -813,15 +820,18 @@ interface UserService {
       </nav>
 
       <!-- Conditional layouts using switch -->
-      <template switch.bind="true">
+      <template switch.bind="layout">
         <!-- Admin layout -->
-        <div case.bind="isAdmin" class="admin-layout">
-          <au-viewport name="admin" fallback="access-denied"></au-viewport>
+        <div case="admin" class="admin-layout">
+          <au-viewport name="admin" default="admin"></au-viewport>
+          <au-viewport name="user" default.bind="null"></au-viewport>
+          <au-viewport name="main" default.bind="null"></au-viewport>
         </div>
 
         <!-- User layout -->
-        <div case.bind="isLoggedIn" class="user-layout">
-          <au-viewport name="user" fallback="user-home"></au-viewport>
+        <div case="user" class="user-layout">
+          <au-viewport name="user" default="user"></au-viewport>
+          <au-viewport name="main" default.bind="null"></au-viewport>
         </div>
 
         <!-- Public layout -->
@@ -843,6 +853,10 @@ export class ConditionalApp {
   get isAdmin(): boolean {
     return this.userService.hasPermission('admin');
   }
+
+  get layout(): string {
+    return this.isAdmin ? 'admin' : this.isLoggedIn ? 'user' : 'public';
+  }
 }
 ```
 
@@ -851,8 +865,10 @@ export class ConditionalApp {
 Create viewports dynamically based on configuration or user preferences:
 
 ```typescript
-import { customElement, observable } from '@aurelia/runtime-html';
-import { route } from '@aurelia/router';
+import { resolve } from '@aurelia/kernel';
+import { observable, tasksSettled } from '@aurelia/runtime';
+import { customElement } from '@aurelia/runtime-html';
+import { IRouter, route } from '@aurelia/router';
 
 interface PanelConfig {
   id: string;
@@ -861,6 +877,14 @@ interface PanelConfig {
   defaultSize: number;
 }
 
+@route({
+  routes: [
+    { path: 'main-content', component: import('./main-content'), viewport: 'main' },
+    { path: 'sidebar-content', component: import('./sidebar-content'), viewport: 'sidebar' },
+    { path: 'details-panel', component: import('./details-panel'), viewport: 'details' },
+    { path: 'tools-panel', component: import('./tools-panel'), viewport: 'tools' },
+  ]
+})
 @customElement({
   name: 'dynamic-layout',
   template: `
@@ -886,6 +910,7 @@ interface PanelConfig {
   `
 })
 export class DynamicLayout {
+  private readonly router: IRouter = resolve(IRouter);
   @observable activePanels: string[] = ['main'];
 
   availablePanels: PanelConfig[] = [
@@ -901,13 +926,20 @@ export class DynamicLayout {
       .join(' ');
   }
 
-  togglePanel(config: PanelConfig): void {
+  async togglePanel(config: PanelConfig): Promise<void> {
     const index = this.activePanels.indexOf(config.id);
     if (index === -1) {
       this.activePanels.push(config.id);
     } else if (this.activePanels.length > 1) { // Keep at least one panel
       this.activePanels.splice(index, 1);
     }
+
+    // Load the panels once the new viewport is in the page
+    await tasksSettled();
+    await this.router.load(
+      this.activePanels.map(id => this.getPanelComponent(id)),
+      { context: this, historyStrategy: 'none' } // The open panels are not part of the URL
+    );
   }
 
   getPanelComponent(panelId: string): string {
@@ -1046,7 +1078,8 @@ The URL names only one of these routes; refer to [Sibling viewports and the URL]
 Adapt viewport layouts based on screen size:
 
 ```typescript
-import { customElement, observable } from '@aurelia/runtime-html';
+import { observable } from '@aurelia/runtime';
+import { customElement } from '@aurelia/runtime-html';
 import { route } from '@aurelia/router';
 
 @route({
@@ -1060,31 +1093,25 @@ import { route } from '@aurelia/router';
   name: 'responsive-layout',
   template: `
     <div class="responsive-container \${layoutClass}">
-      <!-- Desktop/Tablet Layout -->
-      <div if.bind="!isMobile" class="desktop-layout">
-        <aside class="sidebar">
-          <au-viewport name="sidebar" default="sidebar"></au-viewport>
-        </aside>
-        <main class="main-content">
-          <au-viewport name="main" default="content"></au-viewport>
-        </main>
-      </div>
+      <!-- Desktop/Tablet only -->
+      <aside show.bind="!isMobile" class="sidebar">
+        <au-viewport name="sidebar" default="sidebar"></au-viewport>
+      </aside>
 
-      <!-- Mobile Layout -->
-      <div if.bind="isMobile" class="mobile-layout">
-        <header class="mobile-header">
-          <button click.trigger="toggleMobileMenu()" class="menu-btn">
-            ☰ Menu
-          </button>
-        </header>
+      <!-- Mobile only -->
+      <header show.bind="isMobile" class="mobile-header">
+        <button click.trigger="toggleMobileMenu()" class="menu-btn">
+          ☰ Menu
+        </button>
+      </header>
 
-        <main class="mobile-main">
-          <au-viewport name="main" default="content"></au-viewport>
-        </main>
+      <main class="main-content">
+        <au-viewport name="main" default="content"></au-viewport>
+      </main>
 
-        <div class="mobile-menu \${showMobileMenu ? 'open' : 'closed'}">
-          <au-viewport name="mobile" default="mobile-menu"></au-viewport>
-        </div>
+      <!-- Mobile only -->
+      <div show.bind="isMobile" class="mobile-menu \${showMobileMenu ? 'open' : 'closed'}">
+        <au-viewport name="mobile" default="mobile-menu"></au-viewport>
       </div>
     </div>
   `
@@ -1093,9 +1120,15 @@ export class ResponsiveLayout {
   @observable isMobile: boolean = false;
   @observable showMobileMenu: boolean = false;
 
-  constructor() {
+  private readonly onResize = (): void => this.checkScreenSize();
+
+  binding(): void {
     this.checkScreenSize();
-    window.addEventListener('resize', () => this.checkScreenSize());
+    window.addEventListener('resize', this.onResize);
+  }
+
+  unbinding(): void {
+    window.removeEventListener('resize', this.onResize);
   }
 
   get layoutClass(): string {
@@ -1144,8 +1177,8 @@ Use consistent, descriptive names for your viewports:
 
 2. **Limit active viewports** to prevent memory issues:
 ```typescript
-// Use fallback="" for optional viewports
-<au-viewport name="optional-panel" fallback=""></au-viewport>
+// Use default.bind="null" for optional viewports
+<au-viewport name="optional-panel" default.bind="null"></au-viewport>
 ```
 
 3. **Use appropriate transition plans** to control re-rendering:
@@ -1159,25 +1192,32 @@ Use consistent, descriptive names for your viewports:
 Always provide appropriate fallbacks for viewports:
 
 ```typescript
+import { customElement } from '@aurelia/runtime-html';
+import { ITypedNavigationInstruction_string, route, RouteNode, ViewportInstruction } from '@aurelia/router';
+
+@route({
+  routes: [
+    { path: 'home-component', component: import('./home-component') },
+    { path: 'admin-error', component: import('./admin-error') },
+    { path: 'general-error', component: import('./general-error') },
+  ]
+})
 @customElement({
+  name: 'robust-app',
   template: `
-    <au-viewport name="main"
-                 fallback="error-component"
+    <au-viewport fallback.bind="getFallback"
                  default="home-component">
     </au-viewport>
   `
 })
 export class RobustApp {
-  // Fallback function for complex error handling
+  // Fallback function for unknown paths
   getFallback(instruction: ViewportInstruction, node: RouteNode): string {
-    console.error('Failed to load component:', instruction.component);
+    const path = (instruction.component as ITypedNavigationInstruction_string).value;
+    console.error('No route found for:', path);
 
-    // Different fallbacks based on the failed component
-    if (typeof instruction.component === 'string') {
-      return instruction.component.includes('admin') ? 'admin-error' : 'general-error';
-    }
-
-    return 'general-error';
+    // Different fallbacks based on the unknown path
+    return path.includes('admin') ? 'admin-error' : 'general-error';
   }
 }
 ```

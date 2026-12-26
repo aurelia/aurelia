@@ -62,4 +62,4 @@ Keep the [live StackBlitz examples](https://stackblitz.com/@Sayan751/collections
 
 - Explore targeted recipes in the [developer guides](../../developer-guides/routing/configured-routing.md).
 - Pair routing with state management via [the store plugin](../../aurelia-packages/store/README.md) or your preferred data layer.
-- Review the [router package CHANGELOG](../../../../packages/router/CHANGELOG.md) when upgrading between versions.
+- Review the [router package CHANGELOG](https://github.com/aurelia/aurelia/blob/master/packages/router/CHANGELOG.md) when upgrading between versions.

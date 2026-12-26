@@ -22,9 +22,13 @@ Many advanced APIs revolve around the `ViewportInstructionTree` type (often abbr
 import { IRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
-const router = resolve(IRouter);
+export class InstructionBuilder {
+  private readonly router = resolve(IRouter);
 
-const instructions = router.createViewportInstructions('/users', null, null);
+  public usersInstructions() {
+    return this.router.createViewportInstructions('/users', null, null);
+  }
+}
 ```
 
 ### Convert an instruction tree to a path or URL

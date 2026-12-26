@@ -618,7 +618,7 @@ export class AnimationHooks {
     // Apply enter animation based on navigation direction
     // Forward navigation: enter from the right
     // Backward navigation: enter from the left
-    return this.isBack ? enterFromLeft(this.element) : enterFromRight(this.element);
+    return this.isBack ? enterFromLeft(this.element).then() : enterFromRight(this.element).then();
   }
 }
 ```
@@ -640,7 +640,7 @@ export class Home {}
 
 ## Global registration vs local dependencies
 
-The lifecycle hooks can be registered either globally (as it is done in the [previous example](#example-1-authentication-and-authorization) or as [local dependencies](../components/components.md#dependencies).
+The lifecycle hooks can be registered either globally (as it is done in the [previous example](#example-1-authentication-and-authorization) or as [local dependencies](../components/components.md#configuration-options).
 
 The globally registered lifecycle hooks are invoked for every components.
 Thus, it is recommended to use those sparsely.
@@ -723,7 +723,7 @@ You may get a different log depending on your test run.
 However, it can still be clearly observed that both `hook1` and `hook2` are invoked for every components.
 Depending on your use-case, that might not be optimal.
 
-To achieve a granular control on the lifecycle hooks, you can register the hooks as the [`dependencies`](../components/components.md#dependencies) for individual routed view models.
+To achieve a granular control on the lifecycle hooks, you can register the hooks as the [`dependencies`](../components/components.md#configuration-options) for individual routed view models.
 This ensures that the lifecycle hooks are invoked only for the components where those are registered as dependencies.
 This shown in the example below where there are three hooks, and one component has two hooks registered as `dependencies` and another component has only hook registered.
 
@@ -866,6 +866,7 @@ For complex applications, you might want to combine multiple concerns in a singl
 import { resolve } from '@aurelia/kernel';
 import { lifecycleHooks } from '@aurelia/runtime-html';
 import { IRouteViewModel, Params, RouteNode, NavigationInstruction } from '@aurelia/router';
+import { IAuthService, IDataService } from './services';
 
 @lifecycleHooks()
 export class ComprehensiveHook {

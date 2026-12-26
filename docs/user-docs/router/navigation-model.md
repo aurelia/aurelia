@@ -169,8 +169,14 @@ export class NavBar {
 
   public async binding() {
     await this.navModel.resolve();
-    console.log('Active segment:', this.currentRoute.path);
-    console.log('Active query:', this.currentRoute.url.split('?')[1]);
+  }
+
+  public get activeSegment() {
+    return this.currentRoute.path;
+  }
+
+  public get activeQuery() {
+    return this.currentRoute.url.split('?')[1];
   }
 }
 ```

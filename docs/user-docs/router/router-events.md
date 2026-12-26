@@ -239,7 +239,7 @@ export class NavigationStateLogger {
 
 - The `managedState` payload is populated when the browser goes Back or Forward in history mode, with the data you previously stored in `history.state`. The first navigation after a page reload has that data too, with or without `useUrlFragmentHash`. On Back and Forward with `useUrlFragmentHash`, and for a navigation that `router.load()` starts, it is `null`.
 - The `au-nav-id` key is required—always merge existing state instead of overwriting it.
-- See [Router state management](./router-state-management.md#managed-history-entries-au-nav-id-and-managedstate) for end-to-end scenarios, including persisting filters or scroll depth.
+- See [Router state management](./router-state-management.md#managed-history-entries-aunavid-and-managedstate) for end-to-end scenarios, including persisting filters or scroll depth.
 
 #### Store additional metadata per history entry
 
@@ -357,6 +357,9 @@ Track navigation events for analytics:
 ```typescript
 import { singleton, resolve } from '@aurelia/kernel';
 import { IRouter, IRouterEvents, NavigationEndEvent, LocationChangeEvent } from '@aurelia/router';
+
+// The function of the Google Analytics script
+declare const gtag: ((...args: unknown[]) => void) | undefined;
 
 @singleton
 export class AnalyticsService {
@@ -513,8 +516,8 @@ export class NavigationErrorService {
     console.warn(`⚠️ Navigation cancelled for ${url}:`, event.reason);
     
     // Show user-friendly message
-    if (typeof event.reason === 'string' && event.reason.includes('permission')) {
-      this.showErrorNotification('You do not have permission to access this page');
+    if (event.reason === 'guardsResult is false') {
+      this.showErrorNotification('This navigation is not allowed');
     } else {
       this.showErrorNotification('Navigation was cancelled');
     }

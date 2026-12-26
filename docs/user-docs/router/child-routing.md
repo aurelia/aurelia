@@ -178,6 +178,8 @@ Child routes can declare their own parameters and still reuse parent parameters.
 You can reference dynamic imports inside any `component` slot. The router will `await` the module before instantiating the component.
 
 ```typescript
+import { route } from '@aurelia/router';
+
 @route({
   routes: [
     {

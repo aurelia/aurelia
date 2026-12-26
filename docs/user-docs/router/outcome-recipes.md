@@ -26,12 +26,12 @@ These recipes solve complex routing challenges like authentication flows, data p
    export class AuthService {
      @observable isAuthenticated = false;
      currentUser: User | null = null;
+     // Resolves when the stored token has been checked
+     readonly ready: Promise<void>;
 
      constructor() {
        const token = localStorage.getItem('auth_token');
-       if (token) {
-         this.validateToken(token);
-       }
+       this.ready = token ? this.validateToken(token) : Promise.resolve();
      }
 
      async login(email: string, password: string): Promise<boolean> {
@@ -105,25 +105,19 @@ These recipes solve complex routing challenges like authentication flows, data p
      private auth = resolve(AuthService);
      private router = resolve(IRouter);
 
-     // List of routes that don't require authentication
-     private publicRoutes = ['login', 'register', 'forgot-password', ''];
-
-     canLoad(
+     async canLoad(
        viewModel: IRouteViewModel,
        params: Params,
        next: RouteNode,
        current: RouteNode | null
-     ): boolean | NavigationInstruction {
-       const routePath = next.path;
-
-       // Check if route is public
-       const isPublicRoute = this.publicRoutes.some(path =>
-         routePath === path || routePath?.startsWith(`${path}/`)
-       );
-
-       if (isPublicRoute) {
+     ): Promise<boolean | NavigationInstruction> {
+       // The route of a public page has data: { public: true }, and so has the route of a layout around it
+       if (next.data?.public) {
          return true;
        }
+
+       // Wait until the stored token has been checked. Otherwise, a reload leads to the login page
+       await this.auth.ready;
 
        // Check authentication for protected routes
        if (!this.auth.isAuthenticated) {
@@ -173,12 +167,14 @@ These recipes solve complex routing challenges like authentication flows, data p
        {
          path: '',
          component: () => import('./pages/home'),
-         title: 'Home'
+         title: 'Home',
+         data: { public: true }
        },
        {
          path: 'login',
          component: () => import('./pages/login'),
-         title: 'Login'
+         title: 'Login',
+         data: { public: true }
        },
        {
          path: 'dashboard',
@@ -191,6 +187,11 @@ These recipes solve complex routing challenges like authentication flows, data p
          component: () => import('./pages/admin'),
          title: 'Admin Panel',
          data: { requiredRole: 'admin' }
+       },
+       {
+         path: 'unauthorized',
+         component: () => import('./pages/unauthorized'),
+         title: 'Unauthorized'
        }
      ]
    })
@@ -201,7 +202,7 @@ These recipes solve complex routing challenges like authentication flows, data p
    ```typescript
    import { IContextRouter } from '@aurelia/router';
    import { resolve } from '@aurelia/kernel';
-   import { AuthService } from './auth-service';
+   import { AuthService } from '../auth-service';
 
    export class Login {
      private router = resolve(IContextRouter);
@@ -290,8 +291,10 @@ These recipes solve complex routing challenges like authentication flows, data p
      product: Product | null = null;
      reviews: Review[] = [];
      relatedProducts: Product[] = [];
+     private params: Params = {};
 
      async loading(params: Params, next: RouteNode, current: RouteNode | null) {
+       this.params = params;
        this.loadingState = 'loading';
        this.loadError = null;
 
@@ -314,14 +317,13 @@ These recipes solve complex routing challenges like authentication flows, data p
          this.loadingState = 'loaded';
        } catch (error) {
          this.loadError = error.message || 'Failed to load product details';
+         // Don't throw the error again, or the router won't show this page
          this.loadingState = 'error';
-         // Re-throw to prevent navigation
-         throw error;
        }
      }
 
-     async retryLoad(params: Params) {
-       await this.loading(params, null as any, null);
+     async retryLoad() {
+       await this.loading(this.params, null as any, null);
      }
    }
    ```
@@ -336,7 +338,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 
      <div if.bind="loadingState === 'error'" class="error">
        <p>${loadError}</p>
-       <button click.trigger="retryLoad({ id: product?.id })">Retry</button>
+       <button click.trigger="retryLoad()">Retry</button>
      </div>
 
      <div if.bind="loadingState === 'loaded'">
@@ -403,8 +405,7 @@ These recipes solve complex routing challenges like authentication flows, data p
          this.loadState = 'loaded';
        } catch (error) {
          this.loadError = error.message || 'Failed to load data';
-         this.loadState = 'error';
-         throw error; // Prevent navigation on error
+         this.loadState = 'error'; // Don't throw the error again, or the router won't show the page
        }
      }
 
@@ -428,6 +429,9 @@ These recipes solve complex routing challenges like authentication flows, data p
 
      protected async fetchData(params: Params, next: RouteNode) {
        const response = await this.http.fetch('/api/dashboard');
+       if (!response.ok) {
+         throw new Error('Failed to load dashboard data');
+       }
        this.dashboardData = await response.json();
      }
    }
@@ -492,10 +496,14 @@ These recipes solve complex routing challenges like authentication flows, data p
 
      async save() {
        try {
-         await this.http.fetch('/api/user/profile', {
+         const response = await this.http.fetch('/api/user/profile', {
            method: 'PUT',
            body: JSON.stringify(this.user)
          });
+
+         if (!response.ok) {
+           return false;
+         }
 
          // Update original data after successful save
          this.originalData = { ...this.user };
@@ -559,7 +567,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 
    export function withUnsavedChangesGuard(
      options: UnsavedChangesOptions
-   ): ClassDecorator {
+   ) {
      return function <T extends { new(...args: any[]): IRouteViewModel }>(target: T) {
        const originalCanUnload = target.prototype.canUnload;
 
@@ -590,6 +598,9 @@ These recipes solve complex routing challenges like authentication flows, data p
 
    ```typescript
    // Use the decorator
+   import { IRouteViewModel } from '@aurelia/router';
+   import { withUnsavedChangesGuard } from './unsaved-changes-guard';
+
    @withUnsavedChangesGuard({
      checkChanges: function(this: EditProfile) {
        return this.hasUnsavedChanges;
@@ -649,14 +660,15 @@ These recipes solve complex routing challenges like authentication flows, data p
        page: 1
      };
 
-     loading(params: Params) {
+     loading(params: Params, next: RouteNode) {
        // Initialize from query parameters
-       this.filters.search = params.q || '';
-       this.filters.category = params.category || 'all';
-       this.filters.minPrice = parseInt(params.minPrice) || 0;
-       this.filters.maxPrice = parseInt(params.maxPrice) || 1000;
-       this.filters.sortBy = params.sortBy || 'name';
-       this.filters.page = parseInt(params.page) || 1;
+       const query = next.queryParams;
+       this.filters.search = query.get('q') || '';
+       this.filters.category = query.get('category') || 'all';
+       this.filters.minPrice = Number(query.get('minPrice')) || 0;
+       this.filters.maxPrice = Number(query.get('maxPrice')) || 1000;
+       this.filters.sortBy = query.get('sortBy') || 'name';
+       this.filters.page = Number(query.get('page')) || 1;
      }
 
      async attached() {

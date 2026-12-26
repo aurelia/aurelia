@@ -17,7 +17,7 @@ If your application ran on a release candidate of Aurelia 2, start with the [rou
 **Symptoms**:
 - Blank viewport
 - No component loaded
-- "Route not found" errors
+- The error [AUR3401](../developer-guides/error-messages/router/aur3401.md)
 
 **Solutions**:
 
@@ -59,15 +59,21 @@ export class App {
 
 #### Debug Route Matching
 ```typescript
-// Enable router debugging
-import { ILogger, LogLevel } from '@aurelia/kernel';
+// Enable router debugging in main.ts
+// In a development build, the messages of the router go to the console.
+// Chrome hides the debug messages until the level "Verbose" is selected there
+import Aurelia from 'aurelia';
+import { LoggerConfiguration, LogLevel } from '@aurelia/kernel';
+import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
-// In main.ts
-container.register(
-  Registration.instance(ILogger, 
-    new Logger().scopeTo('Router').setLevel(LogLevel.trace)
+Aurelia
+  .register(
+    RouterConfiguration,
+    LoggerConfiguration.create({ level: LogLevel.trace })
   )
-);
+  .app(MyApp)
+  .start();
 ```
 
 ### 2. Component Not Loading
@@ -110,6 +116,8 @@ au.register(
 
 #### 3. Check Component Lifecycle
 ```typescript
+import { IRouteViewModel, Params } from '@aurelia/router';
+
 export class MyComponent implements IRouteViewModel {
   canLoad(params: Params): boolean | Promise<boolean> {
     console.log('canLoad called', params);
@@ -406,6 +414,9 @@ If this appeared after an upgrade from a release candidate, see the [router migr
 
 #### 2. Access Parameters Correctly
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { ICurrentRoute, IRouteViewModel, Params } from '@aurelia/router';
+
 export class ProductComponent implements IRouteViewModel {
   private productId: string;
 
@@ -416,9 +427,12 @@ export class ProductComponent implements IRouteViewModel {
   }
 
   // ✅ Alternative: Use ICurrentRoute
-  attached() {
-    const currentRoute = resolve(ICurrentRoute);
-    const paramInfo = currentRoute.parameterInformation[0];
+  private currentRoute = resolve(ICurrentRoute);
+
+  // Call this after the navigation, for example when a button is clicked.
+  // In `attached()`, the values are still those of the previous page.
+  logParameters() {
+    const paramInfo = this.currentRoute.parameterInformation[0];
     console.log('Parameter info:', paramInfo?.params);
   }
 }
@@ -453,17 +467,20 @@ The whole page stays as it is, with everything that its viewports show: no compo
 
 #### 2. Reading Query Parameters
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { ICurrentRoute } from '@aurelia/router';
+
 export class SearchComponent {
   private currentRoute = resolve(ICurrentRoute);
 
-  attached() {
-    // ✅ Read from URLSearchParams
-    const query = this.currentRoute.query;
-    const searchTerm = query.get('q');
-    const page = parseInt(query.get('page') || '1');
+  // ✅ Read from URLSearchParams
+  // In `attached()`, the query is still that of the previous page
+  get searchTerm() {
+    return this.currentRoute.query.get('q');
+  }
 
-    console.log('Search term:', searchTerm);
-    console.log('Page:', page);
+  get page() {
+    return parseInt(this.currentRoute.query.get('page') || '1');
   }
 }
 ```
@@ -496,7 +513,7 @@ In hash mode the router keeps its path behind the `#` of the URL, so a string th
 ```typescript
 // ✅ Configure your server for SPA routing
 // Example: Express.js
-app.get('*', (req, res) => {
+app.get(/.*/, (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 ```
@@ -587,20 +604,33 @@ See [Legacy URL syntax](./router-configuration.md#legacy-url-syntax). If the URL
 
 ```typescript
 // main.ts - Enable detailed router logging
-import { ILogger, LoggerConfiguration, LogLevel } from '@aurelia/kernel';
+// In a development build, the messages of the router go to the console.
+// Chrome hides the debug messages until the level "Verbose" is selected there
+import Aurelia from 'aurelia';
+import { LoggerConfiguration, LogLevel } from '@aurelia/kernel';
+import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
-container.register(
-  LoggerConfiguration.create({
-    level: LogLevel.trace,
-    colorOptions: 'colors'
-  })
-);
+Aurelia
+  .register(
+    RouterConfiguration,
+    LoggerConfiguration.create({
+      level: LogLevel.trace,
+      colorOptions: 'colors'
+    })
+  )
+  .app(MyApp)
+  .start();
 ```
 
 ### 2. Router Event Monitoring
 
 ```typescript
 // Debug navigation with events
+// Create it in the root component: routerDebugger = resolve(RouterDebugger);
+import { resolve } from '@aurelia/kernel';
+import { IRouterEvents } from '@aurelia/router';
+
 export class RouterDebugger {
   constructor() {
     const routerEvents = resolve(IRouterEvents);
@@ -628,6 +658,10 @@ export class RouterDebugger {
 
 ```typescript
 // Inspect current router state
+// Create it in the root component: routerInspector = resolve(RouterInspector);
+import { resolve } from '@aurelia/kernel';
+import { ICurrentRoute, IRouter } from '@aurelia/router';
+
 export class RouterInspector {
   private router = resolve(IRouter);
   private currentRoute = resolve(ICurrentRoute);
@@ -647,6 +681,8 @@ export class RouterInspector {
 ### 4. Component Lifecycle Debugging
 
 ```typescript
+import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+
 export class DebugComponent implements IRouteViewModel {
   canLoad(params: Params, next: RouteNode, current: RouteNode | null): boolean {
     console.log('canLoad:', { params, next: next.path, current: current?.path });
@@ -720,8 +756,17 @@ export class OptimizedComponent implements IRouteViewModel {
 
 #### 1. Event Subscriptions Not Cleaned Up
 ```typescript
+import { IDisposable, resolve } from '@aurelia/kernel';
+import { IRouterEvents, NavigationEndEvent } from '@aurelia/router';
+
 export class ComponentWithSubscription {
+  private routerEvents = resolve(IRouterEvents);
   private subscription?: IDisposable;
+
+  // An arrow function keeps `this`
+  private handleNavigation = (event: NavigationEndEvent) => {
+    console.log('Navigation completed:', event.id);
+  };
 
   attached() {
     this.subscription = this.routerEvents.subscribe(
@@ -740,7 +785,12 @@ export class ComponentWithSubscription {
 #### 2. Large Route Trees
 ```typescript
 // ✅ Monitor route tree size
+import { resolve } from '@aurelia/kernel';
+import { IRouter, RouteNode } from '@aurelia/router';
+
 export class RouteTreeMonitor {
+  private router = resolve(IRouter);
+
   inspectRouteTree() {
     const routeTree = this.router.routeTree;
     const nodeCount = this.countNodes(routeTree.root);
@@ -789,9 +839,9 @@ RouterConfiguration.customize({
 
 ```typescript
 // ✅ Test both modes during development
-// Use environment variable to switch
+// Use environment variable to switch (Vite passes only variables that start with VITE_)
 RouterConfiguration.customize({
-  useUrlFragmentHash: process.env.USE_HASH_ROUTING === 'true'
+  useUrlFragmentHash: import.meta.env.VITE_USE_HASH_ROUTING === 'true'
 });
 ```
 
@@ -799,22 +849,22 @@ RouterConfiguration.customize({
 
 ### Common Error Messages
 
-1. **"No route found for path"**
+1. **[AUR3401](../developer-guides/error-messages/router/aur3401.md): "Neither the route ... matched any configured route"**
    - Check route configuration
    - Verify fallback routes
    - Enable route logging
 
-2. **"Component not found"**
+2. **[AUR3552](../developer-guides/error-messages/router/aur3552.md): "Could not find a CustomElement named ..."**
    - Verify component registration
    - Check import statements
    - Confirm component exports
 
-3. **"Navigation cancelled"**
+3. **The event [`au:router:navigation-cancel`](./router-events.md)**
    - Check lifecycle hooks
    - Verify canLoad/canUnload return values
    - Look for thrown exceptions
 
-4. **"Viewport not found"**
+4. **[AUR3174](../developer-guides/error-messages/router/aur3174.md): "Failed to resolve ..."**
    - Ensure `<au-viewport>` is present
    - Check viewport names match
    - Verify viewport hierarchy

@@ -13,19 +13,24 @@ Errors that occur while a navigation runs, such as a guard that throws or a comp
 
 ```typescript
 import { IRouterEvents, NavigationErrorEvent } from '@aurelia/router';
-import { resolve } from '@aurelia/kernel';
+import { IDisposable, resolve } from '@aurelia/kernel';
 
 export class ErrorHandler {
   private routerEvents = resolve(IRouterEvents);
+  private subscription?: IDisposable;
 
   attached() {
-    this.routerEvents.subscribe('au:router:navigation-error', (event: NavigationErrorEvent) => {
+    this.subscription = this.routerEvents.subscribe('au:router:navigation-error', (event: NavigationErrorEvent) => {
       console.error('Navigation failed:', event.error);
       console.log('Failed instructions:', event.instructions);
       console.log('Navigation ID:', event.id);
       
       this.handleNavigationError(event.error);
     });
+  }
+
+  detaching() {
+    this.subscription?.dispose();
   }
 
   private handleNavigationError(error: unknown) {
@@ -90,16 +95,14 @@ A `route` in a link or an object is never read as a path, and no `fallback` answ
 Errors that occur when loading route components:
 
 ```typescript
-export class ComponentErrorHandler {
-  // Handle dynamic import failures
-  private async loadComponentSafely(importFn: () => Promise<any>) {
-    try {
-      return await importFn();
-    } catch (error) {
-      console.error('Component loading failed:', error);
-      // Return fallback component
-      return { default: FallbackComponent };
-    }
+// Handle dynamic import failures
+async function loadComponentSafely(importFn: () => Promise<any>) {
+  try {
+    return await importFn();
+  } catch (error) {
+    console.error('Component loading failed:', error);
+    // Return fallback component
+    return { default: FallbackComponent };
   }
 }
 
@@ -108,7 +111,7 @@ export class ComponentErrorHandler {
   routes: [
     {
       path: 'lazy-route',
-      component: () => this.loadComponentSafely(() => import('./lazy-component'))
+      component: () => loadComponentSafely(() => import('./lazy-component'))
     }
   ]
 })
@@ -199,6 +202,11 @@ export class StrictErrorHandler {
       // Manual error handling required
       this.handleError(event.error);
       
+      // If the error page itself fails, opening it again would never end
+      if (event.instructions.toPath() === 'error') {
+        return;
+      }
+
       // Manually restore or navigate to error page
       void this.router.load('/error', {
         queryParams: { from: event.instructions.toPath() },
@@ -215,6 +223,9 @@ export class StrictErrorHandler {
 Create a global error boundary for routing errors:
 
 ```typescript
+import { ILogger, resolve, singleton } from '@aurelia/kernel';
+import { IRouter, IRouterEvents, NavigationErrorEvent, pathUrlParser } from '@aurelia/router';
+
 @singleton
 export class GlobalRouterErrorHandler {
   private router = resolve(IRouter);
@@ -246,19 +257,25 @@ export class GlobalRouterErrorHandler {
 
   private handleNetworkError(event: NavigationErrorEvent) {
     // Show retry dialog
+    const url = event.instructions.toUrl(event.instructions.isAbsolute, pathUrlParser, true);
     this.showRetryDialog(() => {
-      this.router.load(event.instructions.toPath(), { context: event.instructions.options.context });
+      this.router.load(url);
     });
   }
 
   private handleAuthError(event: NavigationErrorEvent) {
     // Redirect to login with return URL
     this.router.load('/login', {
-      queryParams: { returnUrl: event.instructions.toPath() }
+      queryParams: { returnUrl: event.instructions.toUrl(event.instructions.isAbsolute, pathUrlParser, true) }
     });
   }
 
   private handleGenericError(event: NavigationErrorEvent) {
+    // If the error page itself fails, opening it again would never end
+    if (event.instructions.toPath() === 'error') {
+      return;
+    }
+
     // Navigate to generic error page
     // If you need to pass error details to the error page, store them in a service/store.
     this.router.load('/error', {
@@ -278,11 +295,11 @@ Handle errors at the component level for fine-grained control:
 export class ProductListComponent implements IRouteViewModel {
   private products: Product[] = [];
   private error: string | null = null;
-  private loading = false;
+  private isLoading = false;
 
   async canLoad(params: Params): Promise<boolean> {
     try {
-      this.loading = true;
+      this.isLoading = true;
       this.error = null;
       
       // Validate parameters
@@ -303,7 +320,7 @@ export class ProductListComponent implements IRouteViewModel {
       
       return true; // Allow navigation with error state
     } finally {
-      this.loading = false;
+      this.isLoading = false;
     }
   }
 
@@ -320,7 +337,7 @@ export class ProductListComponent implements IRouteViewModel {
 
   retry() {
     // Retry current navigation
-    this.router.load('/' + this.currentRoute.path);
+    this.router.load(this.currentRoute.url, { transitionPlan: 'invoke-lifecycles' });
   }
 }
 ```

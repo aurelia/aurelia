@@ -6,7 +6,7 @@ description: Learn how to test routed components, navigation flows, and router e
 
 Most router behavior is best verified with integration-style tests, because routing touches view lifecycles, `<au-viewport>`, and (optionally) browser history.
 
-This page focuses on router-specific patterns. For the general testing harness, see the docs under `docs/user-docs/developer-guides/testing/`.
+This page focuses on router-specific patterns. For the general testing harness, see [Testing](../developer-guides/testing/README.md).
 
 ## 1. Minimal setup: `createFixture` + `RouterConfiguration`
 
@@ -150,7 +150,7 @@ describe('router events', function () {
     const log: string[] = [];
 
     const startSub = events.subscribe('au:router:navigation-start', e => {
-      log.push(`${e.name}:${e.instructions.toUrl(false, pathUrlParser, true)}`);
+      log.push(`${e.name}:${e.instructions.toPath()}`);
     });
     const endSub = events.subscribe('au:router:navigation-end', e => {
       log.push(`${e.name}:${e.instructions.toUrl(false, pathUrlParser, true)}`);

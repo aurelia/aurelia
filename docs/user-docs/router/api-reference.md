@@ -301,6 +301,7 @@ interface IRouterConfigurationOptions extends IRouterOptions {
 **Usage:**
 
 ```typescript
+import Aurelia from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
 
 Aurelia.register(
@@ -322,6 +323,7 @@ When it is registered, a URL that the browser brings, at startup or when the use
 **Usage:**
 
 ```typescript
+import Aurelia from 'aurelia';
 import { RouterConfiguration, LegacyUrlSyntax } from '@aurelia/router';
 
 Aurelia.register(RouterConfiguration, LegacyUrlSyntax);
@@ -703,6 +705,8 @@ class NavigationStrategy {
 **Usage:**
 
 ```typescript
+import { NavigationStrategy, route } from '@aurelia/router';
+
 @route({
   routes: [
     {
@@ -813,9 +817,9 @@ Options for `getRouteParameters()`.
 ```typescript
 type RouteParameterMergeStrategy = 'child-first' | 'parent-first' | 'append' | 'by-route';
 
-interface RouteParametersOptions {
-  /** How to merge parameters from parent/child routes */
-  mergeStrategy?: RouteParameterMergeStrategy;
+interface RouteParametersOptions<TStrategy extends RouteParameterMergeStrategy = 'child-first'> {
+  /** How to merge parameters from parent/child routes. Required, except for 'child-first' */
+  mergeStrategy?: TStrategy;
 
   /** Include query string parameters */
   includeQueryParams?: boolean;
@@ -1415,6 +1419,7 @@ Additional type exports for TypeScript users:
 
 ```typescript
 // Typed navigation instructions
+type NavigationInstructionType // The kind of an instruction, as `type` holds it
 interface ITypedNavigationInstruction<TInstruction extends NavigationInstruction, TType> {
   readonly type: TType;
   readonly value: TInstruction;

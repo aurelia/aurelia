@@ -60,7 +60,7 @@ If you are working with pushState routing, you will need a `<base>` element with
 ```
 
 {% hint style="info" %}
-PushState requires server-side support. This configuration is different depending on your server setup. For example, if you are using Webpack DevServer, you'll want to set the `devServer.historyApiFallback` option to `true`. If you are using ASP.NET Core, you'll want to call `routes.MapSpaFallbackRoute` in your startup code. See your preferred server technology's documentation for more information on how to allow 404s to be handled on the client with push state.
+PushState requires server-side support. This configuration is different depending on your server setup. For example, if you are using Webpack DevServer, you'll want to set the `devServer.historyApiFallback` option to `true`. If you are using ASP.NET Core, you'll want to call `app.MapFallbackToFile("index.html")` in your startup code. See your preferred server technology's documentation for more information on how to allow 404s to be handled on the client with push state.
 {% endhint %}
 
 ## Configuring `basePath`
@@ -97,7 +97,7 @@ You cannot set the `document.baseURI` every time you start the app for a differe
 
 With `router` you can support this by setting the `basePath` value differently for each tenant, while customizing the router configuration, at bootstrapping phase.
 Following is an example that implements the aforementioned URL convention.
-To better understand, open the the example in a new tab and check the URL when you switch tenants as well as the links in the `a` tags.
+To better understand, open the example in a new tab and check the URL when you switch tenants as well as the links in the `a` tags.
 
 {% embed url="https://stackblitz.com/edit/router-lite-base-path?ctl=1&embed=1&file=src/main.ts" %}
 
@@ -203,7 +203,8 @@ class WebViewLocationManager implements ILocationManager {
     this.host.history.replaceState(state, title, `/app/${url}`);
   }
   getPath() {
-    return this.host.location.pathname.replace('/app/', '');
+    const { pathname, search, hash } = this.host.location;
+    return `${pathname}${search}${hash}`.replace(/^\/app\/?/, '');
   }
   addBaseHref(path: string) { return `/app/${path}`; }
   removeBaseHref(path: string) { return path.replace('/app/', ''); }
@@ -307,9 +308,10 @@ We can use the following `buildTitle` function to use ` - ` as the separator whe
 ```typescript
 // main.ts
 import { RouterConfiguration, Transition } from '@aurelia/router';
-import { Aurelia } from '@aurelia/runtime-html';
+import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
 const au = new Aurelia();
 au.register(
+  StandardConfiguration,
   RouterConfiguration.customize({
     buildTitle(tr: Transition) {
       return tr.routeTree.root.getTitle(' - ') ?? 'Aurelia';
@@ -363,7 +365,7 @@ import { AppTask, Aurelia } from '@aurelia/runtime-html';
   let i18n: I18N | null = null;
   let router: IRouter | null = null;
   au.register(
-    // other registrations such as the StandardRegistration, I18NRegistrations come here
+    // other registrations such as StandardConfiguration and I18nConfiguration come here
     RouterConfiguration.customize({
       buildTitle(tr: Transition) {
         // Use the I18N to translate the titles using the keys from data.i18n.
@@ -421,6 +423,7 @@ Or, you can set `useHref` to `false` (default is `true`) and only ever use the `
 ```typescript
 import Aurelia from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(RouterConfiguration.customize({
@@ -519,7 +522,6 @@ You can use the [navigation options](./navigating.md#using-navigation-options) t
 import {
   RouterConfiguration,
   type HistoryStrategy,
-  type ViewportInstructionTree,
   type ViewportInstruction,
 } from '@aurelia/router';
 
@@ -532,7 +534,7 @@ const touchesViewport = (instruction: ViewportInstruction, name: string): boolea
 };
 
 RouterConfiguration.customize({
-  historyStrategy(instructions: ViewportInstructionTree): HistoryStrategy {
+  historyStrategy(instructions): HistoryStrategy {
     const updatesSettingsPanel = instructions.children.some(child => touchesViewport(child, 'settings'));
     return updatesSettingsPanel ? 'replace' : 'push';
   },

@@ -137,7 +137,7 @@ The `load` attribute on `<a>` elements handles interpolation for you. Bind `para
 
 The router writes the URL from the route path of that route, so the link and the call keep working when you change the route path. The values end up in the URL as text, and in TypeScript `params` is typed with string values. A template may bind a number: `params.bind: { id: 42 }` writes `42` into the URL, and the component receives the string `'42'`. A value in `params` that no parameter of the route path takes goes into the query: `{ route: 'user-detail', params: { id: '42', tab: 'notes' } }` ends in `users/42?tab=notes`.
 
-To change only the query, see [section 3](#3-work-with-query-parameters-alongside-path-params): a string that starts with `?` names no route. It keeps the page that is open and replaces its query.
+To change only the query, see [section 3](#id-3.-work-with-query-parameters-alongside-path-params): a string that starts with `?` names no route. It keeps the page that is open and replaces its query.
 
 A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. These links therefore work in the template of `AdminLayout` and in every component routed below it. A route id that is not found is logged as [AUR3405](../developer-guides/error-messages/router/aur3405.md) when the link binds, and the link gets no `href`.
 

@@ -528,7 +528,7 @@ A function can be used for `fallback`.
 The function takes the following signature.
 
 ```typescript
-fallback(viewportInstruction: ViewportInstruction, routeNode: RouteNode, context: IRouteContext): string;
+fallback(viewportInstruction: IViewportInstruction, routeNode: RouteNode, context: IRouteContext): Routeable | null;
 ```
 
 An example can look like below, where the example redirects the user to `NF1` component if an attempt to load a path `/foo` is made.
@@ -1031,6 +1031,7 @@ export class MyApp {}
 ```
 
 When importing the HTML-only custom elements in the HTML file using `<require from="">` syntax, use the custom element name in the route configuration.
+This works only in an HTML file that is found by convention, such as `my-app.html` for `my-app.ts`. In a template that is imported with `?raw`, the `<require>` elements are not processed.
 
 ```html
   <require from="./about.html"></require>
@@ -1040,9 +1041,9 @@ When importing the HTML-only custom elements in the HTML file using `<require fr
 ```
 
 ```diff
-  import { customElement } from '@aurelia/runtime-html';
+- import { customElement } from '@aurelia/runtime-html';
   import { route } from '@aurelia/router';
-  import template from './my-app.html?raw';
+- import template from './my-app.html?raw';
 - import { About } from './about';
 - import { Home } from './home';
 
@@ -1062,7 +1063,7 @@ When importing the HTML-only custom elements in the HTML file using `<require fr
       },
     ],
   })
-@customElement({ name: 'my-app', template })
+- @customElement({ name: 'my-app', template })
 export class MyApp {}
 ```
 
@@ -1074,7 +1075,8 @@ The following example shows how to use a navigation strategy.
 
 ```diff
   import { customElement } from '@aurelia/runtime-html';
-  import { route } from '@aurelia/router';
+- import { route } from '@aurelia/router';
++ import { NavigationStrategy, route } from '@aurelia/router';
   import template from './my-app.html?raw';
   import { About } from './about';
   import { Home } from './home';
@@ -1420,11 +1422,13 @@ import { resolve } from '@aurelia/kernel';
 export class MyComponent {
   private currentRoute = resolve(ICurrentRoute);
 
-  attached() {
+  // Call this after the navigation, for example when a button is clicked.
+  // In `attached()`, the values are still those of the previous page.
+  logCurrentRoute() {
     console.log('Current path:', this.currentRoute.path);
     console.log('Query params:', this.currentRoute.url.split('?')[1] ?? 'no query');
     // Or, to see them as a structured object:
-    console.log('Parsed query:', Object.fromEntries(this.currentRoute.parameterInformation[0].params ?? {}));
+    console.log('Parsed query:', Object.fromEntries(this.currentRoute.query));
   }
 }
 ```

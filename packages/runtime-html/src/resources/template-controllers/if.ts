@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/strict-boolean-expressions */
-import { isPromise, onResolve, resolve } from '@aurelia/kernel';
+import { isPromise, noop, onResolve, resolve } from '@aurelia/kernel';
 import { IRenderLocation } from '../../dom';
 import { IViewFactory } from '../../templating/view';
 import { IPlatform } from '../../platform';
@@ -39,6 +39,7 @@ export class If implements ICustomAttributeViewModel {
   public cache: boolean = true;
   private pending: void | Promise<void> = void 0;
   /** @internal */ private _wantsDeactivate: boolean = false;
+  /** @internal */ private _recoverElseIf?: boolean;
   /** @internal */ private _swapId: number = 0;
   /** @internal */ private readonly _ifFactory = resolve(IViewFactory);
   /** @internal */ private readonly _location = resolve(IRenderLocation);
@@ -51,7 +52,13 @@ export class If implements ICustomAttributeViewModel {
     if (ssrScope != null && isSSRTemplateController(ssrScope) && ssrScope.type === 'if') {
       return this._hydrateView(ssrScope);
     }
-    return this._swap(this.value, false);
+    const result = this._swap(this.value, this._recoverElseIf === true);
+    if (isPromise(result) && !this._recoverElseIf) {
+      // The caller of attaching() must see the initial failure. Queued work and
+      // detaching() need to wait for that attempt, not fail again with its error.
+      this.pending = result.catch(noop);
+    }
+    return result;
   }
 
   public detaching(initiator: IHydratedController, _parent: IHydratedParentController): void | Promise<void> {
@@ -91,11 +98,6 @@ export class If implements ICustomAttributeViewModel {
       }
       throw error;
     }
-    /**
-     * returns true when
-     * 1. entering deactivation of the [if] itself
-     * 2. new swap has started since this change
-     */
     const isCurrent = () => !this._wantsDeactivate && this._swapId === swapId + 1;
     let view: ISyntheticView | undefined;
 
@@ -128,24 +130,37 @@ export class If implements ICustomAttributeViewModel {
           // todo: location should be based on either the [if]/[else] attribute
           //       instead of always of the [if]
           view.setLocation(this._location);
+          if (!value && this.elseFactory instanceof ElseIfViewFactory) {
+            // A later value change can activate a linked else-if for the first time.
+            // Let it clean up its own branch so it can still react to the next value.
+            const child = view.children?.[0]?.viewModel;
+            if (child instanceof If) child._recoverElseIf = recoverAfterFailure;
+          }
 
           const complete = (): void => {
             if (isCurrent()) {
               this.pending = void 0;
             }
           };
-          const result = view.activate(view, ctrl, ctrl.scope);
+          let result: void | Promise<void>;
+          try {
+            result = view.activate(view, ctrl, ctrl.scope);
+          } catch (error) {
+            // Keep direct throws synchronous. If a value change has already waited on
+            // a promise, rethrowing here would skip the branch cleanup below.
+            if (!isPromise(pending) && !isPromise(deactivation)) throw error;
+            result = Promise.reject(error);
+          }
           if (recoverAfterFailure && isPromise(result)) {
-            return result.then(complete, () => {
+            return result.then(complete, (error: unknown) => {
+              // The observer that triggered the change doesn't await activation. Report
+              // the error separately so the next change can wait for cleanup.
+              void Promise.reject(error);
               // A successor or owner teardown already owns stale-view cleanup.
               if (!isCurrent()) {
                 return;
               }
               return onResolve(
-                // Value-driven swaps historically remain reusable after an async
-                // branch failure. Initial activation uses the rejecting path so
-                // application start still reports an invalid initial tree. Keep
-                // teardown in this chain so a successor cannot overlap the failed view.
                 view!.deactivate(view!, ctrl),
                 () => {
                   this._disposeViewsIfUncached(view);

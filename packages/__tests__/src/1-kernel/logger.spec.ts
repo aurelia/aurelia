@@ -93,6 +93,12 @@ const levels = [
 ] as const;
 
 describe('1-kernel/logger.spec.ts', function () {
+  it('leaves a standalone container without sinks even when a log level is configured', function () {
+    assert.deepStrictEqual(DI.createContainer().get(ILogger).sinks, []);
+    const configured = DI.createContainer().register(LoggerConfiguration.create({ level: LogLevel.debug }));
+    assert.deepStrictEqual(configured.get(ILogger).sinks, []);
+  });
+
   function createFixture(level: LogLevel, colorOpts: ColorOptions, scopeTo: string[], deactivateConsoleLog = false) {
     const container = DI.createContainer();
     const mock = new ConsoleMock();

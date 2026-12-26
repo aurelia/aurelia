@@ -1,6 +1,7 @@
 import { Aurelia, CustomElement } from '@aurelia/runtime-html';
 import { tasksSettled } from '@aurelia/runtime';
 import { assert, createFixture, TestContext } from '@aurelia/testing';
+import { observeUnhandledRejections, waitForUnhandledRejection } from '../util.js';
 
 class Deferred<T = void> {
   public readonly promise: Promise<T>;
@@ -13,31 +14,6 @@ class Deferred<T = void> {
       this.reject = reject;
     });
   }
-}
-
-function observeUnhandledRejections(): { readonly reasons: unknown[]; readonly dispose: () => void } {
-  const reasons: unknown[] = [];
-  let dispose: () => void;
-
-  if (typeof process !== 'undefined' && typeof process.on === 'function') {
-    const handler = (reason: unknown): void => { reasons.push(reason); };
-    process.on('unhandledRejection', handler);
-    dispose = () => { process.off('unhandledRejection', handler); };
-  } else {
-    const handler = (event: PromiseRejectionEvent): void => {
-      reasons.push(event.reason);
-      event.preventDefault();
-    };
-    addEventListener('unhandledrejection', handler);
-    dispose = () => { removeEventListener('unhandledrejection', handler); };
-  }
-
-  return { reasons, dispose };
-}
-
-function waitForUnhandledRejection(): Promise<void> {
-  // Chrome reports unhandled rejections on a later host turn than Node.
-  return new Promise(resolve => setTimeout(resolve, 50));
 }
 
 describe('3-runtime-html/promise.async-lifecycle.spec.ts', function () {

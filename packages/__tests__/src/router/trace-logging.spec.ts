@@ -20,28 +20,39 @@ describe('router/trace-logging.spec.ts', function () {
   // The first one in the given state.
   const agentIn = (log: TraceLog, state: string) => agents(log).find(agent => agent.startsWith(`VPA(state:${state},`));
 
-  async function start() {
+  async function start(path = 'a', useEagerLoading = false) {
     @customElement({ name: 'a-page', template: 'a' })
     class A { }
     @customElement({ name: 'b-page', template: 'b' })
     class B { }
 
-    @route({ routes: [{ path: 'a', component: A }, { path: 'b', component: B }] })
+    @route({ routes: [{ path, component: A }, { path: 'b', component: B }] })
     @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
     class Root { }
 
     const ctx = TestContext.create();
     const { container } = ctx;
-    container.register(TestRouterConfiguration.for(LogLevel.trace, [TraceLog]), RouterConfiguration);
+    container.register(TestRouterConfiguration.for(LogLevel.trace, [TraceLog]), RouterConfiguration.customize({ useEagerLoading }));
 
     const au = new Aurelia(container);
-    await au.app({ component: Root, host: ctx.createElement('div') }).start();
+    const host = ctx.createElement('div');
+    await au.app({ component: Root, host }).start();
 
     return {
       au,
+      host,
       router: container.get(IRouter),
       log: container.getAll(ISink).find(x => x instanceof TraceLog) as TraceLog,
     };
+  }
+
+  for (const eager of [false, true]) {
+    it(`an empty path at startup ${eager ? 'warns with' : 'is quiet without'} eager loading`, async function () {
+      const { au, host, log } = await start('', eager);
+      assert.html.textContent(host, 'a');
+      assert.strictEqual(log.lines.filter(line => line.includes('AUR3176:')).length, eager ? 1 : 0);
+      await au.stop(true);
+    });
   }
 
   it('describes a viewport agent by its state, its plan, its route nodes and its viewport', async function () {

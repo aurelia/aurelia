@@ -75,8 +75,7 @@ export class PromiseTemplateController implements ICustomAttributeViewModel {
   private swap(initiator: IHydratedController | null): void {
     const value = this.value;
     if (!isPromise(value)) {
-      if (__DEV__) {
-        /* istanbul ignore next */
+      if (__DEV__ && value != null) {
         this.logger.warn(`The value '${safeString(value)}' is not a promise. No change will be done.`);
       }
       return;

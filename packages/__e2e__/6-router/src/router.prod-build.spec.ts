@@ -1,9 +1,27 @@
 import { expect, test } from '@playwright/test';
+import type { App } from './app';
 
 const PROD_PORT = process.env.PROD_PORT || '9007';
 const BASE_URL = `http://localhost:${PROD_PORT}`;
 
 test.describe('router.prod-build', () => {
+  test('a failed navigation rejects without logging to the production console by default', async ({ page }) => {
+    const messages: string[] = [];
+    page.on('console', message => {
+      messages.push(message.text());
+    });
+    await page.goto(BASE_URL);
+    await expect(page.locator('#root-vp')).toHaveText('Home page');
+
+    const failure = await page.evaluate(async () => {
+      const app: App = window['app'];
+      return app.router.load('missing').catch((error: Error) => error.message);
+    });
+
+    expect(failure).toContain('AUR3401');
+    expect(messages.filter(line => /AUR3271|\[DEV:aurelia\]/.test(line))).toEqual([]);
+  });
+
   test('production build loads without issues', async ({ page }) => {
     // Navigate to the production build served by static server
     await page.goto(BASE_URL);

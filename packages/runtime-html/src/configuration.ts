@@ -1,4 +1,4 @@
-import { IContainer, noop } from '@aurelia/kernel';
+import { ConsoleSink, IContainer, IPlatform, type ISink, noop, optional, Registration } from '@aurelia/kernel';
 import { ExpressionParser } from '@aurelia/expression-parser';
 import { DirtyChecker, ICoercionConfiguration } from '@aurelia/runtime';
 import {
@@ -230,6 +230,23 @@ function createConfiguration(optionsProvider: ConfigurationOptionsProvider) {
       };
 
       optionsProvider(runtimeConfigurationOptions);
+
+      // Registering the fallback as an ordinary ISink would send messages to the
+      // console even when the app has chosen its own sinks.
+      if (__DEV__) {
+        container.register(Registration.cachedCallback(ConsoleSink, (_, requestor) => {
+          const platform = requestor.get(optional(IPlatform));
+          const sink: ISink = new ConsoleSink(platform);
+          const emit = sink.handleEvent;
+          // Wait for the first message so a quiet app stays quiet. Only the fallback needs this notice.
+          sink.handleEvent = event => {
+            sink.handleEvent = emit;
+            emit(event);
+            (platform?.console ?? globalThis.console).info('[DEV:aurelia] Only development builds log to the console by default. Register ConsoleSink for console output in production.');
+          };
+          return sink;
+        }));
+      }
 
       /**
        * Standard DI configuration containing html-specific (but environment-agnostic) registrations:

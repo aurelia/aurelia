@@ -1,4 +1,4 @@
-import { IContainer, noop } from '@aurelia/kernel';
+import { ConsoleSink, IContainer, noop } from '@aurelia/kernel';
 import { ExpressionParser } from '@aurelia/expression-parser';
 import { DirtyChecker, ICoercionConfiguration } from '@aurelia/runtime';
 import {
@@ -74,7 +74,7 @@ import { AuCompose } from './resources/custom-elements/au-compose';
 import { AuSlot } from './resources/custom-elements/au-slot';
 import { SanitizeValueConverter } from './resources/value-converters/sanitize';
 import { NodeObserverLocator } from './observation/observer-locator';
-import { instanceRegistration } from './utilities-di';
+import { instanceRegistration, singletonRegistration } from './utilities-di';
 import { EventModifierRegistration } from './binding/listener-binding';
 import { RuntimeTemplateCompilerImplementation } from './compiler/template-compiler';
 
@@ -230,6 +230,12 @@ function createConfiguration(optionsProvider: ConfigurationOptionsProvider) {
       };
 
       optionsProvider(runtimeConfigurationOptions);
+
+      // Registering the fallback as an ordinary ISink would send messages to the
+      // console even when the app has chosen its own sinks.
+      if (__DEV__) {
+        container.register(singletonRegistration(ConsoleSink, ConsoleSink));
+      }
 
       /**
        * Standard DI configuration containing html-specific (but environment-agnostic) registrations:

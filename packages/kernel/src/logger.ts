@@ -363,9 +363,10 @@ export class ConsoleSink implements ISink {
   public readonly handleEvent: (event: ILogEvent) => void;
 
   public constructor(
-    p = resolve(IPlatform),
+    p = resolve(optional(IPlatform)),
   ) {
-    const $console = p.console as {
+    // A container can use ILogger before it has a platform.
+    const $console = (p?.console ?? globalThis.console) as {
       debug(...args: unknown[]): void;
       info(...args: unknown[]): void;
       warn(...args: unknown[]): void;
@@ -391,8 +392,11 @@ export class ConsoleSink implements ISink {
 
 function resolveSinks(): ISink[] {
   const sinks = resolve(all(ISink));
-  // A container can use ILogger before it has a platform.
-  return sinks.length > 0 ? sinks : [new ConsoleSink(globalThis as unknown as IPlatform)];
+  if (__DEV__ && sinks.length === 0) {
+    const fallback = resolve(optional(ConsoleSink));
+    if (fallback !== void 0) return [fallback];
+  }
+  return sinks;
 }
 
 export class DefaultLogger {
@@ -707,19 +711,19 @@ export class DefaultLogger {
 }
 
 /**
- * By default, Aurelia logs warnings and errors to the global console, even in production.
- * To change the defaults, register the result of `LoggerConfiguration.create()`
- * before `ILogger` is first resolved.
+ * Register the result of `LoggerConfiguration.create()` before `ILogger` is first resolved.
+ * Only development builds of `StandardConfiguration` provide console output
+ * without a registered sink.
  */
 export const LoggerConfiguration = /*@__PURE__*/ toLookup({
   /**
-   * The minimum level defaults to `LogLevel.warn`. Registered sinks replace the default;
-   * include `ConsoleSink` alongside your own sinks to keep console output.
+   * The minimum level defaults to `LogLevel.warn`. Registered sinks replace the
+   * development fallback. Include `ConsoleSink` for console output in both builds.
    * To silence logging, use `LogLevel.none`, not `sinks: []`.
    *
    * @example
    * ```ts
-   * container.register(LoggerConfiguration.create({ level: LogLevel.none }));
+   * container.register(LoggerConfiguration.create({ sinks: [ConsoleSink] }));
    * ```
    */
   create(

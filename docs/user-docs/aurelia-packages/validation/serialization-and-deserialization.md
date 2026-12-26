@@ -1,6 +1,6 @@
 # Serialization and Deserialization
 
-Aurelia's validation system supports serializing and deserializing validation rules to and from JSON. This is particularly useful for scenarios where validation rules are defined on the server and need to be transmitted to the client, or when you need to persist validation rules for later use.
+Aurelia's validation system supports serializing and deserializing validation rules to and from JSON. Use it to store the rules of a form and read them back later. If your server defines the rules, use [model-based validation](model-based-validation.md) instead, which takes plain JSON.
 
 ## Overview
 
@@ -138,7 +138,7 @@ Here's an example of what serialized rules look like:
 ]
 ```
 
-The values of `name` (except inside `expression`), `displayName`, `tag`, and `source` are wrapped in an extra pair of quotes, for example `"\"email\""`. So is `expectedValue` if it is a string. Only the quotes are added; a backslash in a pattern isn't escaped a second time. A missing `tag` or `displayName` is written as `"undefined"`. A server that generates rules has to use the same format, but it can leave `expression` as `null`.
+This JSON is meant for the deserializer, so don't write it yourself. Some of its strings have a second pair of quotes, and a missing `tag` or `displayName` is the string `"undefined"`.
 
 ### Serializing Individual Rules
 
@@ -192,8 +192,8 @@ export class DynamicValidation {
   private validationRules = resolve(IValidationRules);
   private validationController = resolve(newInstanceForScope(IValidationController));
 
-  public applyServerRules(rulesJson: string): void {
-    // Parse and deserialize rules from server
+  public applyStoredRules(rulesJson: string): void {
+    // The JSON comes from ValidationSerializer
     const rules: PropertyRule[] = JSON.parse(rulesJson).map((rule: unknown) =>
       ValidationDeserializer.deserialize(JSON.stringify(rule), this.validationRules)
     );
@@ -276,12 +276,26 @@ export class RuleConsumer {
 
 ## Server-Side Validation Rules
 
-A common use case is receiving validation rules from a server API:
+If your server defines the rules, let it send a ruleset for [model-based validation](model-based-validation.md). It's plain JSON:
+
+```json
+{
+  "email": {
+    "displayName": "E-mail",
+    "rules": [{ "required": {}, "regex": { "pattern": { "source": "^\\S+@\\S+$" } } }]
+  },
+  "age": {
+    "rules": [{ "range": { "min": 18 } }]
+  }
+}
+```
+
+The form applies the ruleset to the object that it validates:
 
 ```typescript
 import { IHttpClient } from '@aurelia/fetch-client';
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
-import { ValidationDeserializer, IValidationRules, PropertyRule } from '@aurelia/validation';
+import { IValidationRules, ModelBasedRule } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
 export class ServerDrivenForm {
@@ -289,29 +303,14 @@ export class ServerDrivenForm {
   private validationController = resolve(newInstanceForScope(IValidationController));
   private http = resolve(IHttpClient);
 
+  public customer = { email: '', age: 0 };
+
   public async loadValidationRules(formType: string): Promise<void> {
-    // Fetch rules from server
     const response = await this.http.get(`/api/validation-rules/${formType}`);
-    const rulesJson = await response.json();
+    const ruleset = await response.json();
 
-    // Apply server-provided rules
-    this.applyRules(rulesJson);
-  }
-
-  private applyRules(rulesData: any[]): void {
-    const rules: PropertyRule[] = [];
-
-    for (const ruleData of rulesData) {
-      const rule = ValidationDeserializer.deserialize(
-        JSON.stringify(ruleData),
-        this.validationRules
-      ) as PropertyRule;
-
-      rules.push(rule);
-    }
-
-    // From now on, the controller validates this object against these rules instead of any it had before
-    this.validationController.addObject(this, rules);
+    this.validationRules.applyModelBasedRules(this.customer, [new ModelBasedRule(ruleset)]);
+    this.validationController.addObject(this.customer);
   }
 }
 ```
@@ -464,50 +463,31 @@ export class ValidationRuleRepository {
 
 ### 2. Sharing Validation Rules
 
-Share validation rules between client and server to ensure consistency:
+To use the same rules on the client and the server, keep them in a file with a ruleset for [model-based validation](model-based-validation.md). The server can read the same file in its own way:
 
-```typescript
-// shared/validation-rules.json
+```json
 {
-  "User": [
-    {
-      "$TYPE": "PropertyRule",
-      "property": {
-        "$TYPE": "Property",
-        "name": "\"email\"",
-        "expression": null,
-        "displayName": "\"Email Address\""
-      },
-      "$rules": [[
-        { "$TYPE": "RequiredRule", "messageKey": "required", "tag": "undefined" },
-        { "$TYPE": "RegexRule", "messageKey": "email", "tag": "undefined", "pattern": { "source": "\"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$\"", "flags": "" }}
-      ]]
-    }
-  ]
+  "email": {
+    "displayName": "Email Address",
+    "rules": [{ "required": {}, "regex": { "pattern": { "source": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" } } }]
+  }
 }
-
-// Both client and server can load and use these rules
 ```
 
 ### 3. API-Driven Validation
 
-Build forms dynamically based on API responses that include validation rules:
+Build forms dynamically from API responses that include a ruleset:
 
 ```typescript
 export class DynamicForm {
+  public model: Record<string, unknown> = {};
+
   public async loadForm(formId: string): Promise<void> {
+    // formConfig includes the field definitions and a ruleset for model-based validation
     const formConfig = await this.api.getFormConfiguration(formId);
 
-    // formConfig includes field definitions and validation rules
-    for (const field of formConfig.fields) {
-      // Deserialize and apply validation rules
-      const rules = field.validationRules.map(r =>
-        ValidationDeserializer.deserialize(JSON.stringify(r), this.validationRules)
-      );
-
-      // Apply to form
-      this.applyFieldRules(field.name, rules);
-    }
+    this.validationRules.applyModelBasedRules(this.model, [new ModelBasedRule(formConfig.ruleset)]);
+    this.validationController.addObject(this.model);
   }
 }
 ```

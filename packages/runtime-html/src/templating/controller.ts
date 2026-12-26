@@ -675,40 +675,49 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     // opposing leave is called in attach() (which will trigger attached())
     this._enterActivating();
 
-    let ret: void | Promise<void> = void 0;
-    if (this.vmKind !== vmkSynth && this._lifecycleHooks!.binding != null) {
-      /* istanbul ignore next */
-      if (__DEV__ && this.debug) { this.logger!.trace(`lifecycleHooks.binding()`); }
+    try {
+      let ret: void | Promise<void> = void 0;
+      let hooks: (void | Promise<void>)[] | undefined;
+      if (this.vmKind !== vmkSynth && this._lifecycleHooks!.binding != null) {
+        /* istanbul ignore next */
+        if (__DEV__ && this.debug) { this.logger!.trace(`lifecycleHooks.binding()`); }
 
-      ret = onResolveAll(...this._lifecycleHooks!.binding!.map(callBindingHook, this));
-    }
+        hooks = this._lifecycleHooks!.binding!.map(callBindingHook, this);
+      }
 
-    if (this._vmHooks._binding) {
-      /* istanbul ignore next */
-      if (__DEV__ && this.debug) { this.logger!.trace(`binding()`); }
+      if (this._vmHooks._binding) {
+        /* istanbul ignore next */
+        if (__DEV__ && this.debug) { this.logger!.trace(`binding()`); }
 
-      ret = onResolveAll(ret, this._vm!.binding(this.$initiator, this.parent));
-    }
+        ret = this._vm!.binding(this.$initiator, this.parent);
+      }
 
-    if (isPromise(ret)) {
-      this._ensurePromise();
-      ret.then(() => {
-        this._isBindingDone = true;
-        if (this.state !== activating) {
-          // because controller can be deactivated, during a long running promise in the binding phase
-          this._leaveActivating();
-        } else {
-          this.bind();
-        }
-      }).catch((err: Error) => {
-        this._reject(err);
-      });
+      if (hooks !== void 0) ret = joinActivationHooks(hooks, ret);
+      if (isPromise(ret)) {
+        this._ensurePromise();
+        ret.then(() => {
+          this._isBindingDone = true;
+          if (this.state !== activating) {
+            // because controller can be deactivated, during a long running promise in the binding phase
+            this._leaveActivating();
+          } else {
+            this.bind();
+          }
+        }).catch((err: Error) => {
+          this._rejectActivation(err, hooks);
+        });
+        return this.$promise;
+      }
+
+      this._isBindingDone = true;
+      this.bind();
       return this.$promise;
+    } catch (error) {
+      // A child can throw after an async parent hook. Balance its entry up the
+      // parent chain without running attached() on the failed path.
+      this._leaveActivating(true);
+      throw error;
     }
-
-    this._isBindingDone = true;
-    this.bind();
-    return this.$promise;
   }
 
   private bind(): void {
@@ -718,6 +727,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     let i = 0;
     let ii = 0;
     let ret: void | Promise<void> = void 0;
+    let hooks: (void | Promise<void>)[] | undefined;
 
     if (this.bindings !== null) {
       i = 0;
@@ -732,16 +742,17 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
       /* istanbul ignore next */
       if (__DEV__ && this.debug) { this.logger!.trace(`lifecycleHooks.bound()`); }
 
-      ret = onResolveAll(...this._lifecycleHooks!.bound.map(callBoundHook, this));
+      hooks = this._lifecycleHooks!.bound.map(callBoundHook, this);
     }
 
     if (this._vmHooks._bound) {
       /* istanbul ignore next */
       if (__DEV__ && this.debug) { this.logger!.trace(`bound()`); }
 
-      ret = onResolveAll(ret, this._vm!.bound(this.$initiator, this.parent));
+      ret = this._vm!.bound(this.$initiator, this.parent);
     }
 
+    if (hooks !== void 0) ret = joinActivationHooks(hooks, ret);
     if (isPromise(ret)) {
       this._ensurePromise();
       ret.then(() => {
@@ -753,7 +764,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
           this._attach();
         }
       }).catch((err: Error) => {
-        this._reject(err);
+        this._rejectActivation(err, hooks);
       });
       return;
     }
@@ -806,28 +817,30 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
 
     let i = 0;
     let ret: Promise<void> | void = void 0;
+    let hooks: (void | Promise<void>)[] | undefined;
 
     if (this.vmKind !== vmkSynth && this._lifecycleHooks!.attaching != null) {
       /* istanbul ignore next */
       if (__DEV__ && this.debug) { this.logger!.trace(`lifecycleHooks.attaching()`); }
 
-      ret = onResolveAll(...this._lifecycleHooks!.attaching!.map(callAttachingHook, this));
+      hooks = this._lifecycleHooks!.attaching!.map(callAttachingHook, this);
     }
 
     if (this._vmHooks._attaching) {
       /* istanbul ignore next */
       if (__DEV__ && this.debug) { this.logger!.trace(`attaching()`); }
 
-      ret = onResolveAll(ret, this._vm!.attaching(this.$initiator, this.parent));
+      ret = this._vm!.attaching(this.$initiator, this.parent);
     }
 
+    if (hooks !== void 0) ret = joinActivationHooks(hooks, ret);
     if (isPromise(ret)) {
       this._ensurePromise();
       this._enterActivating();
       ret.then(() => {
         this._leaveActivating();
       }).catch((err: Error) => {
-        this._reject(err);
+        this._rejectActivation(err, hooks);
       });
     }
 
@@ -856,13 +869,7 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
         break;
       case activating:
         this.state = (deactivating | (this.state & released)) as State;
-        // we are about to deactivate, the error from activation can be ignored
-        prevActivation = this.$promise?.catch(__DEV__
-          /* istanbul-ignore-next */
-          ? err => {
-            this.logger?.warn('The activation error will be ignored, as the controller is already scheduled for deactivation. The activation was rejected with: %s', err);
-          }
-          : noop);
+        prevActivation = this.$promise?.catch(() => this._activationDrain);
         break;
       case deactivating:
         // Already deactivating, return the existing promise to let caller wait for completion
@@ -880,7 +887,11 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     /* istanbul-ignore-next */
     if (__DEV__ && this.debug) { this.logger!.trace(`deactivate()`); }
 
-    this.$initiator = initiator;
+    // Pending activation callbacks still need the original $initiator to report
+    // errors and balance the counts up the parent chain.
+    if (prevActivation === void 0) {
+      this.$initiator = initiator;
+    }
 
     if (initiator === this) {
       this._enterDetaching();
@@ -906,6 +917,9 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     }
 
     return onResolve(prevActivation, () => {
+      if (prevActivation !== void 0) {
+        this.$initiator = initiator;
+      }
       if (this.isBound) {
         if (this.vmKind !== vmkSynth && this._lifecycleHooks!.detaching != null) {
           if (__DEV__ && this.debug) { this.logger!.trace(`lifecycleHooks.detaching()`); }
@@ -1043,15 +1057,37 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
   }
 
   /** @internal */
-  private _reject(err: Error): void {
+  private _reject(err: unknown, activation = false): void {
+    // Reject activate() on the first failure. The new promise from _ensurePromise
+    // lets teardown wait for unfinished hooks, even if another hook rejects.
+    if (activation && this._activationDrain !== void 0) {
+      return;
+    }
     if (this.$promise !== void 0) {
       _reject = this.$reject!;
       this.$resolve = this.$reject = this.$promise = void 0;
       _reject(err);
       _reject = void 0;
     }
+    if (activation) {
+      this._ensurePromise();
+      this._activationDrain = this.$promise;
+    }
     if (this.$initiator !== this) {
-      (this.parent as Controller)._reject(err);
+      (this.parent as Controller)._reject(err, activation);
+    }
+  }
+
+  /** @internal */
+  private _activationDrain?: Promise<void>;
+
+  /** @internal */
+  private _rejectActivation(err: unknown, hooks: (void | Promise<void>)[] | undefined): void {
+    this._reject(err, true);
+    if (hooks !== void 0 && hooks.filter(isPromise).length > 1) {
+      void Promise.allSettled(hooks).then(() => this._leaveActivating());
+    } else {
+      this._leaveActivating();
     }
   }
 
@@ -1065,46 +1101,50 @@ export class Controller<C extends IViewModel = IViewModel> implements IControlle
     }
   }
   /** @internal */
-  private _leaveActivating(): void {
-    if (this.state !== activating) {
+  private _leaveActivating(failed = false): void {
+    if (this.state !== activating || failed || this._activationDrain !== void 0) {
       // An interrupted view can't reopen while other activation hooks are pending.
-      // The parent counted each entry, so it still needs each leave.
-      if (--this._activatingStack === 0) {
+      // attached() runs at zero locally, but its parent still counts the entry.
+      if (this._activatingStack === 0 || --this._activatingStack === 0) {
+        this._activationDrain = void 0;
         this._resolve();
       }
       if (this.$initiator !== this) {
-        (this.parent as Controller)._leaveActivating();
+        (this.parent as Controller)._leaveActivating(failed);
       }
       return;
     }
     if (--this._activatingStack === 0) {
+      let ret: void | Promise<void> = void 0;
+      let hooks: (void | Promise<void>)[] | undefined;
       if (this.vmKind !== vmkSynth && this._lifecycleHooks!.attached != null) {
-        _retPromise = onResolveAll(...this._lifecycleHooks!.attached.map(callAttachedHook, this));
+        hooks = this._lifecycleHooks!.attached.map(callAttachedHook, this);
       }
 
       if (this._vmHooks._attached) {
         /* istanbul ignore next */
         if (__DEV__ && this.debug) { this.logger!.trace(`attached()`); }
 
-        _retPromise = onResolveAll(_retPromise, this._vm!.attached!(this.$initiator));
+        ret = this._vm!.attached!(this.$initiator);
       }
 
-      if (isPromise(_retPromise)) {
+      if (hooks !== void 0) ret = joinActivationHooks(hooks, ret);
+      if (isPromise(ret)) {
         this._ensurePromise();
-        _retPromise.then(() => {
-          this.state = activated;
+        ret.then(() => {
+          if (this.state === activating) {
+            this.state = activated;
+          }
           // Resolve this.$promise, signaling that activation is done (path 1 of 2)
           this._resolve();
           if (this.$initiator !== this) {
             (this.parent as Controller)._leaveActivating();
           }
         }).catch((err: Error) => {
-          this._reject(err);
+          this._rejectActivation(err, hooks);
         });
-        _retPromise = void 0;
         return;
       }
-      _retPromise = void 0;
 
       this.state = activated;
       // Resolve this.$promise (if present), signaling that activation is done (path 2 of 2)
@@ -2039,6 +2079,13 @@ function callHydratedHook(this: Controller, l: LifecycleHooksEntry<ICompileHooks
   l.instance.hydrated(this._vm!, this as ICompiledCustomElementController<ICompileHooks>);
 }
 
+function joinActivationHooks(hooks: (void | Promise<void>)[], result: void | Promise<void>): void | Promise<void> {
+  // A registered hook and the view model's hook can run together. Their combined
+  // promise rejects on the first failure, so keep both promises for cleanup.
+  hooks.push(result);
+  return onResolveAll(...hooks);
+}
+
 function callBindingHook(this: Controller, l: LifecycleHooksEntry<IActivationHooks<IHydratedController>, 'binding'>) {
   return l.instance.binding(this._vm!, this['$initiator'], this.parent!);
 }
@@ -2066,6 +2113,5 @@ function callUnbindingHook(this: Controller, l: LifecycleHooksEntry<IActivationH
 // some reuseable variables to avoid creating nested blocks inside hot paths of controllers
 let _resolve: undefined | (() => unknown);
 let _reject: undefined | ((err: unknown) => unknown);
-let _retPromise: void | Promise<void>;
 
 const setRef = refs.set;

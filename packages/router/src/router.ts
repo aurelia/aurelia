@@ -1001,7 +1001,6 @@ export class Router {
     }).catch(err => {
       // The transition that failed is `nextTr`, or the last guard redirect that continued on its promise.
       const tr = this.currentTr.promise === promise ? this.currentTr : nextTr;
-      error(logger, Events.rtrTrFailed, tr, err);
       // The router is busy until the failure is handled: a navigation that a subscriber of the error event asks for
       // waits, like one that was asked for while the failed navigation ran, and starts afterwards. It is still busy
       // here, unless the navigation failed after it had ended (a subscriber of the end event threw, say).
@@ -1010,6 +1009,7 @@ export class Router {
       const superseded = this.currentTr !== tr;
       if (!superseded) this._isNavigating = true;
       try {
+        error(logger, Events.rtrTrFailed, tr, err);
         if (tr.erredWithUnknownRoute) {
           this._cancelNavigation(tr);
         } else {
@@ -1021,7 +1021,7 @@ export class Router {
           }
         }
       } catch (handlingErr) {
-        // A subscriber or the cancellation threw. The handling ends here, and the router is no longer busy.
+        // A sink, a subscriber or cancellation itself can throw. Don't leave later navigations waiting.
         this._endFailedNavigation(tr);
         throw handlingErr;
       }
@@ -1464,9 +1464,12 @@ export class Router {
     // throws right away does not get here: its error reaches the caller.)
     // The cast: the first step of a batch runs at once, so `pending` is assigned by now, which the compiler cannot see.
     (pending as void | Promise<void>)?.catch((cancelErr: unknown) => {
-      error(logger, Events.rtrTrFailed, tr, cancelErr);
-      if (tr.guardsResult !== true) tr.resolve!(false);
-      this._endFailedNavigation(tr);
+      try {
+        error(logger, Events.rtrTrFailed, tr, cancelErr);
+      } finally {
+        if (tr.guardsResult !== true) tr.resolve!(false);
+        this._endFailedNavigation(tr);
+      }
     });
   }
 

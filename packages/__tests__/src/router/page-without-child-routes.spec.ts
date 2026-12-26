@@ -15,7 +15,7 @@ describe('router/page-without-child-routes.spec.ts', function () {
   class ErrorLog implements ISink {
     public readonly lines: string[] = [];
     public handleEvent(event: ILogEvent): void {
-      if (event.severity >= LogLevel.error) this.lines.push(event.getFormattedLogInfo(true)[0]);
+      if (event.severity >= LogLevel.error) this.lines.push(event.getFormattedLogInfo(true).join(' '));
     }
   }
 

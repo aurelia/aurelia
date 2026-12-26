@@ -109,13 +109,13 @@ export class Store<T extends object, TAction = unknown> implements IStore<T> {
 
           if (isPromise(ret)) {
             return ret.catch(error => {
-              this._logger.error(`Middleware execution failed: ${error}`);
+              this._logger.error('Middleware execution failed:', error);
               return currentStateOrFlag;
             });
           }
           return ret;
         } catch (error) {
-          this._logger.error(`Middleware execution failed: ${error}`);
+          this._logger.error('Middleware execution failed:', error);
           return currentStateOrFlag;
         }
       });
@@ -186,14 +186,14 @@ export class Store<T extends object, TAction = unknown> implements IStore<T> {
       if (isPromise(result)) {
         return result.catch(error => {
           this._dispatching = false;
-          this._logger.error(`Action or middleware failed: ${error}`);
+          this._logger.error('Action or middleware failed:', error);
           throw error;
         });
       }
       return result;
     } catch (error) {
       this._dispatching = false;
-      this._logger.error(`Action or middleware failed: ${error}`);
+      this._logger.error('Action or middleware failed:', error);
       throw error;
     }
   }

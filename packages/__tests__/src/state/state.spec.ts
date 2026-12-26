@@ -1,3 +1,4 @@
+import { type ILogEvent, ISink, LogLevel, Registration } from '@aurelia/kernel';
 import { ValueConverter, customAttribute, customElement, ICustomAttributeController, IWindow } from '@aurelia/runtime-html';
 
 import { tasksSettled } from '@aurelia/runtime';
@@ -804,27 +805,36 @@ describe('state/state.spec.ts', function () {
   });
 
   describe('middleware', function () {
-    it('throws on action that throws synchronously', function () {
-      const state = { text: '1' };
-      const { container } = createFixture
-        .html`<div>`
-        .deps(StateDefaultConfiguration.init(
-          state,
-          () => {
-            throw new Error('err');
-          }
-        ))
-        .build();
+    function recordErrors(errors: unknown[]) {
+      return Registration.instance(ISink, {
+        handleEvent(event: ILogEvent) {
+          if (event.severity === LogLevel.error) errors.push(event.getFormattedLogInfo(true)[1]);
+        },
+      });
+    }
 
-      const store = container.get(Store);
-
-      try {
-        void store.dispatch({ type: 'increment' });
-        assert.fail('should have thrown');
-      } catch (ex) {
-        assert.strictEqual(ex.message, 'err');
-      }
-    });
+    for (const isAsync of [false, true]) {
+      it(`logs and propagates the original error when an action ${isAsync ? 'rejects' : 'throws'}`, async function () {
+        const error = new Error('Action failed');
+        const errors: unknown[] = [];
+        const { container } = await createFixture('<div>', {}, [
+          recordErrors(errors),
+          StateDefaultConfiguration.init({}, () => {
+            if (isAsync) return Promise.reject(error);
+            throw error;
+          }),
+        ]).started;
+        const store = container.get(Store);
+        const dispatch = () => store.dispatch({ type: 'increment' });
+        if (isAsync) {
+          await assert.rejects(() => Promise.resolve(dispatch()), (e: unknown) => e === error);
+        } else {
+          assert.throws(dispatch, (e: unknown) => e === error);
+        }
+        assert.strictEqual(errors.length, 1);
+        assert.strictEqual(errors[0], error);
+      });
+    }
 
     it('executes before middleware before action handlers', function () {
       const logs: string[] = [];
@@ -992,10 +1002,12 @@ describe('state/state.spec.ts', function () {
     it('continues execution when middleware throws error', async function () {
       const logs: string[] = [];
       const state = { counter: 0 };
+      const error = new Error('Test error');
+      const errors: unknown[] = [];
 
       const errorMiddleware = () => {
         logs.push('error middleware');
-        throw new Error('Test error');
+        throw error;
       };
 
       const normalMiddleware = (s: { counter: number }) => {
@@ -1010,7 +1022,7 @@ describe('state/state.spec.ts', function () {
 
       const { ctx } = await createFixture
         .html`<div>`
-        .deps(StateDefaultConfiguration.init(
+        .deps(recordErrors(errors), StateDefaultConfiguration.init(
           state,
           {
             middlewares: [
@@ -1028,6 +1040,7 @@ describe('state/state.spec.ts', function () {
       // All should execute despite the error
       assert.deepStrictEqual(logs, ['error middleware', 'normal middleware', 'action handler']);
       assert.deepStrictEqual(store.getState(), { counter: 1 });
+      assert.strictEqual(errors[0], error);
 
       logs.length = 0;
       await store.dispatch({ type: 'increment' });
@@ -1038,11 +1051,13 @@ describe('state/state.spec.ts', function () {
     it('continues execution when async middleware throws error', async function () {
       const logs: string[] = [];
       const state = { counter: 0 };
+      const error = new Error('Test error');
+      const errors: unknown[] = [];
 
       const errorMiddleware = async () => {
         logs.push('error middleware');
         await new Promise(resolve => setTimeout(resolve, 1));
-        throw new Error('Test error');
+        throw error;
       };
 
       const normalMiddleware = (s: { counter: number }) => {
@@ -1057,7 +1072,7 @@ describe('state/state.spec.ts', function () {
 
       const { ctx } = await createFixture
         .html`<div>`
-        .deps(StateDefaultConfiguration.init(
+        .deps(recordErrors(errors), StateDefaultConfiguration.init(
           state,
           {
             middlewares: [
@@ -1075,6 +1090,7 @@ describe('state/state.spec.ts', function () {
       // All should execute despite the error
       assert.deepStrictEqual(logs, ['error middleware', 'normal middleware', 'action handler']);
       assert.deepStrictEqual(store.getState(), { counter: 1 });
+      assert.strictEqual(errors[0], error);
 
       logs.length = 0;
       await store.dispatch({ type: 'increment' });

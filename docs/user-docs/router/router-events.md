@@ -99,7 +99,7 @@ An error of the call is found before any navigation starts, so code that wants t
 
 With `LegacyUrlSyntax` registered, a URL that, read in the legacy URL syntax, names a route or a viewport that is not there, at the start of the application or after Back or Forward, costs two navigations: the first is cancelled (`navigation-cancel`), and a second one (trigger `api`) reads the URL as a plain path.
 
-A string that starts with `?` names no route. It keeps the page that is open and replaces its query. The events of such a navigation carry the instructions of that page with its new query: for `router.load('?page=3')` at `/users/admins`, `event.instructions.toUrl(false, ...)` and `event.finalInstructions.toUrl(true, ...)` give `users/admins?page=3`.
+A string that starts with `?` names no route. It keeps the page that is open and replaces its query. The events of such a navigation carry the instructions of that page with its new query: for `router.load('?page=3')` at `/users/admins`, `event.finalInstructions.toUrl(true, ...)` gives `users/admins?page=3`.
 
 ## Subscribing to Router Events
 
@@ -351,6 +351,8 @@ export class LoadingApp {
 }
 ```
 
+`event.instructions.toPath()` is the path as written in the link or the `load()` call, without a leading `/`, `./`, or `../` and without the query: for a link to `7` in the `orders` layout, it is `7`. `event.finalInstructions.toUrl()` has the full path and the query. If `useUrlFragmentHash` is on, pass `fragmentUrlParser` to `toUrl()`.
+
 ### Analytics and Tracking Service
 
 Track navigation events for analytics:
@@ -535,6 +537,8 @@ export class NavigationErrorService {
   }
 }
 ```
+
+This service opens the error page itself. By default, the router first loads the previous page again. To go straight to the error page, configure the router with [`restorePreviousRouteTreeOnError: false`](./error-handling.md#strict-error-handling). Import the component of the error page directly, not with `() => import(...)`: if it can't be loaded, the service tries to open it again and again.
 
 ### Navigation State Management
 

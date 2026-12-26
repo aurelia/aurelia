@@ -436,7 +436,7 @@ class AuthHook {
     return true;
   }
 }
-→ Applies to all routes
+→ Applies to all routes except the login page
 → Centralized auth logic
 
 

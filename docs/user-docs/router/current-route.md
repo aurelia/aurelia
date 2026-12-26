@@ -105,7 +105,7 @@ export class AboutPage implements IDisposable {
 }
 ```
 
-For a navigation that starts in a component, the two lines differ. For a path that the call writes from a component, `toPath()` is that path without its leading `./` or `../` and without its query, and `toUrl(false, ...)` is the path from the root, with the query: for `load('../admins')` from the page `members` of the layout `users`, they log `admins` and `users/admins`. For a navigation that opens a route in each of two sibling viewports, both write one route only (`about` for `about` and `notes`), and a development build warns with AUR3411.
+When the navigation starts in a component, `toPath()` is the path written in the call, without its leading `/`, `./`, or `../` and without its query: for `load('../admins')` from the `members` page of the `users` layout, it is `admins`. For a navigation that opens a route in each of two sibling viewports, it contains only one of the two routes (for `about` and `notes`, only `about`), and a development build warns with AUR3411. The full address is known when the navigation ends, as in option 2.
 
 **Option 2: Use `navigation-end` event**
 

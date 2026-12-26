@@ -264,11 +264,11 @@ Checklist:
 Goal: keep `/reports/:date` constrained to valid ISO dates.
 
 1. Constrain the route with `:date{{^\\d{4}-\\d{2}-\\d{2}$}}` to block obviously bad paths.
-2. Inside `canLoad`, parse the date and return `'/reports/today'` if invalid.
+2. Inside `canLoad`, parse the date and return `'/reports'` if invalid. Give `/reports` a route of its own, for example to a page that lists the reports.
 3. Emit a toast notification through a shared service to explain the redirect.
 
 Checklist:
-- `/reports/2024-13-01` never renders the detail view; users land on `/reports/today`.
+- `/reports/2024-13-01` never renders the detail view; users land on `/reports`.
 - Valid dates continue to the report screen.
 
 ## Related resources

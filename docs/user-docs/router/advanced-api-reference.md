@@ -59,7 +59,7 @@ export class NavigationLogger {
 
 `toUrl` parameters:
 
-- `isFinalInstruction`: pass `true` when the instruction tree starts at the root, as the `finalInstructions` of a `NavigationEndEvent` do; pass `false` to include parent segments when the instruction tree is relative to a routing context.
+- `isFinalInstruction`: pass `true` when the instruction tree starts at the root, as the `finalInstructions` of a `NavigationEndEvent` do; pass `false` to include parent segments when the instruction tree is relative to a routing context. In a `navigation-start` subscriber, use `toPath()` instead: after a failed navigation, `toUrl(false, ...)` can throw there, and then the previous page doesn't come back.
 - `parser`: use `pathUrlParser`, or `fragmentUrlParser` when `useUrlFragmentHash` is on, to match your router configuration (hash vs pushState).
 - `isRooted`: with `fragmentUrlParser`, pass `true` to start the URL with `/#/`. `pathUrlParser` ignores it and writes no leading `/`.
 

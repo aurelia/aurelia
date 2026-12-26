@@ -374,6 +374,7 @@ Just like `loading`, returning a promise keeps the navigation paused until the h
 
 The `canUnload` method is called when a user attempts to leave a routed view.
 The first argument (`next`) of this hook is a `RouteNode` which provides information about the next route.
+It is `null` if no other route takes the place of this page, for example when the user leaves its layout. For a page inside a layout, it is also `null` when the user clicks Back, or when the navigation uses a path from the root, such as `/orders/5`, even if the next page is in the same layout.
 
 This hook is like the `canLoad` method but inverse.
 You can return a `boolean false` from this method, to disallow the router to navigate away from the current component.
@@ -409,6 +410,7 @@ You can see this example in action below.
 
 The `unloading` hook is called when the user navigates away from the current component.
 The first argument (`next`) of this hook is a `RouteNode` which provides information about the next route.
+It is `null` if no other route takes the place of this page, for example when the user leaves its layout.
 
 This hook is like the `loading` method but inverse.
 

@@ -597,6 +597,8 @@ export class AuthHook implements ILifecycleHooks<IRouteViewModel, 'canLoad'> {
 
 The routes below lead to two pages that don't exist yet. Create `src/pages/home.ts` with `export class Home {}` and `src/pages/home.html` with `<h1>Home</h1>`, and do the same for `profile`.
 
+The hook runs for every route. Use `requiresAuth` to mark the ones that need a signed-in user:
+
 ```typescript
 // src/app.ts
 import { customElement } from '@aurelia/runtime-html';

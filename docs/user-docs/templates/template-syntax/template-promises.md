@@ -109,8 +109,6 @@ The following example fetches a random advice slip from an API each time a butto
 {% tabs %}
 {% tab title="my-app.html" %}
 ```html
-<let adviceIndex.bind="0"></let>
-
 <div promise.bind="fetchAdvice(adviceIndex)">
   <span pending>Fetching advice...</span>
   <span then="adviceData">
@@ -153,7 +151,7 @@ export class MyApp {
 
 **Key Points:**
 
-- **`adviceIndex`**: This variable, initialized with `let adviceIndex.bind="0"`, acts as a parameter to `fetchAdvice`. Incrementing `adviceIndex` via the button click triggers Aurelia to re-evaluate `fetchAdvice(adviceIndex)`.
+- **`adviceIndex`**: This property of the view model acts as a parameter to `fetchAdvice`. Incrementing `adviceIndex` via the button click triggers Aurelia to re-evaluate `fetchAdvice(adviceIndex)`.
 - **Function Re-execution**: Aurelia re-executes `fetchAdvice` only when `adviceIndex` changes, ensuring efficient handling of function-based promises.
 - **Error Handling**: The `.catch` template gracefully handles fetch errors, providing user-friendly feedback and a "Try Again" button.
 

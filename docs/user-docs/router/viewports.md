@@ -360,7 +360,7 @@ The router therefore finds the `details` route among the routes of the root comp
 {% hint style="info" %}
 A path can be used for this link as well.
 A relative path starts at the component that owns it, never at the current URL. Here that is `Products`, and the `details` route is one level up, among the routes of the root component.
-Write `load="../details/${item.id}"`, where `../` moves up to the routes of the root component, or the absolute path `load="/details/${item.id}"`.
+Write `load="../details/${item.id}"`, as the live example below does, where `../` moves up to the routes of the root component, or the absolute path `load="/details/${item.id}"`.
 Refer to [Path syntax](./route-expression-syntax.md) for the rules.
 {% endhint %}
 
@@ -540,6 +540,7 @@ Note the `anchor`s in the example that show that the viewport names can now be d
 ```
 
 The order of the paths in the array does not matter, as every route names its viewport.
+The example has a third link that shows this: `load.bind="['details/2', 'products']"`.
 
 The second link loads both viewports explicitly, and a URL names only one of them.
 As `list` is the first viewport, the URL is `/products`, and the details of product #3 are gone after a reload (refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url)).
@@ -647,7 +648,6 @@ import {
   RouteNode,
   ViewportInstruction,
 } from '@aurelia/router';
-import template from './my-app.html?raw';
 
 @customElement({ name: 'ce-a', template: 'a' })
 class A {}

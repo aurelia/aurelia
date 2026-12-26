@@ -36,7 +36,7 @@ The demo has an input for each trigger.
 
 There is an important point to note about the `changeOrEVENT` triggers. The change-triggered validation is ineffective till the associated property is validated once, either by manually calling `ValidationController#validate` or by event-triggered (`blur` or `focusout`) validation. This prevents showing a validation failure message immediately in case of an incomplete input, which might be the case if validation is triggered for every change.&#x20;
 
-Note the distinction made between incomplete and invalid input. The event-triggered validation is ineffective until the property is dirty, i.e. any changes were made. This prevents showing a validation failure message when there is a `blur` or `focusout` event without changing the property. This behavior delays bugging the user and "reward"s eagerly.
+Note the distinction made between incomplete and invalid input. With these triggers, the event-triggered validation is ineffective until the property is dirty, i.e. any changes were made. This prevents showing a validation failure message when there is a `blur` or `focusout` event without changing the property. This behavior delays bugging the user and "reward"s eagerly. The `blur` and `focusout` triggers validate the property on every such event, even without a change.
 
 The examples above show an explicit usage of trigger. However, this is an optional value; when used, it overrides the default trigger configured. The default trigger is used for that instance when the value is omitted. The default validation trigger is `focusout`, although it can be changed using the `DefaultTrigger` registration customization option.
 

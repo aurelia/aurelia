@@ -329,7 +329,7 @@ import { AuthorizationHook } from './authorization-hook';
 import { MyApp as component } from './my-app';
 
 (async function () {
-  const host = document.querySelector<HTMLElement>('app');
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
@@ -682,7 +682,7 @@ export class Hook1 {
 @lifecycleHooks()
 export class Hook2 {
   public static readonly scope = 'hook2';
-  private readonly logger: ILogger = resolve(ILogger).scopeTo(Hook1.scope);
+  private readonly logger: ILogger = resolve(ILogger).scopeTo(Hook2.scope);
 
   public canLoad(_vm: IRouteViewModel, _params: Params, next: RouteNode): boolean {
     this.logger.debug(`canLoad '${next.computeAbsolutePath()}'`);
@@ -729,22 +729,40 @@ This shown in the example below where there are three hooks, and one component h
 
 ```typescript
 // child1.ts
+import { IRouteViewModel, Params } from '@aurelia/router';
 import { customElement } from '@aurelia/runtime-html';
 import { Hook1, Hook3 } from './hooks';
 
 @customElement({
+  name: 'c-one',
+  template: `c1 \${id}`,
   dependencies: [Hook1, Hook3],
 })
-export class ChildOne {}
+export class ChildOne implements IRouteViewModel {
+  private id: string;
+
+  public loading(params: Params) {
+    this.id = params.id;
+  }
+}
 
 // child2.ts
+import { IRouteViewModel, Params } from '@aurelia/router';
 import { customElement } from '@aurelia/runtime-html';
 import { Hook2 } from './hooks';
 
 @customElement({
+  name: 'c-two',
+  template: `c2 \${id}`,
   dependencies: [Hook2],
 })
-export class ChildTwo {}
+export class ChildTwo implements IRouteViewModel {
+  private id: string;
+
+  public loading(params: Params) {
+    this.id = params.id;
+  }
+}
 ```
 
 When `ChildOne` or `ChildTwo` is loaded or unloaded you can observe that only `Hook2` is invoked for `ChildTwo`, whereas both `Hook1` and `Hook3` are invoked for `ChildOne`.

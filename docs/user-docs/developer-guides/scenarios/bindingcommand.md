@@ -54,6 +54,7 @@ import {
   ICommandBuildInfo,
   ListenerBindingInstruction,
   bindingCommand,
+  itListenerBinding,
 } from '@aurelia/template-compiler';
 
 @bindingCommand('bs')
@@ -63,13 +64,14 @@ export class BsBindingCommand implements BindingCommandInstance {
   public build(
     info: ICommandBuildInfo,
     exprParser: IExpressionParser,
-  ) {
-    return new ListenerBindingInstruction(
-      /* from           */ exprParser.parse(info.attr.rawValue, 'IsFunction'),
-      /* to             */ `bs.${info.attr.target}`,
-      /* preventDefault */ true,
-      /* capture        */ false,
-    );
+  ): ListenerBindingInstruction {
+    return {
+      type: itListenerBinding,
+      from: exprParser.parse(info.attr.rawValue, 'IsFunction'),
+      to: `bs.${info.attr.target}`,
+      capture: false,
+      modifier: 'prevent', // call preventDefault() on the event
+    };
   }
 }
 ```
@@ -83,11 +85,11 @@ To register the custom binding command, it needs to be registered with the depen
 ```typescript
 import Aurelia from 'aurelia';
 import { BsBindingCommand } from './bs-binding-command';
-import { MyRoot } from './my-root';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(BsBindingCommand)
-  .app(MyRoot)
+  .app(MyApp)
   .start();
 ```
 

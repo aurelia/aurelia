@@ -42,10 +42,10 @@ validator.validate(new ValidateInstruction(person));
 validator.validate(new ValidateInstruction(person, 'name'));
 
 // specific object tag
-validator.validate(new ValidateInstruction(person, undefined, 'ruleset1'));
+validator.validate(new ValidateInstruction(person, undefined, undefined, 'ruleset1'));
 
 // specific property tag
-validator.validate(new ValidateInstruction(person, 'name', undefined, 'ruleset1'));
+validator.validate(new ValidateInstruction(person, 'name', undefined, undefined, 'ruleset1'));
 ```
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/tagged-rules?file=src/my-app.ts" %}

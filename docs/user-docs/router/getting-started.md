@@ -149,7 +149,7 @@ See this in action:
 
 ## Using pushstate
 
-If you have opened the demo then you can notice that the URL in the address bar or the URLs in the `nav>a` elements contains a `#` (example: `/#home`, `/#about` etc.).
+If you have opened the demo then you can notice that the URL in the address bar or the URLs in the `nav>a` elements contains a `#` (example: `/#/home`, `/#/about` etc.).
 Depending on your project need and esthetics you may want to get rid of the `#`-character.
 To this end, you need set the [`useUrlFragmentHash` to `false`](./router-configuration.md#choose-between-hash-and-pushstate-routing-using-useurlfragmenthash), which is also the default.
 

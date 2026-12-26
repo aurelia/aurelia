@@ -82,7 +82,7 @@ The following example shows that, where for every components, apart from the roo
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
-import { IRouteViewModel, route } from '@aurelia/router';
+import { IRouteViewModel, route, RouteNode } from '@aurelia/router';
 
 @customElement({ name: 'ce-one', template: 'ce1 ${id1} ${id2}' })
 class CeOne implements IRouteViewModel {

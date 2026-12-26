@@ -86,9 +86,9 @@ Run the following example to understand how the value defined in `base#href` is 
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/base-href?file=index.html" %}
 
-When you open the example in a new browser tab, you can note that the URL looks like `HOSTING_PREFIX/app/home` or `HOSTING_PREFIX/app/about`.
+In the example, you can note that the path of the URL looks like `/app/home` or `/app/about`.
 This is also true for the `href` values in the `a` tags.
-This happens because `<base href="/app">` is used in the `index.ejs` (producing the index.html).
+This happens because `<base href="/app">` is used in the `index.html`.
 In this case, the `router` is picking up the `baseURI` information and performing the routing accordingly.
 
 This needs bit more work when you are supporting multi-tenancy for your app.
@@ -104,16 +104,14 @@ To better understand, open the the example in a new tab and check the URL when y
 The actual configuration takes place in the `main.ts` while customizing the router configuration in the following lines of code.
 
 ```typescript
-  // this can either be '/', '/app[/+]', or '/TENANT_NAME/app[/+]'
-  let basePath = location.pathname;
+  // this is '/', '/app', or '/TENANT_NAME/app', and the path of a page can follow
+  const path = location.pathname;
   const tenant =
-    (!basePath.startsWith('/app') && basePath != '/'
-      ? basePath.split('/')[1]
+    (!path.startsWith('/app') && path != '/'
+      ? path.split('/')[1]
       : null) ?? 'none';
-  if (tenant === 'none') {
-    basePath = '/app';
-  }
-  const host = document.querySelector<HTMLElement>('app');
+  const basePath = tenant === 'none' ? '/app' : `/${tenant}/app`;
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
@@ -357,7 +355,7 @@ import { IEventAggregator } from '@aurelia/kernel';
 import { IRouter, RouterConfiguration, Transition } from '@aurelia/router';
 import { AppTask, Aurelia } from '@aurelia/runtime-html';
 (async function () {
-  const host = document.querySelector<HTMLElement>('app');
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   const container = au.container;
   let i18n: I18N | null = null;
@@ -374,7 +372,7 @@ import { AppTask, Aurelia } from '@aurelia/runtime-html';
         return `${baseTitle} - ${i18n.tr(child.data.i18n as string)}`;
       },
     }),
-    AppTask.afterActivate(IEventAggregator, ea => {
+    AppTask.activated(IEventAggregator, ea => {
       // Ensure that the title changes whenever the locale is changed.
       ea.subscribe(Signals.I18N_EA_CHANNEL, () => {
         (router ??= container.get(IRouter)).updateTitle();
@@ -453,12 +451,12 @@ import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
 import { MyApp as component } from './my-app';
 
 (async function () {
-  const host = document.querySelector<HTMLElement>('app');
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
     RouterConfiguration.customize({
-      historyStrategy: 'push', // default value can can be omitted
+      historyStrategy: 'push', // default value can be omitted
     })
   );
   au.app({ host, component });

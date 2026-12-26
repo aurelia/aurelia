@@ -13,8 +13,9 @@ An instance of the validation controller can be injected using `resolve(newInsta
 import { customElement } from '@aurelia/runtime-html';
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationController } from '@aurelia/validation-html';
+import { ChildCe } from './child-ce';
 
-@customElement({name:'parent-ce', template:`<child-ce></child-ce>`})
+@customElement({name:'parent-ce', template:`<child-ce></child-ce>`, dependencies: [ChildCe]})
 export class ParentCe {
   // new instance of validation controller; let us name it c1
   private controller = resolve(newInstanceForScope(IValidationController));
@@ -103,7 +104,7 @@ const result= validationController.addError("Some critical error", person);
 validationController.removeError(result);
 ```
 
-Note that the errors added by the `addError` method, never gets revalidated when `revalidateErrors` is called. If the error needs to be removed, it must be done using `removeError` method.
+Note that the errors added by the `addError` method, never gets revalidated when `revalidateErrors` is called. To remove such an error, use the `removeError` method. Calling `validate()` or `reset()` without an instruction removes it as well.
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/add-error?file=src/my-app.ts" %}
 

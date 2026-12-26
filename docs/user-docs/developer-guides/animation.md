@@ -696,7 +696,7 @@ Aurelia works seamlessly with popular animation libraries.
 Anime.js provides powerful, lightweight animations:
 
 ```typescript
-import anime from 'animejs';
+import { animate, utils } from 'animejs';
 
 export class AnimeExample {
   private currentValue = 0;
@@ -706,13 +706,12 @@ export class AnimeExample {
   animateToValue(newValue: number) {
     this.currentValue = newValue;
 
-    anime({
-      targets: this,
+    animate(this, {
       displayValue: newValue,
-      easing: 'easeInOutQuart',
-      round: true,
+      ease: 'inOutQuart',
+      modifier: utils.round(0),
       duration: 1200,
-      update: () => {
+      onUpdate: () => {
         this.valueWrapper.textContent = this.displayValue.toLocaleString();
       }
     });

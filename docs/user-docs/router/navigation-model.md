@@ -70,10 +70,12 @@ Then the information from the model is used in the view to create the navigation
 ```html
 <nav style="display: flex; gap: 0.5rem;">
     <template repeat.for="route of navModel.routes">
-        <a href.bind="route.path | firstNonEmpty">\${route.title}</a>
+        <a href.bind="route.path | firstNonEmpty">${route.title}</a>
     </template>
 </nav>
 ```
+
+`firstNonEmpty` is a small [value converter](../templates/value-converters.md) of this example. It returns the first path of the route that is not empty, because a route such as `path: ['', 'home']` has several.
 
 `NavBar#binding` awaits `INavigationModel#resolve()` to wait for the model's already-pending asynchronous route configurations. This does not start pending lazy factories or wait for all future component-type discovery.
 

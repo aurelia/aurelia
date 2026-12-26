@@ -119,7 +119,7 @@ This is shown in the example below.
 import { IRouteConfig, RouteNode } from '@aurelia/router';
 
 export class MyApp {
-  public getRouteConfig(_parentConfig: IRouteConfig | null, _routeNode: RouteNode | null): IRouteConfig {
+  public async getRouteConfig(_parentConfig: IRouteConfig | null, _routeNode: RouteNode | null): Promise<IRouteConfig> {
     return {
       routes: [
         {
@@ -229,7 +229,7 @@ Depending on whether or not there is a value present for the `id` parameter, the
 public canLoad(params: Params): boolean {
   let id = Number(params.id);
   if (Number.isNaN(id)) {
-    id = Math.ceil(Math.random() * 30);
+    id = Math.ceil(Math.random() * 3);
   }
 
   this.promise = this.productService.get(id);
@@ -457,7 +457,6 @@ As the example shows, the `fallback` is configured as follows.
 
 ```typescript
 import { route } from '@aurelia/router';
-import template from './my-app.html?raw';
 import { Home } from './home';
 import { About } from './about';
 import { NotFound } from './not-found';
@@ -500,14 +499,13 @@ The name of the custom element, meant to be displayed for any un-configured rout
 For example, `not-found`, the name of custom element `NotFound`, can be used to refer to the route.
 
 An important point to note here is that when you are using the custom element name as fallback, you need to ensure that the custom element is registered to the DI container.
-Note that in the example above, the `NotFound` component is registered to the DI container in `main.ts`.
+Note that in the example below, the `NotFound` component is registered to the DI container in `main.ts`.
 
 A `fallback` defined on parent is inherited by the children (to know more about hierarchical routing configuration, refer the [documentation](./viewports.md#hierarchical-routing)).
 However, every child can override the fallback as needed.
 The following example demonstrate this.
-The root has two [sibling viewports](./viewports.md#sibling-viewports) and two children components can be loaded into each of those by clicking the link.
-Every child defines their own child routing configuration.
-The root defines a `fallback` and one of the children overrides the `fallback` by defining one of its' own.
+The root has two child components, and each of them defines its own child routing configuration.
+The root defines a `fallback` with the name of a custom element, and one of the children overrides the `fallback` by defining one of its own with a route id.
 With this configuration in place, when navigation to a un-configured route ('Foo') is attempted for each children, one loads the overridden version whereas the other loads the fallback inherited from the parent (in this case the root).
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/fallback-inheritance?file=src/my-app.ts" %}
@@ -787,26 +785,22 @@ However, when configuring the route this way, you need to register the component
 
 ```typescript
 // main.ts
+import Aurelia from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
-import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
 import { About } from './about';
 import { Home } from './home';
-import { MyApp as component } from './my-app';
+import { MyApp } from './my-app';
 
-(async function () {
-  const host = document.querySelector<HTMLElement>('app');
-  const au = new Aurelia();
-  au.register(
-    StandardConfiguration,
+Aurelia
+  .register(
     RouterConfiguration,
 
     // component registrations
     Home,
     About,
-  );
-  au.app({ host, component });
-  await au.start();
-})().catch(console.error);
+  )
+  .app(MyApp)
+  .start();
 ```
 
 You can see this configuration in action below.
@@ -865,7 +859,8 @@ You can see this configuration in action below.
 Components can be configured using custom element definition.
 
 ```diff
-  import { customElement } from '@aurelia/runtime-html';
+- import { customElement } from '@aurelia/runtime-html';
++ import { CustomElement, customElement, CustomElementDefinition } from '@aurelia/runtime-html';
   import { route } from '@aurelia/router';
   import template from './my-app.html?raw';
 - import { About } from './about';
@@ -1328,7 +1323,6 @@ import {
   route,
   RouteNode,
 } from '@aurelia/router';
-import template from './my-app.html?raw';
 import { Home } from './home';
 import { About } from './about';
 
@@ -1345,7 +1339,7 @@ import { About } from './about';
 `
 })
 export class MyApp implements IRouteViewModel {
-  public getRouteConfig?(
+  public getRouteConfig(
     parentConfig: IRouteConfig | null,
     routeNode: RouteNode | null
   ): IRouteConfig {

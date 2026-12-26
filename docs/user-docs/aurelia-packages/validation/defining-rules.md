@@ -108,7 +108,7 @@ validationRules
 
 This instantiates a `RequiredRule` for the property.
 
-> Note that this is the only built-in rule that considers `null`, `undefined`, or empty string as invalid value. The other built-in rules purposefully consider `null`, `undefined`, or empty string as valid value. This is done to ensure single responsibility for the built-in rules.
+> Note that this is the only built-in rule that considers `null`, `undefined`, or empty string as invalid value. The other built-in rules purposefully consider `null`, `undefined`, or empty string as valid value. This is done to ensure single responsibility for the built-in rules. The numeric rules (`min`, `max`, `range`, and `between`) are an exception: they compare an empty string as `0`.
 
 **`matches`**
 
@@ -312,7 +312,7 @@ You must have noticed that the API for the built rules instantiates a rule imple
 Let us look at one last example before moving to next section. The following example implements a integer range rule by inheriting the `RangeRule`.
 
 ```typescript
-  import { RangeRule } from "@aurelia/validation";
+  import { IValidateable, RangeRule } from "@aurelia/validation";
 
   class IntegerRangeRule extends RangeRule {
     public execute(value: any, object?: IValidateable): boolean {
@@ -486,7 +486,7 @@ For this, we need to use the `withMessage` method. The example below shows how i
 ```typescript
 validationRules
   .on(person)
-  .ensure("address.line1")
+  .ensure((p) => p.address.line1)
     .required()
       .withMessage("Enter the address line1 to continue.")
     .maxLength(7)
@@ -513,7 +513,7 @@ The messages can be customized globally during registering the plugin, using the
 {% tabs %}
 {% tab title="main.ts" %}
 ```typescript
-import { RequiredRule, RangeRule, } from '@aurelia/validation';
+import { ICustomMessage, RequiredRule, RangeRule, } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
 
@@ -559,7 +559,7 @@ Following is the complete list of default messages for the out of the box valida
 
     | Alias    | Message template              |
     | -------- | ----------------------------- |
-    | required | `${$displayName} is invalid.` |
+    | required | `${$displayName} is required.` |
 *   `RegexRule`
 
     | Alias   | Message template                              |
@@ -612,7 +612,7 @@ const customMessages: ICustomMessage[] = [
 
 Aurelia
   .register(
-    ValidationConfiguration
+    ValidationHtmlConfiguration
       .customize((options) => {
         options.CustomMessages = customMessages;
       })
@@ -695,7 +695,7 @@ So far we have seen how to define validation rules on properties. Validation rul
 validationRules
   .on(person)
     .ensureObject()
-      .satisfies((p) => p.name === 'Foo' && p.age === 42);
+      .satisfies((p: any) => p.name === 'Foo' && p.age === 42);
 ```
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/object-rule?file=src/my-app.ts" %}
@@ -723,7 +723,7 @@ export class AwesomeComponent {
   private errors: string[];
 
   public constructor(
-     private validator: IValidator = resolve(IValidator)
+     private validator: IValidator = resolve(IValidator),
      validationRules: IValidationRules = resolve(IValidationRules)
   ) {
       this.person = new Person();

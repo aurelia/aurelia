@@ -143,12 +143,12 @@ Additionally, you need to register your custom hydrator implementation using the
 
 ```typescript
 import Aurelia from 'aurelia';
-import { ValidationConfiguration } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { CustomModelValidationHydrator } from './custom-model-validation-hydrator';
 
 Aurelia
   .register(
-    ValidationConfiguration.customize((options) => {
+    ValidationHtmlConfiguration.customize((options) => {
       options.HydratorType = CustomModelValidationHydrator; // <-- register the hydrator
     })
   )
@@ -176,9 +176,10 @@ export const personRules = [
 
 {% tab title="custom-model-validation-hydrator.ts" %}
 ```typescript
-import { ModelValidationHydrator } from "@aurelia/validation";
+import { IValidationRule, ModelValidationExpressionHydrator } from "@aurelia/validation";
+import { CustomRule1 } from './custom-rule-1';
 
-export class CustomModelValidationHydrator extends ModelValidationHydrator {
+export class CustomModelValidationHydrator extends ModelValidationExpressionHydrator {
 
   protected hydrateRule(ruleName: string, ruleConfig: any): IValidationRule {
     switch (ruleName) {
@@ -204,13 +205,13 @@ export class CustomModelValidationHydrator extends ModelValidationHydrator {
 {% tab title="main.ts" %}
 ```typescript
 import Aurelia from 'aurelia';
-import { ValidationConfiguration } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { MyApp } from './my-app';
 import { CustomModelValidationHydrator } from './custom-model-validation-hydrator';
 
 Aurelia
   .register(
-    ValidationConfiguration.customize((options) => {
+    ValidationHtmlConfiguration.customize((options) => {
       options.HydratorType = CustomModelValidationHydrator; // <-- register the hydrator
     })
   )

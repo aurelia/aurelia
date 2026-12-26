@@ -85,7 +85,7 @@ The `validation-container`custom element also has similar goal of capturing the 
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/validation-container?file=src/my-app.html" %}
 
-There are couple of important points to note about the examples shown above. The first validation target shown in the example uses the default template of the custom element. This custom element template is based on two `slot`s as shown below.
+There are couple of important points to note about the examples shown above. The first two validation targets shown in the example use the default template of the custom element. This custom element template is based on two `slot`s as shown below.
 
 ```html
 <slot>

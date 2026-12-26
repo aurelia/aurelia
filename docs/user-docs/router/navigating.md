@@ -190,7 +190,7 @@ import { NotFound } from './not-found';
       component: NotFound,
     },
   ],
-  fallback: 'not-found',
+  fallback: NotFound,
 })
 @customElement({ name: 'my-app', template })
 export class MyApp {}
@@ -650,7 +650,7 @@ What the URL leaves out is lost after a reload, in a bookmark, or when the user 
 
 Like the `href` attribute, the `load` attribute reads what it is given from the component that owns the link.
 A path starts at that component, as in [Navigate in current and ancestor routing context](#navigate-in-current-and-ancestor-routing-context), and a [route id](#navigate-by-route-id) is looked up among the routes of that component first, then among those of each component above it.
-The following example shows this where the root component has two child routes with the route ids `r1` and `r2` (for the route paths `c1` and `c2`), and the child components in turn define their own child routes with the same route ids.
+The live example at the end of this section shows this: its root component has two child routes with the route ids `r1` and `r2` (for the route paths `c1` and `c2`), and the child components in turn define their own child routes with the same route ids.
 The `load` attributes use the route ids (`load="route: r2"`).
 The same route id exists at two levels, and the nearer one is found: a link in a child component reaches the `r2` of that child, and a link in the root component reaches the `r2` of the root.
 
@@ -978,10 +978,10 @@ Similar to [route configuration](./configuring-routes.md#using-inline-import), f
 This looks like as follows.
 
 ```typescript
-router.load(import('./child1'));          // uses the default or first non-default import
+router.load(import('./child1'));          // uses the first component among the named exports, in alphabetical order, or else the default export
 router.load([
   import('./child1'),
-  import('./child2').then(m => m.Child2) // selective import
+  import('./child2').then(m => m.ChildTwo) // selective import
 ]);
 ```
 

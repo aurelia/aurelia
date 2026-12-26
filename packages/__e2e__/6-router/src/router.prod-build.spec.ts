@@ -6,9 +6,9 @@ const BASE_URL = `http://localhost:${PROD_PORT}`;
 
 test.describe('router.prod-build', () => {
   test('a failed navigation rejects without logging to the production console by default', async ({ page }) => {
-    const errors: string[] = [];
+    const messages: string[] = [];
     page.on('console', message => {
-      if (message.type() === 'error') errors.push(message.text());
+      messages.push(message.text());
     });
     await page.goto(BASE_URL);
     await expect(page.locator('#root-vp')).toHaveText('Home page');
@@ -19,7 +19,7 @@ test.describe('router.prod-build', () => {
     });
 
     expect(failure).toContain('AUR3401');
-    expect(errors.filter(line => line.includes('AUR3271'))).toEqual([]);
+    expect(messages.filter(line => /AUR3271|\[DEV:aurelia\]/.test(line))).toEqual([]);
   });
 
   test('production build loads without issues', async ({ page }) => {

@@ -258,7 +258,8 @@ export class AuthHook {
   canLoad(viewModel: IRouteViewModel, params: Params, next: RouteNode) {
     const isLoggedIn = !!localStorage.getItem('authToken');
 
-    if (!isLoggedIn) {
+    // Skip the login page (path: 'login'), or it will redirect to itself forever
+    if (!isLoggedIn && next.path !== 'login') {
       return '/login';  // Redirect to the path /login
     }
 

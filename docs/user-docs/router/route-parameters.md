@@ -181,7 +181,9 @@ export class ReportLoader implements IRouteViewModel {
   canLoad(params: Params) {
     const date = params.date;
     if (!date || Number.isNaN(Date.parse(date))) {
-      return '/reports/today';
+      // Give /reports a route of its own, next to reports/:date. If one route with an
+      // optional date (reports/:date?) covered both, this would redirect to itself forever.
+      return '/reports';
     }
 
     return true;

@@ -35,22 +35,22 @@ const instructions = router.createViewportInstructions('/users', null, null);
 - `toUrl(isFinalInstruction, parser, isRooted)` returns a URL string.
 
 ```ts
-import { IRouter, IRouterEvents, fragmentUrlParser, pathUrlParser, type NavigationStartEvent } from '@aurelia/router';
+import { IRouter, IRouterEvents, fragmentUrlParser, pathUrlParser, type NavigationEndEvent } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 export class NavigationLogger {
   private readonly router = resolve(IRouter);
 
   public constructor() {
-    resolve(IRouterEvents).subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
+    resolve(IRouterEvents).subscribe('au:router:navigation-end', (event: NavigationEndEvent) => {
       // Path (example: 'users/42')
-      console.log('toPath:', event.instructions.toPath());
+      console.log('toPath:', event.finalInstructions.toPath());
 
       // URL string (example: 'users/42', or '/#/users/42' with useUrlFragmentHash)
       const parser = this.router.options.useUrlFragmentHash ? fragmentUrlParser : pathUrlParser;
       console.log(
         'toUrl:',
-        event.instructions.toUrl(false, parser, true),
+        event.finalInstructions.toUrl(true, parser, true),
       );
     });
   }

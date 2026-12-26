@@ -383,7 +383,8 @@ Two ways to implement lifecycle logic:
 │      next: RouteNode                                         │
 │    ): boolean {                                              │
 │      // 'this' is the hook instance, not the component      │
-│      return this.authService.isAuthenticated();             │
+│      return next.path === 'login'                           │
+│        || this.authService.isAuthenticated();               │
 │    }                                                         │
 │  }                                                           │
 │                                                              │
@@ -430,8 +431,8 @@ Pattern 1: Authentication (Router Hook)
 ────────────────────────────────────────
 @lifecycleHooks()
 class AuthHook {
-  canLoad(...) {
-    if (!isLoggedIn) return 'login';
+  canLoad(vm, params, next) {
+    if (!isLoggedIn && next.path !== 'login') return 'login';
     return true;
   }
 }

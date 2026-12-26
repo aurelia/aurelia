@@ -391,9 +391,9 @@ export class ChildOne implements IRouteViewModel {
 
   private readonly platform: IPlatform = resolve(IPlatform);
 
-  public canUnload(next: RouteNode, current: RouteNode): boolean {
+  public canUnload(next: RouteNode | null, current: RouteNode): boolean {
     const from = current.computeAbsolutePath();
-    const to = next.computeAbsolutePath();
+    const to = next?.computeAbsolutePath() ?? 'another page';
     return this.platform.window.confirm(
       `Do you want to navigate from '${from}' to '${to}'?`
     );
@@ -415,9 +415,9 @@ This hook is like the `loading` method but inverse.
 The following example shows that a `unloading` hook logs the event of unloading the component.
 
 ```typescript
-public unloading(next: RouteNode): void {
-  this.logger.log(
-    `unloading for the next route: ${next.computeAbsolutePath()}`
+public unloading(next: RouteNode | null): void {
+  console.log(
+    `unloading for the next route: ${next?.computeAbsolutePath() ?? 'another page'}`
   );
 }
 ```

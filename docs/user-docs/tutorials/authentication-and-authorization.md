@@ -274,12 +274,11 @@ Create login and logout components that use the authentication service.
 
 ```typescript
 // src/pages/login.ts
-import { customElement, resolve } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
 import { IRouter } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
 
-@customElement('login-page')
-export class LoginPage {
+export class Login {
   private authService = resolve(IAuthService);
   private router = resolve(IRouter);
 
@@ -358,7 +357,8 @@ export class LoginPage {
 
 ```typescript
 // src/components/nav-bar.ts
-import { customElement, resolve } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+import { customElement } from '@aurelia/runtime-html';
 import { IRouter } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
 
@@ -367,8 +367,10 @@ export class NavBar {
   private authService = resolve(IAuthService);
   private router = resolve(IRouter);
 
+  // Aurelia caches a getter while a template uses it. If this used authService.isAuthenticated,
+  // the guards would no longer notice that the token has expired.
   get isAuthenticated(): boolean {
-    return this.authService.isAuthenticated;
+    return this.authService.user !== null;
   }
 
   get username(): string {
@@ -414,12 +416,11 @@ The `canLoad` lifecycle hook allows you to protect individual routes by preventi
 
 ```typescript
 // src/pages/dashboard.ts
-import { customElement, resolve } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
 import { IRouteViewModel, Params, RouteNode, NavigationInstruction } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
 
-@customElement('dashboard-page')
-export class DashboardPage implements IRouteViewModel {
+export class Dashboard implements IRouteViewModel {
   private authService = resolve(IAuthService);
 
   canLoad(
@@ -472,7 +473,7 @@ When redirecting to login, you often want to return to the intended page after s
 
 ```typescript
 // src/pages/dashboard.ts (enhanced)
-import { customElement, resolve } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
 import {
   IRouteViewModel,
   Params,
@@ -482,8 +483,7 @@ import {
 } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
 
-@customElement('dashboard-page')
-export class DashboardPage implements IRouteViewModel {
+export class Dashboard implements IRouteViewModel {
   private authService = resolve(IAuthService);
 
   canLoad(
@@ -494,7 +494,8 @@ export class DashboardPage implements IRouteViewModel {
   ): boolean | NavigationInstruction {
     if (!this.authService.isAuthenticated) {
       // Store intended route and redirect to login
-      const returnUrl = encodeURIComponent(next.path);
+      const query = next.queryParams.toString();
+      const returnUrl = encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''));
       return `login?returnUrl=${returnUrl}`;
     }
 
@@ -507,25 +508,19 @@ Update login to handle return URL:
 
 ```typescript
 // src/pages/login.ts (enhanced)
-import { customElement, resolve } from '@aurelia/runtime-html';
-import { IRouter, IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+import { resolve } from '@aurelia/kernel';
+import { ICurrentRoute, IRouter } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
 
-@customElement('login-page')
-export class LoginPage implements IRouteViewModel {
+export class Login {
   private authService = resolve(IAuthService);
   private router = resolve(IRouter);
+  private currentRoute = resolve(ICurrentRoute);
 
   email = '';
   password = '';
   errorMessage = '';
   isLoading = false;
-  returnUrl = '/dashboard';
-
-  loading(params: Params): void {
-    // Get return URL from query params
-    this.returnUrl = params.returnUrl || '/dashboard';
-  }
 
   async submit(): Promise<void> {
     if (!this.email || !this.password) {
@@ -545,7 +540,8 @@ export class LoginPage implements IRouteViewModel {
 
     if (success) {
       // Redirect to intended page
-      await this.router.load(this.returnUrl);
+      const returnUrl = this.currentRoute.query.get('returnUrl');
+      await this.router.load(returnUrl ? `/${returnUrl}` : '/dashboard');
     } else {
       this.errorMessage = 'Invalid email or password';
     }
@@ -559,7 +555,7 @@ For applications with many protected routes, create a reusable authentication ho
 
 ```typescript
 // src/hooks/auth-hook.ts
-import { DI, resolve } from '@aurelia/kernel';
+import { resolve } from '@aurelia/kernel';
 import { ILifecycleHooks, lifecycleHooks } from '@aurelia/runtime-html';
 import {
   IRouteViewModel,
@@ -569,13 +565,6 @@ import {
   INavigationOptions
 } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
-
-export const IAuthHook = DI.createInterface<IAuthHook>(
-  'IAuthHook',
-  x => x.singleton(AuthHook)
-);
-
-export interface IAuthHook extends AuthHook {}
 
 @lifecycleHooks()
 export class AuthHook implements ILifecycleHooks<IRouteViewModel, 'canLoad'> {
@@ -588,8 +577,14 @@ export class AuthHook implements ILifecycleHooks<IRouteViewModel, 'canLoad'> {
     current: RouteNode | null,
     options: INavigationOptions
   ): boolean | NavigationInstruction {
-    if (!this.authService.isAuthenticated) {
-      const returnUrl = encodeURIComponent(next.path);
+    if (next.data?.requiresAuth && !this.authService.isAuthenticated) {
+      // If the token has expired, sign the user out, so that the navigation bar shows the Login link again
+      if (this.authService.user) {
+        this.authService.logout();
+      }
+
+      const query = next.queryParams.toString();
+      const returnUrl = encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''));
       return `login?returnUrl=${returnUrl}`;
     }
 
@@ -600,11 +595,12 @@ export class AuthHook implements ILifecycleHooks<IRouteViewModel, 'canLoad'> {
 
 ### Applying Global Hook to Routes
 
+The routes below lead to two pages that don't exist yet. Create `src/pages/home.ts` with `export class Home {}` and `src/pages/home.html` with `<h1>Home</h1>`, and do the same for `profile`.
+
 ```typescript
 // src/app.ts
-import { customElement, resolve } from '@aurelia/runtime-html';
+import { customElement } from '@aurelia/runtime-html';
 import { route } from '@aurelia/router';
-import { IAuthHook } from './hooks/auth-hook';
 
 @route({
   routes: [
@@ -627,7 +623,7 @@ import { IAuthHook } from './hooks/auth-hook';
       component: () => import('./pages/dashboard'),
       title: 'Dashboard',
       data: {
-        auth: IAuthHook
+        requiresAuth: true
       }
     },
     {
@@ -635,7 +631,7 @@ import { IAuthHook } from './hooks/auth-hook';
       component: () => import('./pages/profile'),
       title: 'Profile',
       data: {
-        auth: IAuthHook
+        requiresAuth: true
       }
     }
   ]
@@ -658,9 +654,10 @@ Register the hook in your main file:
 // src/main.ts
 import Aurelia from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
-import { IAuthHook, AuthHook } from './hooks/auth-hook';
+import { AuthHook } from './hooks/auth-hook';
 import { IAuthService, AuthService } from './services/auth-service';
 import { IJwtService, JwtService } from './services/jwt-service';
+import { NavBar } from './components/nav-bar';
 import { App } from './app';
 
 Aurelia
@@ -668,7 +665,8 @@ Aurelia
     RouterConfiguration,
     IAuthService,
     IJwtService,
-    IAuthHook
+    AuthHook,
+    NavBar
   )
   .app(App)
   .start();
@@ -757,7 +755,8 @@ Load the user's authentication state when the application starts.
 
 ```typescript
 // src/app.ts (enhanced)
-import { customElement, resolve } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+import { customElement } from '@aurelia/runtime-html';
 import { route, IRouter } from '@aurelia/router';
 import { IAuthService } from './services/auth-service';
 
@@ -810,7 +809,9 @@ src/
   │   ├── login.ts
   │   ├── login.html
   │   ├── dashboard.ts
-  │   └── dashboard.html
+  │   ├── dashboard.html
+  │   ├── profile.ts
+  │   └── profile.html
   ├── services/
   │   ├── auth-service.ts
   │   ├── jwt-service.ts
@@ -828,7 +829,8 @@ import { RouterConfiguration } from '@aurelia/router';
 import { IAuthService } from './services/auth-service';
 import { IJwtService } from './services/jwt-service';
 import { IApiClient } from './services/api-client';
-import { IAuthHook } from './hooks/auth-hook';
+import { AuthHook } from './hooks/auth-hook';
+import { NavBar } from './components/nav-bar';
 import { App } from './app';
 
 Aurelia
@@ -837,7 +839,8 @@ Aurelia
     IAuthService,
     IJwtService,
     IApiClient,
-    IAuthHook
+    AuthHook,
+    NavBar
   )
   .app(App)
   .start();
@@ -847,10 +850,10 @@ Aurelia
 
 ```typescript
 // src/app.ts
-import { customElement, resolve } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+import { customElement } from '@aurelia/runtime-html';
 import { route } from '@aurelia/router';
 import { IAuthService } from './services/auth-service';
-import { IAuthHook } from './hooks/auth-hook';
 
 @route({
   routes: [
@@ -873,7 +876,15 @@ import { IAuthHook } from './hooks/auth-hook';
       component: () => import('./pages/dashboard'),
       title: 'Dashboard',
       data: {
-        auth: IAuthHook
+        requiresAuth: true
+      }
+    },
+    {
+      path: 'profile',
+      component: () => import('./pages/profile'),
+      title: 'Profile',
+      data: {
+        requiresAuth: true
       }
     }
   ]

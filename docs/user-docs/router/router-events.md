@@ -275,8 +275,9 @@ Show a loading spinner during navigation:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { customElement, observable } from '@aurelia/runtime-html';
-import { IRouter, IRouterEvents, NavigationStartEvent, NavigationEndEvent } from '@aurelia/router';
+import { observable } from '@aurelia/runtime';
+import { customElement } from '@aurelia/runtime-html';
+import { IRouter, IRouterEvents, NavigationStartEvent, NavigationEndEvent, pathUrlParser } from '@aurelia/router';
 
 @customElement({
   name: 'loading-app',
@@ -308,13 +309,13 @@ export class LoadingApp {
   private readonly subscriptions = [
     resolve(IRouterEvents).subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
       this.isNavigating = true;
-      console.log(`Starting navigation to: ${event.instructions.toUrl(false, this.router.options._urlParser, true)}`);
+      console.log(`Starting navigation to: ${event.instructions.toPath()}`);
     }),
 
     resolve(IRouterEvents).subscribe('au:router:navigation-end', (event: NavigationEndEvent) => {
       this.isNavigating = false;
       this.updateBreadcrumbs();
-      console.log(`Navigation completed: ${event.finalInstructions.toUrl(true, this.router.options._urlParser, true)}`);
+      console.log(`Navigation completed: ${event.finalInstructions.toUrl(true, pathUrlParser, true)}`);
     }),
 
     resolve(IRouterEvents).subscribe('au:router:navigation-cancel', () => {
@@ -356,7 +357,7 @@ Track navigation events for analytics:
 
 ```typescript
 import { singleton, resolve } from '@aurelia/kernel';
-import { IRouter, IRouterEvents, NavigationEndEvent, LocationChangeEvent } from '@aurelia/router';
+import { IRouter, IRouterEvents, NavigationEndEvent, LocationChangeEvent, pathUrlParser } from '@aurelia/router';
 
 @singleton
 export class AnalyticsService {
@@ -384,7 +385,7 @@ export class AnalyticsService {
   }
 
   private trackPageView(event: NavigationEndEvent): void {
-    const url = event.finalInstructions.toUrl(true, this.router.options._urlParser, true);
+    const url = event.finalInstructions.toUrl(true, pathUrlParser, true);
     const title = this.extractPageTitle();
     
     // Send to analytics service (Google Analytics, Adobe Analytics, etc.)
@@ -434,7 +435,7 @@ Handle navigation errors gracefully:
 
 ```typescript
 import { singleton, resolve } from '@aurelia/kernel';
-import { IRouter, IRouterEvents, NavigationErrorEvent, NavigationCancelEvent } from '@aurelia/router';
+import { IRouter, IRouterEvents, NavigationErrorEvent, NavigationCancelEvent, pathUrlParser } from '@aurelia/router';
 
 interface ErrorRecoveryStrategy {
   shouldRecover(error: unknown): boolean;
@@ -476,7 +477,7 @@ export class NavigationErrorService {
   }
 
   private async handleNavigationError(event: NavigationErrorEvent): Promise<void> {
-    const url = event.instructions.toUrl(false, this.router.options._urlParser, true);
+    const url = event.instructions.toUrl(false, pathUrlParser, true);
     
     // Log error for debugging
     this.errorHistory.push({
@@ -509,7 +510,7 @@ export class NavigationErrorService {
   }
 
   private handleNavigationCancel(event: NavigationCancelEvent): void {
-    const url = event.instructions.toUrl(false, this.router.options._urlParser, true);
+    const url = event.instructions.toPath();
     console.warn(`⚠️ Navigation cancelled for ${url}:`, event.reason);
     
     // Show user-friendly message
@@ -540,8 +541,9 @@ export class NavigationErrorService {
 Track and manage complex navigation states:
 
 ```typescript
-import { singleton, resolve, observable } from '@aurelia/kernel';
-import { IRouter, IRouterEvents, NavigationStartEvent, NavigationEndEvent } from '@aurelia/router';
+import { singleton, resolve } from '@aurelia/kernel';
+import { observable } from '@aurelia/runtime';
+import { IRouterEvents, NavigationStartEvent, NavigationEndEvent, pathUrlParser } from '@aurelia/router';
 
 interface NavigationHistoryEntry {
   id: number;
@@ -557,7 +559,6 @@ export class NavigationStateService {
   @observable navigationHistory: NavigationHistoryEntry[] = [];
   @observable isNavigating: boolean = false;
 
-  private readonly router = resolve(IRouter);
   private pendingNavigations = new Map<number, NavigationHistoryEntry>();
 
   public constructor() {
@@ -566,7 +567,7 @@ export class NavigationStateService {
     events.subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
       const entry: NavigationHistoryEntry = {
         id: event.id,
-        url: event.instructions.toUrl(false, this.router.options._urlParser, true),
+        url: event.instructions.toPath(),
         timestamp: Date.now(),
         trigger: event.trigger
       };
@@ -580,7 +581,7 @@ export class NavigationStateService {
       const entry = this.pendingNavigations.get(event.id);
       if (entry) {
         entry.duration = Date.now() - entry.timestamp;
-        entry.url = event.finalInstructions.toUrl(true, this.router.options._urlParser, true); // Use final URL
+        entry.url = event.finalInstructions.toUrl(true, pathUrlParser, true); // Use final URL
         
         this.navigationHistory.push(entry);
         this.pendingNavigations.delete(event.id);
@@ -697,11 +698,10 @@ Enable detailed logging for debugging:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IRouter, IRouterEvents } from '@aurelia/router';
+import { IRouterEvents, pathUrlParser } from '@aurelia/router';
 
 export class RouterDebugService {
   constructor() {
-    const router = resolve(IRouter);
     const events = resolve(IRouterEvents);
     
     if (process.env.NODE_ENV === 'development') {
@@ -722,7 +722,7 @@ export class RouterDebugService {
 
       events.subscribe('au:router:navigation-end', (event) => {
         console.group(`✅ Navigation End #${event.id}`);
-        console.log('Final URL:', event.finalInstructions.toUrl(true, router.options._urlParser, true));
+        console.log('Final URL:', event.finalInstructions.toUrl(true, pathUrlParser, true));
         console.groupEnd();
       });
 

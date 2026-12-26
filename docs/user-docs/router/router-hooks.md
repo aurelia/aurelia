@@ -164,7 +164,8 @@ export class AuthenticationHook {
     // Optional: Log navigation direction
     console.log(`Navigation direction: ${options.isBack ? 'back' : 'forward'}`);
 
-    return isLoggedIn;
+    // Without the second condition, nobody could open the login page (path: 'login')
+    return isLoggedIn || next.path === 'login';
   }
 }
 ```
@@ -411,14 +412,16 @@ export class FormHook {
 This example demonstrates loading required data before the component is displayed:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 import { lifecycleHooks } from '@aurelia/runtime-html';
 import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 
-interface IDataService {
+export interface IDataService {
   loadUserProfile(userId: string): Promise<any>;
   loadUserPermissions(userId: string): Promise<string[]>;
 }
+// Register your implementation at startup: Registration.singleton(IDataService, DataService)
+export const IDataService = DI.createInterface<IDataService>('IDataService');
 
 @lifecycleHooks()
 export class DataLoadingHook {
@@ -460,15 +463,17 @@ export class DataLoadingHook {
 This example shows how to implement fine-grained role-based access control:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 import { lifecycleHooks } from '@aurelia/runtime-html';
 import { IRouteViewModel, Params, RouteNode, NavigationInstruction } from '@aurelia/router';
 
-interface IUserService {
+export interface IUserService {
   getCurrentUser(): { roles: string[]; permissions: string[] } | null;
   hasRole(role: string): boolean;
   hasPermission(permission: string): boolean;
 }
+// Register your implementation at startup: Registration.singleton(IUserService, UserService)
+export const IUserService = DI.createInterface<IUserService>('IUserService');
 
 @lifecycleHooks()
 export class RoleHook {
@@ -484,7 +489,8 @@ export class RoleHook {
     const fallbackRoute = next.data?.fallbackRoute as string;
 
     const user = this.userService.getCurrentUser();
-    if (!user) {
+    // Skip the login page (path: 'login'), or it will redirect to itself forever
+    if (!user && next.path !== 'login') {
       return 'login';
     }
 
@@ -532,6 +538,9 @@ Usage with route configuration:
         fallbackRoute: 'access-denied'
       },
     },
+    { path: 'login', component: Login },
+    { path: 'unauthorized', component: Unauthorized },
+    { path: 'access-denied', component: AccessDenied },
   ],
 })
 export class MyApp {}
@@ -877,8 +886,8 @@ export class ComprehensiveHook {
     params: Params,
     next: RouteNode
   ): Promise<boolean | NavigationInstruction> {
-    // 1. Check authentication
-    if (!this.authService.isAuthenticated()) {
+    // 1. Check authentication. Skip the login page (path: 'login'), or it will redirect to itself forever
+    if (next.path !== 'login' && !this.authService.isAuthenticated()) {
       return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
     }
 

@@ -41,7 +41,7 @@ The `<au-viewport>` element supports several configuration attributes:
 |-----------|------|-------------|
 | `name` | `string` | Unique identifier for targeting this viewport |
 | `used-by` | `string` | Restricts viewport to specific component type |
-| `default` | `string` | Component to load when viewport is empty |
+| `default` | `string` | Route to load when viewport is empty |
 | `fallback` | `string \| function` | Handles unknown routes or components |
 
 ## Hierarchical routing
@@ -639,8 +639,9 @@ If a route cannot be recognized, a fallback route is looked for and loaded (when
 For a path that starts with a name and is written in a page, a routed component that has no child routes and no `<au-viewport>`, no fallback is looked for, also not the `fallback` attribute of the viewport that shows the page: the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md).
 Such fallback can be configured using the `fallback` property of the [route configuration](./configuring-routes.md#fallback-redirecting-the-unknown-path).
 `au-viewport` also offers a similar `fallback` attribute, using which a fallback component can be configured for a particular viewport.
-The `fallback` attribute is similar to its route configuration counterpart, with only one difference.
-The `fallback` attribute in the `au-viewport`, when configured, always takes precedence over the `fallback` route configuration option.
+The `fallback` attribute is similar to its route configuration counterpart, with two differences.
+The `fallback` attribute in the `au-viewport`, when configured, takes precedence over the `fallback` route configuration option.
+The `fallback` of a viewport that has a `name` is used only for an instruction that names this viewport. For a plain path, the router uses the `fallback` of a viewport without a name, or else that of the route configuration.
 This is shown in the live example below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-viewport-fallback?ctl=1&embed=1&file=src/my-app.html" %}

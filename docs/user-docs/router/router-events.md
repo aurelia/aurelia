@@ -15,8 +15,8 @@ The router emits five distinct events that cover the complete navigation lifecyc
 
 | Event | When Emitted | Use Cases |
 |-------|-------------|-----------|
-| `au:router:location-change` | Browser location changed via history API | Track URL changes, analytics, browser navigation |
-| `au:router:navigation-start` | Before navigation begins | Show loading states, cancel navigation, logging |
+| `au:router:location-change` | The user goes back or forward, or changes the hash of the URL. A link or `load()` doesn't publish it | Track Back and Forward |
+| `au:router:navigation-start` | Before navigation begins | Show loading states, start another navigation instead, logging |
 | `au:router:navigation-end` | Navigation completes successfully | Hide loading states, update breadcrumbs, analytics |
 | `au:router:navigation-cancel` | Navigation cancelled by guards/hooks, for a path that matches no route when no fallback is configured, or for a path that starts with a name and is written in a page, also when a fallback is configured | Handle cancelled navigation, show messages |
 | `au:router:navigation-error` | Navigation encounters an error | Error handling, fallback routing, logging |
@@ -28,7 +28,7 @@ Triggered when the browser location changes through user navigation (back/forwar
 
 ```typescript
 interface LocationChangeEvent {
-  readonly id: number;           // Unique navigation ID
+  readonly id: number;           // Number of the URL change, not a navigation ID
   readonly url: string;          // New URL
   readonly trigger: 'popstate' | 'hashchange';  // What caused the change
   readonly state: {} | null;     // Browser history state
@@ -36,7 +36,7 @@ interface LocationChangeEvent {
 ```
 
 ### `NavigationStartEvent`
-Emitted before navigation execution begins, giving you a chance to prepare or cancel.
+Emitted before navigation execution begins, giving you a chance to prepare, or to start another navigation instead. If a subscriber calls `load()` right away, not after an `await`, the navigation that it replaces publishes no further event, and its `load()` resolves to `false`.
 
 ```typescript
 interface NavigationStartEvent {
@@ -267,7 +267,7 @@ export class HistoryMetadataWriter {
 }
 ```
 
-The router will emit the same metadata the next time that history entry is restored, allowing you to resume UI state in `NavigationStartEvent` or `NavigationEndEvent` handlers.
+The router will emit the same metadata the next time that history entry is restored, allowing you to resume UI state in a `NavigationStartEvent` handler.
 
 ### Global Loading Indicator
 

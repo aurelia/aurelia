@@ -21,7 +21,7 @@ A plan that you pass with a call, in the `transitionPlan` [navigation option](./
 
 The child routes inherits the `transitionPlan` from the parent.
 
-When the `transitionPlan` property in the [routing configuration](./configuring-routes.md#advanced-route-configuration-options) is not configured, router uses `replace` when the parameters are changed and `none` otherwise.
+When the `transitionPlan` property in the [routing configuration](./configuring-routes.md#advanced-route-configuration-options) is not configured, router uses `replace` when the route path or the parameters are changed and `none` otherwise.
 
 {% hint style="info" %}
 It might be normal to think that the default selection of the `replace` transition plan when the parameter changes, to be an overkill and the default selection should have been `invoke-lifecycles` instead.

@@ -649,7 +649,7 @@ export class MyComponent {
 ### My lifecycle hooks aren't being called
 **Problem**: `canLoad`, `loading`, etc. not executing
 
-**Solution**: Implement the `IRouteViewModel` interface
+**Solution**: Make sure that a route shows the component. The router doesn't call these hooks on a component that is used as an element in a template. The `IRouteViewModel` interface is optional: it only adds type checks
 ```typescript
 import { IRouteViewModel, Params } from '@aurelia/router';
 
@@ -662,7 +662,7 @@ export class MyComponent implements IRouteViewModel {
 ### Route parameters aren't updating when navigating between same routes
 **Problem**: Navigating from `/users/1` to `/users/2` doesn't update component
 
-**Solution**: Configure transition plan
+**Solution**: By default, the router creates the component again when a parameter changes, unless it has the transition plan `none`, set on its route or inherited from a component above it. Remove that plan, or use `invoke-lifecycles` to keep the component and run its hooks again
 ```typescript
 {
   path: 'users/:id',

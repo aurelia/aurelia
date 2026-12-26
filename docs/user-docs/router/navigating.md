@@ -480,7 +480,7 @@ it by its path. The empty route path of the root is the path `/`: `<a load="/">`
 
 Each of these is an error:
 
-- No route with that route id is found, also where `route` holds a path ([AUR3405](../developer-guides/error-messages/router/aur3405.md)). The message lists the routing contexts that were searched, and says so where `route` holds a path.
+- No route with that route id is found, also where `route` holds a path ([AUR3405](../developer-guides/error-messages/router/aur3405.md)). In a development build, the message lists the routing contexts that were searched, and says so where `route` holds a path.
 - The component in which the route id is found gives it to more than one of its routes ([AUR3406](../developer-guides/error-messages/router/aur3406.md)).
 - The route path needs a value that `params` does not have ([AUR3166](../developer-guides/error-messages/router/aur3166.md)).
 
@@ -558,7 +558,7 @@ One last point to note here is that when un-configured parameters are included i
 
 ### Binding to a different DOM attribute
 
-The `load` custom attribute exposes an `attribute` bindable that defaults to `href`. Whatever attribute name you supply becomes the target for the generated URL (or instruction object), while routing still works because the `load` behavior listens for clicks on the host element rather than relying on `href`.
+The `load` custom attribute exposes an `attribute` bindable that defaults to `href`. Whatever attribute name you supply becomes the target for the generated URL, while routing still works because the `load` behavior listens for clicks on the host element rather than relying on `href`.
 
 ```html
 <!-- Drive aria-controls with the generated URL -->
@@ -572,7 +572,7 @@ The `load` custom attribute exposes an `attribute` bindable that defaults to `hr
 </button>
 ```
 
-When these elements bind, the router sets `aria-controls` on the first button and `data-route` on the second to the resolved URL, such as `http://localhost/settings` and `http://localhost/reports/2024` for an application at `http://localhost/` with the route paths `settings` and `reports/:year`. Because click handling is managed by `load`, you can still navigate with buttons, spans, or any element that makes sense for your UI, and the `active.bind` flag remains available no matter which attribute you choose.
+When these elements bind, the router sets `aria-controls` on the first button and `data-route` on the second to the resolved URL, such as `http://localhost/settings` and `http://localhost/reports/2024` for an application at `http://localhost/` with the route paths `settings` and `reports/:year`, where the second route has the route id `reports`. Because click handling is managed by `load`, you can still navigate with buttons, spans, or any element that makes sense for your UI, and the `active.bind` flag remains available no matter which attribute you choose.
 
 ### Using the route view-model class as `route`
 
@@ -1135,7 +1135,7 @@ This can also be seen in the action below where a random title is generated ever
 **`titleSeparator`**
 
 As the name suggests, this provides a configuration option to customize the separator for the [title parts](./configuring-routes.md#setting-the-title).
-By default router uses `|` (pipe) as separator.
+By default router uses a pipe between two spaces (`' | '`) as separator.
 For example if the root component defines a title `'Aurelia'` and has a route `/home` with title `Home`, then the resulting title would be `Home | Aurelia` when navigating to the route `/home`.
 Using this option, you can customize the separator.
 
@@ -1241,7 +1241,7 @@ Take a look at the `child1.ts` or `child2.ts` that demonstrates this.
 
 
 You can also use an **instance of `IRouteContext`** directly.
-One way to grab the instance of `IRouteContext` is to get it inject via `constructor` using `resolve(IRouteContext)`.
+One way to grab the instance of `IRouteContext` is to inject it with `resolve(IRouteContext)`.
 An example looks like as follows.
 
 ```typescript
@@ -1500,8 +1500,8 @@ export class UserManagementComponent {
       // An absolute path does not depend on where this component sits in the route tree
       const success = await this.router.load(`/user/${userId}`);
       if (!success) {
-        // Navigation was blocked by guards or failed
-        console.log('Navigation was blocked or failed');
+        // Navigation was blocked by guards
+        console.log('Navigation was blocked');
         this.showErrorMessage('Unable to access user profile');
       }
     } catch (error) {
@@ -1865,7 +1865,7 @@ const byRoute = routeContext.getRouteParameters({ mergeStrategy: 'by-route' });
 // byRoute.id -> { 'company-route': 'parent', 'details-route': 'child' }
 ```
 
-Because the returned object uses the same identity for the lifetime of the navigation, you can safely cache it on the instance (as above) or read it on demand inside lifecycle hooks.
+The returned object holds the values at the time of the call and is not updated later. By default, the router creates a component again when a parameter of its route or of a route above it changes, so you can cache the route parameters on the instance (as above). The component stays when only the query changes, or when the [transition plan](./transition-plans.md) is `invoke-lifecycles`. In these cases, call `getRouteParameters()` again to get the new values.
 
 ## Best Practices and Common Patterns
 

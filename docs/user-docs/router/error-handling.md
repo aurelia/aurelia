@@ -87,7 +87,7 @@ try {
 
 This holds for a call in an event handler of a template, such as `click.trigger="open()"`, too: await the call in `open()` and catch the error there. The router does not log an error in what a call names (AUR3405, AUR3166), and the template does not handle a promise that `open()` returns, so without a `catch` the error is only an unhandled rejection of the promise.
 
-A link with a path gets its `href` unless the path cannot be read (AUR3408), and a path that matches no route fails when the link is clicked (AUR3401). A link with `route` whose route is not found, or whose path cannot be written, renders no `href` and logs the error. While a required parameter has no value yet (`null`, `undefined` or an empty string, or `params` bound to a value that is still `undefined`), the link logs nothing, and it gets its `href` once the value is there. A link with no `params` at all logs AUR3166, and a development build warns about a key in `params` that no parameter takes.
+A link with a path gets its `href` unless the path cannot be read (AUR3408), and a path that matches no route fails when the link is clicked (AUR3401). A link with `route` whose route is not found, or whose path cannot be written, renders no `href` and logs the error. While a required parameter has no value yet (`null`, `undefined` or an empty string, or `params` bound to a value that is still `undefined`), the link logs nothing, and it gets its `href` once the value is there. A link with no `params` at all logs AUR3166. If `params` lacks a required key and has one that no parameter takes, a development build logs a warning.
 
 A `route` in a link or an object is never read as a path, and no `fallback` answers for it.
 
@@ -157,7 +157,7 @@ RouterConfiguration.customize({
 })
 ```
 
-With this setting enabled (default), navigation failures automatically restore the previous working route state:
+With this setting enabled (default), the router tries to restore the previous working route state after a navigation failure. `load()` can reject before the previous page is back. If the previous page fails to load as well, the viewport can stay empty until the next navigation:
 
 ```typescript
 export class NavigationService {
@@ -170,8 +170,8 @@ export class NavigationService {
         console.log('Navigation cancelled, previous route restored');
       }
     } catch (error) {
-      console.log('Navigation failed, previous route restored automatically');
-      // The router has already restored the previous route tree
+      console.log('Navigation failed, the previous route is being restored');
+      // The router may not have finished restoring the previous route tree yet
     }
   }
 }
@@ -285,7 +285,7 @@ export class GlobalRouterErrorHandler {
 }
 ```
 
-`event.instructions.toPath()` is the path of the navigation, without a leading `/`, from the routing context of the call: a path from the root for a call on `IRouter`, and a path from the component for a call on the `IContextRouter` of a component (`reports` for a call in a layout at `/admin`). To repeat the navigation, pass that routing context along, as `handleNetworkError` does. The `returnUrl` and `from` that `handleAuthError` and `handleGenericError` keep for later are paths from the root only for a call on `IRouter`.
+`event.instructions.toPath()` is the path of the navigation, without a leading `/` and without the query, from the routing context of the call: a path from the root for a call on `IRouter`, and a path from the component for a call on the `IContextRouter` of a component (`reports` for a call in a layout at `/admin`). `event.instructions.toUrl(event.instructions.isAbsolute, pathUrlParser, true)` is the path from the root, with the query and the fragment. `handleNetworkError` repeats the navigation with it, and `handleAuthError` keeps it for later. If `useUrlFragmentHash` is on, pass `fragmentUrlParser`. The `from` that `handleGenericError` keeps is a path from the root only for a call on `IRouter`.
 
 ### Component-Level Error Handling
 

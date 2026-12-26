@@ -47,9 +47,9 @@ How the router resolves a URL to components:
                    ↓
         ┌──────────────────────┐
         │ 4. Execute Hooks     │
+        │ - canUnload (prev)   │
         │ - canLoad (guard)    │
         │ - loading (data)     │
-        │ - canUnload (prev)   │
         └──────────┬───────────┘
                    ↓
         ┌──────────────────────┐
@@ -173,7 +173,8 @@ IContextRouter: Bound to the component that resolves it; reads a
                 string like a link in that component's template
 IRouter:        Application-level; a relative string starts at the
                 root component, so write paths with a leading /
-Returns: Promise<boolean> for success/failure
+Returns: Promise<boolean>, false if the navigation is canceled;
+         the promise rejects if the navigation fails
 
 
 ALL METHODS CONVERGE
@@ -242,7 +243,7 @@ ComponentB (next)
 │    - Conditional logic           │
 └─────────────────┬───────────────┘
                   ↓
-         [Navigation Allowed?] ─── No ──→ Show fallback or redirect
+         [Navigation Allowed?] ─── No ──→ Stay on page A or redirect
                   │
                  Yes
                   ↓
@@ -263,11 +264,6 @@ ComponentA (current)
 │    - Save drafts                │
 │    - Cleanup subscriptions      │
 │    - Log analytics              │
-└─────────────────┬───────────────┘
-                  ↓
-┌─────────────────────────────────┐
-│ 6. Component detached           │ ← Standard Aurelia lifecycle
-│    - DOM removal                │
 └─────────────────────────────────┘
 
 
@@ -276,24 +272,29 @@ PHASE 4: LOADING (Next Component)
 ComponentB (next)
   ↓
 ┌─────────────────────────────────┐
-│ 7. Router hooks: loading()      │
+│ 6. Router hooks: loading()      │
 │    - Shared data loading        │
 └─────────────────┬───────────────┘
                   ↓
 ┌─────────────────────────────────┐
-│ 8. Component: loading()         │
+│ 7. Component: loading()         │
 │    - Fetch component data       │
 │    - Initialize state           │
-│    - Show loading UI            │
-└─────────────────┬───────────────┘
-                  ↓
-┌─────────────────────────────────┐
-│ 9. Component attached           │ ← Standard Aurelia lifecycle
-│    - DOM insertion              │
+│    - Page A is still shown      │
 └─────────────────┬───────────────┘
                   ↓
          Swap viewport content
          (ComponentA → ComponentB)
+                  ↓
+┌─────────────────────────────────┐
+│ 8. ComponentA detached          │ ← Standard Aurelia lifecycle
+│    - DOM removal                │
+└─────────────────┬───────────────┘
+                  ↓
+┌─────────────────────────────────┐
+│ 9. ComponentB attached          │ ← Standard Aurelia lifecycle
+│    - DOM insertion              │
+└─────────────────┬───────────────┘
                   ↓
 ┌─────────────────────────────────┐
 │ 10. Component: loaded()         │
@@ -338,10 +339,10 @@ Time  ComponentA              ComponentB
 
 **Important Notes**:
 1. All hooks can be async (return Promise)
-2. Router waits for each hook to complete before proceeding
+2. Router waits for all hooks of a step before it starts the next step. Within `unloading`, `loading`, and `loaded`, the component hook does not wait for an async router hook
 3. Returning `false` from guard hooks stops navigation
 4. Router hooks run before component hooks
-5. `unloading` and `loading` happen in parallel for performance
+5. `loading` of the next component starts when `unloading` of the current one has finished
 
 [Lifecycle hooks documentation →](./routing-lifecycle.md)
 
@@ -742,7 +743,7 @@ COMPARISON
 Use Case                           | Strategy
 ─────────────────────────────────────────────────────────
 Normal navigation                  | 'push'
-Login redirect                     | 'replace'
+Redirect after login               | 'replace'
 Fixing invalid route               | 'replace'
 Multi-step form (same logical page)| 'replace'
 Modal / overlay content            | 'none'
@@ -771,10 +772,10 @@ login() {
 
 History progression:
 1. User at /home
-2. Tries /admin → redirected to /login (replace)
+2. Clicks a link to /admin → redirected to /login
    History: [/home, /login]
-3. After login → /admin (replace)
-   History: [/home, /admin]
+3. After login → /dashboard (replace)
+   History: [/home, /dashboard]
 4. Back button → goes to /home (skips /login)
 
 
@@ -843,30 +844,36 @@ TRANSITION PLAN: 'replace' (default)
 router.load('/users/2')
     ↓
 ┌──────────────────────────────┐
-│ 1. Unload current instance   │
-│    - unloading() called      │
-│    - detaching() called      │
-│    - Component destroyed     │
+│ 1. Check both instances      │
+│    - Old: canUnload() called │
+│    - New component instance  │
+│    - New: canLoad() called   │
 └────────────┬─────────────────┘
              ↓
 ┌──────────────────────────────┐
-│ 2. Create new instance       │
-│    - New component instance  │
-│    - canLoad() called        │
-│    - loading() called        │
-│    - attached() called       │
-│    - loaded() called         │
+│ 2. Prepare the change        │
+│    - Old: unloading() called │
+│    - New: loading() called   │
+└────────────┬─────────────────┘
+             ↓
+┌──────────────────────────────┐
+│ 3. Swap the instances        │
+│    - Old: detaching() called │
+│    - Old component destroyed │
+│    - New: attached() called  │
+│    - New: loaded() called    │
 └────────────┬─────────────────┘
              ↓
 /users/2 (ComponentA, id=2) ← Different instance
 
 Timeline:
 ComponentA(id=1)  ComponentA(id=2)
+  canUnload()
+                  canLoad()
   unloading()
+                  loading()
   detaching()
   [destroyed]
-                  canLoad()
-                  loading()
                   attached()
                   loaded()
 
@@ -892,7 +899,9 @@ router.load('/users/2')
              ↓
 ┌──────────────────────────────┐
 │ 2. Re-invoke hooks           │
+│    - canUnload() called      │
 │    - canLoad() called        │
+│    - unloading() called      │
 │    - loading() called        │
 │    - loaded() called         │
 │    (NO attach/detach)        │
@@ -902,7 +911,9 @@ router.load('/users/2')
 
 Timeline:
 ComponentA(id=1)
+  canUnload()
   canLoad(id=2)
+  unloading()
   loading(id=2)
   loaded(id=2)
 ComponentA(id=2)
@@ -1162,14 +1173,16 @@ All parameters are strings!
 ─────────────────────────────────────────
 URL: /products/42?count=10&active=true
 
-params.id      // '42' (string, not number!)
-params.count   // '10' (string, not number!)
-params.active  // 'true' (string, not boolean!)
+const query = next.queryParams;
+
+params.id            // '42' (string, not number!)
+query.get('count')   // '10' (string, not number!)
+query.get('active')  // 'true' (string, not boolean!)
 
 Always convert:
 const id = Number(params.id);
-const count = parseInt(params.count, 10);
-const active = params.active === 'true';
+const count = Number(query.get('count'));
+const active = query.get('active') === 'true';
 
 
 PARAMETER BINDING WITH load
@@ -1253,7 +1266,7 @@ Validate during routing:
 }
 
 URL: /products/42      ✓ Matches
-URL: /products/abc     ✗ Doesn't match, goes to fallback
+URL: /products/abc     ✗ Doesn't match: shows the fallback, or fails if there is none
 
 Custom validation in component:
 canLoad(params: Params) {

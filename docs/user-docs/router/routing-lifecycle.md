@@ -278,7 +278,7 @@ In many ways, the `loading` method is the same as `canLoad` with the exception t
 
 This lifecycle hook can be utilized to perform setup; for example, fetching data from backend API etc.
 
-All of the above code examples for `canLoad` can be used with `load` and will work the same with the exception of being able to return `true` or `false` boolean values to prevent the component being loaded.
+The code examples for `canLoad` above also work with `loading`, except that `loading` can neither prevent the component from being loaded nor redirect.
 
 One of the examples is refactored using `loading` hook that is shown below.
 
@@ -483,11 +483,11 @@ In the context of swapping two views/components it is as follows.
 - `unloading` hook (when present) of the current component is invoked.
 - `loading` hook (when present) of the next component is invoked.
 
-Note that the last 2 steps may run in parallel, if the hooks are asynchronous.
+Each step waits for the one before it, even if the hooks are asynchronous: `loading` of the next component starts when `unloading` of the current component has finished.
 
 ## Order of invocations of component lifecycle hooks
 
-The component [lifecycle hooks](../components/component-lifecycles.md) are invoked bottom-up. As an example, let us assume that we have the following constellation of components.
+The `attached` [lifecycle hook](../components/component-lifecycles.md) of the components is invoked bottom-up. As an example, let us assume that we have the following constellation of components.
 
 ```html
 <app-root>
@@ -504,7 +504,7 @@ In this case, the component lifecycle hooks are invoked in the following order.
 2. component-one `attached`.
 3. app-root `attached`.
 
-This is also the same for the router, except for the "application root" component. Tweaking the example above slightly, let us assume that we have the following constellation of components.
+This is also the same for the router, except for a component that hosts a viewport, such as the "application root" component: it is attached before the component that its viewport shows. Tweaking the example above slightly, let us assume that we have the following constellation of components.
 
 ```html
 <app-root>
@@ -524,7 +524,7 @@ In this case, the component lifecycle hooks are invoked in the following order.
 3. component-one `attached`.
 4. routed-view `attached`.
 
-Note that the application root is attached before any other components are attached. This happens because the router starts loading the first route only after the app-root, and thereby the viewport(s) it is hosting, are fully activated/attached. In order to load a route, the router needs registered viewports. The registration process of a viewport only happens during the `attaching` phase of a viewport. More details on this topic, can be found in this [GitHub issue](https://github.com/aurelia/aurelia/issues/2019).
+Note that the application root is attached before any other components are attached. This happens because the router starts loading the first route only after the app-root, and thereby the viewport(s) it is hosting, are fully activated/attached. In order to load a route, the router needs registered viewports. The registration process of a viewport only happens during the `hydrated` phase of a viewport. More details on this topic, can be found in this [GitHub issue](https://github.com/aurelia/aurelia/issues/2019).
 
 ## Inspecting current route and query inside lifecycle hooks
 
@@ -542,4 +542,4 @@ export class Product implements IRouteViewModel {
 }
 ```
 
-If you prefer, you can also inject `ICurrentRoute` for a global view of the route, query, and title. Combine these approaches as you see fit for your `canLoad`, `loading`, etc.
+You can also inject `ICurrentRoute` for a global view of the route, query, and title. It is updated when the navigation ends, so inside these hooks it still describes the previous page. Use the `RouteNode` there.

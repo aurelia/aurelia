@@ -283,7 +283,7 @@ public canLoad(params: Params): boolean {
 
 Any required and optional parameters can be constrained by using a regular expression.
 
-The following example shows how to use a wildcard parameter in the `path`.
+The following example shows how to use a constrained parameter in the `path`.
 
 ```typescript
 import { route } from '@aurelia/router';
@@ -306,6 +306,8 @@ Note that the syntax to define a parameter constraint is as follows.
 ```
 :PARAM_NAME{{REGEX_CONSTRAINT}}
 ```
+
+For an optional parameter, the question mark comes after the constraint: `:PARAM_NAME{{REGEX_CONSTRAINT}}?`.
 
 The example above shows that the `Product` component is loaded when the router sees paths like `/product/123`, but not `/product/abc`.
 
@@ -457,6 +459,7 @@ You can see this action below.
 We can instruct the router to redirect the users to a different configured path, whenever it sees any unknown/un-configured paths.
 To this end, we can use the `fallback` configuration option.
 A path that starts with a name and is written in a page, a routed component that has no child routes and no `<au-viewport>`, is the exception: no `fallback` is asked for it, not the page's own and not one inherited from a component above it, and the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md).
+The same applies to the rest of a URL below such a page, for example `x` in `/about/x`.
 Following example shows how to use this configuration option.
 
 {% embed url="https://stackblitz.com/edit/router-lite-redirect-multiple-paths-ecrbxz?ctl=1&embed=1&file=src/my-app.ts" %}
@@ -515,6 +518,8 @@ An important point to note here is that when you are using the custom element na
 Note that in the example above, the `NotFound` component is registered to the DI container in `main.ts`.
 
 A `fallback` defined on parent is inherited by the children (to know more about hierarchical routing configuration, refer the [documentation](./viewports.md#hierarchical-routing)).
+This works if the fallback is a class, the name of a registered custom element, or a function that returns one of them.
+A route id is looked up only among the routes of the child, and so is a route path if the child has a route with an empty path. If nothing is found there, the navigation fails with [AUR3552](../developer-guides/error-messages/router/aur3552.md).
 However, every child can override the fallback as needed.
 The following example demonstrate this.
 The root has two [sibling viewports](./viewports.md#sibling-viewports) and two children components can be loaded into each of those by clicking the link.
@@ -608,7 +613,7 @@ import { About } from './about';
 export class MyApp {}
 ```
 
-Thus, only an attempt to the `/AbOuT` path loads the `About` component; any attempt with a different casing is navigated to the `fallback`.
+Thus, only an attempt to the `/AbOuT` path loads the `About` component; any attempt with a different casing is navigated to the `fallback`, if there is one.
 See this in action below.
 
 {% embed url="https://stackblitz.com/edit/router-lite-case-sensitive?ctl=1&embed=1&file=src/my-app.ts" %}
@@ -928,6 +933,7 @@ You can see this configuration in action below.
 ### Using custom element instance
 
 Components can be configured using custom element instance.
+The router uses only the class of the instance: it creates a new instance when it loads the component.
 
 ```diff
   import { customElement } from '@aurelia/runtime-html';

@@ -171,7 +171,7 @@ The `../` prefix climbs up one routing context before evaluating the rest of the
 
 ## 5. Combine child routes with parameters
 
-Child routes can declare their own parameters and still reuse parent parameters. The router merges them automatically when you call `IRouteContext.getRouteParameters({ includeQueryParams: true })` or receive the `Params` argument in lifecycle hooks. See the [Route parameters guide](./route-parameters.md) for a complete walkthrough.
+Child routes can declare their own parameters and still reuse parent parameters. The router merges them automatically when you call `IRouteContext.getRouteParameters({ includeQueryParams: true })`. The `Params` argument of the lifecycle hooks doesn't include the parameters of parent routes. See the [Route parameters guide](./route-parameters.md) for a complete walkthrough.
 
 ## 6. Lazy-load nested modules
 

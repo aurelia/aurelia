@@ -43,7 +43,7 @@ Aurelia 2 provides five router hooks (similar to router guards in other framewor
 **Returns:** `boolean`, `NavigationInstruction`, `NavigationInstruction[]`, or Promise of these types
 
 ### loading
-**Purpose:** Performs actions after navigation is confirmed but before the component is fully loaded.
+**Purpose:** Performs actions after `canLoad` has allowed the component but before the component is fully loaded.
 **Use Cases:**
 - Loading required data
 - Setting up application state
@@ -429,7 +429,7 @@ export class DataLoadingHook {
     params: Params,
     next: RouteNode
   ): Promise<void> {
-    // Show loading state
+    // Only visible if the component is reused: a new one is not on the screen until its data is loaded
     (viewModel as any).isLoading = true;
 
     try {
@@ -772,7 +772,7 @@ The following example shows that `Hook3` is registered globally and therefore is
 
 ## Preemption
 
-When using multiple lifecycle hooks, if any hook returns a non-`true` value (either a `false` or a navigation instruction) from `canLoad` or `canUnload`, it preempts invocation of the other hooks in the routing pipeline.
+When using multiple lifecycle hooks, if any hook returns `false` from `canLoad` or `canUnload`, or a navigation instruction from `canLoad`, it preempts invocation of the other hooks in the routing pipeline.
 
 This is shown in the following example.
 The example shows that there are two hooks, namely `hook1` and `hook2`.

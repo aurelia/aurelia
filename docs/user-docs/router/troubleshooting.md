@@ -161,16 +161,18 @@ export class MyComponent implements IRouteViewModel {
 
 #### 3. Router Configuration Issues
 ```typescript
-// ❌ Router not started
-const router = container.get(IRouter);
-// Missing: router.start(true);
+// ❌ RouterConfiguration not registered: the router handles no link, and every viewport stays empty
+Aurelia.app(MyApp).start();
 
 // ✅ Proper router startup
-RouterConfiguration.customize({
-  // Your config
-})
+Aurelia
+  .register(RouterConfiguration.customize({
+    // Your config
+  }))
+  .app(MyApp)
+  .start();
 
-// Router starts automatically with AppTask
+// The router starts with the application. Don't call `router.start(true)` yourself
 ```
 
 #### 4. A relative path in code starts at the root component
@@ -249,7 +251,7 @@ In `settings.html`, `<a load="billing">` opens the same route, because `billing`
 
 #### 6. A `route:` value is a path
 
-**Symptom**: `<a load="route: orders/42">` logs [AUR3405](../developer-guides/error-messages/router/aur3405.md) and renders no `href`. In code, `load({ route: 'orders/42' })` rejects with the same error. The message says that the value looks like a path, and that `route` takes a route id or a component.
+**Symptom**: `<a load="route: orders/42">` logs [AUR3405](../developer-guides/error-messages/router/aur3405.md) and renders no `href`. In code, `load({ route: 'orders/42' })` rejects with the same error. In a development build, the message says that the value looks like a path, and that `route` takes a route id or a component.
 
 **Why it happens**: `route:` takes a route id or a component, never a path. A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. So a page reaches a route of its layout, and a route of the root, by the route id alone.
 
@@ -284,7 +286,7 @@ If this appeared after an upgrade from a release candidate, see the [router migr
 
 #### 7. A route id is not found from this component
 
-**Symptom**: `<a load="route: invoice; params.bind: { id: 7 }">` logs [AUR3405](../developer-guides/error-messages/router/aur3405.md) and renders no `href`, or `load({ route: 'invoice', params: { id: '7' } })` rejects with it, although a route with that route id exists elsewhere in the application. The message lists the routing contexts that were searched, nearest first, with the route ids that each one knows, and says how a route elsewhere in the application is reached.
+**Symptom**: `<a load="route: invoice; params.bind: { id: 7 }">` logs [AUR3405](../developer-guides/error-messages/router/aur3405.md) and renders no `href`, or `load({ route: 'invoice', params: { id: '7' } })` rejects with it, although a route with that route id exists elsewhere in the application. In a development build, the message lists the routing contexts that were searched, nearest first, with the route ids that each one knows, and says how a route elsewhere in the application is reached.
 
 **Why it happens**: A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. The lookup goes up and never down or sideways. A route id that is not found is never retried as a path and never lands on a `fallback` route.
 
@@ -358,7 +360,7 @@ The same route id among the routes of two different components is not a conflict
 
 #### 9. A link uses a route id as a string
 
-**Symptom**: `<a load="home">`, `<a href="home">`, or `load('home')` fails with [AUR3401](../developer-guides/error-messages/router/aur3401.md) or shows the `fallback` route, where `home` is the `id` of a route but not one of its route paths. In a development build, the router also logs the warning [AUR3413](../developer-guides/error-messages/router/aur3413.md), which gives the path to the route and its route id in `route`, even when a `fallback` route handles the path. AUR3401 names the same two.
+**Symptom**: `<a load="home">`, `<a href="home">`, or `load('home')` fails with [AUR3401](../developer-guides/error-messages/router/aur3401.md) or shows the `fallback` route, where `home` is the `id` of a route but not one of its route paths. In a development build, the router also logs the warning [AUR3413](../developer-guides/error-messages/router/aur3413.md), which gives the path to the route and its route id in `route`, even when a `fallback` route handles the path. In that build, AUR3401 names the same two.
 
 **Why it happens**: A string is a path. It is matched against the route paths of the configured routes and never against their route ids.
 
@@ -744,7 +746,9 @@ export class OptimizedComponent implements IRouteViewModel {
   }
 
   async loading(params: Params): Promise<void> {
-    // Heavy operations here don't block navigation decision
+    // Heavy operations here don't block navigation decision,
+    // but the page still appears only when the data is there.
+    // To show the page first, start them without `await` and catch their errors
     await this.loadHeavyData();
   }
 }
@@ -873,7 +877,7 @@ RouterConfiguration.customize({
 
 ### ✅ Router Setup
 - [ ] RouterConfiguration registered
-- [ ] Router started with `router.start(true)`
+- [ ] No call to `router.start(true)`: the router starts with the application
 - [ ] Base tag configured correctly
 - [ ] Server configured for SPA (if using push state)
 

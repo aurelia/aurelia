@@ -216,7 +216,7 @@ Aurelia.register(
 );
 ```
 
-Because `RouterConfiguration` registers `BrowserLocationManager` as a singleton, registering your custom implementation afterward replaces it everywhere. Match the method contracts from the linked file so the router keeps receiving normalized URLs and can keep raising `au:router:location-change`.
+`BrowserLocationManager` is only the default implementation of `ILocationManager`, so registering your custom implementation replaces it everywhere. Match the method contracts of `BrowserLocationManager` so the router keeps receiving normalized URLs and can keep raising `au:router:location-change`.
 
 ## Swap the URL parser
 
@@ -541,6 +541,8 @@ RouterConfiguration.customize({
 });
 ```
 
+The instructions name every viewport that shows a route. A viewport that nothing is loaded into shows the route with the empty path, if there is one. With such a route, give the `settings` viewport `default.bind="null"`. Otherwise the function returns `'replace'` for every navigation.
+
 The router invokes your function right before it pushes or replaces browser history inside `router.load`, so every navigation—declarative or programmatic—follows the same rule.
 
 ## Configure active class
@@ -605,7 +607,7 @@ RouterConfiguration.customize({
 })
 ```
 
-With the default `true` setting, if navigation fails (due to guards returning false, component loading errors, etc.), the router will restore the previous working route. Setting this to `false` provides stricter error handling but requires your application to handle error states properly.
+With the default `true` setting, if navigation fails (a hook throws, a component can't be loaded, etc.), the router tries to restore the previous working route. The option makes no difference for a guard that returns `false` or for a path that matches no route. Setting this to `false` provides stricter error handling but requires your application to handle error states properly.
 
 ## Observing navigation state while configuring the router
 
@@ -790,7 +792,7 @@ RouterConfiguration.customize({
 
 The router exposes `start(performInitialNavigation: boolean)` and `stop()`, but when you register `RouterConfiguration` the router is started and stopped automatically via `AppTask`.
 
-- Use `router.stop()` if you temporarily need to suspend routing (for example, while showing a modal flow that should ignore browser back/forward).
+- Use `router.stop()` if the router should temporarily ignore the browser's back and forward buttons (for example, while showing a modal flow). Links and `router.load()` still navigate. If the user goes back or forward while the router is stopped, the URL changes but the page doesn't, and `router.start(false)` doesn't correct that.
 - If you call `router.stop()`, call `router.start(false)` to resume listening without triggering another initial navigation.
 - Delaying the *very first* navigation requires a custom router configuration, because `RouterConfiguration` always starts the router during app activation.
 

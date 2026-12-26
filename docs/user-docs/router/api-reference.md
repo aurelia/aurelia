@@ -409,7 +409,7 @@ interface INavigationOptions {
   /** Override route's transition plan */
   transitionPlan?: TransitionPlan | null;
 
-  /** Mark as back navigation (affects transition behavior) */
+  /** Mark as back navigation, for the hooks to read. The router itself does not use the value */
   isBack?: boolean;
 }
 ```
@@ -508,7 +508,7 @@ type TransitionPlanOrFunc = TransitionPlan | ((current: RouteNode, next: RouteNo
 
 ```typescript
 const Route: {
-  /** Whether the class has a route configuration (static properties or `@route`) */
+  /** Whether the class has a route configuration (`@route`, or static properties once `getConfig` has read them) */
   isConfigured(Type: RouteType): boolean;
 
   /** Set the route configuration of the class, replacing what it has */
@@ -576,7 +576,7 @@ type NavigationInstruction =
   | NavigationStrategy;       // Only in the component of a route configuration
 ```
 
-A string is a path. It is matched against route paths, never against route ids, and `+`, `@`, `(` and `)` are ordinary characters in it.
+A string is a path, except in the `children` of an instruction object, where it is a route id. A path is matched against route paths, never against route ids, and `+`, `@`, `(` and `)` are ordinary characters in it.
 
 A path that starts with `/` starts at the root of your application, wherever you write it.
 
@@ -635,7 +635,7 @@ interface IViewportInstruction {
   /** Values for the parameters of the route or of the path; what they do not take goes into the query */
   readonly params?: Params | null;
 
-  /** Child navigation instructions */
+  /** Child navigation instructions. A string is a route id here, not a path */
   readonly children?: readonly NavigationInstruction[];
 
   /** Filled by the router */
@@ -661,7 +661,7 @@ These are errors:
 | A value that the route path needs is missing from `params`. | [AUR3166](../developer-guides/error-messages/router/aur3166.md) |
 | The object has none of `route`, `component` and `path`, or more than one. | [AUR3400](../developer-guides/error-messages/router/aur3400.md) |
 
-These errors are found before a navigation starts: `load()` returns a rejected promise, and no router event is published. A child whose routes are known only once its parent is loaded, and an object that a guard returns, are looked up during the navigation: `load()` rejects with the same error, `au:router:navigation-start` and `au:router:navigation-cancel` are published, and the previous page is restored ([Router events](./router-events.md)). A `load` link does not throw these errors; see [LoadCustomAttribute](#loadcustomattribute). An object with `query`, `queryParams`, `fragment`, `hash` or `parameters` is used without that key, and a development build warns about it ([AUR3417](../developer-guides/error-messages/router/aur3417.md)).
+These errors are found before a navigation starts: `load()` returns a rejected promise, and no router event is published. A child whose routes are known only once its parent is loaded, and an object that a guard returns, are looked up during the navigation: `load()` rejects with the same error, `au:router:navigation-start` and `au:router:navigation-cancel` are published (for an error other than AUR3405, `au:router:navigation-error` comes between them), and the previous page is restored ([Router events](./router-events.md)). A `load` link does not throw these errors; see [LoadCustomAttribute](#loadcustomattribute). An object with `query`, `queryParams`, `fragment`, `hash` or `parameters` is used without that key, and a development build warns about it ([AUR3417](../developer-guides/error-messages/router/aur3417.md)).
 
 **Usage:**
 
@@ -831,7 +831,7 @@ interface RouteParametersOptions<TStrategy extends RouteParameterMergeStrategy =
 | `'child-first'` | Child parameters override parent (default) |
 | `'parent-first'` | Parent parameters override child |
 | `'append'` | Collect all values as arrays |
-| `'by-route'` | Group parameters by route |
+| `'by-route'` | For each parameter, its values by route id: `{ id: { company: '1', user: '2' } }` |
 
 ---
 
@@ -879,10 +879,10 @@ A node in the route tree representing a single route segment.
 
 ```typescript
 class RouteNode {
-  /** Original matched path segment */
+  /** Route path of the route, with the names of its parameters: 'users/:id'. Ends in '/*$$residue' when the path goes on to a child route. After a redirect, it is the route path of the target */
   readonly path: string;
 
-  /** Final path after redirects */
+  /** Same value as `path` */
   readonly finalPath: string;
 
   /** Route context for this node */
@@ -926,7 +926,7 @@ class RouteNode {
 
 ### ICurrentRoute / CurrentRoute
 
-Singleton tracking the currently active route. Updated after each navigation completes, from the moment it is first resolved. Resolved first after the application has started, it holds an empty `path` and `url`, and a `query` with no entries, until the next navigation ends ([Current route](./current-route.md)).
+Singleton tracking the currently active route. Inject `ICurrentRoute`: `@aurelia/router` does not export the class `CurrentRoute`. Updated after each navigation completes, from the moment it is first resolved. Resolved first after the application has started, it holds an empty `path` and `url`, and a `query` with no entries, until the next navigation ends ([Current route](./current-route.md)).
 
 ```typescript
 interface ICurrentRoute {
@@ -1020,7 +1020,7 @@ export class NavBar {
 
 ### IRouterEvents / RouterEvents
 
-Event publisher for router lifecycle events.
+Event publisher for router lifecycle events. Inject `IRouterEvents`: `@aurelia/router` does not export the class `RouterEvents`.
 
 ```typescript
 interface IRouterEvents {
@@ -1120,7 +1120,7 @@ Interface for routed components with lifecycle hooks.
 interface IRouteViewModel extends ICustomElementViewModel {
   /**
    * Dynamically provide route configuration.
-   * Called after component creation, before canLoad.
+   * Called once per class, after its first instance is created and before canLoad. The router keeps the result.
    */
   getRouteConfig?(
     parentConfig: IRouteConfig | null,
@@ -1196,7 +1196,7 @@ class ViewportCustomElement {
   /** Comma-separated component names that can use this viewport */
   usedBy: string;
 
-  /** Default component to load when viewport is empty */
+  /** Route to load when viewport is empty: a path or a route id */
   default: string;
 
   /** Fallback for unknown routes */

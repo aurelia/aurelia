@@ -328,7 +328,7 @@ These recipes solve complex routing challenges like authentication flows, data p
    }
    ```
 
-2. Show loading state in the template:
+2. Show loading state in the template. The router shows the page after `loading` has finished, so the overlay below appears only during a retry. For an indicator while the page is being opened, use a [global loading indicator](./router-events.md#global-loading-indicator).
    ```html
    <div class="product-detail">
      <div if.bind="loadingState === 'loading'" class="loading-overlay">
@@ -440,11 +440,11 @@ These recipes solve complex routing challenges like authentication flows, data p
 ### Checklist
 
 - Data loads before route is fully activated
-- Loading indicator shows during data fetch
-- Failed data loads prevent navigation and show errors
+- Loading indicator shows during a retry, and a global one while the page is being opened
+- Failed data loads show the page with the error
 - Users can retry failed loads
 - Multiple data sources can be loaded in parallel
-- Throwing errors in `loading` prevents navigation
+- Throwing errors in `loading` prevents navigation, so the page can't show them
 
 ## 3. Preventing navigation with unsaved changes
 
@@ -819,7 +819,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 
 1. **Use `historyStrategy: 'replace'` for filter updates**: Prevents excessive browser history entries
 2. **Preload in parallel**: Load multiple data sources with `Promise.all` in `loading` hook
-3. **Throw errors to prevent navigation**: In `loading` hook, throw to stop navigation on data load failure
+3. **Throw errors to prevent navigation**: In `loading` hook, throw to stop navigation on data load failure. If the page itself shows the error, don't throw, as in recipe 2
 4. **Return a path from `canLoad`**: Redirect by returning a string path instead of calling `router.load()`; the router resolves it from the root of your application
 5. **Store return URLs**: Use sessionStorage for post-login redirects
 6. **Debounce query parameter updates**: Prevent excessive URL changes from text input

@@ -115,7 +115,7 @@ describe('guards', function () {
 
 ## 3. Testing router events (`IRouterEvents`)
 
-Subscribe to `IRouterEvents` and record what happens. When asserting URLs from instructions, call `toUrl(isFinal, parser, isRooted)`.
+Subscribe to `IRouterEvents` and record what happens. When asserting URLs from instructions, call `toUrl(isFinal, parser, isRooted)`. In a `navigation-start` subscriber, call `toPath()` instead: after a failed navigation, `toUrl(false, ...)` can throw there, and then the previous page doesn't come back.
 
 ```typescript
 import { createFixture, assert } from '@aurelia/testing';

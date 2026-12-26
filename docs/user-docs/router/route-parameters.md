@@ -37,7 +37,7 @@ export class AdminLayout {}
 
 ### Destructure params inside lifecycle hooks
 
-Each lifecycle hook receives a `Params` object. The router always supplies a string value (or `undefined` if optional and missing), so add your own parsing as needed.
+The `canLoad`, `loading`, and `loaded` hooks receive a `Params` object. The router always supplies a string value (or `undefined` if optional and missing), so add your own parsing as needed.
 
 ```typescript
 import { IRouteViewModel, Params } from '@aurelia/router';
@@ -238,7 +238,7 @@ You can also mock `IRouteContext` or `ICurrentRoute` to simulate specific parame
 Goal: encode search term, page number, and filter chips in the URL so users can share the view.
 
 1. Define the base route `/search` and keep filters in the query string (`?q=aurelia&page=2&tag=forms`).
-2. Use `ICurrentRoute.query` to read the current filters in `attached()` and hydrate your form.
+2. Use `next.queryParams` to read the current filters in `loading(params, next)` and hydrate your form.
 3. When filters change, call `router.load('?' + new URLSearchParams(newFilters))` to replace the query and keep the page that is open. `router.load('/' + this.current.path, { queryParams: newFilters })` also updates the URL without reloading the whole app, by navigating to the current path.
 
 Checklist:
@@ -255,7 +255,7 @@ Goal: show `/companies/:companyId/projects/:projectId` and display both IDs in d
 
 Checklist:
 - Navigating between different projects preserves the company context.
-- `routeContext.getRouteParameters()` returns `{ companyId: '10', projectId: '17' }` at every depth.
+- `routeContext.getRouteParameters()` returns `{ companyId: '10', projectId: '17' }` in the project page and at every depth below it.
 
 ### Redirect invalid params
 

@@ -23,11 +23,11 @@ npm install @aurelia/compat-v1
 ```typescript
 import { Aurelia } from 'aurelia';
 import { compatRegistration } from '@aurelia/compat-v1';
-import { MyApp } from './my-app';
+import { App } from './app'; // the root component that you copied
 
 Aurelia
   .register(compatRegistration)
-  .app(MyApp)
+  .app(App)
   .start();
 ```
 
@@ -142,8 +142,8 @@ In a component, inject `IContextRouter`, so that a path in your code means what 
 **AU2 au-compose - DOES NOT WORK WITH MODULE PATHS:**
 ```html
 <!-- AU2 - requires imported components or template strings -->
-<au-compose component.bind="UserCard" model.bind="user"></au-compose>
-<au-compose template.bind="userTemplate" model.bind="user"></au-compose>
+<au-compose component.bind="userCard" model.bind="user"></au-compose>
+<au-compose template.bind="userTemplate" component.bind="user"></au-compose>
 ```
 
 **Migration Required:**
@@ -163,22 +163,26 @@ export class MyComponent {
 }
 ```
 
-**If you need dynamic component loading in AU2, you must create a module loader:**
+**To load a component on demand, bind a promise of its class:**
 ```typescript
-// Custom loader for dynamic components
-const componentMap = new Map([
-  ['user-card', () => import('./components/user-card')],
-  ['admin-panel', () => import('./components/admin-panel')]
-]);
+import type { Constructable } from '@aurelia/kernel';
 
-async loadComponent(name: string) {
-  const loader = componentMap.get(name);
-  if (loader) {
-    const module = await loader();
-    return module.default || module[Object.keys(module)[0]];
+const components: Record<string, () => Promise<Constructable>> = {
+  'user-card': () => import('./components/user-card').then(m => m.UserCard),
+  'admin-panel': () => import('./components/admin-panel').then(m => m.AdminPanel),
+};
+
+export class MyComponent {
+  component = components['user-card']();
+
+  show(name: string) {
+    this.component = components[name]();
   }
-  return null;
 }
+```
+
+```html
+<au-compose component.bind="component"></au-compose>
 ```
 
 #### 2. Module Loading - No More PLATFORM.moduleName
@@ -270,10 +274,11 @@ Sometimes, if it's desirable to call `preventDefault` in an event binding, use `
 ```html
 <button click.trigger:prevent="doWork()">Submit manually</button>
 
-<div dragstart.trigger="prepareDragdrop()" drop.trigger:prevent="onDrop()">
+<div draggable="true" dragstart.trigger="prepareDragdrop()">Drag me</div>
+<div dragover.trigger:prevent="true" drop.trigger:prevent="onDrop()">Drop here</div>
 ```
 
-Read more about modifiers in [event modifier doc here](../../templates/template-syntax/event-binding.md#event-modifiers)
+Read more about modifiers in [event modifier doc here](../../templates/template-syntax/event-binding.md#event-modifiers-enhancing-event-handling)
 
 ### Scope selection
 
@@ -305,7 +310,7 @@ In v2, `enhance` method on an `Aurelia` instance has the signature:
 interface IAurelia {
   ...
 
-  enhance(enhancementConfig: IEnhancementConfig): IEnhancedView;
+  enhance<T extends object>(config: IEnhancementConfig<T>): IAppRoot<T> | Promise<IAppRoot<T>>;
 }
 ```
 
@@ -368,7 +373,7 @@ Change it to:
 - In Aurelia 2, all bindings are passed through to the underlying custom element
 composition, so `component.ref` (`view-model.ref` in v1) no longer means getting a reference to the composer, but the composed view model instead.
 
-Read more about dynamic composition in v2 in this [dynamic composition doc](../../getting-to-know-aurelia/dynamic-composition.md) and [dynamic ui composition doc](../../app-basics/dynamic-ui-composition.md).
+Read more about dynamic composition in v2 in this [dynamic composition doc](../../getting-to-know-aurelia/dynamic-composition.md).
 
 ## Replaceable & replaceable part
 
@@ -379,16 +384,14 @@ Refer to the [au slot doc](../../components/shadow-dom-and-slots.md#au-slot) for
 
 When migrating from v1, it is possible to encounter the `@noView` and `@inlineView` decorators. These decorators are no longer available from the core packages in v2. Instead, use the [`template` property](../../components/components.md) of the custom element decorator.
 
-For the ease of migration, the `@noView` and `@inlineView` decorators are made available from the `@aurelia/compat-v1` package. FOllowing are some example usages.
+Replace `@inlineView` with that property. `@noView` is still available from the `@aurelia/compat-v1` package.
 
-- Use the `@inlineView` decorator to define the template of a custom element.
+- Use the `template` property to define the template of a custom element.
 
   ```typescript
   import { customElement } from 'aurelia';
-  import { inlineView } from '@aurelia/compat-v1';
 
-  @inlineView('foo-bar')
-  @customElement('app-loader')
+  @customElement({ name: 'app-loader', template: 'foo-bar' })
   export class AppLoader {
     //...
   }

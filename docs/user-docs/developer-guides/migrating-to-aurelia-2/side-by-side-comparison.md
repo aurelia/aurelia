@@ -15,9 +15,8 @@ Aurelia 2 represents a significant evolution of the framework, bringing modern J
 5. [Logging System](#logging-system)
 6. [Router and Navigation](#router-and-navigation)
 7. [Data Binding](#data-binding)
-8. [Template Features](#template-features)
-9. [What's New in Aurelia 2](#whats-new-in-aurelia-2)
-10. [Migration Checklist](#migration-checklist)
+8. [What's New in Aurelia 2](#whats-new-in-aurelia-2)
+9. [Migration Checklist](#migration-checklist)
 
 ---
 
@@ -58,6 +57,7 @@ The `aurelia-app` attribute told the framework where to find your main configura
   </head>
   <body>
     <my-app></my-app>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
 ```
@@ -134,7 +134,7 @@ au.register(
   FooterComponent
 );
 au.app({
-  host: document.querySelector('my-app'),
+  host: document.querySelector<HTMLElement>('my-app')!,
   component: MyApp
 });
 await au.start();
@@ -287,7 +287,8 @@ export class MyApp {
   private router: IRouter = resolve(IRouter);
 
   // Constructor injection still works
-  // constructor(@IRouter private router: IRouter) {}
+  // static inject = [IRouter];
+  // constructor(private router: IRouter) {}
 }
 ```
 
@@ -417,7 +418,8 @@ constructor → created → bind → attached → detached → unbind
 
 {% tab title="Aurelia 2" %}
 ```typescript
-import { ICustomElementController } from 'aurelia';
+import { Registration } from 'aurelia';
+import type { ICustomElementController, IHydratedController } from '@aurelia/runtime-html';
 
 export class UserProfile {
   private user: User;
@@ -429,7 +431,7 @@ export class UserProfile {
   // NEW: Add contextual DI registrations
   hydrating(controller: ICustomElementController) {
     // Register services that child components might need
-    controller.container.register(UserService.singleton());
+    controller.container.register(Registration.singleton(UserService, UserService));
   }
 
   // NEW: Final setup before child creation
@@ -465,7 +467,7 @@ export class UserProfile {
     this.setupEventListeners();
   }
 
-  // NEW: Called when detaching from DOM (before detached)
+  // Takes the place of detached(): called while the element is still in the document
   async detaching(initiator: IHydratedController, parent: IHydratedController | null) {
     // Can return Promise for exit animations
     return this.animateOut();
@@ -688,17 +690,20 @@ Aurelia
   .start();
 
 // Advanced setup with custom sinks
-import { sink, ISink, ILogEvent } from '@aurelia/kernel';
+import { ISink, ILogEvent } from '@aurelia/kernel';
 
-@sink({ handles: [LogLevel.warn, LogLevel.error] })
 export class RemoteLogSink implements ISink {
   handleEvent(event: ILogEvent): void {
+    // Warnings and errors only
+    if (event.severity < LogLevel.warn) return;
+
     // Send to remote logging service
     fetch('/api/logs', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        level: event.level,
-        message: event.toString(),
+        severity: event.severity,
+        message: event.getFormattedLogInfo().join(' '),
         timestamp: new Date().toISOString()
       })
     });
@@ -709,7 +714,7 @@ export class RemoteLogSink implements ISink {
 Aurelia
   .register(LoggerConfiguration.create({
     level: LogLevel.trace,
-    sinks: [ConsoleSink, RemoteLogSink, FileLogSink]
+    sinks: [ConsoleSink, RemoteLogSink]
   }))
   .app(MyApp)
   .start();
@@ -874,7 +879,7 @@ export class UserDetailPage implements IRouteViewModel {
   routes: [
     {
       path: 'dashboard',
-      component: import('./pages/dashboard'),  // Lazy loading
+      component: () => import('./pages/dashboard'),  // Lazy loading
       title: 'Dashboard',
       data: { requiresAuth: true }  // Route metadata
     },
@@ -1226,7 +1231,7 @@ Data binding has been enhanced with better performance, new features, and more i
 
   <!-- Binding behaviors -->
   <input value.bind="query & debounce:500">
-  <div scroll.bind="scrollPosition & throttle:100">
+  <div scroll.trigger="onScroll($event.target) & throttle:100">
 </template>
 ```
 
@@ -1288,7 +1293,7 @@ export class UserProfile {
 
 <!-- Binding behaviors - same syntax -->
 <input value.bind="query & debounce:500">
-<div scroll.bind="scrollPosition & throttle:100">
+<div scroll.trigger="onScroll($event.target) & throttle:100">
 
 <!-- Enhanced ref binding -->
 <input ref="emailInput" value.bind="email">
@@ -1334,13 +1339,13 @@ Beyond the improvements to existing features, Aurelia 2 introduces several entir
 ### Shadow DOM Support
 
 ```typescript
-import { useShadowDOM } from '@aurelia/runtime-html';
+import { customElement, shadowCSS } from '@aurelia/runtime-html';
 
-@useShadowDOM({ mode: 'open' })
 @customElement({
   name: 'isolated-component',
   template: '<div class="content"><slot></slot></div>',
-  style: '.content { padding: 20px; color: blue; }' // Encapsulated styles!
+  shadowOptions: { mode: 'open' },
+  dependencies: [shadowCSS('.content { padding: 20px; color: blue; }')] // Encapsulated styles!
 })
 export class IsolatedComponent {
   // Styles won't leak out, external styles won't leak in
@@ -1352,12 +1357,14 @@ export class IsolatedComponent {
 Create your own binding syntax!
 
 ```typescript
-import { attributePattern } from '@aurelia/template-compiler';
+import { attributePattern, AttrSyntax } from '@aurelia/template-compiler';
+
+// Register the class: Aurelia.register(AngularStyleBinding).app(MyApp).start();
 
 // Enable Angular-like syntax: <input [disabled]="isDisabled">
 @attributePattern({ pattern: '[PART]', symbols: '[]' })
 export class AngularStyleBinding {
-  ['[PART]'](rawName: string, rawValue: string, parts: string[]): AttrSyntax {
+  ['[PART]'](rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
     return new AttrSyntax(rawName, rawValue, parts[0], 'to-view');
   }
 }
@@ -1366,14 +1373,8 @@ export class AngularStyleBinding {
 ### Enhanced Custom Elements
 
 ```typescript
-import { customElement, processContent, viewResources } from '@aurelia/runtime-html';
+import { customElement, processContent, shadowCSS } from '@aurelia/runtime-html';
 
-@processContent((node, platform) => {
-  // Transform template content at compile time
-  const slots = node.querySelectorAll('template[slot]');
-  // Process slots, add default content, etc.
-  return true; // Continue processing
-})
 @customElement({
   name: 'enhanced-card',
   template: `
@@ -1386,11 +1387,16 @@ import { customElement, processContent, viewResources } from '@aurelia/runtime-h
       </div>
     </div>
   `,
-  style: `
+  shadowOptions: { mode: 'open' },
+  dependencies: [shadowCSS(`
     .card { border: 1px solid #ccc; border-radius: 4px; }
     .card-header { background: #f5f5f5; padding: 1rem; }
     .card-body { padding: 1rem; }
-  `
+  `)]
+})
+@processContent((node) => {
+  // Runs before the content between the tags is compiled
+  (node as Element).querySelector('h2')?.setAttribute('slot', 'header');
 })
 export class EnhancedCard {
   // Advanced component features
@@ -1406,7 +1412,7 @@ export class SearchComponent {
   searchTerm: string = '';
   results: SearchResult[] = [];
 
-  @watch('searchTerm')
+  @watch((x: SearchComponent) => x.searchTerm)
   async searchTermChanged(newValue: string, oldValue: string) {
     if (newValue.length > 2) {
       this.results = await this.searchService.search(newValue);
@@ -1433,7 +1439,8 @@ Use this checklist to ensure you've covered all aspects of your migration:
 ### 🧩 **Components**
 - [ ] Convert `<require>` to `<import>` in templates
 - [ ] Remove `<template>` wrappers (optional)
-- [ ] Update component lifecycle hooks (`canActivate` → `canLoad`, etc.)
+- [ ] Rename component hooks: `bind` → `binding`, `unbind` → `unbinding`, `detached` → `detaching`
+- [ ] Call change handlers from `binding()` where you rely on the first call, and put `@bindable` on `value` in custom attributes
 - [ ] Add CSS files with matching names for auto-loading
 - [ ] Update any custom element/attribute decorators
 

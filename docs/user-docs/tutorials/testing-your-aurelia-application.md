@@ -307,7 +307,8 @@ export interface User {
 
 ```typescript
 // src/components/user-profile.ts
-import { customElement, resolve } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+import { customElement } from '@aurelia/runtime-html';
 import { IUserService, User } from '../services/user-service';
 
 @customElement('user-profile')

@@ -655,10 +655,10 @@ enum ErrorNames {
 import 'whatwg-fetch';
 
 // Or provide custom fetch implementation
-import { DI } from '@aurelia/kernel';
+import Aurelia, { Registration } from 'aurelia';
 import { IFetchFn } from '@aurelia/fetch-client';
 
-DI.getGlobalContainer().register(
+Aurelia.register(
   Registration.instance(IFetchFn, myCustomFetchImplementation)
 );
 ```

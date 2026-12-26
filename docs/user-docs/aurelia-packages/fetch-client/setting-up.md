@@ -49,17 +49,25 @@ export class UserService {
 ### Creating New Instances
 
 ```typescript
-import { HttpClient } from '@aurelia/fetch-client';
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve, newInstanceOf } from '@aurelia/kernel';
 
-const httpClient = new HttpClient();
+export class UserService {
+  private httpClient = resolve(newInstanceOf(IHttpClient));
 
-httpClient.configure(config => config
-  .withDefaults({ mode: 'cors' })
-  .withBaseUrl('https://api.example.com/')
-);
+  constructor() {
+    this.httpClient.configure(config => config
+      .withDefaults({ mode: 'cors' })
+      .withBaseUrl('https://api.example.com/')
+    );
+  }
 
-const users = await httpClient.get('users')
-  .then(response => response.json());
+  async getUsers() {
+    const users = await this.httpClient.get('users')
+      .then(response => response.json());
+    return users;
+  }
+}
 ```
 
 ### Multiple Configured Instances
@@ -579,9 +587,9 @@ config.withRetry({
   },
   
   // Modify request before retry
-  beforeRetry: (request, client) => {
+  beforeRetry: (request: IRetryableRequest, client) => {
     // Add a retry header
-    request.headers.set('X-Retry-Count', retryCount.toString());
+    request.headers.set('X-Retry-Count', String(request.retryConfig?.counter));
     return request;
   }
 });

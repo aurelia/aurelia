@@ -1,12 +1,14 @@
 # Migrating to Aurelia 2
 
+This page is for applications that run on Aurelia 1. If yours already runs on a beta or a release candidate of Aurelia 2, read [Upgrading from a release candidate](from-release-candidates.md) instead.
+
 Aurelia 2 is a complete rewrite of Aurelia that shares many of the same loved and familiar features of Aurelia 1. Understandably, in the spirit of progress, not everything is the same. In this section, we are going to guide you through what has changed and how you can migrate over your Aurelia 1 applications to Aurelia 2.
 
 ## MIGRATION WORKFLOW
 
 ### Option 1: Quick Start with Compat Package (Recommended for Initial Migration)
 
-The fastest way to get your AU1 application running in AU2 is to use the compatibility package. This approach lets you get a working AU2 application first, then gradually migrate features.
+The compatibility package keeps some Aurelia 1 syntax working, such as `.delegate`, `.call`, `<au-compose view-model.bind>`, and `@computedFrom`, so you can change it later. It doesn't make an Aurelia 1 application run unchanged. The component hooks, the imports from `aurelia-framework`, the router, and `<compose>` have to change first. Search for `aurelia-framework` to find the imports. [What Aurelia 2 doesn't report](#what-aurelia-2-doesnt-report) shows how to find the rest.
 
 **Step 1: Create a new AU2 project**
 ```bash
@@ -17,7 +19,7 @@ npm install @aurelia/compat-v1
 
 **Step 2: Copy your AU1 source files**
 - Copy your `src/` directory from your AU1 project
-- Copy any custom configuration files (excluding `aurelia_project/`)
+- Copy any custom configuration files (excluding `aurelia_project/`), but keep the `tsconfig.json` of the new project. Aurelia 1 needed `experimentalDecorators: true`. Aurelia 2 doesn't start with that option, because decorators such as `@bindable` fail
 
 **Step 3: Update your main.ts**
 ```typescript
@@ -33,8 +35,19 @@ Aurelia
 
 **Step 4: Update package.json dependencies**
 Remove AU1 dependencies and ensure you have the AU2 equivalents:
-- Remove: `aurelia-framework`, `aurelia-bootstrapper`, etc.
+- Remove: `aurelia-framework`, `aurelia-bootstrapper`, etc., and change every import from them. The common decorators, such as `bindable`, `customElement`, and `inject`, now come from `aurelia`, and `noView`, `computedFrom`, and `BindingEngine` from `@aurelia/compat-v1`. `autoinject` is gone: use [`resolve()`](side-by-side-comparison.md#dependency-injection)
 - Add: `aurelia`, `@aurelia/compat-v1`
+
+**What the package doesn't cover**
+
+- **Hooks:** `bind()`, `unbind()`, and `detached()` are never called. [Component hooks](#component-hooks) has the new names.
+- **`<compose>`** stays empty. Rename it to `<au-compose>`, and pass a class or the name of a registered component. A path such as `view-model="./user-card"` isn't loaded.
+- **The router:** `<router-view>` stays empty, a link with `route-href` has no `href`, and `configureRouter()` is never called.
+- **`.call`** passes no named arguments. With `select.call="pick(item)"` and `this.select({ item })`, `pick` receives `undefined`. Write `select.call="pick($event.item)"`.
+- **`@inlineView`:** in a project that uses the conventions, as a new project does, the element stays empty, or the application stops with [AUR0757](../error-messages/runtime-html/aur0757.md). Write `@customElement({ name: 'user-card', template: '...' })` instead.
+- **`replaceable` and `replace-part`** do nothing, and the content that the parent passes is lost. Use [`<au-slot>`](../../components/shadow-dom-and-slots.md).
+
+The package also brings back the automatic `preventDefault()` of Aurelia 1. Test links, checkboxes, and forms again when you remove the package.
 
 ### Option 2: Manual Migration (For New AU2 Features)
 
@@ -141,7 +154,7 @@ In a component, inject `IContextRouter`, so that a path in your code means what 
 
 **AU2 au-compose - DOES NOT WORK WITH MODULE PATHS:**
 ```html
-<!-- AU2 - requires imported components or template strings -->
+<!-- AU2 - takes a component class, the name of a registered component, or a template string -->
 <au-compose component.bind="userCard" model.bind="user"></au-compose>
 <au-compose template.bind="userTemplate" component.bind="user"></au-compose>
 ```
@@ -153,7 +166,7 @@ export class MyComponent {
   componentPath = './components/user-card';
 }
 
-// AU2 - Must import components or use template strings
+// AU2 - Use a component class, the name of a registered component, or a template string
 import { UserCard } from './components/user-card';
 
 export class MyComponent {
@@ -238,24 +251,63 @@ Aurelia
 3. **View decorators**: Replace `@noView`/`@inlineView` with `template` property
 4. **Event preventDefault**: No longer automatic - use `.trigger:prevent` when needed
 
+## What Aurelia 2 doesn't report
+
+Aurelia 2 ignores hooks, elements, and attributes that it doesn't know, and nothing is logged. Search for the old ones before you start the application for the first time. These are commands for a POSIX shell, so on Windows, run them in Git Bash or WSL:
+
+```bash
+# hooks and change handlers
+grep -rnE '^\s*((public|protected|private)\s+)?(async\s+)?(bind|unbind|detached|canActivate|activate|canDeactivate|deactivate|configureRouter|\w+Changed)\s*\(' src --include='*.ts' --include='*.js'
+
+# elements and attributes
+grep -rnE '<(compose|router-view|slot)\b|route-href|replaceable|replace-part|(^|\s)slot=|\.call=' src --include='*.html'
+```
+
+### Component hooks
+
+| Aurelia 1 | Aurelia 2 | What is different |
+| --- | --- | --- |
+| `created(owningView, myView)` | `created(controller)` | It gets the controller of the component. |
+| `bind(bindingContext, overrideContext)` | `binding(initiator, parent)` | The parameters are controllers. The old `bindingContext` is `parent.scope.bindingContext`. The bindable properties are set. An element with `ref` in the component's own template isn't available yet: use `bound()` for that. |
+| `attached()` | `attached(initiator)` | The name is the same, but it now runs in the children before the parent. If you return a promise, the parent and the start of the application wait for it. |
+| `detached()` | `detaching(initiator, parent)` | It runs while the element is still in the document. |
+| `unbind()` | `unbinding(initiator, parent)` | It runs after the element has been removed. |
+| `canActivate(params, routeConfig, instruction)` | `canLoad(params, next, current)` | |
+| `activate(params, routeConfig, instruction)` | `loading(params, next, current)` | This is for components that the router loads. In `<au-compose>`, `activate(model)` keeps its name. |
+| `canDeactivate()` | `canUnload(next, current)` | |
+| `deactivate()` | `unloading(next, current)` | |
+
+Aurelia 1 didn't wait for an `async bind()` or an `async attached()`. Aurelia 2 does, and a component stays empty until its `binding()` is done. If nothing has to wait for the work, call an async method from the hook without returning its promise.
+
+### Change handlers
+
+Aurelia 1 called `nameChanged()` for the first value if the class had no `bind()` method. Aurelia 2 never does. If you rely on that first call, make it yourself in `binding()`. In a custom attribute, Aurelia 2 only calls `valueChanged()` if `value` is declared with `@bindable`:
+
+```typescript
+import { bindable, customAttribute, INode, resolve } from 'aurelia';
+
+@customAttribute('tint')
+export class TintCustomAttribute {
+  @bindable value = '';
+  private readonly host = resolve(INode) as HTMLElement;
+
+  binding() {
+    this.valueChanged(this.value);
+  }
+
+  valueChanged(newValue: string) {
+    this.host.style.color = newValue;
+  }
+}
+```
+
+### Slots
+
+Without shadow DOM, `<slot>` stops the application with [AUR0717](../error-messages/0088-to-0723/aur0717.md). Write `<au-slot>`, and in the parent `au-slot="header"` instead of `slot="header"`. A `slot="header"` that you forget isn't reported. Its content ends up in the default slot, or disappears if there is none.
+
 ## COMPAT PACKAGE
 
-An quickest way to get an application in v1 up an running in v2 is to include the compat package. It can be done via 2 steps:
-
-1. installing the compat package via
-  ```
-  npm install @aurelia/compat-v1
-  ```
-2. include the compat package into your app:
-  ```ts
-  import { compatRegistration } from '@aurelia/compat-v1';
-
-  ...
-  Aurelia
-    .register(compatRegistration, ...)
-    .app(...)
-    .start()
-  ```
+[Option 1](#option-1-quick-start-with-compat-package-recommended-for-initial-migration) shows how to install and register `@aurelia/compat-v1`, and what it doesn't cover.
 
 ## BREAKING CHANGES
 
@@ -290,7 +342,7 @@ In v1, if you happen to use `.observeProperty` method from bindings in your appl
 
 ### Internal binding property `sourceExpression` has been renamed to `ast`
 
-In v1, if you happen to use `.sourceExpression` property from bindings in your application/library, then change it to `ast` instead. The type of the property remains the same.
+In v1, if you happen to use `.sourceExpression` property from bindings in your application/library, then change it to `ast` instead. The type has changed as well: the expression is a plain object without `evaluate`, `assign`, `bind` and `unbind`. Use `astEvaluate`, `astAssign`, `astBind` and `astUnbind` from `@aurelia/runtime`, and `astVisit` from `@aurelia/expression-parser` instead of `accept`.
 
 ### Enhance API changes:
 
@@ -314,7 +366,7 @@ interface IAurelia {
 }
 ```
 
-Parent container and resources can be specified through this config.
+The config takes `host`, `component`, and an optional `container`. If the enhanced part needs its own resources, pass a container that has them registered: `au.container.createChild().register(MyElement)`. `enhance` returns the application root, or a promise of it. To stop the enhanced part, call `await root.deactivate()`.
 
 ### View model ref binding (view-model.ref="...")
 
@@ -351,6 +403,7 @@ Change it to:
 
 - `.delegate` command has been removed, use `.trigger` instead. With shadow DOM, even though `.delegate` works, it doesn't feel as natural as `.trigger`, and the performance benefits `.delegate` command used to give when browsers were slow adding many event listeners is no longer as big.
 - `.call` command has been removed, use lambda functions instead to create function that preserves the `this` context. Refer to [lambda expression](../../templates/lambda-expressions.md)
+- `.one-way` command has been removed, use `.to-view` instead.
 
 ## Compose
 

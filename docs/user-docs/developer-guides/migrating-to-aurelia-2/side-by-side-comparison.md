@@ -62,7 +62,7 @@ The `aurelia-app` attribute told the framework where to find your main configura
 </html>
 ```
 
-Much cleaner! You simply place your root component's element in the HTML. No special attributes or bootstrap scripts needed. Your bundler configuration determines which JavaScript file serves as the entry point.
+Much cleaner! You simply place your root component's element in the HTML. The `aurelia-app` attribute is gone. With Vite, which a new project uses, the `script` tag names the entry point.
 {% endtab %}
 {% endtabs %}
 
@@ -440,7 +440,7 @@ export class UserProfile {
   }
 
   created(controller: ICustomElementController) {
-    // Same as v1 but with controller access
+    // The parameter is the component's own controller, not the owning view
     this.initializeDefaults();
   }
 
@@ -463,7 +463,7 @@ export class UserProfile {
   }
 
   attached(initiator: IHydratedController) {
-    // Same concept as v1 but only receives initiator parameter
+    // The children are attached first, and a returned Promise is awaited
     this.setupEventListeners();
   }
 
@@ -488,6 +488,8 @@ export class UserProfile {
 
 **V2 Lifecycle Order:**
 constructor → hydrating → hydrated → created → binding → bound → attaching → attached → detaching → unbinding → dispose
+
+**Rename your hooks first.** Aurelia 2 never calls `bind()`, `unbind()`, or `detached()`, and it doesn't report them, not even with the compatibility package. [Component hooks](README.md#component-hooks) lists the new names and what is different.
 
 **Key improvements:**
 - **More granular control**: Additional hooks for different stages
@@ -906,7 +908,7 @@ export class MyApp {
 {% endtab %}
 {% endtabs %}
 
-In the place of `nav: true` and `router.navigation`, Aurelia 2 has the [navigation model](../../router/navigation-model.md): `resolve(IRouteContext).routeConfigContext.navigationModel` lists the routes of a component with their `id`, `path`, `title` and `isActive`, for a menu. Every route is in it, except a redirect and a route with `nav: false`.
+In the place of `nav: true` and `router.navigation`, Aurelia 2 has the [navigation model](../../router/navigation-model.md): `resolve(IRouteContext).routeConfigContext.navigationModel` lists the routes of a component with their `id`, `path`, `title` and `isActive`, for a menu. In the root component the context does not exist yet when the class is created: write `routeContext = resolve(lazy(IRouteContext))` there, and read `this.routeContext().routeConfigContext.navigationModel` in a getter. Every route is in it, except a redirect and a route with `nav: false`.
 
 ### Navigating
 
@@ -1438,6 +1440,8 @@ Use this checklist to ensure you've covered all aspects of your migration:
 
 ### 🧩 **Components**
 - [ ] Convert `<require>` to `<import>` in templates
+- [ ] Replace `<compose>` with `<au-compose>`, `<slot>` and `replaceable` with `<au-slot>`, and `.call` with `.bind` and a lambda. [What Aurelia 2 doesn't report](README.md#what-aurelia-2-doesnt-report) has a search for them
+- [ ] Replace `.delegate` with `.trigger`. Without the compatibility package, a `.delegate` that is left stops the application with AUR0713
 - [ ] Remove `<template>` wrappers (optional)
 - [ ] Rename component hooks: `bind` → `binding`, `unbind` → `unbinding`, `detached` → `detaching`
 - [ ] Call change handlers from `binding()` where you rely on the first call, and put `@bindable` on `value` in custom attributes

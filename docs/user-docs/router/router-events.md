@@ -490,6 +490,11 @@ export class NavigationErrorService {
 
     console.error(`❌ Navigation error for ${url}:`, event.error);
 
+    // If the error page itself fails, opening it again would never end
+    if (event.instructions.toPath() === 'error') {
+      return;
+    }
+
     // Try recovery strategies
     for (const strategy of this.recoveryStrategies) {
       if (strategy.shouldRecover(event.error)) {
@@ -538,7 +543,7 @@ export class NavigationErrorService {
 }
 ```
 
-This service opens the error page itself. By default, the router first loads the previous page again. To go straight to the error page, configure the router with [`restorePreviousRouteTreeOnError: false`](./error-handling.md#strict-error-handling). Import the component of the error page directly, not with `() => import(...)`: if it can't be loaded, the service tries to open it again and again.
+This service opens the error page itself. By default, the router first loads the previous page again. To go straight to the error page, configure the router with [`restorePreviousRouteTreeOnError: false`](./error-handling.md#strict-error-handling). Import the component of the error page directly, not with `() => import(...)`, so that it also opens while the server is down.
 
 ### Navigation State Management
 

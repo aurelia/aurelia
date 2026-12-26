@@ -6,7 +6,7 @@ description: What can change in your application when you upgrade from an Aureli
 
 This page is for applications that run on a release candidate of Aurelia 2. Most of them need only a few changes. The page covers what an ordinary application can run into. The [changelog](https://github.com/aurelia/aurelia/blob/master/docs/CHANGELOG.md) has the rest.
 
-You can go to 2.0 directly from any release candidate or beta. If you aren't on RC.2 yet, also read [From a version before RC.2](#from-a-version-before-rc2). Update all Aurelia packages together: `npm ls @aurelia/runtime-html` must show a single version.
+You can go to 2.0 directly from any release candidate or beta. If you aren't on RC.2 yet, also read [From an older version](#from-an-older-version). Update all Aurelia packages together: `npm ls @aurelia/runtime-html` must show a single version.
 
 ## Does this concern you?
 
@@ -244,7 +244,7 @@ rg -n "(trigger|capture):\S*\b(space|tab)\b|(trigger|capture):[^=\s]*\.\w" src
 rg -n "\.reduce(Right)?\(" src
 ```
 
-## From a version before RC.2
+## From an older version
 
 These changes come on top of the rest of this page. Every row that includes your version applies to you. On beta.25, for example, that's all but the last two.
 

@@ -1887,6 +1887,34 @@ describe('router/hook-tests.spec.ts', function () {
   });
 
   describe('navigation after an error', function () {
+    for (const [owner, template] of [
+      ['if', '<detail-panel if.bind="true"></detail-panel>'],
+      ['switch', '<div switch.bind="true"><detail-panel case.bind="true"></detail-panel></div>'],
+    ]) {
+      it(`restores the previous page when the initial ${owner} branch rejects`, async function () {
+        const error = new Error('detail failed to load');
+        @customElement({ name: 'detail-panel', template: 'detail' })
+        class Panel {
+          public binding(): Promise<void> { return Promise.reject(error); }
+        }
+        @customElement({ name: 'home', template: 'home' })
+        class Home { }
+        @customElement({ name: 'detail', template, dependencies: [Panel] })
+        class Detail { }
+        @route({ routes: [{ path: 'home', component: Home }, { path: 'detail', component: Detail }] })
+        @customElement({ name: 'root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { router, host, tearDown } = await createFixture(Root, [Home, Detail]);
+        await router.load('home');
+        await assert.rejects(async () => router.load('detail'), (reason: unknown) => reason === error);
+        await settled(router);
+        assert.html.textContent(host, 'home');
+        assert.strictEqual(router.isActive('home', null), true);
+        await tearDown();
+      });
+    }
+
     // A hook of the page being left or of the page being entered threw. With recovery, the default, the router restores
     // the previous page; without it (`restorePreviousRouteTreeOnError: false`) it leaves the application where the
     // error left it. Either way the application may navigate on, for example to an error page: from its subscriber to

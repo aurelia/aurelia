@@ -761,10 +761,12 @@ Content Security Policy (CSP) is an HTTP header that tells browsers which resour
 
 ### Aurelia's CSP Compatibility
 
-Aurelia is **fully compatible** with strict CSP policies because:
+Aurelia works with strict CSP policies because:
 - ✅ No use of `eval()` or `new Function()`
 - ✅ Binding expressions are parsed and interpreted, never turned into JavaScript code
 - ✅ All code is in JavaScript files, not inline scripts
+
+There is one exception. With `require-trusted-types-for 'script'`, an application doesn't start unless the page has a default Trusted Types policy, because Aurelia assigns the text of its templates to `innerHTML`.
 
 ### Recommended CSP Configuration
 

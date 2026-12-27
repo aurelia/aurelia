@@ -383,7 +383,6 @@ import { CustomElement } from 'aurelia';
 class MyElement {}
 
 // Manually annotate the class (decorators do this automatically)
-CustomElement.annotate(MyElement, 'template', '${message}', null);
 CustomElement.annotate(MyElement, 'bindables', ['message'], null);
 CustomElement.annotate(MyElement, 'containerless', true, null);
 ```
@@ -512,7 +511,7 @@ const DynamicElement = CustomElement.generateType('dynamic-element', {
 });
 
 // Define the generated type
-CustomElement.define('dynamic-element', DynamicElement);
+const DynamicElementType = CustomElement.define('dynamic-element', DynamicElement);
 
 // Usage in templates: <dynamic-element></dynamic-element>
 ```

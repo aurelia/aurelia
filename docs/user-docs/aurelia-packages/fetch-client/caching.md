@@ -18,15 +18,14 @@ The caching system consists of several key components:
 
 ```typescript
 import { IHttpClient, CacheInterceptor } from '@aurelia/fetch-client';
-import { IContainer, resolve } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 
 export class CachedApiService {
   private http = resolve(IHttpClient);
-  private container = resolve(IContainer);
 
   constructor() {
     // Create cache interceptor with basic configuration
-    const cacheInterceptor = this.container.invoke(CacheInterceptor, [{
+    const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
       cacheTime: 300_000,  // Cache valid for 5 minutes
       staleTime: 60_000,   // Data becomes stale after 1 minute
     }]);
@@ -59,6 +58,9 @@ interface ICacheConfiguration {
 
   /** Interval in milliseconds for background cache refresh (default: undefined - no background refresh) */
   refreshInterval?: number;
+
+  /** Custom storage backend (default: MemoryStorage) */
+  storage?: ICacheStorage;
 }
 ```
 
@@ -434,28 +436,20 @@ export class ConditionalRefreshService {
 
 ## Storage Backends
 
-The cache system supports multiple storage backends for different use cases. The backend is the storage registered for `ICacheStorage`: `CacheService` resolves it when the container creates the service, and every `CacheInterceptor` shares that service. `MemoryStorage` is the default. To use another backend, register it once, before the app starts:
-
-```typescript
-import Aurelia, { Registration } from 'aurelia';
-import { BrowserLocalStorage, ICacheStorage } from '@aurelia/fetch-client';
-import { MyApp } from './my-app';
-
-Aurelia
-  .register(Registration.singleton(ICacheStorage, BrowserLocalStorage))
-  .app(MyApp)
-  .start();
-```
+The cache system supports multiple storage backends for different use cases.
 
 ### Memory Storage (Default)
 
 Fast, temporary storage that doesn't persist across page reloads:
 
 ```typescript
-import Aurelia, { Registration } from 'aurelia';
-import { MemoryStorage, ICacheStorage } from '@aurelia/fetch-client';
+import { MemoryStorage, CacheInterceptor } from '@aurelia/fetch-client';
+import { DI } from '@aurelia/kernel';
 
-Aurelia.register(Registration.singleton(ICacheStorage, MemoryStorage));  // Explicit memory storage (this is the default)
+const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+  cacheTime: 300_000,
+  storage: new MemoryStorage()  // Explicit memory storage (this is the default)
+}]);
 ```
 
 **Characteristics:**
@@ -469,10 +463,13 @@ Aurelia.register(Registration.singleton(ICacheStorage, MemoryStorage));  // Expl
 Persistent storage that survives browser restarts:
 
 ```typescript
-import Aurelia, { Registration } from 'aurelia';
-import { BrowserLocalStorage, ICacheStorage } from '@aurelia/fetch-client';
+import { BrowserLocalStorage, CacheInterceptor } from '@aurelia/fetch-client';
+import { DI } from '@aurelia/kernel';
 
-Aurelia.register(Registration.singleton(ICacheStorage, BrowserLocalStorage));
+const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+  cacheTime: 3600_000,  // 1 hour
+  storage: new BrowserLocalStorage()
+}]);
 ```
 
 **Characteristics:**
@@ -486,10 +483,13 @@ Aurelia.register(Registration.singleton(ICacheStorage, BrowserLocalStorage));
 Session-scoped storage that persists across page refreshes but not browser restarts:
 
 ```typescript
-import Aurelia, { Registration } from 'aurelia';
-import { BrowserSessionStorage, ICacheStorage } from '@aurelia/fetch-client';
+import { BrowserSessionStorage, CacheInterceptor } from '@aurelia/fetch-client';
+import { DI } from '@aurelia/kernel';
 
-Aurelia.register(Registration.singleton(ICacheStorage, BrowserSessionStorage));
+const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+  cacheTime: 1800_000,  // 30 minutes
+  storage: new BrowserSessionStorage()
+}]);
 ```
 
 **Characteristics:**
@@ -503,10 +503,13 @@ Aurelia.register(Registration.singleton(ICacheStorage, BrowserSessionStorage));
 Large-scale persistent storage:
 
 ```typescript
-import Aurelia, { Registration } from 'aurelia';
-import { BrowserIndexDBStorage, ICacheStorage } from '@aurelia/fetch-client';
+import { BrowserIndexDBStorage, CacheInterceptor } from '@aurelia/fetch-client';
+import { DI } from '@aurelia/kernel';
 
-Aurelia.register(Registration.singleton(ICacheStorage, BrowserIndexDBStorage));
+const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+  cacheTime: 7200_000,  // 2 hours
+  storage: new BrowserIndexDBStorage()
+}]);
 ```
 
 **Characteristics:**
@@ -532,7 +535,6 @@ Implement your own storage backend for specialized needs:
 
 ```typescript
 import { ICacheStorage, ICacheItem } from '@aurelia/fetch-client';
-import { Registration } from '@aurelia/kernel';
 
 export class CustomRedisStorage implements ICacheStorage {
   private redisClient: RedisClient;
@@ -565,7 +567,10 @@ export class CustomRedisStorage implements ICacheStorage {
 
 // Usage
 const customStorage = new CustomRedisStorage(redisClient);
-container.register(Registration.instance(ICacheStorage, customStorage));
+const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
+  cacheTime: 600_000,
+  storage: customStorage
+}]);
 ```
 
 ## Complete Caching Example
@@ -577,14 +582,14 @@ import {
   IHttpClient,
   ICacheService,
   CacheInterceptor,
-  CacheEvent
+  CacheEvent,
+  BrowserLocalStorage
 } from '@aurelia/fetch-client';
-import { IContainer, resolve } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 
 export class AdvancedCachingService {
   private http = resolve(IHttpClient);
   private cacheService = resolve(ICacheService);
-  private container = resolve(IContainer);
 
   constructor() {
     this.setupCaching();
@@ -592,12 +597,13 @@ export class AdvancedCachingService {
   }
 
   private setupCaching() {
-    // Create cache interceptor
-    const cacheInterceptor = this.container.invoke(CacheInterceptor, [{
+    // Create cache interceptor with persistent storage
+    const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
       cacheTime: 600_000,      // 10 minutes
       staleTime: 120_000,      // 2 minutes
       refreshStaleImmediate: false,  // Use stale data while refreshing
-      refreshInterval: 300_000       // Background refresh every 5 minutes
+      refreshInterval: 300_000,      // Background refresh every 5 minutes
+      storage: new BrowserLocalStorage()
     }]);
 
     this.http.configure(config => config.withInterceptor(cacheInterceptor));

@@ -13,3 +13,51 @@ For the latest stable version:
 ```bash
 npm i @aurelia/i18n
 ```
+
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.
+
+## Usage
+
+Register it in `main.ts`, along with your translations:
+
+```ts
+import Aurelia from 'aurelia';
+import { I18nConfiguration } from '@aurelia/i18n';
+import { MyApp } from './my-app';
+
+Aurelia
+  .register(I18nConfiguration.customize(options => {
+    options.initOptions = {
+      lng: 'en',
+      resources: {
+        en: { translation: { greeting: 'Hello' } },
+        de: { translation: { greeting: 'Hallo' } },
+      },
+    };
+  }))
+  .app(MyApp)
+  .start();
+```
+
+Then, use a translation key in a template:
+
+```html
+<h1 t="greeting"></h1>
+```
+
+A component can change the language, for example, when a button is clicked:
+
+```ts
+import { resolve } from 'aurelia';
+import { I18N } from '@aurelia/i18n';
+
+export class MyApp {
+  i18n = resolve(I18N);
+
+  switchToGerman() {
+    return this.i18n.setLocale('de');
+  }
+}
+```
+
+See [i18n Internationalization](https://docs.aurelia.io/aurelia-packages/internationalization) in the Aurelia guide.

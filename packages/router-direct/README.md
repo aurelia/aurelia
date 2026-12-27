@@ -6,6 +6,8 @@
 
 One of the two routers for Aurelia 2.
 
+Each has its own API. The Aurelia guide covers the other one, [`@aurelia/router`](https://www.npmjs.com/package/@aurelia/router).
+
 ## Installing
 
 For the latest stable version:

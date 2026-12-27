@@ -6,6 +6,8 @@
 
 The part of Aurelia 2 that provides access to the global functions of the environment it runs in.
 
+This package is included with [`aurelia`](https://www.npmjs.com/package/aurelia), and most applications never import it directly. In a browser, Aurelia uses [`@aurelia/platform-browser`](https://www.npmjs.com/package/@aurelia/platform-browser), which builds on this package.
+
 ## Installing
 
 For the latest stable version:
@@ -13,3 +15,5 @@ For the latest stable version:
 ```bash
 npm i @aurelia/platform
 ```
+
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.

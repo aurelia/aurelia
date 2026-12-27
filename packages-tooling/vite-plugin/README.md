@@ -6,12 +6,20 @@
 
 The Vite plugin for Aurelia 2. It turns classes and HTML templates into components and supports hot module replacement.
 
+See [Modern Build Tools](https://docs.aurelia.io/developer-guides/bundlers) in the Aurelia guide.
+
 ## Installing
 
 For the latest stable version:
 
 ```bash
 npm i -D @aurelia/vite-plugin
+```
+
+Compiled components import three more packages, and pnpm only finds packages that are listed in your `package.json`. If you use pnpm, add them:
+
+```bash
+pnpm add @aurelia/kernel @aurelia/metadata @aurelia/runtime-html
 ```
 
 ## Usage
@@ -23,7 +31,6 @@ import { defineConfig } from 'vite';
 import aurelia from '@aurelia/vite-plugin';
 
 export default defineConfig({
-  ...,
   plugins: [aurelia()],
 });
 ```
@@ -137,14 +144,13 @@ Elements marked with `au-vite-ignore` bypass both missing-asset warnings and err
 
 ### Development builds
 
-By default, the Aurelia Vite plugin aliases Aurelia packages to their development builds when Vite runs in development mode. Set `useDev` explicitly when you need to override Vite's automatic mode detection:
+By default, the Aurelia Vite plugin aliases Aurelia packages to their development builds in every mode except `production`. That includes builds such as `vite build --mode staging`. To get the production builds there, set `useDev: false`. To use the development builds in `production` as well, set `useDev: true`:
 
 ```ts
 import { defineConfig } from 'vite';
 import aurelia from '@aurelia/vite-plugin';
 
 export default defineConfig({
-  ...,
   plugins: [aurelia({ useDev: true })], // always use dev bundles
 });
 ```

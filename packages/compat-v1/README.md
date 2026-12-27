@@ -13,3 +13,26 @@ For the latest stable version:
 ```bash
 npm i @aurelia/compat-v1
 ```
+
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.
+
+## Usage
+
+Register it in `main.ts`:
+
+```ts
+import Aurelia from 'aurelia';
+import { compatRegistration } from '@aurelia/compat-v1';
+import { MyApp } from './my-app';
+
+Aurelia
+  .register(compatRegistration)
+  .app(MyApp)
+  .start();
+```
+
+You can then use `click.delegate`, `.call`, and `<au-compose view-model.bind="...">` in templates. Some things differ from Aurelia 1: `<compose>` is now `<au-compose>`, `.call` passes its arguments in `$event`, as in `run.call="save($event.item)"`, and `view-model` needs a component class instead of a module path. For use in your classes, the package exports `BindingEngine`, `computedFrom`, and `noView`.
+
+As in Aurelia 1, every `.trigger` and `.delegate` in your application now calls `preventDefault()`, unless the handler returns `true`. When the application starts, the package logs a warning about AST prototype methods. You can ignore it unless your code calls them.
+
+This package doesn't let you run an Aurelia 1 application unchanged. See [Migrating to Aurelia 2](https://docs.aurelia.io/migrating-to-aurelia-2/migrating-to-aurelia-2) in the Aurelia guide.

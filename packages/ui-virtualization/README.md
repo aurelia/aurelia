@@ -13,3 +13,32 @@ For the latest stable version:
 ```bash
 npm i @aurelia/ui-virtualization
 ```
+
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.
+
+## Usage
+
+Register it in `main.ts`:
+
+```ts
+import Aurelia from 'aurelia';
+import { DefaultVirtualizationConfiguration } from '@aurelia/ui-virtualization';
+import { MyApp } from './my-app';
+
+Aurelia
+  .register(DefaultVirtualizationConfiguration)
+  .app(MyApp)
+  .start();
+```
+
+Then, in a template, use `virtual-repeat.for` inside a `<div>` that scrolls:
+
+```html
+<div style="height: 400px; overflow: auto">
+  <div virtual-repeat.for="item of items">${item.name}</div>
+</div>
+```
+
+By default, all rows must have the same height. For a `<ul>` or a `<table>`, put the scrolling `<div>` around it.
+
+See [UI virtualization](https://docs.aurelia.io/developer-guides/ui-virtualization) in the Aurelia guide.

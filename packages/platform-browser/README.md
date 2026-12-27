@@ -6,6 +6,8 @@
 
 The part of Aurelia 2 that provides access to window, document, and other browser globals.
 
+This package is included with [`aurelia`](https://www.npmjs.com/package/aurelia). In tests, you use it to give Aurelia the test environment's `window`. See [Testing](https://docs.aurelia.io/developer-guides/testing/overview) in the Aurelia guide.
+
 ## Installing
 
 For the latest stable version:
@@ -13,3 +15,5 @@ For the latest stable version:
 ```bash
 npm i @aurelia/platform-browser
 ```
+
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.

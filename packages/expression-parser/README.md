@@ -6,6 +6,8 @@
 
 The part of Aurelia 2 that parses the expressions in templates.
 
+This package is included with [`aurelia`](https://www.npmjs.com/package/aurelia), and most applications never import it directly. See [Template Syntax](https://docs.aurelia.io/templates/template-syntax/overview) in the Aurelia guide.
+
 ## Installing
 
 For the latest stable version:
@@ -13,3 +15,5 @@ For the latest stable version:
 ```bash
 npm i @aurelia/expression-parser
 ```
+
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.

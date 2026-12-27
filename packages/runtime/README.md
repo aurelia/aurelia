@@ -6,6 +6,8 @@
 
 The part of Aurelia 2 that observes data, evaluates expressions, and queues tasks.
 
+This package is included with [`aurelia`](https://www.npmjs.com/package/aurelia), which re-exports the parts that applications use most: `observable`, `computed`, `batch`, and `queueTask`. If `aurelia` doesn't export what you need, install this package as well. See [Observation](https://docs.aurelia.io/getting-to-know-aurelia/observation) and [Task Queue](https://docs.aurelia.io/getting-to-know-aurelia/task-queue) in the Aurelia guide.
+
 ## Installing
 
 For the latest stable version:
@@ -13,3 +15,5 @@ For the latest stable version:
 ```bash
 npm i @aurelia/runtime
 ```
+
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.

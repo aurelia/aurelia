@@ -14,9 +14,47 @@ For the latest stable version:
 npm i @aurelia/state
 ```
 
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.
+
+## Usage
+
+Register it in `main.ts`, with the initial state and a function that handles the actions:
+
+```ts
+import Aurelia from 'aurelia';
+import { StateDefaultConfiguration } from '@aurelia/state';
+import { MyApp } from './my-app';
+
+const initialState = { count: 0 };
+
+function handleAction(state: typeof initialState, action: any) {
+  return action.type === 'increment'
+    ? { ...state, count: state.count + 1 }
+    : state;
+}
+
+Aurelia
+  .register(StateDefaultConfiguration.init(initialState, handleAction))
+  .app(MyApp)
+  .start();
+```
+
+In any template, `& state` reads from the store, and `.dispatch` sends an action:
+
+```html
+<p>${count & state}</p>
+<button click.dispatch="{ type: 'increment' }">Add one</button>
+```
+
+Both look up names such as `count` in the store's state, not in the component. For a property of the component, use `$parent`, as in `click.dispatch="{ type: 'add', amount: $parent.amount }"`. Inside a `repeat.for`, `$parent.item` is the current item, and `$parent.$parent.amount` is the property of the component.
+
+On HTML elements, `textcontent.state="count"` is short for `textcontent.bind="count & state"`. For custom attributes such as `if`, and for properties of your own components, use `& state`.
+
+See [State](https://docs.aurelia.io/aurelia-packages/state) in the Aurelia guide.
+
 ## Multiple Stores
 
-Register additional stores with `withStore()`, and give each one a name:
+Register additional stores with `withStore()`. Give each one a name, an initial state, and a function that handles its actions, like `handleAction` above:
 
 ```ts
 import Aurelia from 'aurelia';
@@ -25,11 +63,11 @@ import { StateDefaultConfiguration } from '@aurelia/state';
 Aurelia.register(
   StateDefaultConfiguration
     .init({ counter: 0 }) // default store
-    .withStore('users', { users: [] }),
+    .withStore('users', { users: [] }, handleUserAction),
 );
 ```
 
-In templates, target a specific store with the `& state:'name'`:
+In templates, target a specific store with `& state:'name'`:
 
 ```html
 <div textcontent.state="users.length & state:'users'"></div>
@@ -42,7 +80,7 @@ Other integrations understand named stores as well:
 import { fromState } from '@aurelia/state';
 
 class UserPanel {
-  @fromState('users', state => state.users)
+  @fromState('users', (state: { users: User[] }) => state.users)
   users!: User[];
 }
 ```

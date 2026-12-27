@@ -6,6 +6,8 @@
 
 Validation rules for Aurelia 2, and a validator that checks objects against them.
 
+To validate a form, you also need [`@aurelia/validation-html`](https://www.npmjs.com/package/@aurelia/validation-html). It connects the rules to inputs and shows error messages, and its README has an example. See [Validation](https://docs.aurelia.io/aurelia-packages/validation) in the Aurelia guide.
+
 ## Installing
 
 For the latest stable version:
@@ -13,3 +15,5 @@ For the latest stable version:
 ```bash
 npm i @aurelia/validation
 ```
+
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.

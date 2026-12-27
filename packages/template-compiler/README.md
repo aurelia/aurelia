@@ -6,6 +6,8 @@
 
 The part of Aurelia 2 that compiles templates into instructions for the runtime.
 
+This package is included with [`aurelia`](https://www.npmjs.com/package/aurelia), which re-exports `bindingCommand`, `attributePattern`, and `templateCompilerHooks` for your own template syntax. If `aurelia` doesn't export what you need, such as `AttrSyntax`, install this package as well. See [Extending the template compiler](https://docs.aurelia.io/advanced-scenarios/extending-the-template-compiler) in the Aurelia guide.
+
 ## Installing
 
 For the latest stable version:
@@ -13,6 +15,8 @@ For the latest stable version:
 ```bash
 npm i @aurelia/template-compiler
 ```
+
+All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.
 
 ## SSR integration
 

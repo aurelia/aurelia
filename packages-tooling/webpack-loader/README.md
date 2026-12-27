@@ -6,12 +6,20 @@
 
 The webpack loader for Aurelia 2. It turns classes and HTML templates into components and supports hot module replacement.
 
+See [Modern Build Tools](https://docs.aurelia.io/developer-guides/bundlers) in the Aurelia guide.
+
 ## Installing
 
 For the latest stable version:
 
 ```bash
 npm i -D @aurelia/webpack-loader
+```
+
+Compiled components import three more packages, and pnpm only finds packages that are listed in your `package.json`. If you use pnpm, add them:
+
+```bash
+pnpm add @aurelia/kernel @aurelia/metadata @aurelia/runtime-html
 ```
 
 ## Usage
@@ -26,16 +34,25 @@ module: {
     // For apps in TypeScript with ts-loader
     { test: /\.ts$/i, use: ['ts-loader', '@aurelia/webpack-loader'], exclude: /node_modules/ },
     // For apps don't want to use ShadowDOM or CSSModule
-    { test: /\.html$/i, use: '@aurelia/webpack-loader', exclude: /node_modules/ }
+    { test: /[/\\]src[/\\].+\.html$/i, use: '@aurelia/webpack-loader', exclude: /node_modules/ }
   ]
 }
 ```
 
-If you want to use Shadow DOM or CSS modules, use this rule for `.html` files instead. Don't keep both, or each template is compiled twice.
+Aurelia adds a decorator to every component. If you use Babel, it needs [`@babel/plugin-proposal-decorators`](https://www.npmjs.com/package/@babel/plugin-proposal-decorators), for example in `babel.config.json`:
+
+```json
+{
+  "presets": [["@babel/preset-env", { "modules": false }]],
+  "plugins": [["@babel/plugin-proposal-decorators", { "version": "2023-11" }]]
+}
+```
+
+If you want to use Shadow DOM or CSS modules, use this rule for `.html` files instead. Don't keep both rules, or each template will be compiled twice.
 
 ```js
 {
-  test: /\.html$/i,
+  test: /[/\\]src[/\\].+\.html$/i,
   use: {
     loader: '@aurelia/webpack-loader',
     options: {
@@ -49,6 +66,15 @@ If you want to use Shadow DOM or CSS modules, use this rule for `.html` files in
   exclude: /node_modules/
 }
 ```
+
+With Shadow DOM, a component's stylesheet must not go through `style-loader`, or its styles end up in the page instead of in the component. Use these two rules for `.css` files:
+
+```js
+{ test: /\.css$/i, issuer: /\.html$/i, use: 'css-loader' },
+{ test: /\.css$/i, issuer: { not: /\.html$/i }, use: ['style-loader', 'css-loader'] }
+```
+
+With CSS modules, set `modules: { namedExport: false }` in the options of `css-loader`.
 
 For apps in TypeScript, an extra typing definition is required for html module. You can add following file to your typing folder.
 

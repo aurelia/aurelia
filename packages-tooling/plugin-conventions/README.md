@@ -6,6 +6,8 @@
 
 Combines classes and HTML templates that share a name into Aurelia 2 components. Aurelia's build tool plugins use it.
 
+This package is included with the plugin for your build tool, such as [`@aurelia/vite-plugin`](https://www.npmjs.com/package/@aurelia/vite-plugin) or [`@aurelia/webpack-loader`](https://www.npmjs.com/package/@aurelia/webpack-loader). Install it yourself only if you're writing a plugin for another tool.
+
 ## Installing
 
 For the latest stable version:

@@ -5,7 +5,7 @@ description: The obligatory todo app.
 # Building a todo application
 
 {% hint style="info" %}
-**Just want the code?** You can find the code for this tutorial on GitHub [here](https://github.com/Vheissu/aurelia2-todo). Feel free to use this code as a guide or even starting point for your own Aurelia applications.
+**Just want the code?** You can find the code for this tutorial [on GitHub](https://github.com/aurelia/docs-demos/tree/main/examples/tutorials/todo). Feel free to use this code as a guide or even starting point for your own Aurelia applications.
 {% endhint %}
 
 Todo applications are overdone, but it is hard to argue that they do not showcase some common Javascript framework or library features. For example, working with collections of data, binding to events, calling functions, and mutating values.
@@ -19,9 +19,9 @@ A todo application comprised of the following features:
 * Todo items can be deleted
 * Todo items can be added and will be pushed to the top of the list.
 
-{% hint style="success" %}
-See what you are getting yourself into before you continue. There is a working example of this application [here](https://upbeat-clarke-fe622b.netlify.app/).
-{% endhint %}
+See what you are getting yourself into before you continue. This is the finished application:
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/tutorials/todo?file=src/components/todo-component.js" %}
 
 ## Prerequisites
 
@@ -313,4 +313,6 @@ Now, let's run the app: `npm install` and then `npm start` on the command line i
 
 ![](../.gitbook/assets/image.png)
 
-If you missed the link initially, a working example can be seen [here](https://upbeat-clarke-fe622b.netlify.app/). The code for this tutorial can also be found [on GitHub here](https://github.com/Vheissu/aurelia2-todo).
+If something doesn't work, compare your code with the finished application:
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/tutorials/todo?file=src/components/todo-component.js" %}

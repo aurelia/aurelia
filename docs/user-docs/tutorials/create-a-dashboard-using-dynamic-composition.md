@@ -7,7 +7,7 @@ description: >-
 # Building a widget-based dashboard
 
 {% hint style="info" %}
-**Just want the code?** You can find the code for this tutorial on GitHub [here](https://github.com/Vheissu/aurelia-2-dashboard-tutorial). Feel free to use this code as a guide or even starting point for your own Aurelia applications.
+**Just want the code?** You can find the code for this tutorial on GitHub [here](https://github.com/aurelia/docs-demos/tree/main/examples/tutorials/dashboard). Feel free to use this code as a guide or even starting point for your own Aurelia applications.
 {% endhint %}
 
 ## What we will be building
@@ -16,9 +16,9 @@ A simple dashboard application using dynamic composition to render a dynamic das
 
 The dashboard will be comprised of a handful of different widgets and by leveraging a configuration-based approach, you learn how you can use the `<au-compose>` element to achieve this.
 
-{% hint style="success" %}
-**Try before you buy?** See a working example of the app you will be building [here](https://jovial-ritchie-56d617.netlify.app/).
-{% endhint %}
+**Try before you buy?** Here is the finished app that you will be building. It shows sample data instead of calling the public APIs.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/tutorials/dashboard?file=src/my-app.ts" %}
 
 ## Prerequisites
 

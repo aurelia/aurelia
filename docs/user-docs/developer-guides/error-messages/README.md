@@ -30,6 +30,7 @@ import { defineConfig } from 'vite';
 import aurelia from '@aurelia/vite-plugin';
 
 export default defineConfig({
+  esbuild: { target: 'es2022' },
   plugins: [
     aurelia({ useDev: true }),
   ],

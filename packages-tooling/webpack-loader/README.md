@@ -76,6 +76,8 @@ With Shadow DOM, a component's stylesheet must not go through `style-loader`, or
 
 With CSS modules, set `modules: { namedExport: false }` in the options of `css-loader`.
 
+With webpack-dev-server, a changed template appears without a reload. The template of the root component is the exception, so reload the page after you change that one.
+
 For apps in TypeScript, an extra typing definition is required for html module. You can add following file to your typing folder.
 
 `html.d.ts`

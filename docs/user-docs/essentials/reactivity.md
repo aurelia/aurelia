@@ -567,6 +567,8 @@ export class ProductCatalog {
 
 **Why this works**: The `filteredProducts` getter automatically recomputes when any dependency changes. No manual refresh needed - the UI stays in sync with filters.
 
+Here, the filter reads both properties that the list is sorted by. If yours doesn't, start with `[...this.products]`, because [Aurelia doesn't track what the comparison of `sort()` reads](../getting-to-know-aurelia/watching-data.md#how-dependency-tracking-works).
+
 ### Pattern: Syncing Data with @watch
 
 **Use case**: Keep related data in sync, like saving to localStorage or syncing with a server.

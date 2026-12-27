@@ -39,7 +39,7 @@ graph TB
 
 ```bash
 npm install webpack@5 webpack-cli webpack-dev-server html-webpack-plugin
-npm install aurelia ts-loader html-loader
+npm install aurelia @aurelia/router @aurelia/webpack-loader ts-loader html-loader
 ```
 
 ### 2. Configure the Remote Application (Product App)
@@ -82,6 +82,10 @@ module.exports = {
       },
       shared: {
         aurelia: {
+          singleton: true,
+          requiredVersion: '^2.0.0',
+        },
+        '@aurelia/': {
           singleton: true,
           requiredVersion: '^2.0.0',
         },
@@ -166,12 +170,13 @@ module.exports = {
     rules: [
       {
         test: /\.ts$/,
-        use: 'ts-loader',
+        use: ['ts-loader', '@aurelia/webpack-loader'],
         exclude: /node_modules/,
       },
       {
         test: /\.html$/i,
-        use: 'html-loader',
+        use: '@aurelia/webpack-loader',
+        exclude: /index\.html$/,
       },
     ],
   },
@@ -184,6 +189,10 @@ module.exports = {
       },
       shared: {
         aurelia: {
+          singleton: true,
+          requiredVersion: '^2.0.0',
+        },
+        '@aurelia/': {
           singleton: true,
           requiredVersion: '^2.0.0',
         },
@@ -205,7 +214,14 @@ module.exports = {
 
 ```typescript
 import { customElement, bindable } from '@aurelia/runtime-html';
-import { IContainer } from '@aurelia/kernel';
+import { IContainer, resolve } from '@aurelia/kernel';
+
+// The bundler only finds a remote module if its name is written out in import()
+const remoteModules: Record<string, () => Promise<any>> = {
+  'productApp/ProductList': () => import('productApp/ProductList'),
+  'productApp/ProductModule': () => import('productApp/ProductModule'),
+};
+const registeredModules = new Set<any>();
 
 @customElement({
   name: 'micro-frontend-loader',
@@ -214,7 +230,7 @@ import { IContainer } from '@aurelia/kernel';
     <div if.bind="error" class="error">
       Failed to load micro-frontend: \${error}
     </div>
-    <div if.bind="!loading && !error" ref="container"></div>
+    <au-compose if.bind="!loading && !error" component.bind="component"></au-compose>
   `
 })
 export class MicroFrontendLoader {
@@ -222,11 +238,11 @@ export class MicroFrontendLoader {
   @bindable public moduleName: string = '';
   @bindable public componentName: string = '';
 
-  private container!: HTMLElement;
+  private component: any = null;
   private loading = false;
   private error: string | null = null;
 
-  constructor(private aurelia: IContainer) {}
+  private readonly aurelia = resolve(IContainer);
 
   public async attached(): Promise<void> {
     if (!this.remoteName || !this.moduleName) {
@@ -243,9 +259,9 @@ export class MicroFrontendLoader {
 
     try {
       // Dynamic import from remote
-      const remoteModule = await import(
-        `${this.remoteName}/${this.moduleName}`
-      );
+      const remote = await remoteModules[`${this.remoteName}/${this.moduleName}`]();
+      // The federation plugin for Vite puts the named exports under `default`
+      const remoteModule = remote.default ?? remote;
 
       if (this.componentName) {
         // Load specific component
@@ -253,13 +269,16 @@ export class MicroFrontendLoader {
         if (ComponentClass) {
           // Register and render component
           this.aurelia.register(ComponentClass);
-          // Custom rendering logic here
+          this.component = ComponentClass;
         }
       } else {
         // Load entire module registry
-        const moduleRegistry = remoteModule.default || remoteModule[this.moduleName];
+        const moduleRegistry = remoteModule[this.moduleName] ?? remoteModule;
         if (moduleRegistry && typeof moduleRegistry.register === 'function') {
-          moduleRegistry.register(this.aurelia);
+          if (!registeredModules.has(moduleRegistry)) {
+            registeredModules.add(moduleRegistry);
+            moduleRegistry.register(this.aurelia.root);
+          }
         }
       }
     } catch (err) {
@@ -271,6 +290,14 @@ export class MicroFrontendLoader {
   }
 }
 ```
+
+TypeScript doesn't know the remote modules, so declare them in **src/remotes.d.ts:**
+
+```typescript
+declare module 'productApp/*';
+```
+
+The HTML files need a declaration too. Add the `html.d.ts` file from [TypeScript Support](../developer-guides/bundlers/README.md#typescript-support).
 
 **src/my-app.ts:**
 
@@ -301,6 +328,7 @@ export class MyApp {
 **src/views/products-shell.html:**
 
 ```html
+<import from="../components/micro-frontend-loader"></import>
 <div class="products-page">
   <h2>Products (Micro-frontend)</h2>
   <micro-frontend-loader
@@ -316,7 +344,7 @@ export class MyApp {
 ### 1. Install Dependencies
 
 ```bash
-npm install vite @vitejs/plugin-legacy
+npm install aurelia @aurelia/router vite @aurelia/vite-plugin @vitejs/plugin-legacy
 npm install @originjs/vite-plugin-federation
 # Alternative: npm install @module-federation/vite
 ```
@@ -338,11 +366,7 @@ export default defineConfig({
         './ProductList': './src/components/product-list.ts',
         './ProductModule': './src/product-module.ts',
       },
-      shared: {
-        aurelia: {
-          singleton: true,
-        },
-      },
+      shared: ['aurelia', '@aurelia/kernel', '@aurelia/runtime-html'],
     }),
   ],
   server: {
@@ -350,7 +374,7 @@ export default defineConfig({
     cors: true,
   },
   build: {
-    target: 'esnext',
+    target: 'es2022',
     minify: false,
     cssCodeSplit: false,
   },
@@ -363,20 +387,23 @@ export default defineConfig({
 
 ```typescript
 import { defineConfig } from 'vite';
+import aurelia from '@aurelia/vite-plugin';
 import federation from '@originjs/vite-plugin-federation';
 
 export default defineConfig({
   plugins: [
+    aurelia(),
     federation({
       name: 'shell',
       remotes: {
         productApp: 'http://localhost:4001/assets/remoteEntry.js',
         userApp: 'http://localhost:4002/assets/remoteEntry.js',
       },
+      // The version of the installed packages. The plugin can't read it itself
       shared: {
-        aurelia: {
-          singleton: true,
-        },
+        aurelia: { version: '2.0.0' },
+        '@aurelia/kernel': { version: '2.0.0' },
+        '@aurelia/runtime-html': { version: '2.0.0' },
       },
     }),
   ],
@@ -384,7 +411,7 @@ export default defineConfig({
     port: 4000,
   },
   build: {
-    target: 'esnext',
+    target: 'es2022',
     minify: false,
     cssCodeSplit: false,
   },
@@ -409,7 +436,7 @@ import { customElement, bindable } from '@aurelia/runtime-html';
       <button click.trigger="retry()">Retry</button>
     </div>
     <div if.bind="!hasError">
-      <slot></slot>
+      <au-slot></au-slot>
     </div>
   `
 })
@@ -439,7 +466,7 @@ export class MicroFrontendBoundary {
 **src/services/micro-frontend-state.ts:**
 
 ```typescript
-import { IEventAggregator, singleton } from '@aurelia/kernel';
+import { IDisposable, IEventAggregator, resolve, singleton } from '@aurelia/kernel';
 
 export interface MicroFrontendMessage {
   source: string;
@@ -449,14 +476,15 @@ export interface MicroFrontendMessage {
 
 @singleton()
 export class MicroFrontendState {
-  constructor(private eventAggregator: IEventAggregator) {}
+  private readonly eventAggregator = resolve(IEventAggregator);
 
   public publish(message: MicroFrontendMessage): void {
     this.eventAggregator.publish('micro-frontend:message', message);
   }
 
-  public subscribe(callback: (message: MicroFrontendMessage) => void): void {
-    this.eventAggregator.subscribe('micro-frontend:message', callback);
+  // Call dispose() on the result when the component is removed
+  public subscribe(callback: (message: MicroFrontendMessage) => void): IDisposable {
+    return this.eventAggregator.subscribe('micro-frontend:message', callback);
   }
 
   public shareData(key: string, data: any): void {
@@ -493,15 +521,18 @@ preloadModules();
 
 ```typescript
 import { customElement, bindable } from '@aurelia/runtime-html';
+import { MicroFrontendLoader } from './micro-frontend-loader';
 
 @customElement({
   name: 'lazy-micro-frontend',
+  dependencies: [MicroFrontendLoader],
   template: `
     <div class="intersection-observer" ref="trigger">
       <div if.bind="visible">
         <micro-frontend-loader
           remote-name.bind="remoteName"
-          module-name.bind="moduleName">
+          module-name.bind="moduleName"
+          component-name.bind="componentName">
         </micro-frontend-loader>
       </div>
     </div>
@@ -510,6 +541,7 @@ import { customElement, bindable } from '@aurelia/runtime-html';
 export class LazyMicroFrontend {
   @bindable public remoteName: string = '';
   @bindable public moduleName: string = '';
+  @bindable public componentName: string = '';
 
   private trigger!: HTMLElement;
   private visible = false;

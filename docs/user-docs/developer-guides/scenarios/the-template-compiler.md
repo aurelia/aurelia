@@ -19,19 +19,23 @@ An example of declaring global hooks that will be called for every template:
 
 ```typescript
 import Aurelia, { TemplateCompilerHooks } from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(TemplateCompilerHooks.define(class {
-    compiling(template: HTMLElement) {
-      template.querySelector('table')?.setAttribute(someAttribute, someValue);
+    compiling(template: HTMLTemplateElement) {
+      template.content.querySelector('table')?.setAttribute(someAttribute, someValue);
     }
-  }));
+  }))
+  .app(MyApp)
+  .start();
 ```
 
 ### With decorator
 
 ```typescript
 import Aurelia, { templateCompilerHooks } from 'aurelia';
+import { MyApp } from './my-app';
 
 @templateCompilerHooks
 class MyTableHook1 {
@@ -39,11 +43,13 @@ class MyTableHook1 {
 }
 // paren ok too
 @templateCompilerHooks()
-class MyTableHook1 {
+class MyTableHook2 {
   compiling(template) {...}
 }
 
-Aurelia.register(MyTableHook1);
+Aurelia.register(MyTableHook1, MyTableHook2)
+  .app(MyApp)
+  .start();
 ```
 
 ### Supported hooks
@@ -92,10 +98,11 @@ If your application uses feature flags to toggle features on and off, you may wa
 
 ```typescript
 import Aurelia, { TemplateCompilerHooks } from 'aurelia';
+import { MyApp } from './my-app';
 
 class FeatureFlagHook {
-  compiling(template: HTMLElement) {
-    const featureElements = template.querySelectorAll('[data-feature]');
+  compiling(template: HTMLTemplateElement) {
+    const featureElements = template.content.querySelectorAll('[data-feature]');
     for (const element of featureElements) {
       const featureName = element.getAttribute('data-feature') ?? '';
       if (!activeFeatureFlags[featureName]) {
@@ -123,18 +130,19 @@ For accessibility purposes, form fields must associate `label` elements with mat
 
 ```typescript
 import Aurelia, { TemplateCompilerHooks } from 'aurelia';
+import { MyApp } from './my-app';
 
 class FormFieldHook {
   private fieldCounter = 0;
 
-  compiling(template: HTMLElement) {
-    const formFields = template.querySelectorAll('input, textarea, select');
+  compiling(template: HTMLTemplateElement) {
+    const formFields = template.content.querySelectorAll('input, textarea, select');
     for (const field of formFields) {
       if (!field.hasAttribute('id')) {
         const uniqueId = `form-field-${this.fieldCounter++}`;
         field.setAttribute('id', uniqueId);
         
-        const label = template.querySelector(`label[for="${field.getAttribute('name')}"]`);
+        const label = template.content.querySelector(`label[for="${field.getAttribute('name')}"]`);
         if (label) {
           label.setAttribute('for', uniqueId);
         }
@@ -156,10 +164,11 @@ To enhance accessibility, you might want to automatically assign ARIA roles to c
 
 ```typescript
 import Aurelia, { TemplateCompilerHooks } from 'aurelia';
+import { MyApp } from './my-app';
 
 class AriaRoleHook {
-  compiling(template: HTMLElement) {
-    const buttons = template.querySelectorAll('.btn');
+  compiling(template: HTMLTemplateElement) {
+    const buttons = template.content.querySelectorAll('.btn');
     for (const button of buttons) {
       if (!button.hasAttribute('role')) {
         button.setAttribute('role', 'button');
@@ -181,10 +190,11 @@ If your application needs to comply with strict Content Security Policies, you s
 
 ```typescript
 import Aurelia, { TemplateCompilerHooks } from 'aurelia';
+import { MyApp } from './my-app';
 
 class CSPHook {
-  compiling(template: HTMLElement) {
-    const elementsWithInlineStyles = template.querySelectorAll('[style]');
+  compiling(template: HTMLTemplateElement) {
+    const elementsWithInlineStyles = template.content.querySelectorAll('[style]');
     for (const element of elementsWithInlineStyles) {
       console.warn(`Inline style removed from element for CSP compliance:`, element);
       element.removeAttribute('style');
@@ -205,10 +215,11 @@ For performance optimization, you should implement lazy loading for images. The 
 
 ```typescript
 import Aurelia, { TemplateCompilerHooks } from 'aurelia';
+import { MyApp } from './my-app';
 
 class LazyLoadingHook {
-  compiling(template: HTMLElement) {
-    const images = template.querySelectorAll('img:not([loading])');
+  compiling(template: HTMLTemplateElement) {
+    const images = template.content.querySelectorAll('img:not([loading])');
     for (const img of images) {
       img.setAttribute('loading', 'lazy');
     }
@@ -228,14 +239,15 @@ If your application supports multiple themes, you can use a template compiler ho
 
 ```typescript
 import Aurelia, { TemplateCompilerHooks } from 'aurelia';
+import { MyApp } from './my-app';
 
 const userSelectedTheme = 'dark'; // For example, a dark theme
 
 class ThemeClassHook {
   private readonly currentTheme = userSelectedTheme;
 
-  compiling(template: HTMLElement) {
-    const rootElement = template.querySelector(':root');
+  compiling(template: HTMLTemplateElement) {
+    const rootElement = template.content.firstElementChild;
     if (rootElement) {
       rootElement.classList.add(`theme-${this.currentTheme}`);
     }

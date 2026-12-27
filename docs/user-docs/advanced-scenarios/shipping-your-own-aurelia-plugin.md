@@ -67,6 +67,7 @@ export const MyPlugin = {
 ```typescript
 // main.ts
 import { Aurelia } from 'aurelia';
+import { MyApp } from './my-app';
 import { MyPlugin } from './my-plugin';
 
 Aurelia
@@ -78,7 +79,7 @@ Aurelia
 ### Configurable Plugin
 
 ```typescript
-import { DI, IContainer } from '@aurelia/kernel';
+import { DI, IContainer, Registration } from '@aurelia/kernel';
 
 export interface MyPluginOptions {
   theme?: 'light' | 'dark';
@@ -256,7 +257,7 @@ The Aurelia ecosystem includes many high-quality plugins you can learn from:
 - **@aurelia/validation** - Form validation
 - **@aurelia/fetch-client** - HTTP client
 - **@aurelia/dialog** - Modal dialogs
-- **@aurelia/store** - State management
+- **@aurelia/state** - State management
 - **@aurelia/i18n** - Internationalization
 
 Study these for patterns, architecture, and best practices.

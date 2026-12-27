@@ -75,6 +75,7 @@ declare module '*.html' {
 ```js
 import { defineConfig } from 'vite';
 import aurelia from '@aurelia/vite-plugin';
+import path from 'node:path';
 
 export default defineConfig({
   plugins: [
@@ -84,7 +85,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      '@': '/src',  // Path aliasing
+      '@': path.resolve(__dirname, 'src'),  // Path aliasing
     }
   },
   css: {
@@ -104,6 +105,7 @@ Webpack offers maximum configurability and is well-suited for complex applicatio
 ```bash
 npm install -D webpack webpack-cli webpack-dev-server
 npm install -D @aurelia/webpack-loader ts-loader
+npm install -D html-webpack-plugin style-loader css-loader
 ```
 
 ### Basic Configuration
@@ -129,9 +131,10 @@ module.exports = {
         use: ['ts-loader', '@aurelia/webpack-loader'], 
         exclude: /node_modules/ 
       },
-      // HTML templates
+      // HTML templates in src, not the index.html of the page
       { 
         test: /\.html$/i, 
+        include: path.resolve(__dirname, 'src'), 
         use: '@aurelia/webpack-loader', 
         exclude: /node_modules/ 
       },
@@ -162,7 +165,8 @@ Create `webpack.prod.js` for optimized builds:
 ```js
 const path = require('path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
-const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
+// Uncomment to analyze bundle size
+// const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
 
 module.exports = {
   mode: 'production',
@@ -180,14 +184,21 @@ module.exports = {
       },
       { 
         test: /\.html$/i, 
+        include: path.resolve(__dirname, 'src'), 
         use: {
           loader: '@aurelia/webpack-loader',
           options: {
-            defaultShadowOptions: { mode: 'open' }, // Optional: Shadow DOM
+            // Optional: Shadow DOM. Set it in both configurations,
+            // and use only 'css-loader' for the CSS files of your components.
+            // defaultShadowOptions: { mode: 'open' },
             useCSSModule: false // Optional: CSS Modules
           }
         }, 
         exclude: /node_modules/ 
+      },
+      {
+        test: /\.css$/i,
+        use: ['style-loader', 'css-loader']
       }
     ]
   },
@@ -214,7 +225,7 @@ Parcel offers zero-configuration bundling with excellent performance and modern 
 ### Installation
 
 ```bash
-npm install -D @aurelia/parcel-transformer parcel
+npm install -D @aurelia/parcel-transformer parcel @parcel/transformer-typescript-tsc
 ```
 
 ### Configuration
@@ -225,7 +236,7 @@ Create `.parcelrc`:
 {
   "extends": "@parcel/config-default",
   "transformers": {
-    "*.ts": ["@aurelia/parcel-transformer", "..."],
+    "*.ts": ["@aurelia/parcel-transformer", "@parcel/transformer-typescript-tsc"],
     "*.html": ["@aurelia/parcel-transformer", "..."]
   }
 }
@@ -286,7 +297,8 @@ const webpack = require('webpack');
 module.exports = {
   plugins: [
     new webpack.DefinePlugin({
-      'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV)
+      // 'mode' already sets process.env.NODE_ENV
+      'process.env.API_URL': JSON.stringify(process.env.API_URL)
     })
   ]
 };
@@ -297,12 +309,15 @@ module.exports = {
 **Vite with PostCSS:**
 ```js
 // vite.config.js
+import autoprefixer from 'autoprefixer';
+import cssnano from 'cssnano';
+
 export default defineConfig({
   css: {
     postcss: {
       plugins: [
-        require('autoprefixer'),
-        require('cssnano')
+        autoprefixer,
+        cssnano
       ]
     }
   }
@@ -378,9 +393,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['@aurelia/kernel', '@aurelia/runtime'],
-          ui: ['./src/components/index']
+        manualChunks(id) {
+          if (/node_modules\/@aurelia\/(kernel|runtime)\//.test(id)) return 'vendor';
+          if (id.includes('/src/components/')) return 'ui';
         }
       }
     }
@@ -464,7 +479,7 @@ module.exports = {
 // Add to package.json
 {
   "alias": {
-    "@/*": "./src/*"
+    "@/*": "./src/$1"
   }
 }
 ```
@@ -478,10 +493,18 @@ module.exports = {
 ## Next Steps
 
 - [Component Development Patterns](../scenarios/component-library-development.md)
-- [Performance Optimization](../scenarios/performance-optimization.md)
-- [Deployment Strategies](../scenarios/production-deployment.md)
+- [Performance Optimization](../../advanced-scenarios/performance-optimization-techniques.md)
+- [Deployment with Docker](../scenarios/docker.md)
 
 Choose your preferred build tool and start building amazing Aurelia applications!
+
+---
+
+## Webpack
+
+A `webpack.config.js` for development and production:
+
+```js
 const path = require('path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 
@@ -511,10 +534,9 @@ module.exports = function(env, { mode }) {
     module: {
       rules: [
         // Asset loaders
-        { test: /\.(png|gif|jpg|cur)$/i, loader: 'url-loader', options: { limit: 8192 } },
-        { test: /\.woff2(\?v=[0-9]\.[0-9]\.[0-9])?$/i, loader: 'url-loader', options: { limit: 10000, mimetype: 'application/font-woff2' } },
-        { test: /\.woff(\?v=[0-9]\.[0-9]\.[0-9])?$/i, loader: 'url-loader', options: { limit: 10000, mimetype: 'application/font-woff' } },
-        { test: /\.(ttf|eot|svg|otf)(\?v=[0-9]\.[0-9]\.[0-9])?$/i, loader: 'file-loader' },
+        { test: /\.(png|gif|jpg)$/i, type: 'asset' },
+        { test: /\.(woff|woff2)$/i, type: 'asset' },
+        { test: /\.(ttf|eot|svg|otf|cur)$/i, type: 'asset/resource' },
 
         // CSS handling
         { test: /\.css$/i, use: ['style-loader', 'css-loader'] },
@@ -526,9 +548,10 @@ module.exports = function(env, { mode }) {
           exclude: /node_modules/
         },
 
-        // Aurelia HTML templates
+        // Aurelia HTML templates in src, not the index.html of the page
         {
           test: /\.html$/i,
+          include: path.resolve(__dirname, 'src'),
           use: '@aurelia/webpack-loader',
           exclude: /node_modules/
         }
@@ -724,9 +747,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor': ['aurelia'],
-          'router': ['@aurelia/router']
+        manualChunks(id) {
+          if (/node_modules\/@aurelia\/router\//.test(id)) return 'router';
+          if (/node_modules\/(@aurelia|aurelia)\//.test(id)) return 'vendor';
         }
       }
     }
@@ -755,7 +778,7 @@ Parcel is a zero-configuration bundler that works well with Aurelia 2 through th
 ### Installing
 
 ```bash
-npm install --save-dev @aurelia/parcel-transformer
+npm install --save-dev @aurelia/parcel-transformer parcel
 npm install --save-dev @parcel/transformer-typescript-tsc  # For TypeScript projects
 ```
 
@@ -791,7 +814,6 @@ You can configure Aurelia-specific options in your `package.json`:
 ```json
 {
   "aurelia": {
-    "hmr": true,
     "defaultShadowOptions": { "mode": "open" },
     "useCSSModule": false
   }
@@ -811,6 +833,7 @@ Aurelia supports CSS modules with proper bundler configuration:
 
 ```js
 // Webpack
+// Name your files with .module.css extension
 {
   test: /\.css$/,
   use: [
@@ -818,7 +841,7 @@ Aurelia supports CSS modules with proper bundler configuration:
     {
       loader: 'css-loader',
       options: {
-        modules: true
+        modules: { auto: true, namedExport: false }
       }
     }
   ]
@@ -834,6 +857,12 @@ Add SASS loaders for SCSS support:
 ```bash
 npm install --save-dev sass sass-loader  # Webpack
 npm install --save-dev sass              # Vite (built-in)
+```
+
+Webpack also needs a rule:
+
+```js
+{ test: /\.scss$/i, use: ['style-loader', 'css-loader', 'sass-loader'] }
 ```
 
 ---

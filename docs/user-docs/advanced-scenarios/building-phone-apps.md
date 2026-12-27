@@ -45,8 +45,8 @@ For comprehensive documentation on building mobile apps with Aurelia, including:
 Capacitor hosts your Aurelia bundle inside native Android and iOS shells while exposing JavaScript access to device APIs:
 - **Web runtime** – ships a WebView that loads `dist/` output from your Aurelia build.
 - **Plugin layer** – official and community plugins expose camera, geolocation, biometrics, network, push, and more via JavaScript modules.
-- **Bridge** – if a plugin does not exist, create one with `npx cap generate plugin` and call native Swift/Kotlin directly.
-- **Tooling** – `npx cap sync` keeps native projects updated; `npx cap run --livereload` connects devices to the Aurelia dev server for rapid iteration.
+- **Bridge** – if a plugin does not exist, create one with `npm init @capacitor/plugin` and call native Swift/Kotlin directly.
+- **Tooling** – `npx cap sync` keeps native projects updated; `npx cap run --url http://<your-ip>:9000` connects devices to the Aurelia dev server for rapid iteration. Start that server with `npm start -- --host` first.
 
 ## Quick Example: Capacitor Setup
 
@@ -76,7 +76,14 @@ npx cap open ios
 
 ## Device API Access
 
-Capacitor provides plugins for native features:
+Capacitor provides plugins for native features. Each one is a package of its own. The examples on this page use these:
+
+```bash
+npm install @capacitor/camera @capacitor/geolocation @capacitor/network @capacitor/app
+npx cap sync
+```
+
+Many plugins also need entries for their permissions in `Info.plist` or `AndroidManifest.xml`. The page of each plugin in the [plugins directory](https://capacitorjs.com/docs/plugins) lists them.
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
@@ -146,7 +153,7 @@ import { Network } from '@capacitor/network';
 export class OfflineService {
   isOnline = true;
 
-  async attached() {
+  async start() {
     // Check initial status
     const status = await Network.getStatus();
     this.isOnline = status.connected;
@@ -166,15 +173,29 @@ export class OfflineService {
 }
 ```
 
+Aurelia calls lifecycle hooks such as `attached()` on components, not on services. Start the service together with the application, in `src/main.ts`:
+
+```typescript
+import Aurelia, { AppTask } from 'aurelia';
+import { MyApp } from './my-app';
+import { OfflineService } from './offline-service';
+
+Aurelia
+  .register(AppTask.activating(OfflineService, service => service.start()))
+  .app(MyApp)
+  .start();
+```
+
 ### Native Navigation
 ```typescript
+// src/my-app.ts
 import { App } from '@capacitor/app';
 
-export class BackButtonHandler {
+export class MyApp {
   attached() {
-    App.addListener('backButton', () => {
+    App.addListener('backButton', ({ canGoBack }) => {
       // Handle Android back button
-      if (this.canGoBack()) {
+      if (canGoBack) {
         window.history.back();
       } else {
         App.exitApp();

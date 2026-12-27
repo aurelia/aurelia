@@ -63,7 +63,9 @@ npm install -D vite-plugin-pwa
 
 ```typescript
 // vite.config.ts
+import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import aurelia from '@aurelia/vite-plugin';
 
 export default defineConfig({
   plugins: [
@@ -117,9 +119,9 @@ npm install --save-dev concurrently wait-on cross-env
 my-aurelia-electron-app/
 ├── src/                    # Aurelia application
 ├── electron/
-│   ├── main.js            # Electron main process
+│   ├── main.cjs           # Electron main process
 │   ├── preload.js         # Secure IPC bridge
-│   └── menu.js            # Application menu
+│   └── menu.cjs           # Application menu
 ├── dist/                   # Built Aurelia app
 ├── build/                  # Electron build output
 ├── package.json
@@ -128,11 +130,29 @@ my-aurelia-electron-app/
 
 ### Main Process Setup
 
+The Vite starter sets `"type": "module"` in `package.json`. A file of the main process that uses `require()` therefore needs the extension `.cjs`.
+
 ```javascript
-// electron/main.js
-const { app, BrowserWindow, ipcMain } = require('electron');
+// electron/main.cjs
+const { app, BrowserWindow, ipcMain, net, protocol } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const isDev = process.env.NODE_ENV === 'development';
+const dist = path.join(__dirname, '../dist');
+
+// The built app runs under app://localhost, because absolute paths
+// and the router don't work with file://
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }
+]);
+
+function serveApp(request) {
+  const { pathname } = new URL(request.url);
+  const file = path.join(dist, decodeURIComponent(pathname));
+  // A path without a file extension is a route, so it gets index.html
+  const isAsset = path.extname(file) !== '' && file.startsWith(dist + path.sep);
+  return net.fetch(pathToFileURL(isAsset ? file : path.join(dist, 'index.html')).toString());
+}
 
 let mainWindow;
 
@@ -152,10 +172,10 @@ function createWindow() {
 
   // Load Aurelia app
   if (isDev) {
-    mainWindow.loadURL('http://localhost:3000');
+    mainWindow.loadURL('http://localhost:9000');
     mainWindow.webContents.openDevTools();
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    mainWindow.loadURL('app://localhost/');
   }
 
   mainWindow.on('closed', () => {
@@ -163,7 +183,10 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  protocol.handle('app', serveApp);
+  createWindow();
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
@@ -184,7 +207,13 @@ ipcMain.handle('get-app-version', () => {
 
 ipcMain.handle('read-file', async (event, filePath) => {
   const fs = require('fs').promises;
-  return await fs.readFile(filePath, 'utf-8');
+  // The page can send any path, so only the data folder of the app is allowed
+  const folder = app.getPath('userData');
+  const file = path.resolve(folder, filePath);
+  if (!file.startsWith(folder + path.sep)) {
+    throw new Error('Access denied');
+  }
+  return await fs.readFile(file, 'utf-8');
 });
 ```
 
@@ -198,7 +227,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   readFile: (filePath) => ipcRenderer.invoke('read-file', filePath),
-  onUpdateAvailable: (callback) => ipcRenderer.on('update-available', callback),
+  onUpdateAvailable: (callback) => ipcRenderer.on('update-available', () => callback()),
+  onUpdateReady: (callback) => ipcRenderer.on('update-ready', () => callback()),
+  installUpdate: () => ipcRenderer.invoke('install-update'),
   removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel)
 });
 ```
@@ -253,11 +284,12 @@ export class MyComponent {
 
 ```json
 {
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "electron": "electron .",
-    "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:3000 && cross-env NODE_ENV=development electron .\"",
+    "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:9000 && cross-env NODE_ENV=development electron .\"",
     "electron:build": "npm run build && electron-builder"
   }
 }
@@ -277,6 +309,7 @@ files:
   - dist/**/*
   - electron/**/*
   - package.json
+  - build/icon.png
 
 mac:
   category: public.app-category.productivity
@@ -300,15 +333,21 @@ linux:
     - rpm
 ```
 
+The `deb` and `rpm` packages need a `homepage` and an `author` with an email address in `package.json`.
+
 ### Auto-Updates
 
+```bash
+npm install electron-updater
+```
+
+The updater reads the address of your update server from the `publish` setting, see "Distribution & Deployment" below.
+
 ```javascript
-// electron/main.js
+// electron/main.cjs
 const { autoUpdater } = require('electron-updater');
 
 app.whenReady().then(() => {
-  createWindow();
-
   // Check for updates
   autoUpdater.checkForUpdatesAndNotify();
 
@@ -342,6 +381,12 @@ Initialize Tauri:
 npx tauri init
 ```
 
+Add the plugins for dialogs and files:
+```bash
+npx tauri add dialog
+npx tauri add fs
+```
+
 ### Project Structure
 
 ```
@@ -351,6 +396,7 @@ my-aurelia-tauri-app/
 │   ├── src/
 │   │   └── main.rs        # Rust backend
 │   ├── tauri.conf.json    # Tauri configuration
+│   ├── capabilities/      # Permissions of the app
 │   ├── Cargo.toml         # Rust dependencies
 │   └── icons/             # App icons
 ├── dist/                   # Built Aurelia app
@@ -359,35 +405,20 @@ my-aurelia-tauri-app/
 
 ### Tauri Configuration
 
+In `src-tauri/tauri.conf.json`:
+
 ```json
-// src-tauri/tauri.conf.json
 {
+  "productName": "Aurelia Desktop App",
+  "version": "1.0.0",
+  "identifier": "com.yourcompany.aureliaapp",
   "build": {
-    "distDir": "../dist",
-    "devPath": "http://localhost:3000",
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:9000",
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build"
   },
-  "package": {
-    "productName": "Aurelia Desktop App",
-    "version": "1.0.0"
-  },
-  "tauri": {
-    "allowlist": {
-      "all": false,
-      "fs": {
-        "readFile": true,
-        "writeFile": true,
-        "scope": ["$APPDATA/*"]
-      },
-      "dialog": {
-        "open": true,
-        "save": true
-      },
-      "shell": {
-        "open": true
-      }
-    },
+  "app": {
     "windows": [
       {
         "title": "Aurelia Desktop App",
@@ -397,7 +428,33 @@ my-aurelia-tauri-app/
         "fullscreen": false
       }
     ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
+}
+```
+
+In `src-tauri/capabilities/default.json`, allow only what the app needs. These permissions cover the dialogs, the files that the user picks in them, and the data folder of the app:
+
+```json
+{
+  "identifier": "default",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "fs:default",
+    "fs:allow-appdata-write"
+  ]
 }
 ```
 
@@ -425,6 +482,8 @@ async fn process_data(data: Vec<i32>) -> Result<Vec<i32>, String> {
 
 fn main() {
   tauri::Builder::default()
+    .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_fs::init())
     .invoke_handler(tauri::generate_handler![greet, process_data])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
@@ -435,9 +494,9 @@ fn main() {
 
 ```typescript
 // src/services/tauri-service.ts
-import { invoke } from '@tauri-apps/api/tauri';
-import { open } from '@tauri-apps/api/dialog';
-import { writeTextFile, readTextFile } from '@tauri-apps/api/fs';
+import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
+import { writeTextFile, readTextFile } from '@tauri-apps/plugin-fs';
 
 export class TauriService {
   async greet(name: string): Promise<string> {
@@ -461,6 +520,10 @@ export class TauriService {
       return await readTextFile(selected);
     }
     return null;
+  }
+
+  async readFile(path: string): Promise<string> {
+    return await readTextFile(path);
   }
 
   async saveFile(content: string, path: string): Promise<void> {
@@ -549,7 +612,7 @@ export class PlatformService {
   }
 
   get isTauri(): boolean {
-    return !!(window as any).__TAURI__;
+    return !!(window as any).isTauri;
   }
 
   get isPWA(): boolean {
@@ -572,6 +635,11 @@ export class PlatformService {
 ### Cross-Platform File Operations
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { ElectronService } from './electron-service';
+import { PlatformService } from './platform-service';
+import { TauriService } from './tauri-service';
+
 export class FileService {
   private platform = resolve(PlatformService);
   private electron = resolve(ElectronService);
@@ -582,7 +650,7 @@ export class FileService {
       case 'electron':
         return this.electron.readFile(path);
       case 'tauri':
-        return this.tauri.readTextFile(path);
+        return this.tauri.readFile(path);
       case 'pwa':
       case 'web':
         throw new Error('File system access not available in browser');
@@ -618,13 +686,13 @@ export class NotificationService {
 **macOS:**
 ```bash
 # Electron
-electron-builder --mac --publish never
+npx electron-builder --mac --publish never
 ```
 
 **Windows:**
 ```bash
 # Requires code signing certificate
-electron-builder --win --publish never
+npx electron-builder --win --publish never
 ```
 
 ### App Stores
@@ -636,11 +704,14 @@ electron-builder --win --publish never
 ### Auto-Updates
 
 **Electron + electron-updater:**
-```javascript
-const server = 'https://your-update-server.com';
-const feed = `${server}/update/${process.platform}/${app.getVersion()}`;
-autoUpdater.setFeedURL(feed);
+```yaml
+# electron-builder.yml
+publish:
+  provider: generic
+  url: https://your-update-server.com/updates
 ```
+
+electron-builder writes this address into the app. Upload the installers, the `.zip` for macOS, and the `.yml` and `.blockmap` files from `release/` to that address.
 
 **Tauri:** Use external update servers or GitHub releases
 
@@ -725,11 +796,11 @@ describe('ElectronService', () => {
 ### Electron
 - [Electron Documentation](https://www.electronjs.org/docs)
 - [electron-builder](https://www.electron.build/)
-- [electron-updater](https://www.electron.build/auto-update)
+- [electron-updater](https://www.electron.build/docs/features/auto-update)
 
 ### Tauri
 - [Tauri Documentation](https://tauri.app/)
-- [Tauri API Reference](https://tauri.app/v1/api/js/)
+- [Tauri API Reference](https://v2.tauri.app/reference/javascript/api/)
 - [Rust Book](https://doc.rust-lang.org/book/)
 
 ### Deployment

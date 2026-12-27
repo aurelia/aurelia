@@ -13,7 +13,7 @@ Create a production-ready Dockerfile with security best practices:
 
 ```Dockerfile
 # Build stage
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 # Create non-root user for security
 RUN addgroup -g 1001 -S nodejs
@@ -25,8 +25,8 @@ WORKDIR /app
 # Copy package files for dependency installation
 COPY --chown=aurelia:nodejs package*.json ./
 
-# Install dependencies (production only)
-RUN npm ci --omit=dev --silent && \
+# Install dependencies (the build needs the development ones as well)
+RUN npm ci --silent && \
     npm cache clean --force
 
 # Copy source code
@@ -50,7 +50,8 @@ RUN mkdir -p /var/run/nginx && \
     chown -R nginx:nginx /var/cache/nginx && \
     chown -R nginx:nginx /var/log/nginx && \
     chown -R nginx:nginx /var/run/nginx && \
-    chown -R nginx:nginx /etc/nginx/conf.d
+    chown -R nginx:nginx /etc/nginx/conf.d && \
+    sed -i 's|^pid .*|pid /var/run/nginx/nginx.pid;|' /etc/nginx/nginx.conf
 
 # Switch to non-root user (nginx user already exists in nginx:alpine)
 USER nginx
@@ -60,7 +61,7 @@ EXPOSE 8080
 
 # Health check (using wget as curl is not available in Alpine)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:8080/health || exit 1
 
 # Start nginx
 CMD ["nginx", "-g", "daemon off;"]
@@ -71,9 +72,6 @@ CMD ["nginx", "-g", "daemon off;"]
 Create `nginx.conf` for optimized SPA routing:
 
 ```nginx
-# Update PID file location for non-root user
-pid /var/run/nginx/nginx.pid;
-
 server {
     listen 8080;
     server_name localhost;
@@ -162,10 +160,12 @@ wget -qO- http://localhost:8080/health
 Use build arguments for different environments:
 
 ```Dockerfile
-# Add to build stage
+# Add to build stage, after npm ci. With NODE_ENV=production, npm leaves out the packages that the build needs
 ARG NODE_ENV=production
 ENV NODE_ENV=${NODE_ENV}
+```
 
+```bash
 # Build with environment
 docker build --build-arg NODE_ENV=production -t aurelia-app .
 ```
@@ -201,7 +201,7 @@ services:
           memory: 512M
           cpus: '1.0'
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 10s
       retries: 3

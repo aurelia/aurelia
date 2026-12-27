@@ -84,21 +84,29 @@ my-aurelia-library/
   "files": [
     "dist"
   ],
+  "scripts": {
+    "build": "rollup -c"
+  },
   "exports": {
     ".": {
       "import": "./dist/index.esm.js",
       "require": "./dist/index.js",
       "types": "./dist/index.d.ts"
-    }
+    },
+    "./styles.css": "./dist/styles.css"
   },
   "peerDependencies": {
-    "@aurelia/kernel": "^2.0.0",
-    "@aurelia/runtime": "^2.0.0",
-    "@aurelia/runtime-html": "^2.0.0"
+    "aurelia": "^2.0.0"
   },
   "devDependencies": {
+    "@rollup/plugin-node-resolve": "^16.0.0",
+    "@rollup/plugin-typescript": "^12.0.0",
     "aurelia": "^2.0.0",
-    "typescript": "^4.9.0"
+    "postcss": "^8.0.0",
+    "rollup": "^4.0.0",
+    "rollup-plugin-postcss": "^4.0.0",
+    "tslib": "^2.0.0",
+    "typescript": "^5.0.0"
   }
 }
 ```
@@ -118,10 +126,9 @@ import { bindable, customElement } from 'aurelia';
       class="\${classes}" 
       disabled.bind="disabled"
       click.trigger="handleClick($event)">
-      <slot></slot>
+      <au-slot></au-slot>
     </button>
-  `,
-  shadowOptions: { mode: 'open' } // Optional: use Shadow DOM
+  `
 })
 export class UiButton {
   @bindable variant: 'primary' | 'secondary' | 'danger' = 'primary';
@@ -149,7 +156,7 @@ Create a configuration helper for easy registration:
 
 ```typescript
 // src/configuration.ts
-import { IContainer, IRegistration } from 'aurelia';
+import { IContainer } from 'aurelia';
 import { UiButton } from './components/button/button';
 import { UiInput } from './components/input/input';
 import { UiModal } from './components/modal/modal';
@@ -164,9 +171,9 @@ export const UILibraryConfiguration = {
   },
 
   // Individual component registration
-  button: UiButton as IRegistration,
-  input: UiInput as IRegistration,
-  modal: UiModal as IRegistration
+  button: UiButton,
+  input: UiInput,
+  modal: UiModal
 };
 ```
 
@@ -174,13 +181,15 @@ export const UILibraryConfiguration = {
 
 ```typescript
 // src/index.ts
+import './components/button/button.css';
+
 export { UiButton } from './components/button/button';
 export { UiInput } from './components/input/input';
 export { UiModal } from './components/modal/modal';
 export { UILibraryConfiguration } from './configuration';
 
 // Default configuration export
-export default UILibraryConfiguration;
+export { UILibraryConfiguration as default } from './configuration';
 ```
 
 ## Styling Strategies
@@ -225,13 +234,17 @@ Users can customize by setting CSS variables:
 ### Shadow DOM + CSS Modules
 
 ```typescript
+import { customElement, shadowCSS } from 'aurelia';
+
 @customElement({
   name: 'ui-button',
-  template: `<button class="${classes}"><slot></slot></button>`,
-  shadowOptions: { mode: 'open' }
+  template: `<button class="\${classes}"><slot></slot></button>`,
+  shadowOptions: { mode: 'open' },
+  dependencies: [shadowCSS('.btn { padding: var(--ui-button-padding, 0.5rem 1rem); }')]
 })
 export class UiButton {
   // Styles are encapsulated in Shadow DOM
+  classes = 'btn';
 }
 ```
 
@@ -295,9 +308,7 @@ export const defaultTheme: UITheme = {
     "sourceMap": true,
     "outDir": "./dist",
     "strict": true,
-    "skipLibCheck": true,
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
+    "skipLibCheck": true
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist", "examples"]
@@ -315,6 +326,7 @@ import postcss from 'rollup-plugin-postcss';
 export default {
   input: 'src/index.ts',
   external: [
+    'aurelia',
     '@aurelia/kernel',
     '@aurelia/runtime',
     '@aurelia/runtime-html'
@@ -353,22 +365,17 @@ export default defineConfig({
   build: {
     lib: {
       entry: resolve(__dirname, 'src/index.ts'),
-      name: 'AureliaUILibrary',
-      fileName: (format) => `index.${format}.js`
+      formats: ['es', 'cjs'],
+      fileName: (format) => format === 'es' ? 'index.esm.js' : 'index.js',
+      cssFileName: 'styles'
     },
     rollupOptions: {
       external: [
+        'aurelia',
         '@aurelia/kernel',
         '@aurelia/runtime',
         '@aurelia/runtime-html'
-      ],
-      output: {
-        globals: {
-          '@aurelia/kernel': 'AureliaKernel',
-          '@aurelia/runtime': 'AureliaRuntime',
-          '@aurelia/runtime-html': 'AureliaRuntimeHtml'
-        }
-      }
+      ]
     }
   }
 });
@@ -389,20 +396,18 @@ npm publish --access public
 
 ### CDN Distribution
 
-Build UMD bundles for CDN usage:
+A page without a build step loads Aurelia as ES modules. The ES build of the library works there too. An import map gives both the same copy of Aurelia:
 
-```javascript
-// Additional Rollup output for CDN
-{
-  file: 'dist/index.umd.js',
-  format: 'umd',
-  name: 'AureliaUILibrary',
-  globals: {
-    '@aurelia/kernel': 'AureliaKernel',
-    '@aurelia/runtime': 'AureliaRuntime',
-    '@aurelia/runtime-html': 'AureliaRuntimeHtml'
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yourorg/aurelia-ui-library@1.0.0/dist/styles.css">
+<script type="importmap">
+  {
+    "imports": {
+      "aurelia": "https://esm.sh/aurelia@2.0.0",
+      "@yourorg/aurelia-ui-library": "https://cdn.jsdelivr.net/npm/@yourorg/aurelia-ui-library@1.0.0/dist/index.esm.js"
+    }
   }
-}
+</script>
 ```
 
 ### Usage Examples
@@ -413,6 +418,8 @@ Include usage examples for better adoption:
 // examples/basic-usage.ts
 import { Aurelia } from 'aurelia';
 import { UILibraryConfiguration } from '@yourorg/aurelia-ui-library';
+import '@yourorg/aurelia-ui-library/styles.css';
+import { MyApp } from './my-app';
 
 const au = new Aurelia();
 au.register(UILibraryConfiguration);
@@ -443,7 +450,7 @@ describe('UiButton', () => {
 
     const button = appHost.querySelector('button');
     expect(button).toBeTruthy();
-    expect(button!.textContent).toBe('Click me');
+    expect(button!.textContent!.trim()).toBe('Click me');
     expect(button!.className).toContain('btn--primary');
 
     await stop(true);
@@ -460,7 +467,7 @@ describe('UiButton', () => {
 
     await startPromise;
 
-    trigger.click('button');
+    trigger.click('button', { bubbles: true });
     expect(clickSpy).toHaveBeenCalled();
 
     await stop(true);
@@ -473,6 +480,13 @@ describe('UiButton', () => {
 Test library configuration and registration:
 
 ```typescript
+import { CustomElement } from 'aurelia';
+import { createFixture } from '@aurelia/testing';
+import { UiButton } from '../src/components/button/button';
+import { UiInput } from '../src/components/input/input';
+import { UiModal } from '../src/components/modal/modal';
+import { UILibraryConfiguration } from '../src/configuration';
+
 describe('UILibraryConfiguration', () => {
   it('registers all components', async () => {
     const { container, startPromise, stop } = createFixture(
@@ -483,9 +497,9 @@ describe('UILibraryConfiguration', () => {
 
     await startPromise;
 
-    expect(container.has(UiButton)).toBe(true);
-    expect(container.has(UiInput)).toBe(true);
-    expect(container.has(UiModal)).toBe(true);
+    for (const component of [UiButton, UiInput, UiModal]) {
+      expect(container.has(CustomElement.getDefinition(component).key, false)).toBe(true);
+    }
 
     await stop(true);
   });
@@ -496,7 +510,7 @@ describe('UILibraryConfiguration', () => {
 
 ### README Template
 
-```markdown
+````markdown
 # @yourorg/aurelia-ui-library
 
 A collection of reusable UI components for Aurelia 2.
@@ -513,6 +527,7 @@ npm install @yourorg/aurelia-ui-library
 
 ```typescript
 import { UILibraryConfiguration } from '@yourorg/aurelia-ui-library';
+import '@yourorg/aurelia-ui-library/styles.css';
 
 au.register(UILibraryConfiguration);
 ```
@@ -521,6 +536,7 @@ au.register(UILibraryConfiguration);
 
 ```typescript
 import { UiButton } from '@yourorg/aurelia-ui-library';
+import '@yourorg/aurelia-ui-library/styles.css';
 
 au.register(UiButton);
 ```
@@ -548,7 +564,7 @@ Override CSS custom properties:
   --ui-button-border-radius: 0.5rem;
 }
 ```
-```
+````
 
 ## Versioning and Compatibility
 

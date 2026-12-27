@@ -34,8 +34,14 @@ Register SignalR and map the hub (in `Program.cs` for .NET 8 templates):
 ```csharp
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSignalR();
+builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
+    .WithOrigins("http://localhost:9000") // the address of the Aurelia app
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .AllowCredentials()));
 
 var app = builder.Build();
+app.UseCors();
 app.MapHub<ChatHub>("/chatHub");
 app.Run();
 ```
@@ -62,6 +68,8 @@ SignalR’s JS client lets you configure transports, invoke server methods, and 
 VITE_SIGNALR_URL=https://localhost:5001/chatHub
 ```
 
+For TypeScript to know `import.meta.env`, add the line `/// <reference types="vite/client" />` to a `.d.ts` file in `src`, such as `src/env.d.ts`.
+
 ---
 
 ## 4. Create a reusable SignalR service
@@ -75,6 +83,7 @@ export interface ISignalRService {
   start(): Promise<void>;
   stop(): Promise<void>;
   on(event: string, handler: (...args: any[]) => void): void;
+  off(event: string, handler: (...args: any[]) => void): void;
   send(method: string, ...args: unknown[]): Promise<void>;
   state(): HubConnectionState;
 }
@@ -84,6 +93,7 @@ export const ISignalR = DI.createInterface<ISignalRService>('ISignalR');
 export class SignalRService implements ISignalRService {
   private connection: HubConnection;
   private readonly url = import.meta.env.VITE_SIGNALR_URL as string;
+  private stopping?: Promise<void>;
 
   public constructor() {
     this.connection = new HubConnectionBuilder()
@@ -97,7 +107,9 @@ export class SignalRService implements ISignalRService {
     this.connection.onclose(error => console.error('SignalR closed', error));
   }
 
-  public start(): Promise<void> {
+  public async start(): Promise<void> {
+    // another component may still be closing the connection
+    await this.stopping;
     if (this.connection.state === HubConnectionState.Connected || this.connection.state === HubConnectionState.Connecting) {
       return Promise.resolve();
     }
@@ -108,11 +120,16 @@ export class SignalRService implements ISignalRService {
     if (this.connection.state === HubConnectionState.Disconnected) {
       return Promise.resolve();
     }
-    return this.connection.stop();
+    this.stopping = this.connection.stop();
+    return this.stopping;
   }
 
   public on(event: string, handler: (...args: any[]) => void): void {
     this.connection.on(event, handler);
+  }
+
+  public off(event: string, handler: (...args: any[]) => void): void {
+    this.connection.off(event, handler);
   }
 
   public send(method: string, ...args: unknown[]): Promise<void> {
@@ -150,7 +167,7 @@ await new Aurelia()
 // src/components/chat.ts
 import { customElement } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
-import { ISignalRService } from '../services/signalr-service';
+import { ISignalR } from '../services/signalr-service';
 
 type ChatMessage = { user: string; body: string };
 
@@ -160,7 +177,7 @@ type ChatMessage = { user: string; body: string };
 <section class="chat">
   <ul>
     <li repeat.for="msg of messages">
-      <strong>${msg.user}:</strong> ${msg.body}
+      <strong>\${msg.user}:</strong> \${msg.body}
     </li>
   </ul>
   <form submit.trigger="send()">
@@ -172,17 +189,19 @@ type ChatMessage = { user: string; body: string };
 export class ChatPanel {
   draft = '';
   messages: ChatMessage[] = [];
-  private readonly signalR = resolve(ISignalRService);
+  private readonly signalR = resolve(ISignalR);
+  private readonly onMessage = (user: string, body: string) => {
+    this.messages = [...this.messages, { user, body }];
+  };
 
   binding() {
-    this.signalR.on('ReceiveMessage', (user: string, body: string) => {
-      this.messages = [...this.messages, { user, body }];
-    });
+    this.signalR.on('ReceiveMessage', this.onMessage);
 
     void this.signalR.start().catch(err => console.error('SignalR start failed', err));
   }
 
   detaching() {
+    this.signalR.off('ReceiveMessage', this.onMessage);
     void this.signalR.stop();
   }
 
@@ -197,6 +216,8 @@ export class ChatPanel {
 Include it in `my-app.html`:
 
 ```html
+<import from="./components/chat"></import>
+
 <template>
   <h1>Real-time chat</h1>
   <chat-panel></chat-panel>

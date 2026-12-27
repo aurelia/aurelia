@@ -40,6 +40,7 @@ Use `AppTask.creating` to register mappings before Aurelia instantiates the root
 
 ```typescript
 import Aurelia, { AppTask, IAttrMapper } from 'aurelia';
+import { App } from './app';
 
 Aurelia.register(
   AppTask.creating(IAttrMapper, attrMapper => {
@@ -51,7 +52,7 @@ Aurelia.register(
       'foo-bar': 'FooBar',
     });
   })
-);
+).app(App).start();
 ```
 
 Keys inside `useMapping` must match the element's `tagName` (uppercase). The destination values must match the actual DOM property names exactly (`formNoValidate`, not `formnovalidate`).
@@ -65,11 +66,13 @@ With the mapping above in place, templates stay clean:
 
 ```typescript
 export class App {
-  private input!: HTMLInputElement;
+  private userLimit = 10;
+  private hint = 'Enter a number';
+  private input!: HTMLInputElement & { fizzbuzz?: number; FooBar?: string };
   private myCe!: HTMLElement & { FizzBuzz?: number; FooBar?: number };
 
   public attached() {
-    console.log(this.input.fizzbuzz); //  userLimit
+    console.log(this.input.fizzbuzz); //  10
     console.log(this.myCe.FizzBuzz);  //  42
   }
 }
@@ -80,14 +83,19 @@ export class App {
 Some controls should default to two-way binding even when authors write `.bind`. Use `useTwoWay` to register a predicate `(element, attrName) => boolean`:
 
 ```typescript
-import Aurelia, { AppTask, IAttrMapper } from 'aurelia';
+import Aurelia, { AppTask, IAttrMapper, NodeObserverLocator } from 'aurelia';
+import { App } from './app';
 
 Aurelia.register(
   AppTask.creating(IAttrMapper, attrMapper => {
     attrMapper.useTwoWay((element, attrName) =>
       element.tagName === 'MY-CE' && attrName === 'fizz-buzz');
+  }),
+  // FizzBuzz is the property from the mapping above. Aurelia reads it when the element sends this event.
+  AppTask.creating(NodeObserverLocator, locator => {
+    locator.useConfig('MY-CE', 'FizzBuzz', { events: ['change'] });
   })
-);
+).app(App).start();
 ```
 
 Predicates receive the live element, so you can inspect classes, attributes, or even dataset values before opting into two-way. Keep the logic lightweight—these predicates run for every `*.bind` attribute Aurelia encounters.

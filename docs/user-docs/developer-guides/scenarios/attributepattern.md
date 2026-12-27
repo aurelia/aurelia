@@ -66,7 +66,7 @@ export class AngularTwoWayBindingAttributePattern {
 }
 ```
 
-> **Note**: `AttrSyntax` must be imported from `@aurelia/template-compiler`, not from the main `aurelia` package, as it's not currently re-exported there.
+> **Note**: `AttrSyntax` must be imported from `@aurelia/template-compiler`, not from the main `aurelia` package, as it's not currently re-exported there. The other pattern classes on this page need the same import.
 
 ### Pattern Method Signature
 
@@ -124,6 +124,7 @@ Register patterns globally at application startup:
 ```typescript
 import { Aurelia } from 'aurelia';
 import { AngularTwoWayBindingAttributePattern } from './patterns/angular-patterns';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(AngularTwoWayBindingAttributePattern)
@@ -154,10 +155,11 @@ export class MyComponent {
 For simple patterns, you can define them inline:
 
 ```typescript
-import { AttributePattern } from '@aurelia/template-compiler';
+import { customElement } from '@aurelia/runtime-html';
+import { attributePattern, AttrSyntax } from '@aurelia/template-compiler';
 
 @customElement({
-  name: 'my-component',
+  name: 'my-app',
   template: '<input !value="message">',
   dependencies: [
     // Define pattern inline and register directly
@@ -172,6 +174,9 @@ import { AttributePattern } from '@aurelia/template-compiler';
     })()
   ]
 })
+export class MyApp {
+  public message = 'Hello World';
+}
 ```
 
 ## Multiple Patterns per Class
@@ -180,8 +185,8 @@ A single class can handle multiple related patterns:
 
 ```typescript
 @attributePattern(
-  { pattern: 'PART#PART', symbols: '#' }, // view-model#uploadVM
-  { pattern: '#PART', symbols: '#' }      // #uploadInput
+  { pattern: 'PART#PART', symbols: '#' }, // component#uploadvm
+  { pattern: '#PART', symbols: '#' }      // #uploadinput
 )
 export class AngularSharpRefAttributePattern {
   public ['PART#PART'](rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
@@ -236,21 +241,16 @@ export class EventModifierPattern {
 
 ```typescript
 @attributePattern(
-  { pattern: 'promise.resolve', symbols: '' },
-  { pattern: 'promise.catch', symbols: '' },
-  { pattern: 'ref', symbols: '' }
+  { pattern: 'v-if', symbols: '' },
+  { pattern: 'v-show', symbols: '' }
 )
 export class StaticPatterns {
-  public 'promise.resolve'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
-    return new AttrSyntax(rawName, rawValue, rawValue, 'promise-resolve');
+  public 'v-if'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
+    return new AttrSyntax(rawName, rawValue, 'if', 'bind');
   }
 
-  public 'promise.catch'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
-    return new AttrSyntax(rawName, rawValue, rawValue, 'promise-catch');
-  }
-
-  public 'ref'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
-    return new AttrSyntax(rawName, rawValue, 'element', 'ref');
+  public 'v-show'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
+    return new AttrSyntax(rawName, rawValue, 'show', 'bind');
   }
 }
 ```
@@ -258,9 +258,9 @@ export class StaticPatterns {
 ### Complex Multi-PART Patterns
 
 ```typescript
-@attributePattern({ pattern: 'PART.PART.PART', symbols: '.' })
-export class ThreePartPattern {
-  public 'PART.PART.PART'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
+@attributePattern({ pattern: 'PART.PART.PART.PART', symbols: '.' })
+export class FourPartPattern {
+  public 'PART.PART.PART.PART'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
     // For something like 'user.address.street.bind'
     // parts = ['user', 'address', 'street', 'bind']
     const target = `${parts[0]}.${parts[1]}.${parts[2]}`;
@@ -345,7 +345,8 @@ export class AngularEventBinding {
   }
 }
 
-// Angular two-way binding: [(ngModel)]
+// Angular two-way binding: [(value)]
+// Register it before AngularPropertyBinding, which also matches [(value)]
 @attributePattern({ pattern: '[(PART)]', symbols: '[()]' })
 export class AngularTwoWayBinding {
   public '[(PART)]'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
@@ -410,12 +411,14 @@ Patterns must be registered before template compilation begins. Late registratio
 ### Debugging Tips
 
 ```typescript
-// Enable debug logging to see pattern matching
-import { LoggerConfiguration, LogLevel } from '@aurelia/kernel';
+// Print what the compiler gets for an attribute
+import Aurelia, { AppTask, IAttributeParser } from 'aurelia';
 
 Aurelia
-  .register(LoggerConfiguration.create({ level: LogLevel.debug }))
   .register(MyPatternClass)
+  .register(AppTask.hydrating(IAttributeParser, parser => {
+    console.log(parser.parse('[(value)]', 'message'));
+  }))
   .app(MyApp)
   .start();
 ```
@@ -427,20 +430,19 @@ Test your patterns with various attribute combinations:
 ```typescript
 // Testing patterns is typically done through the DI container
 import { DI } from '@aurelia/kernel';
-import { ISyntaxInterpreter, IAttributePattern } from '@aurelia/template-compiler';
+import { IAttributeParser } from '@aurelia/template-compiler';
 
 // Create a container and register your pattern
 const container = DI.createContainer();
 container.register(MyPatternClass);
 
-const interpreter = container.get(ISyntaxInterpreter);
-const attrPattern = container.get(IAttributePattern);
+const parser = container.get(IAttributeParser);
 
 // Test pattern interpretation
-const result = interpreter.interpret('[(value)]');
-if (result.pattern) {
-  console.log('Pattern matched:', result.pattern);
-  console.log('Parts:', result.parts);
+const result = parser.parse('[(value)]', 'message');
+if (result.command) {
+  console.log('Target:', result.target);
+  console.log('Command:', result.command);
 }
 ```
 
@@ -490,20 +492,21 @@ Design patterns so they hand off clear targets and commands to the downstream pi
 ```typescript
 // Complete React-like pattern system
 @attributePattern(
-  { pattern: 'className', symbols: '' },
-  { pattern: 'onClick', symbols: '' },
-  { pattern: 'onChange', symbols: '' }
+  // Lowercase, because HTML makes attribute names lowercase: className arrives as classname
+  { pattern: 'classname', symbols: '' },
+  { pattern: 'onclick', symbols: '' },
+  { pattern: 'onchange', symbols: '' }
 )
 export class ReactLikePatterns {
-  public 'className'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
+  public 'classname'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
     return new AttrSyntax(rawName, rawValue, 'class', 'bind');
   }
 
-  public 'onClick'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
+  public 'onclick'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
     return new AttrSyntax(rawName, rawValue, 'click', 'trigger');
   }
 
-  public 'onChange'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
+  public 'onchange'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
     return new AttrSyntax(rawName, rawValue, 'change', 'trigger');
   }
 }
@@ -520,15 +523,15 @@ export class ReactLikePatterns {
 )
 export class ComponentCommunicationPatterns {
   public 'emit:PART'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
-    return new AttrSyntax(rawName, rawValue, parts[0], 'emit-event');
+    return new AttrSyntax(rawName, rawValue, parts[1], 'emit-event');
   }
 
   public 'listen:PART'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
-    return new AttrSyntax(rawName, rawValue, parts[0], 'listen-event');
+    return new AttrSyntax(rawName, rawValue, parts[1], 'listen-event');
   }
 
   public 'sync:PART'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
-    return new AttrSyntax(rawName, rawValue, parts[0], 'sync-prop');
+    return new AttrSyntax(rawName, rawValue, parts[1], 'sync-prop');
   }
 }
 ```
@@ -621,13 +624,15 @@ import {
   VueOneWayBindingAttributePattern,
   VueTwoWayBindingAttributePattern
 } from './attr-patterns';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
     AngularSharpRefAttributePattern,
+    // Before the one-way pattern, which also matches [(value)]
+    AngularTwoWayBindingAttributePattern,
     AngularOneWayBindingAttributePattern,
     AngularEventBindingAttributePattern,
-    AngularTwoWayBindingAttributePattern,
     VueOneWayBindingAttributePattern,
     VueEventBindingAttributePattern,
     VueTwoWayBindingAttributePattern,

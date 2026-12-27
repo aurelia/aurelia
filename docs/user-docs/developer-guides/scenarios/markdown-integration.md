@@ -17,9 +17,11 @@ npm install markdown-it dompurify
 
 ## 2. Tell TypeScript about `?raw` Markdown imports
 
-Add the following to `src/env.d.ts` so TypeScript understands `import doc from './doc.md?raw'`:
+Add the following to `src/env.d.ts` so TypeScript understands `import doc from './doc.md?raw'` and `import.meta.glob`:
 
 ```ts
+/// <reference types="vite/client" />
+
 declare module '*.md?raw' {
   const content: string;
   export default content;
@@ -89,7 +91,7 @@ export class MarkdownViewer {
     const key = `../content/${path}`;
     const loader = markdownFiles[key];
     if (!loader) {
-      this.html = `<p>Cannot find ${path}</p>`;
+      this.html = DOMPurify.sanitize(`<p>Cannot find ${path}</p>`);
       return;
     }
 
@@ -102,10 +104,9 @@ export class MarkdownViewer {
 
 ## 5. Author Markdown content
 
-Place any `.md` files under `src/content`. For example:
+Place any `.md` files under `src/content`. For example, `src/content/about.md`:
 
 ```markdown
-<!-- src/content/about.md -->
 # About
 
 Aurelia renders *Markdown* via **markdown-viewer**.
@@ -116,6 +117,8 @@ Aurelia renders *Markdown* via **markdown-viewer**.
 ```html
 <!-- src/components/my-app.html -->
 <template>
+  <import from="../resources/markdown-viewer"></import>
+
   <markdown-viewer src="about.md"></markdown-viewer>
 </template>
 ```

@@ -28,7 +28,7 @@ wss.on('connection', (socket) => {
       if (client.readyState === 1 /* WebSocket.OPEN */) {
         client.send(JSON.stringify({
           type: 'message',
-          text: data.toString(),
+          text: JSON.parse(data.toString()).text,
           timestamp: Date.now(),
         }));
       }
@@ -39,7 +39,7 @@ wss.on('connection', (socket) => {
 console.log('WebSocket server listening on ws://localhost:8080');
 ```
 
-Run it alongside `npm run dev` so both the Vite dev server and the WebSocket server stay active.
+Run it alongside `npm start` so both the Vite dev server and the WebSocket server stay active.
 
 ---
 
@@ -53,6 +53,8 @@ VITE_WS_URL=ws://localhost:8080
 ```
 
 Vite exposes variables prefixed with `VITE_` via `import.meta.env`, letting you inject the URL without hard-coding it in source control.
+
+For TypeScript to know `import.meta.env`, add the line `/// <reference types="vite/client" />` to a `.d.ts` file in `src`, such as `src/env.d.ts`.
 
 ---
 
@@ -89,7 +91,7 @@ export class WebSocketClient implements IWebSocketClient {
     socket.onopen = () => console.info('WebSocket connected');
     socket.onclose = (event) => {
       console.info('WebSocket closed', event.reason);
-      this.socket = null;
+      if (this.socket === socket) this.socket = null;
     };
     socket.onerror = (err) => console.error('WebSocket error', err);
     socket.onmessage = (event: MessageEvent<string>) => {
@@ -160,7 +162,7 @@ import { IWebSocketClient, ChatMessage } from '../services/websocket-client';
     <div class="chat">
       <ul>
         <li repeat.for="message of messages">
-          <strong>${message.type}:</strong> ${message.text}
+          <strong>\${message.type}:</strong> \${message.text}
           <span class="timestamp">\${new Date(message.timestamp).toLocaleTimeString()}</span>
         </li>
       </ul>

@@ -24,7 +24,7 @@ export default defineConfig({
   plugins: [
     aurelia(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [
@@ -81,6 +81,7 @@ The Vite PWA plugin automatically handles service worker registration. To add up
 
 ```typescript
 // src/pwa-service.ts
+/// <reference types="vite-plugin-pwa/client" />
 import { DI, Registration } from '@aurelia/kernel';
 import { registerSW } from 'virtual:pwa-register';
 
@@ -166,6 +167,15 @@ export class PWAUpdate {
 </div>
 ```
 
+Add it to your root component. The service worker is registered when the component asks for the service:
+
+```html
+<!-- src/my-app.html -->
+<import from="./components/pwa-update"></import>
+
+<pwa-update></pwa-update>
+```
+
 ## Icon Setup
 
 Create properly sized icons for your PWA. The plugin expects icons in `/public/icons/`:
@@ -206,7 +216,7 @@ devOptions: {
 
 2. **Serve the built app:**
    ```bash
-   npm run preview
+   npx vite preview
    ```
 
 3. **Test PWA features:**
@@ -231,15 +241,24 @@ VitePWA({
 
 ```typescript
 // src/sw.ts
+/// <reference lib="webworker" />
 import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { StaleWhileRevalidate, CacheFirst } from 'workbox-strategies';
+import { ExpirationPlugin } from 'workbox-expiration';
 
 declare let self: ServiceWorkerGlobalScope;
 
 // Precache all static assets
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
+
+// Activate the new version when the user accepts the update
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 // Cache API responses
 registerRoute(
@@ -255,10 +274,10 @@ registerRoute(
   new CacheFirst({
     cacheName: 'images-cache',
     plugins: [
-      {
-        cacheMaxEntries: 50,
-        cacheMaxAgeSeconds: 30 * 24 * 60 * 60 // 30 days
-      }
+      new ExpirationPlugin({
+        maxEntries: 50,
+        maxAgeSeconds: 30 * 24 * 60 * 60 // 30 days
+      })
     ]
   })
 );

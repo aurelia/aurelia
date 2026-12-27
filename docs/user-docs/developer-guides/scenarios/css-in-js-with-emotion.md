@@ -31,23 +31,27 @@ Define a custom attribute to apply Emotion styles, ensuring it works for both Sh
 ```typescript
 // src/resources/attributes/emotion.ts
 import { resolve } from 'aurelia';
-import { css, cache } from '@emotion/css';
+import createEmotion, { Emotion } from '@emotion/css/create-instance';
+
+// One Emotion instance for the document, and one for each shadow root
+const instances = new WeakMap<Node, Emotion>();
 
 export class EmotionCustomAttribute {
+  value: any;
+
   private element: Element = resolve(Element);
 
   attached() {
-    if (this.isInShadow(this.element)) {
-      cache.sheet.container = (this.element.getRootNode() as ShadowRoot).querySelector('style') || this.element.getRootNode();
-    } else {
-      cache.sheet.container = document.head;
+    const root = this.element.getRootNode();
+    const container = root instanceof ShadowRoot ? root : document.head;
+
+    let emotion = instances.get(container);
+    if (!emotion) {
+      emotion = createEmotion({ key: 'css', container });
+      instances.set(container, emotion);
     }
 
-    this.element.classList.add(css(this.value));
-  }
-
-  private isInShadow(element: Element): boolean {
-    return element.getRootNode() instanceof ShadowRoot;
+    this.element.classList.add(emotion.css(this.value));
   }
 }
 ```

@@ -19,14 +19,16 @@ Store Auth0 configuration securely:
 // src/environment.ts
 export const environment = {
   auth0: {
-    domain: process.env.AUTH0_DOMAIN!,
-    clientId: process.env.AUTH0_CLIENT_ID!,
+    domain: import.meta.env.VITE_AUTH0_DOMAIN,
+    clientId: import.meta.env.VITE_AUTH0_CLIENT_ID,
     redirectUri: window.location.origin,
     // Additional scopes for your application
     scope: 'openid profile email'
   }
 };
 ```
+
+For TypeScript to know `import.meta.env`, add the line `/// <reference types="vite/client" />` to a `.d.ts` file in `src`, such as `src/env.d.ts`.
 
 ## Auth Service
 
@@ -39,6 +41,7 @@ import { environment } from '../environment';
 export const IAuthService = DI.createInterface<IAuthService>('IAuthService');
 
 export interface IAuthService {
+  initialize(): Promise<void>;
   isAuthenticated(): Promise<boolean>;
   getUser(): Promise<User | undefined>;
   login(): Promise<void>;
@@ -121,16 +124,14 @@ Register the service and initialize Auth0:
 // src/main.ts
 import { Aurelia, StandardConfiguration, AppTask } from '@aurelia/runtime-html';
 import { AuthServiceRegistration, IAuthService } from './services/auth';
-import { resolve } from '@aurelia/kernel';
 import { MyApp } from './my-app';
 
 const au = new Aurelia();
 au.register(
   StandardConfiguration,
   AuthServiceRegistration,
-  AppTask.creating(() => {
+  AppTask.creating(IAuthService, authService => {
     // Initialize Auth0 before the app starts
-    const authService = resolve(IAuthService);
     return authService.initialize();
   })
 );
@@ -142,7 +143,7 @@ await au.start();
 ## Authentication Component
 
 ```typescript
-// src/components/auth.ts
+// src/components/auth-component.ts
 import { customElement } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
 import { IAuthService } from '../services/auth';
@@ -182,7 +183,7 @@ export class AuthComponent {
 ```
 
 ```html
-<!-- src/components/auth.html -->
+<!-- src/components/auth-component.html -->
 <div class="auth-component">
   <div if.bind="isLoading">
     Loading...
@@ -206,7 +207,8 @@ Protect routes using Auth0:
 
 ```typescript
 // src/auth-guard.ts
-import { lifecycleHooks } from '@aurelia/router';
+import { lifecycleHooks } from '@aurelia/runtime-html';
+import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 import { IAuthService } from './services/auth';
 
@@ -214,7 +216,12 @@ import { IAuthService } from './services/auth';
 export class AuthGuard {
   private readonly authService: IAuthService = resolve(IAuthService);
 
-  async canLoad(): Promise<boolean> {
+  async canLoad(_viewModel: IRouteViewModel, _params: Params, next: RouteNode): Promise<boolean> {
+    // The route of a public page has data: { public: true }, and so has the route of a layout around it
+    if (next.data?.public) {
+      return true;
+    }
+
     const isAuthenticated = await this.authService.isAuthenticated();
     
     if (!isAuthenticated) {
@@ -230,20 +237,37 @@ export class AuthGuard {
 ```typescript
 // src/my-app.ts
 import { route } from '@aurelia/router';
-import { AuthGuard } from './auth-guard';
 
 @route({
   routes: [
-    { path: '', component: import('./home'), title: 'Home' },
+    { path: '', component: import('./home'), title: 'Home', data: { public: true } },
     { 
       path: '/protected', 
       component: import('./protected'), 
-      title: 'Protected',
-      dependencies: [AuthGuard]
+      title: 'Protected'
     }
   ]
 })
 export class MyApp {}
+```
+
+Put the authentication component next to the viewport. It handles the redirect from Auth0 before the router opens the first page:
+
+```html
+<!-- src/my-app.html -->
+<import from="./components/auth-component"></import>
+
+<auth-component></auth-component>
+<au-viewport></au-viewport>
+```
+
+Add the router and the guard to `au.register(...)` in `src/main.ts`. The guard then runs for every page:
+
+```typescript
+import { RouterConfiguration } from '@aurelia/router';
+import { AuthGuard } from './auth-guard';
+
+au.register(RouterConfiguration, AuthGuard);
 ```
 
 ## API Calls with Tokens
@@ -262,7 +286,7 @@ export class ApiService {
     try {
       const token = await this.authService.getAccessToken();
       
-      return fetch(url, {
+      return await fetch(url, {
         ...options,
         headers: {
           ...options.headers,

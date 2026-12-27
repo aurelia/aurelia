@@ -23,7 +23,7 @@ In the `src/main.ts` entry point, keep explicit references to the hosts and to e
 ```typescript
 // src/main.ts
 import { Aurelia, StandardConfiguration, AppTask } from '@aurelia/runtime-html';
-import { IEventAggregator, resolve } from '@aurelia/kernel';
+import { IEventAggregator } from '@aurelia/kernel';
 import { LoginWall } from './login-wall';
 import { MyApp } from './my-app';
 
@@ -46,9 +46,8 @@ async function startLoginApp() {
   loginApp = new Aurelia();
   loginApp.register(
     StandardConfiguration,
-    AppTask.hydrated(() => {
-      const ea = resolve(IEventAggregator);
-      ea.subscribeOnce<AuthenticatedPayload>(AUTHENTICATED_EVENT, async (payload) => {
+    AppTask.hydrated(IEventAggregator, (ea) => {
+      ea.subscribeOnce(AUTHENTICATED_EVENT, async (payload: AuthenticatedPayload) => {
         loginHost.hidden = true;
         await loginApp?.stop(true); // dispose the login root before booting the next one
         loginApp = null;
@@ -140,6 +139,15 @@ export class LoginWall {
 }
 ```
 
+```html
+<!-- src/login-wall.html -->
+<form submit.trigger="login()">
+  <input value.bind="username" placeholder="Username" autocomplete="username">
+  <input value.bind="password" type="password" placeholder="Password" autocomplete="current-password">
+  <button disabled.bind="isLoading">Log in</button>
+</form>
+```
+
 ## Updating the HTML Structure
 
 In your `index.html` or equivalent, you need to have placeholders for each root component. Make sure to provide unique identifiers for each and rely on the native `hidden` attribute so your bootstrap code can switch visibility without adding inline styles.
@@ -165,7 +173,7 @@ In your `index.html` or equivalent, you need to have placeholders for each root 
   <script>
     // Optional: Show loading during transition
     window.addEventListener('beforeunload', () => {
-      document.getElementById('loading')!.hidden = false;
+      document.getElementById('loading').hidden = false;
     });
   </script>
 </body>
@@ -176,7 +184,7 @@ In your `index.html` or equivalent, you need to have placeholders for each root 
 
 To try this locally or in an online sandbox:
 
-1. Scaffold a fresh Aurelia 2 app (`npm create aurelia@latest`).
+1. Scaffold a fresh Aurelia 2 app (`npx makes aurelia`).
 2. Replace the generated `main.ts`, `login-wall.ts`, and `my-app.ts` with the snippets above.
 3. Add two host elements (`<login-root>` and `<my-app>`) to `index.html` and run `npm start`.
 
@@ -196,11 +204,7 @@ import { DI, Registration, resolve } from '@aurelia/kernel';
 
 export const IUserSession = DI.createInterface<AuthenticatedPayload>('IUserSession');
 
-ea.subscribeOnce(AUTHENTICATED_EVENT, async (userData) => {
-  await loginApp?.stop(true);
-  loginApp = null;
-  await startMainApp(userData);
-});
+// startLoginApp() stays the same. It already hands the payload to startMainApp().
 
 async function startMainApp(userData?: AuthenticatedPayload) {
   appHost.hidden = false;
@@ -275,7 +279,7 @@ import { MySharedService } from './services/shared-service';
 
 au.register(
   StandardConfiguration,
-  Registration.singleton(MySharedService)
+  Registration.singleton(MySharedService, MySharedService)
 );
 ```
 
@@ -285,11 +289,13 @@ While multi-root provides complete isolation, simpler alternatives may be suffic
 
 ### Router Hooks (For Authentication)
 ```typescript
-// Use canLoad hooks for route protection
+// Use canLoad hooks for route protection. The login page needs data: { public: true }
 @lifecycleHooks()
 export class AuthGuard {
-  canLoad(): boolean {
-    return this.authService.isAuthenticated();
+  private readonly authService = resolve(IAuthService);
+
+  canLoad(viewModel: IRouteViewModel, params: Params, next: RouteNode): boolean {
+    return next.data?.public === true || this.authService.isAuthenticated();
   }
 }
 ```

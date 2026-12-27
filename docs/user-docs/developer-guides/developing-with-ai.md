@@ -19,7 +19,7 @@ The Aurelia docs are available in formats that agents can read directly. Use whi
 | Full docs | `https://docs.aurelia.io/llms-full.txt` | The entire docs as one Markdown file (about 1.4 MB, so too large for most context windows). |
 | Single page | Add `.md` to any page URL | Paste a specific page into a chat, for example `https://docs.aurelia.io/router/getting-started.md`. |
 
-The MCP server has three read-only tools: `searchDocumentation`, `getPage`, and `askQuestion`. A fourth one, `sendFeedback`, reports a problem in the docs. It needs no API key. Once it's connected, an agent can look up the current router or DI API instead of guessing.
+The MCP server has three read-only tools: `searchDocumentation`, `getPage`, and `askQuestion`. A fourth one, `sendFeedback`, reports a problem in the docs. The server needs no API key. Once it's connected, an agent can look up the current router or DI API instead of guessing.
 
 {% tabs %}
 {% tab title="Claude Code" %}
@@ -105,7 +105,7 @@ Most bad Aurelia output comes from a short list of patterns. Put the ones that b
 | Expecting `preventDefault()` by default | `click.trigger:prevent` when you need it |
 | React or Angular idioms such as `useState`, `className`, `*ngFor`, or `(click)` | `${}` interpolation, `class.bind`, `repeat.for`, and `click.trigger` |
 
-The [migration guide](migrating-to-aurelia-2/README.md) covers each of these in more detail.
+The [migration guide](migrating-to-aurelia-2/README.md) covers the Aurelia 1 patterns in more detail.
 
 Agents also tend to over-build. They register every resource globally, add a state library to a five-component app, or wrap a simple value converter in a service. Ask for the smallest change that works, and say so in your instruction file if it keeps happening.
 

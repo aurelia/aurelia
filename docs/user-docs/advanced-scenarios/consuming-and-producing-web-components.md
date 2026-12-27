@@ -32,7 +32,7 @@ For comprehensive documentation on Web Components in Aurelia, including:
 - Bindable properties and attributes
 - Lifecycle management
 - Extending built-in elements
-- Using Web Components in React, Vue, Angular
+- Using Web Components in React and Angular
 - Error handling and validation
 - Best practices
 
@@ -131,7 +131,7 @@ The full guide covers:
 6. **Host Injection** - Accessing the custom element's host
 7. **Advanced Features** - Dynamic templates, DI, and more
 8. **Extending Built-ins** - Enhancing native HTML elements
-9. **Framework Integration** - Using in React, Vue, Angular
+9. **Framework Integration** - Using in React and Angular
 10. **Error Handling** - Validation and debugging
 11. **Best Practices** - Performance, naming, and architecture
 

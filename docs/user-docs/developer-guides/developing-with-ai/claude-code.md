@@ -61,7 +61,7 @@ Claude loads a skill when its description matches the task, or you can run it wi
 
 ## Docs MCP server
 
-Add the Aurelia docs MCP server for your user:
+Add the Aurelia docs MCP server for yourself in this project:
 
 ```bash
 claude mcp add --transport http aurelia-docs https://docs.aurelia.io/~gitbook/mcp
@@ -84,4 +84,4 @@ The `type` field is required. Claude Code treats an entry with a `url` and no `t
 
 ## Check the setup
 
-Run `/context` and check the **Memory files** list to see which instruction files loaded, and `/mcp` to confirm `aurelia-docs` is connected. Then ask Claude how this project defines routes. The answer should mention `@route` or `static routes`, not Aurelia 1's `configureRouter`.
+Run `/context all` and check the **Memory files** list to see which instruction files loaded, and `/mcp` to confirm `aurelia-docs` is connected. Then ask Claude how this project defines routes. The answer should mention `@route` or `static routes`, not Aurelia 1's `configureRouter`.

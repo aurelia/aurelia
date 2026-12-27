@@ -169,7 +169,6 @@ Prefer `class.bind` with the object form (quote keys for Tailwind classes):
 ```ts
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./src/**/*.{html,ts}'],
   theme: {
     extend: {
       colors: {

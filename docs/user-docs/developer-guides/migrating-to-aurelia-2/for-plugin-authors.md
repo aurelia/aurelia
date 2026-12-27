@@ -1,16 +1,379 @@
+---
+description: Bring a plugin from Aurelia 1 or from a release candidate to Aurelia 2.0, find what silently stops working, and check that it works in other people's applications.
+---
+
 # For plugin authors
 
-Aurelia 1 was released in 2015. In the years that have passed, an ecosystem of user-created libraries and plugins has been created. If you are a plugin author of a v1 plugin or looking to port over a plugin to v2, this is the section you are looking for.
+This page helps you bring an existing plugin to Aurelia 2.0. Which part you need depends on the version it works with today:
 
-Before proceeding, you should read through [the parent section](./) to understand the differences between v1 and v2.
+| Your plugin | Start here |
+| --- | --- |
+| Works with Aurelia 1 | [Port a plugin from Aurelia 1](#port-a-plugin-from-aurelia-1) |
+| Works with a beta or a release candidate of Aurelia 2 | [Update a plugin to 2.0](#update-a-plugin-to-2.0) |
+| Doesn't exist yet | [Building plugins](../building-plugins.md) |
 
-In Aurelia 2, the `plugin` method you called in v1 is no more. Plugins in Aurelia 2 are no different to components and other resources. You pass them to the `register` method inside your bootstrap code to load them.
+## Port a plugin from Aurelia 1
 
-There are numerous ways you can create Aurelia 2 plugins or port over v1 plugins. However, the easiest reference point is to look at how other plugins have been ported over to Aurelia 2.
+A plugin for Aurelia 1 exports a function called `configure`. A plugin for Aurelia 2 is an object with a `register` method. The resources in it, such as attributes and value converters, keep most of their code.
 
-Please keep in mind these are third-party plugins, and the Aurelia team claims no responsibility for the quality and safety of the code. Use them as a reference point for your own Aurelia 2 plugins, but use precaution.
+The hard part is something else. Aurelia 2 ignores the hooks and settings that it doesn't recognize, and it doesn't report them. So your plugin can load without an error and still do only half of its work. Change the code first, as in the example below. Then go through [what fails silently](#what-fails-silently).
 
-* [Cardigan UI](https://github.com/Vheissu/au-cardigan-ui)
-* [Aurelia 2 Table](https://github.com/Vheissu/aurelia2-table)
-* [Aurelia 2 Auth](https://github.com/Vheissu/aurelia2-auth)
-* [Aurelia 2 Google Maps](https://github.com/Vheissu/aurelia2-google-maps)
+### An example, before and after
+
+This plugin has a tooltip attribute, a value converter, and one option. Both versions share this class for the option:
+
+```typescript
+// tooltip-config.ts
+export class TooltipConfig {
+  position = 'top';
+}
+```
+
+{% tabs %}
+{% tab title="Aurelia 1" %}
+```typescript
+// index.ts
+import { FrameworkConfiguration } from 'aurelia-framework';
+import { ShortenValueConverter } from './shorten';
+import { TooltipCustomAttribute } from './tooltip';
+import { TooltipConfig } from './tooltip-config';
+
+export { TooltipConfig };
+
+export function configure(aurelia: FrameworkConfiguration, callback?: (config: TooltipConfig) => void) {
+  callback?.(aurelia.container.get(TooltipConfig));
+  aurelia.globalResources(TooltipCustomAttribute, ShortenValueConverter);
+}
+```
+
+```typescript
+// tooltip.ts
+import { bindable, inject } from 'aurelia-framework';
+import { TooltipConfig } from './tooltip-config';
+
+@inject(Element, TooltipConfig)
+export class TooltipCustomAttribute {
+  @bindable({ primaryProperty: true }) text: string;
+  @bindable position: string;
+
+  private readonly tip = document.createElement('div');
+
+  constructor(private readonly element: Element, config: TooltipConfig) {
+    this.position = config.position;
+  }
+
+  textChanged(text: string) {
+    this.tip.textContent = text;
+  }
+
+  attached() {
+    this.element.addEventListener('mouseenter', this.show);
+    this.element.addEventListener('mouseleave', this.hide);
+  }
+
+  detached() {
+    this.hide();
+    this.element.removeEventListener('mouseenter', this.show);
+    this.element.removeEventListener('mouseleave', this.hide);
+  }
+
+  private readonly show = () => {
+    this.tip.className = `tooltip tooltip-${this.position}`;
+    document.body.appendChild(this.tip);
+  };
+
+  private readonly hide = () => this.tip.remove();
+}
+```
+
+```typescript
+// shorten.ts
+export class ShortenValueConverter {
+  toView(text: string, length = 10) {
+    return text.length > length ? `${text.slice(0, length)}…` : text;
+  }
+}
+```
+{% endtab %}
+
+{% tab title="Aurelia 2" %}
+```typescript
+// index.ts
+import type { IContainer } from 'aurelia';
+import { ShortenValueConverter } from './shorten';
+import { TooltipCustomAttribute } from './tooltip';
+import { TooltipConfig } from './tooltip-config';
+
+export { TooltipConfig };
+
+function createPlugin(callback?: (config: TooltipConfig) => void) {
+  return {
+    register(container: IContainer) {
+      callback?.(container.get(TooltipConfig));
+      return container.register(TooltipCustomAttribute, ShortenValueConverter);
+    },
+    customize: createPlugin,
+  };
+}
+
+export const TooltipPlugin = createPlugin();
+```
+
+```typescript
+// tooltip.ts
+import { bindable, customAttribute, INode, resolve } from 'aurelia';
+import { TooltipConfig } from './tooltip-config';
+
+@customAttribute({ name: 'tooltip', defaultProperty: 'text' })
+export class TooltipCustomAttribute {
+  @bindable text = '';
+  @bindable position = resolve(TooltipConfig).position;
+
+  private readonly element = resolve(INode) as Element;
+  private readonly tip = document.createElement('div');
+
+  binding() {
+    this.textChanged(this.text);
+  }
+
+  textChanged(text: string) {
+    this.tip.textContent = text;
+  }
+
+  attached() {
+    this.element.addEventListener('mouseenter', this.show);
+    this.element.addEventListener('mouseleave', this.hide);
+  }
+
+  detaching() {
+    this.hide();
+    this.element.removeEventListener('mouseenter', this.show);
+    this.element.removeEventListener('mouseleave', this.hide);
+  }
+
+  private readonly show = () => {
+    this.tip.className = `tooltip tooltip-${this.position}`;
+    document.body.appendChild(this.tip);
+  };
+
+  private readonly hide = () => this.tip.remove();
+}
+```
+
+```typescript
+// shorten.ts
+import { valueConverter } from 'aurelia';
+
+@valueConverter('shorten')
+export class ShortenValueConverter {
+  toView(text: string, length = 10) {
+    return text.length > length ? `${text.slice(0, length)}…` : text;
+  }
+}
+```
+{% endtab %}
+{% endtabs %}
+
+An application used the old plugin with `aurelia.use.plugin('aurelia-tooltip', config => { ... })`. It registers the new one like this:
+
+```typescript
+import Aurelia from 'aurelia';
+import { TooltipPlugin } from 'aurelia2-tooltip';
+import { MyApp } from './my-app';
+
+Aurelia
+  .register(TooltipPlugin.customize(config => { config.position = 'bottom'; }))
+  .app(MyApp)
+  .start();
+```
+
+The templates of the application stay the same. `tooltip="text.bind: help; position: left"` and `${help | shorten:9}` work in both versions.
+
+What changed in the code:
+
+- **All imports come from `'aurelia'`.** That goes for the new names in the tables below, too, except for `tasksSettled`.
+- **`configure` is an object now.** `register` gets the container, and `customize` takes the callback for the options. Aurelia's own plugins have the same form. As before, `container.get(TooltipConfig)` creates one object, even if nobody registered the class, and your resources get the same one.
+- **`globalResources(...)` becomes `container.register(...)`.** Pass the classes. If your plugin passes paths with `PLATFORM.moduleName`, import the classes instead.
+- **Each resource has a decorator,** such as `@valueConverter('shorten')`. In Aurelia 1, the name of the class was enough.
+- **`Element` becomes `INode`.** `resolve()` replaces the constructor parameters. `@inject` still works if you prefer it.
+- **`primaryProperty: true` becomes `defaultProperty: 'text'`,** and it's set on the attribute.
+- **`detached()` becomes `detaching()`.**
+- **`binding()` calls `textChanged()`,** because Aurelia 2 doesn't do that for the first value.
+
+In `tsconfig.json`, remove `experimentalDecorators` and `emitDecoratorMetadata`. Aurelia 2 uses standard JavaScript decorators. With `experimentalDecorators`, the plugin fails while it loads: `Cannot read properties of undefined (reading 'addInitializer')`.
+
+### What fails silently
+
+Search your plugin for each of these. None of them logs anything, not even in a development build.
+
+**In the entry of the plugin:**
+
+| If this is still there | What happens |
+| --- | --- |
+| `export function configure`, and the application registers your module | The function never runs, so every option keeps its default. Of your resources, only those that the module exports are registered |
+| A callback next to the plugin: `register(TooltipPlugin, config => { ... })` | It's ignored. Options go into `customize()` |
+| `register` returns a promise | Nothing waits for it. Put the work into `AppTask.creating`, which the application waits for |
+| A listener for the `aurelia-composed` event | The event never fires. Use `AppTask.activated` |
+
+**In attributes and elements:**
+
+| If this is still there | What happens |
+| --- | --- |
+| `bind()`, `unbind()`, or `detached()` | They never run, so your listeners and timers stay after the element is gone. Write `binding()`, `unbinding()`, and `detaching()`. `binding(initiator, parent)` gets controllers. The old binding context is `parent.scope.bindingContext` |
+| A change handler that relied on the first call | The first value is missing until it changes. Call the handler in `binding()` |
+| `valueChanged()` in an attribute without any `@bindable` | It never runs, not even for later changes. Declare `@bindable value` |
+| `@bindable({ primaryProperty: true })` | `tooltip="Save"` sets a property called `value`, not `text` |
+| `@bindable({ defaultBindingMode, changeHandler, defaultValue })` | All three are ignored. Write `mode` and `callback`, and initialize the property |
+| A resource without its decorator, or one that you forgot to register | An attribute does nothing. An element stays empty |
+| `@inject` with the class of another attribute, or of the element that your attribute is on | You get a new object, not the one on the page. In `binding()`, use `CustomAttribute.closest(element, 'name')?.viewModel` or `CustomElement.for(element).viewModel` |
+| `if (element.au)` | It's never true. Use `CustomElement.for(element, { optional: true })` |
+| `<require>` or `<compose>` in a template string | Nothing appears, and `<import>` doesn't work in a string either. List the classes in the component's `dependencies`, and write `<au-compose component.bind="...">` |
+
+**Everywhere else:**
+
+| If this is still there | What happens |
+| --- | --- |
+| `EventAggregator` as the key for injection | Your plugin and an application that injects `IEventAggregator` get different objects. Inject `IEventAggregator` in both. It has the same methods |
+| A binding behavior with `bind(binding, scope)` | The order is `bind(scope, binding)` now, so your code uses the wrong object |
+
+### Test what an application does
+
+A quick look at the page often isn't enough. The tooltip appears, but in the wrong place, or it stays when its button is gone. So do in a test what an application does: register the plugin with an option that isn't the default, look at the first value, change it, and remove the element.
+
+```typescript
+// tooltip.test.ts
+import { tasksSettled } from '@aurelia/runtime';
+import { createFixture } from '@aurelia/testing';
+import { expect, it } from 'vitest';
+import { TooltipPlugin } from '../src';
+
+it('shows the tooltip as configured, and removes it with its element', async () => {
+  const { component, getBy } = await createFixture(
+    '<button if.bind="open" tooltip.bind="help">Save</button>',
+    class { open = true; help = 'Save'; },
+    [TooltipPlugin.customize(config => { config.position = 'bottom'; })],
+  ).started;
+
+  getBy('button').dispatchEvent(new MouseEvent('mouseenter'));
+  const tooltip = document.querySelector('.tooltip-bottom');
+  expect(tooltip?.textContent).toBe('Save');
+
+  component.help = 'Saved';
+  expect(tooltip?.textContent).toBe('Saved');
+
+  component.open = false;
+  await tasksSettled();
+  expect(document.querySelector('.tooltip')).toBeNull();
+});
+```
+
+Which line fails if you forget to rename `detached()`? And which one if `binding()` is missing? The last `expect` catches the first mistake, because the tooltip stays. The first `expect` catches the second, because the tooltip is empty. It also fails if the options get lost.
+
+The [setup for Vitest](../testing/overview.md#mocha-vitest-setup) prepares the environment that `createFixture` needs.
+
+### What was renamed or replaced
+
+These are easier. Your build reports each missing import, and the methods fail when they run:
+
+| Aurelia 1 | Aurelia 2 |
+| --- | --- |
+| `container.registerInstance(Key, value)` | `container.register(Registration.instance(Key, value))` |
+| `bindingMode.twoWay` | `BindingMode.twoWay` |
+| `LogManager.getLogger('tooltip')` | `resolve(ILogger).scopeTo('tooltip')` in a class field. At the top of a module, it throws |
+| `TaskQueue` | `queueTask()`. To read the DOM after a change, `await tasksSettled()` from `@aurelia/runtime`. It also waits for the application's own tasks |
+| `ObserverLocator`, `BindingEngine` | `IObserverLocator`. A subscriber is an object with a `handleChange` method, or `handleCollectionChange` for an array, not a function |
+| `BoundViewFactory` and `ViewSlot` | `IViewFactory` and `IRenderLocation`, as in [this template controller](../../getting-to-know-aurelia/template-controllers.md) |
+| `TemplatingEngine.enhance()` | [`resolve(IAurelia).enhance()`](../../getting-to-know-aurelia/enhance.md). The static `Aurelia.enhance()` doesn't know the application's resources |
+| `element.au.controller.viewModel` | `CustomElement.for(element).viewModel` |
+| `config.postTask()` | [`AppTask.creating`](../building-plugins.md#working-with-app-tasks). Both run before the root component is created |
+
+For the rest of your code, the pages for applications have the details: [Migrating to Aurelia 2](README.md) and the [side-by-side comparison](side-by-side-comparison.md).
+
+## Update a plugin to 2.0
+
+No RC.2 exports were removed, so most plugins compile as they are. Only code that calls the template compiler or `preprocess()`, or reads the router's instructions, may need changes. Run your tests with 2.0, and check these changes in behavior:
+
+| If your plugin… | In 2.0 |
+| --- | --- |
+| has components in a `repeat` or a `with` that is inside an `if` or a `switch` | They keep their state when they are hidden and shown again. The constructor and `created()` don't run a second time, but `binding()` and `attached()` do |
+| has a base class with `@watch` | Every subclass inherits it. If you repeated the `@watch` in a subclass, remove it there, or both methods run |
+| adds bindables to a subclass | The base class and its other subclasses don't get them anymore |
+| logs with `ILogger` | Warnings and errors appear in the console of every development build, without any setup |
+| uses the router | A string is a path, never a route id. See [Router: from the 2.0 release candidates](router-from-release-candidates.md) |
+
+[Upgrading from a release candidate](from-release-candidates.md) explains the first row and the one about `ILogger`, and what else applications notice.
+
+**Coming from a beta?** `tooltip="Save"` now sets a property called `value`, unless you name another one: `@customAttribute({ name: 'tooltip', defaultProperty: 'text' })`. The settings `primary: true` and `defaultBindingMode` no longer do anything. Set `mode` on each `@bindable` instead. If the attribute has none, declare `@bindable({ mode: 'twoWay' }) value`. TypeScript reports both settings, but in JavaScript, there's no message.
+
+## Before you publish
+
+Your plugin works in its own project. Whether it works in other people's applications depends mostly on one question: how many copies of Aurelia are there?
+
+### Two copies of Aurelia
+
+Take a plugin with this element. `name` has a default value:
+
+```typescript
+@customElement({ name: 'acme-hello', template: 'Hello ${name}!' })
+export class AcmeHello {
+  @bindable name = 'World';
+}
+```
+
+To try it, you install the plugin's folder in an application, with `npm install ../acme-hello`. The application uses the element twice. You build it for production and open it. What do you see?
+
+```html
+<acme-hello></acme-hello>
+<acme-hello name="Ada"></acme-hello>
+```
+
+You see `Hello World!` and `Hello !`. The name got lost, and there's no error. During development, you may not notice, because Vite's development server can show `Hello Ada!`.
+
+The plugin's folder has a `node_modules` of its own, with its own copy of Aurelia. Even if both copies are the same version, one doesn't recognize what the other one creates. An element like this one still appears, but it loses the values that you pass to it. A class that calls `resolve()`, such as the tooltip, fails with [AUR0016](../error-messages/0001-to-0023/aur0016.md). The message suggests that `resolve()` is in the wrong place, but that isn't the cause here.
+
+To count the copies, run `npm ls @aurelia/kernel` in the application. Every line for `@aurelia/kernel` except for one should end with `deduped`.
+
+So don't install the folder. Run `npm pack` in it, and install the `.tgz` file. That's what other people get. Now the production build shows `Hello Ada!`.
+
+### Let the application choose the version
+
+The people who use your plugin can end up with two copies as well. That happens when your package asks for its own copy. So import from `'aurelia'`, and move it from `dependencies` to `peerDependencies`:
+
+```json
+{
+  "peerDependencies": {
+    "aurelia": "^2.0.0"
+  }
+}
+```
+
+npm refuses to install this package in an application that still uses RC.2. If your plugin works there too, write `">=2.0.0-rc.2 <3"`, and use the same range for every Aurelia package.
+
+A few functions aren't in `aurelia`, such as `tasksSettled` from `@aurelia/runtime`. If your plugin needs one, declare its package too, but as optional. Without that, npm can install a newer version alongside the one in the application.
+
+```json
+{
+  "peerDependencies": {
+    "aurelia": "^2.0.0",
+    "@aurelia/runtime": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@aurelia/runtime": { "optional": true }
+  }
+}
+```
+
+That's only for packages that come with `aurelia`. List others, such as `@aurelia/router`, without `optional`, and tell people to install them in the same version as `aurelia`.
+
+For your own build and tests, add all of these packages to `devDependencies` as well.
+
+### Publish JavaScript that every bundler understands
+
+An application's build doesn't prepare the files in `node_modules` for Aurelia, so your package has to be ready. A library build with Vite does most of the work. It compiles the decorators, puts everything into one file, and turns `./tooltip.html?raw` and `./tooltip.css?inline` into strings. Mark `aurelia` and all `@aurelia/...` packages as `external`, or your package brings its own copy. The plugin project from `npx makes aurelia` is set up like this, but move its Aurelia packages to `peerDependencies`.
+
+If you only compile with TypeScript, check these points:
+
+- **Decorators:** set `"target": "ES2022"` or lower in `tsconfig.json`. Otherwise, webpack stops at the first `@`.
+- **Relative imports:** write the extension, as in `'./shorten.js'`. With `"type": "module"` in `package.json`, webpack doesn't find the file without it.
+- **Templates, and styles for Shadow DOM:** put them into strings in your code. `import template from './tooltip.html'` breaks the build of an application that uses Vite.
+- **Names:** give every resource one, as in `@customAttribute('tooltip')`. The conventions that take it from the class only work where Aurelia's build plugin compiles the file.

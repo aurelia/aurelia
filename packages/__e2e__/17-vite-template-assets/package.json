@@ -10,6 +10,7 @@
     "test": "npm run test:e2e && cross-env VITE_PACKAGE=vite8 npm run test:e2e"
   },
   "dependencies": {
+    "@aurelia/router": "2.0.0-rc.2",
     "aurelia": "2.0.0-rc.2"
   },
   "devDependencies": {

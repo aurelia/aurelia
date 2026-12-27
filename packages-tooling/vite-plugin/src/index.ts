@@ -1,8 +1,8 @@
-import { preprocess } from '@aurelia/plugin-conventions';
+import { preprocess, preprocessOptions } from '@aurelia/plugin-conventions';
 import type { IFileUnit, IOptionalPreprocessOptions } from '@aurelia/plugin-conventions';
 import { nodeFileUnitHost } from '@aurelia/plugin-conventions/node';
 import { createFilter, FilterPattern } from '@rollup/pluginutils';
-import { resolve, dirname } from 'path';
+import { resolve, dirname, extname } from 'path';
 import { promises } from 'fs';
 import { createStandardDecoratorPlugin, normalizeFilterId } from './standard-decorators';
 import { transformTemplateAssetUrls } from './template-assets';
@@ -75,6 +75,8 @@ export default function au(options: AureliaPluginOptions = {}) {
     ? templateAssets.onMissing ?? 'warn'
     : 'warn';
   const filter = createFilter(include, exclude);
+  const { enableConventions, jsExtensions } = preprocessOptions(additionalOptions);
+  const isProjectFile = (id: string) => !/[?#]/.test(id) && !id.includes('/node_modules/') && filter(normalizeFilterId(id));
   const isVirtualTsFileFromHtml = (id: string) => id.endsWith('.$au.ts');
   const isAureliaBareImport = (id: string) => id === 'aurelia' || /^@aurelia\/[^/]+$/.test(id);
   let useDevImports = false;
@@ -146,6 +148,17 @@ export default function au(options: AureliaPluginOptions = {}) {
     async resolveId(id, importer, options) {
       if (useDevImports && isAureliaBareImport(id) && !id.endsWith('/development')) {
         return (await this.resolve(`${id}/development`, importer, { ...options, skipSelf: true }))?.id ?? `${id}/development`;
+      }
+
+      // Vite's build-html plugin treats .html IDs as page entries. Let Vite resolve
+      // the import first, then use the same virtual module as template imports.
+      if (id.endsWith('.html') && !/[?#]/.test(id) && $config.command === 'build' && enableConventions
+        && !options.isEntry && importer != null && jsExtensions.includes(extname(importer)) && isProjectFile(importer)) {
+        const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
+        if (resolved?.external === false && resolved.id.endsWith('.html') && isProjectFile(resolved.id)) {
+          return resolved.id.replace(/\.html$/, '.$au.ts');
+        }
+        return resolved;
       }
 
       if (!isVirtualTsFileFromHtml(id)) {

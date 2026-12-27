@@ -63,6 +63,17 @@ test('loads CSS, JSON, and HTML references as URLs', async function ({ page, bas
   await expect(page.locator('#styled-asset')).toHaveCSS('background-image', /url\("data:image\/svg\+xml/);
 });
 
+test('renders HTML-only routes imported from a script', async function ({ page, baseURL }) {
+  await page.goto(baseURL!);
+  await expectHtmlOnlyRoutes(page);
+});
+
+async function expectHtmlOnlyRoutes(page: Page) {
+  await expect(page.locator('au-viewport h2')).toHaveText('Overview');
+  await page.getByRole('link', { name: 'Details' }).click();
+  await expect(page.locator('au-viewport h2')).toHaveText('Details');
+}
+
 test('fails a production build when missing template assets are errors', async function () {
   const { build } = await import(process.env.VITE_PACKAGE ?? 'vite') as typeof import('vite');
   await expect(build({
@@ -109,6 +120,7 @@ test('rewrites template assets during development', async function ({ page }) {
     await expect(ignoredAsset).toHaveAttribute('src', './ignored-logo.svg');
 
     await expect(page.locator('#missing-template-asset')).toHaveAttribute('src', './missing-logo.svg');
+    await expectHtmlOnlyRoutes(page);
   } finally {
     await server.close();
   }

@@ -124,6 +124,50 @@ describe('vite-plugin', function () {
     assert.equal(resolved, null);
   });
 
+  it('uses the resolved HTML file for script imports within the conventions filter', async function () {
+    const [, plugin] = au({ include: /^\/src\//, exclude: /\/ignored\// });
+    getHook(plugin.configResolved)?.call({}, createResolvedConfig('production'));
+    const resolve = getHook(plugin.resolveId)!;
+    const context = { resolve: async () => ({ id: '/src/pages/home.html', external: false }) };
+    assert.equal(await resolve.call(context, '@pages/home.html', '/src/app.js', {}), '/src/pages/home.$au.ts');
+
+    await Promise.all([
+      { id: '/other/home.html', external: false },
+      { id: '/src/ignored/home.html', external: false },
+      { id: '/src/node_modules/lib/home.html', external: false },
+      { id: '/src/home.html', external: true },
+      { id: '/src/home.html?raw', external: false },
+    ].map(async resolved => {
+      assert.equal(await resolve.call({ resolve: async () => resolved }, './home.html', '/src/app.ts', {}), resolved);
+    }));
+  });
+
+  it('leaves HTML entries, asset requests and scripts outside conventions to Vite', async function () {
+    const [, plugin] = au({ include: /^\/src\// });
+    getHook(plugin.configResolved)?.call({}, createResolvedConfig('production'));
+    const resolve = getHook(plugin.resolveId)!;
+    const context = { resolve: async () => assert.fail('Unexpected HTML resolution') };
+    await Promise.all([
+      ['./home.html?raw', '/src/app.ts'],
+      ['./home.html?url', '/src/app.ts'],
+      ['./home.html?source=other.html', '/src/app.ts'],
+      ['./home.html', undefined],
+      ['./home.html', '/src/index.html'],
+      ['./home.html', '/src/styles.css'],
+      ['./home.html', '/other/app.ts'],
+      ['./home.html', '/src/node_modules/lib/app.js'],
+    ].map(async ([id, importer]) => {
+      assert.equal(await resolve.call(context, id, importer, {}), null);
+    }));
+    assert.equal(await resolve.call(context, './home.html', '/src/app.ts', { isEntry: true }), null);
+
+    getHook(plugin.configResolved)?.call({}, createResolvedConfig('development', 'serve'));
+    assert.equal(await resolve.call(context, './home.html', '/src/app.ts', {}), null);
+    const [, disabled] = au({ enableConventions: false, include: /^\/src\// });
+    getHook(disabled.configResolved)?.call({}, createResolvedConfig('production'));
+    assert.equal(await getHook(disabled.resolveId)?.call(context, './home.html', '/src/app.ts', {}), null);
+  });
+
   it('rewrites conventional html imports for literal production mode', async function () {
     const fixture = createFixture();
     const [, resourcePlugin] = au({ include: /\.(ts|js|html)$/ });

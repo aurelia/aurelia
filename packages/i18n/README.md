@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/i18n.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/i18n)
 # @aurelia/i18n
 
+Internationalization for Aurelia 2, based on i18next. It translates text and formats numbers, dates, and relative times.
+
 ## Installing
 
 For the latest stable version:

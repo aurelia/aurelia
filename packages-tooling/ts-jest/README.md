@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/ts-jest.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/ts-jest)
 # @aurelia/ts-jest
 
+The Jest transformer for Aurelia 2 projects written in TypeScript. It handles components and HTML templates, and uses ts-jest.
+
 ## Installing
 
 For the latest stable version:

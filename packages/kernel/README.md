@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/kernel.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/kernel)
 # @aurelia/kernel
 
+The foundation of Aurelia 2: dependency injection, logging, and publish/subscribe events.
+
 ## Installing
 
 For the latest stable version:

@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/aurelia.svg?maxAge=3600)](https://www.npmjs.com/package/aurelia)
 # aurelia
 
+The Aurelia 2 framework for web applications: components, templates, data binding, and dependency injection.
+
 This is the umbrella package for Aurelia 2. It re-exports selected internals from following Aurelia 2 packages:
 
 ```

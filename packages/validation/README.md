@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/validation.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/validation)
 # @aurelia/validation
 
+Validation rules for Aurelia 2, and a validator that checks objects against them.
+
 ## Installing
 
 For the latest stable version:

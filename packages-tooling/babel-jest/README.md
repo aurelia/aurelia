@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/babel-jest.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/babel-jest)
 # @aurelia/babel-jest
 
+The Jest transformer for Aurelia 2 projects written in JavaScript. It handles components and HTML templates, and uses babel-jest.
+
 ## Installing
 
 For the latest stable version:

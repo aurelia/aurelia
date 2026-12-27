@@ -1,6 +1,7 @@
 {
   "name": "aurelia",
   "version": "2.0.0-rc.2",
+  "description": "The Aurelia 2 framework for web applications: components, templates, data binding, and dependency injection.",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {

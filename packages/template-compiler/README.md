@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/template-compiler.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/template-compiler)
 # @aurelia/template-compiler
 
+The part of Aurelia 2 that compiles templates into instructions for the runtime.
+
 ## Installing
 
 For the latest stable version:

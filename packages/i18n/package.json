@@ -1,6 +1,7 @@
 {
   "name": "@aurelia/i18n",
   "version": "2.0.0-rc.2",
+  "description": "Internationalization for Aurelia 2, based on i18next. It translates text and formats numbers, dates, and relative times.",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {

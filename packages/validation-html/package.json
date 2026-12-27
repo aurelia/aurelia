@@ -1,6 +1,7 @@
 {
   "name": "@aurelia/validation-html",
   "version": "2.0.0-rc.2",
+  "description": "Form validation for Aurelia 2. It checks inputs against rules and shows error messages.",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {

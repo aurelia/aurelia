@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/vite-plugin.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/vite-plugin)
 # @aurelia/vite-plugin
 
+The Vite plugin for Aurelia 2. It turns classes and HTML templates into components and supports hot module replacement.
+
 ## Installing
 
 For the latest stable version:

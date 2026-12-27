@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/platform.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/platform)
 # @aurelia/platform
 
+The part of Aurelia 2 that provides access to the global functions of the environment it runs in.
+
 ## Installing
 
 For the latest stable version:

@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/fetch-client.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/fetch-client)
 # @aurelia/fetch-client
 
+An HTTP client for Aurelia 2, based on the Fetch API, with interceptors and retries.
+
 ## Installing
 
 For the latest stable version:

@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/router-direct.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/router-direct)
 # @aurelia/router-direct
 
+One of the two routers for Aurelia 2.
+
 ## Installing
 
 For the latest stable version:

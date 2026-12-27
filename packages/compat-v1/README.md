@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/compat-v1.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/compat-v1)
 # @aurelia/compat-v1
 
+Keeps some Aurelia 1 syntax, such as .delegate and .call, working in Aurelia 2 while you migrate.
+
 ## Installing
 
 For the latest stable version:

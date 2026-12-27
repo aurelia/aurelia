@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/plugin-conventions.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/plugin-conventions)
 # @aurelia/plugin-conventions
 
+Combines classes and HTML templates that share a name into Aurelia 2 components. Aurelia's build tool plugins use it.
+
 ## Installing
 
 For the latest stable version:

@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/ui-virtualization.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/ui-virtualization)
 # @aurelia/ui-virtualization
 
+List virtualization for Aurelia 2. It renders only the visible rows of a long list, plus a few more.
+
 ## Installing
 
 For the latest stable version:

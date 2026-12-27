@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/validation-i18n.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/validation-i18n)
 # @aurelia/validation-i18n
 
+Translates validation messages in Aurelia 2, using @aurelia/i18n.
+
 ## Installing
 
 For the latest stable version:

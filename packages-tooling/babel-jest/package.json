@@ -1,6 +1,7 @@
 {
   "name": "@aurelia/babel-jest",
   "version": "2.0.0-rc.2",
+  "description": "The Jest transformer for Aurelia 2 projects written in JavaScript. It handles components and HTML templates, and uses babel-jest.",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {

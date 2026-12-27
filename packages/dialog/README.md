@@ -5,6 +5,8 @@
 
 # @aurelia/dialog
 
+Dialogs for Aurelia 2. The dialog service opens any component as a dialog and returns the result.
+
 ## Installing
 
 For the latest stable version:

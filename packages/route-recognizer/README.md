@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/route-recognizer.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/route-recognizer)
 # @aurelia/route-recognizer
 
+Finds the route pattern that matches a URL path. The Aurelia 2 routers use it.
+
 ## Installing
 
 For the latest stable version:

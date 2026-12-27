@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/router.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/router)
 # @aurelia/router
 
+The router for Aurelia 2. It shows the component that matches the URL, and supports child routes, parameters, and navigation hooks.
+
 ## Installing
 
 For the latest stable version:

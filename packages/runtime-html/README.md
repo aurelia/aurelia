@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/runtime-html.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/runtime-html)
 # @aurelia/runtime-html
 
+The part of Aurelia 2 that runs components in the browser and binds them to the DOM.
+
 ## Installing
 
 For the latest stable version:

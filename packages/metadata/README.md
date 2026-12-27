@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/metadata.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/metadata)
 # @aurelia/metadata
 
+The part of Aurelia 2 that stores metadata on classes, using Symbol.metadata.
+
 ## Installing
 
 For the latest stable version:

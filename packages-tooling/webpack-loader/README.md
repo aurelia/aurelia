@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/webpack-loader.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/webpack-loader)
 # @aurelia/webpack-loader
 
+The webpack loader for Aurelia 2. It turns classes and HTML templates into components and supports hot module replacement.
+
 ## Installing
 
 For the latest stable version:

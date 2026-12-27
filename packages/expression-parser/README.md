@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/expression-parser.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/expression-parser)
 # @aurelia/expression-parser
 
+The part of Aurelia 2 that parses the expressions in templates.
+
 ## Installing
 
 For the latest stable version:

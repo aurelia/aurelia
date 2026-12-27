@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/state.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/state)
 # @aurelia/state
 
+State management for Aurelia 2. Templates bind to a store, and actions change its state.
+
 ## Installing
 
 For the latest stable version:

@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/runtime.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/runtime)
 # @aurelia/runtime
 
+The part of Aurelia 2 that observes data, evaluates expressions, and queues tasks.
+
 ## Installing
 
 For the latest stable version:

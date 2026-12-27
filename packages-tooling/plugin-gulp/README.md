@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/plugin-gulp.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/plugin-gulp)
 # @aurelia/plugin-gulp
 
+The Gulp plugin for Aurelia 2. It turns classes and HTML templates into components.
+
 ## Installing
 
 For the latest stable version:

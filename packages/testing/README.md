@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/testing.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/testing)
 # @aurelia/testing
 
+Helpers for testing Aurelia 2 components. They render a component in a test and check the result.
+
 ## Installing
 
 For the latest stable version:

@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/validation-html.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/validation-html)
 # @aurelia/validation-html
 
+Form validation for Aurelia 2. It checks inputs against rules and shows error messages.
+
 ## Installing
 
 For the latest stable version:

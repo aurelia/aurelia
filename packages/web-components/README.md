@@ -5,6 +5,8 @@
 
 # @aurelia/web-components
 
+Use Aurelia 2 components as native custom elements, even on pages without an Aurelia application.
+
 ## Installing
 
 For the latest stable version:

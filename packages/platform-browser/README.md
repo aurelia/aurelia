@@ -4,6 +4,8 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/platform-browser.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/platform-browser)
 # @aurelia/platform-browser
 
+The part of Aurelia 2 that provides access to window, document, and other browser globals.
+
 ## Installing
 
 For the latest stable version:

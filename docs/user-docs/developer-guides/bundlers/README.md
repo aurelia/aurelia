@@ -628,6 +628,8 @@ devServer: {
 }
 ```
 
+A changed template then appears without a reload of the page. The template of the root component is the exception, so reload the page after you change that one.
+
 #### TypeScript Type Checking
 For enhanced TypeScript support with template type checking:
 

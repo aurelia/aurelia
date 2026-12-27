@@ -53,7 +53,7 @@ The demo below shows both ways.
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/validation-errors-attribute?file=src/my-app.html" %}
 
-The usage of this custom element can be deactivated by using `UseSubscriberCustomAttribute` configuration option.
+The usage of this custom attribute can be deactivated by using `UseSubscriberCustomAttribute` configuration option.
 
 ```typescript
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';

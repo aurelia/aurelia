@@ -73,7 +73,7 @@ Save this page as `account.html` and open the file in your browser. You don't ne
 </html>
 ```
 
-Replace **Retail** with **Trade**, and the preview follows. Then click **Save**. The address now ends in `?account=Trade`. That's what your server would receive. The form in this example has no `method`, so you can see the data in the address. With `method="post"`, the browser sends the same data in the body of the request.
+Replace **Retail** with **Trade**, and the preview updates. Then click **Save**. The address now ends in `?account=Trade`. That's what your server would receive. The form in this example has no `method`, so you can see the data in the address. With `method="post"`, the browser sends the same data in the body of the request.
 
 ## How the preview stays correct
 
@@ -93,7 +93,7 @@ The answer to all three is the same: read the field again. That's all `handleEve
 
 ## Three things to try
 
-**Somebody is faster than your script.** Add this line below the `import` so that the preview takes five seconds:
+**Somebody is faster than your script.** Add this line below the `import` to delay the preview by five seconds:
 
 ```javascript
 await new Promise(resolve => setTimeout(resolve, 5000));
@@ -147,7 +147,7 @@ Why does `choose` need its second line? Remove it and click a suggestion. The fi
 - Move the script into its own file and load it with `<script type="module" src="/invoice-preview.js"></script>`. From now on you need your server, because browsers won't load that file into a page that you opened from disk.
 - If your site uses a bundler, install `aurelia` with npm and import from `'aurelia'`. The rest of the code stays the same. In the `<script>` tag, `src` is now the file that the bundler writes.
 - If your site sends a [Content Security Policy](../developer-guides/security.md), allow `https://esm.sh` in it or bundle Aurelia with your own script.
-- If another script sets the value of the field, for example after a click, the preview doesn't notice. Have that script call `dispatchEvent(new Event('input'))` on the field. A script that changes the field in the field's own `input` listener doesn't need this, and would call itself forever.
+- If another script sets the value of the field, for example after a click, the preview doesn't notice. Have that script call `dispatchEvent(new Event('input'))` on the field. A script that changes the field in the field's own `input` listener doesn't need this call, which would loop until the browser stops it with an error.
 - Leave the `<div>` outside the form. In a form, a button without `type="button"` is a submit button, and **Enter** in the field can trigger it instead of **Save**.
 - To remove the preview while the page stays open, keep the application in a variable and stop it. This also removes the listeners. To show the preview again, start a new application in a new element.
 

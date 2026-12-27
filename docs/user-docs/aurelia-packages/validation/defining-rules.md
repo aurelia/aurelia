@@ -72,6 +72,8 @@ validationRules
 
 Specifying the target serves two purposes. Firstly, this initiates an empty collection of rules (ruleset) for the target. Secondly, this helps providing the typing information from the target to the subsequent methods which in turn provides with intellisense for the property names (see next section).
 
+Rules stay on their target. If a form defines them each time it opens, and it opens for the same object again, each message appears once more. Remove the rules when the form closes, with `validationRules.off(this.person)` in `detaching()`. Define the rules of a class only once, not in the constructor of a component.
+
 ## Specifying target property for validation using `.ensure`
 
 The `.ensure` method can be used to select a property of the target for validation. This adds an instance of `PropertyRule` to the ruleset for the object. The property can be defined using a string or an arrow function expression.

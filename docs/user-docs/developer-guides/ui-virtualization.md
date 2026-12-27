@@ -713,6 +713,8 @@ Avoid selectors that rely on DOM order:
 
 Rows are reused while scrolling. Don't use `oneTime` or `debounce` to display an item: the row would keep the values of an earlier item, or show them for a moment.
 
+In an input, don't use `debounce` or `updateTrigger` either. If the user scrolls before the text is written, it ends up in the item that has taken over the row. A plain `value.bind` writes each change at once.
+
 ```html
 <template>
   <div style="height: 400px; overflow: auto;">

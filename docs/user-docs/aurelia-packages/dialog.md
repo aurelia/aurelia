@@ -1321,7 +1321,7 @@ In adition to the lifecycle hooks defined in the core templating, the `dialog` d
 
 #### `.canActivate()`
 
-This hook can be used to cancel the opening of a dialog. It is invoked with one parameter - the value of the `model` setting passed to `.open()`. To cancel the opening of the dialog return `false` - `null` and `undefined` will be coerced to `true`. If the hook returns a `Promise`, the dialog only opens when it resolves to `true`.
+This hook can be used to cancel the opening of a dialog. It is invoked with one parameter - the value of the `model` setting passed to `.open()`. Return `true` to open the dialog, or `false` to cancel. The hook can also return a `Promise` of one of the two.
 
 #### `.activate()`
 
@@ -1329,7 +1329,7 @@ This hook can be used to do any necessary init work. The hook is invoked with on
 
 #### `.canDeactivate(result: DialogCloseResult)`
 
-This hook can be used to cancel the closing of a dialog. To do so return `false` - `null` and `undefined` will be coerced to `true`. If the hook returns a `Promise`, the dialog only closes when it resolves to `true`. The passed in result parameter has a property `status`, indicating if the dialog was closed or cancelled, and an `value` property with the dialog result which can be manipulated before dialog deactivation.
+This hook can be used to cancel the closing of a dialog. Return `true` to close the dialog, or `false` to keep it open. The hook can also return a `Promise` of one of the two. The passed in result parameter has a property `status`, indicating if the dialog was closed or cancelled, and an `value` property with the dialog result which can be manipulated before dialog deactivation.
 
 The `DialogCloseResult` has the following interface:
 

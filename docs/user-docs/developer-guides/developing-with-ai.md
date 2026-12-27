@@ -113,7 +113,7 @@ Agents also tend to over-build. They register every resource globally, add a sta
 
 An agent that can build and run tests catches its own template errors. One that can't will report success on code that fails at runtime.
 
-- **Test templates, not just types.** Templates are compiled at runtime, so a bad binding expression only fails when the component renders. A misspelled property doesn't fail at all: the page just shows nothing in its place. A misspelled or unregistered custom element fails silently, too: the browser renders it as an unknown HTML element. A component test with `createFixture` from `@aurelia/testing` renders the template and lets the agent assert on the output. See [testing components](testing/testing-components.md).
+- **Test templates, not just types.** Templates are compiled at runtime, so a bad binding expression only fails when the component renders. A misspelled property doesn't fail at all: the page just shows nothing in its place. A misspelled or unregistered custom element fails silently: the browser renders it as an unknown HTML element. A component test with `createFixture` from `@aurelia/testing` renders the template and lets the agent assert on the output. See [testing components](testing/testing-components.md).
 - **Give it the browser.** Agents with browser access, such as Claude Code with Chrome, Cursor's browser, Copilot's Playwright MCP, or Devin's built-in browser, can open the dev server and read console errors. For UI work, that catches mistakes a type check misses.
 - **Tell it when to stop.** "Run `npm test` and `npm run build`; do not report done until both pass" in your instruction file works better than asking in each prompt.
 
@@ -127,7 +127,7 @@ By default, neither your build nor your type check compares your templates with 
 
 `npm run build` succeeds, and a type check doesn't mention the heading. The page opens without an error, too. It only says "Hello, !". An agent that builds your app would report that everything works.
 
-The docs server from above doesn't know your app. A second one does: the [Aurelia MCP server](https://github.com/aurelia/aurelia-ls/blob/main/packages/mcp/README.md) reads your templates together with your classes. It runs on your machine and reads your project's saved files. It doesn't change them, and it doesn't run the app. [Install the package](https://github.com/aurelia/aurelia-ls/blob/main/packages/mcp/README.md#install-the-published-release) in the app, then ask its command-line tool:
+The docs server above doesn't know your app. A second one does: the [Aurelia MCP server](https://github.com/aurelia/aurelia-ls/blob/main/packages/mcp/README.md) reads your templates together with your classes. It runs on your machine and reads your project's saved files. It doesn't change them, and it doesn't run the app. [Install the package](https://github.com/aurelia/aurelia-ls/blob/main/packages/mcp/README.md#install-the-published-release) in the app, then ask its command-line tool:
 
 ```bash
 node ./node_modules/@aurelia-ls/mcp/au-query.js check
@@ -142,11 +142,11 @@ src/hello-name.html@21..25
 ```
 {% endcode %}
 
-Correct the word, save the file, and ask again. Now it finds nothing. In VS Code, the [Aurelia 2 extension](../getting-started/quick-start-guide/inspect-a-binding.md) shows the same message while you type, before you save. The check also reports the number field from that page.
+Correct the word, save the file, and ask again. Now it finds nothing. In VS Code, the [Aurelia 2 extension](../getting-started/quick-start-guide/inspect-a-binding.md) shows the same message while you type, before you save. The check also flags the number box on the linked page.
 
 ### Ask what only your code can answer
 
-In the tutorial, the heading follows what you type, because `value.bind` is two-way on a text box. Now give the box its own component. Create `src/name-field.ts` and `src/name-field.html`:
+In the tutorial, the heading updates as you type, because `value.bind` is two-way on a text box. Now give the box its own component. Create `src/name-field.ts` and `src/name-field.html`:
 
 ```typescript
 import { bindable } from 'aurelia';
@@ -172,7 +172,7 @@ Then use it in `src/hello-name.html`:
 </div>
 ```
 
-Does the heading still follow what you type? Make a guess, then reload the page and try it.
+Does the heading still update as you type? Make a guess, then reload the page and try it.
 
 It doesn't, and `check` has nothing to report. The docs give you the rule: for a property of a component, `bind` only passes the value in, unless its `@bindable` sets another `mode`. But only your code shows whether this component does that. So ask about this one binding. Give the line and the character where `value.bind` starts, both counted from 0:
 
@@ -194,7 +194,7 @@ In VS Code, you can also hover over `value` in this tag. The extension says *Eff
 
 An agent doesn't need you to count characters. [Connect it to the server](https://github.com/aurelia/aurelia-ls/blob/main/packages/mcp/docs/providers/README.md), and ask in your own words: "In `hello-name.html`, does typing into `<name-field>` change `name`?" In your `AGENTS.md`, tell it to run the check after each change.
 
-If you'd rather not connect it, put the `check` command there, next to the ones for building and testing. Tell the agent to read the answer. The command exits with code 0 even when it finds errors, and it shows only three or four of them, below a line with the total. So the agent has to fix those, and then ask again.
+If you'd rather not connect it, put the `check` command in `AGENTS.md`, next to your build and test commands. Tell the agent to read the answer. The command exits with code 0 even when it finds errors, and it shows only a few of them, below a line with the total. So the agent has to fix those, and then ask again.
 
 ### What the check doesn't find
 

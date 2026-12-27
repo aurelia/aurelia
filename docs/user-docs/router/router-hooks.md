@@ -7,7 +7,7 @@ description: >-
 # Router Hooks
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 {% hint style="warning" %}
@@ -282,7 +282,8 @@ export class AuthenticationHook {
       return true;
     // we add the current url to the return_url query to the login page,
     // so that login page can redirect to that url after successful login.
-    return `login?return_url=${next.computeAbsolutePath()}`;
+    const query = next.queryParams.toString();
+    return `login?return_url=${encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''))}`;
   }
 }
 ```
@@ -898,7 +899,8 @@ export class ComprehensiveHook {
   ): Promise<boolean | NavigationInstruction> {
     // 1. Check authentication. The login page needs data: { public: true }, or it redirects to itself forever
     if (!next.data?.public && !this.authService.isAuthenticated()) {
-      return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
+      const query = next.queryParams.toString();
+      return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''))}`;
     }
 
     // 2. Check authorization

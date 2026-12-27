@@ -1315,9 +1315,10 @@ export class UserProfile {
     return `${this.firstName} ${this.lastName}`;
   }
 
-  // Complex computations work automatically
+  // Complex computations work automatically.
+  // Spread the array before you sort, so that Aurelia also tracks what the comparison reads.
   get filteredItems() {
-    return this.items
+    return [...this.items]
       .filter(item => item.isActive)
       .sort((a, b) => a.name.localeCompare(b.name));
   }

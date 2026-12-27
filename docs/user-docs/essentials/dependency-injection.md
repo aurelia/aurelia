@@ -221,7 +221,7 @@ import { createResolver, ILogger, resolve } from '@aurelia/kernel';
 
 const newest = createResolver((key, handler, requestor) => {
   const instances = requestor.getAll(key);
-  return instances[instances.length - 1];
+  return instances[instances.length - 1] ?? requestor.get(key);
 });
 
 export const newestLogger = newest(ILogger);

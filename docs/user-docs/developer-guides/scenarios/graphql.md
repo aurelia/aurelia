@@ -219,7 +219,7 @@ import { resolve } from '@aurelia/kernel';
 import { IGraphQLService } from '../services/graphql';
 import { graphql } from '../gql';
 
-// Generated types from codegen
+// Generated types from codegen. Run `npm run codegen` again when you add or change a query here
 const GET_USERS = graphql(`
   query GetUsers($limit: Int) {
     users(limit: $limit) {

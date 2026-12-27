@@ -477,6 +477,10 @@ export class ProductCatalog {
   unbinding() {
     this.subscription.dispose();
   }
+
+  performSearch(query: string) {
+    // Handle search
+  }
 }
 ```
 

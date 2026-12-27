@@ -59,7 +59,6 @@ my-aurelia-library/
 ├── src/
 │   ├── components/
 │   │   ├── button/
-│   │   │   ├── button.html
 │   │   │   ├── button.ts
 │   │   │   └── button.css
 │   │   └── index.ts
@@ -69,7 +68,7 @@ my-aurelia-library/
 ├── examples/                 # Usage examples
 ├── package.json
 ├── tsconfig.json
-└── build.config.js           # Build configuration
+└── rollup.config.js          # Build configuration
 ```
 
 ### Package.json Configuration

@@ -225,6 +225,7 @@ export class VueWrapper {
 - `markRaw` prevents Vue from proxy-wrapping the component class stored on the Aurelia instance.
 - `shallowReactive` + `Object.assign` lets Aurelia push new props without remounting, so Vue state (`ref`s, Pinia stores, Teleports, Suspense trees) stay intact.
 - The optional `configureApp` bindable gives callers a hook to register plugins, Pinia stores, or global properties before mounting.
+- The wrapper mounts the component once, in `attached()`. If you load the component with `import()`, add `if.bind="myVueComponent"` to `<vue-wrapper>`, so that the wrapper only appears once the component is loaded.
 
 ## Register and Use the Wrapper
 

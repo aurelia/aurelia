@@ -213,7 +213,7 @@ These are not considered to be a part of normal expressions and must always come
 
 Valid BB expressions:
 
-* `foo & bar & baz` - Applies the BB `bar` to the variable `foo`, and then applies the BB `baz` to the result of that.
+* `foo & bar & baz` - Applies the BBs `bar` and `baz` to the variable `foo`.
 * `foo & bar:'baz'` - Applies the BB `bar` to the variable `foo`, and passes the literal string `'baz'` as an argument to the BB
 * `foo & bar:baz:qux` - Applies the BB `bar` to the variable `foo`, and passes the variables `baz` and `qux` as arguments to the BB
 * `'foo' & bar` - Applies the BB `bar` to the literal string `'foo'`

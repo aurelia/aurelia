@@ -185,6 +185,7 @@ export class SvelteWrapper {
 - `mount`/`unmount` keep parity with Svelte 5’s imperative API.
 - `flushSync()` ensures `onMount` hooks and pending effects inside the Svelte component finish before Aurelia continues.
 - `Object.assign` pushes Aurelia’s bindable updates into the `$state` proxy created earlier, so Svelte reruns effects without rebuilding the component.
+- The wrapper mounts the component once, in `attached()`. If you load the component with `import()`, add `if.bind="mySvelteComponent"` to `<svelte-wrapper>`, so that the wrapper only appears once the component is loaded.
 
 ## Register and Use the Wrapper
 
@@ -282,7 +283,7 @@ As you migrate Svelte 4 code to runes, you can drop the compatibility wrapper an
 
 ## Performance Considerations
 
-- Prefer passing stable object references from Aurelia to avoid needless `Object.assign` churn in `propertyChanged`.
+- Prefer passing stable object references from Aurelia to avoid needless `Object.assign` churn in `propertyChanged`. Changing a property of the same object does not reach Svelte.
 - For frequent prop changes, shift more state into the Svelte component itself (or a shared `$state` module) and only forward primitive inputs from Aurelia.
 - Components that use runes cannot use `beforeUpdate`/`afterUpdate`; if you depend on those hooks, move DOM work into `$effect` blocks or Aurelia lifecycle callbacks.
 

@@ -72,7 +72,7 @@ my-task-app/
 
 ## Understanding Aurelia Components
 
-Aurelia apps are built with **components**. Each component has two parts:
+Aurelia apps are built with **components**. Each component has two parts. A root component that shows "Hello World!" looks like this:
 
 ### View-Model (Logic)
 **`src/my-app.ts`**:
@@ -95,7 +95,7 @@ The `${}` syntax binds data from your view-model to the template. When `message`
 
 ## Build Your Task App
 
-Let's transform the hello world app into a task manager. We'll build it step by step.
+Let's transform the new project into a task manager. We'll build it step by step.
 
 ### Step 3: Update the Template
 

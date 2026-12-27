@@ -686,7 +686,7 @@ These patterns show you how to handle errors gracefully across different layers 
      private errorBoundary = resolve(ErrorBoundaryService);
 
      data: any = null;
-     loading = false;
+     isLoading = false;
      error: string | null = null;
 
      async attached() {
@@ -694,7 +694,7 @@ These patterns show you how to handle errors gracefully across different layers 
      }
 
      async loadDashboard() {
-       this.loading = true;
+       this.isLoading = true;
        this.error = null;
 
        try {
@@ -718,7 +718,7 @@ These patterns show you how to handle errors gracefully across different layers 
 
          this.errorBoundary.captureError(error as Error, 'Dashboard');
        } finally {
-         this.loading = false;
+         this.isLoading = false;
        }
      }
    }

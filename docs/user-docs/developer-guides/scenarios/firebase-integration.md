@@ -324,7 +324,7 @@ export class TodoList {
 </div>
 ```
 
-Put `<todo-list>` where only a signed-in user sees it, such as in the `<div if.bind="user">` of `login.html`. The security rules below refuse the listener for everybody else, and a refused listener doesn't start again after the login.
+Put `<todo-list>` where only a signed-in user sees it, such as in the `<div if.bind="user">` of `login.html`, and add `<import from="./todo-list"></import>` at the top of that file. The security rules below refuse the listener for everybody else, and a refused listener doesn't start again after the login.
 
 ## Sync Firebase with @aurelia/state
 

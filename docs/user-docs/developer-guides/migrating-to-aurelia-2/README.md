@@ -306,6 +306,10 @@ export class TintCustomAttribute {
 
 Without shadow DOM, `<slot>` stops the application with [AUR0717](../error-messages/0088-to-0723/aur0717.md). Write `<au-slot>`, and in the parent `au-slot="header"` instead of `slot="header"`. A `slot="header"` that you forget isn't reported. Its content ends up in the default slot, or disappears if there is none.
 
+### Class names
+
+In Aurelia 1, a class got the HTML file next to it, whatever the class was called. In Aurelia 2, the class name has to match the file name: `UserList` or `UserListCustomElement` in `user-list.ts`, next to `user-list.html`. With any other name, the HTML file isn't used and the element stays empty, even if `@customElement('user-list')` is above the class.
+
 ## COMPAT PACKAGE
 
 [Option 1](#option-1-quick-start-with-compat-package-recommended-for-initial-migration) shows how to install and register `@aurelia/compat-v1`, and what it doesn't cover.

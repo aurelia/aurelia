@@ -160,6 +160,9 @@ RouterConfiguration.customize({
 With this setting enabled (default), the router tries to restore the previous working route state after a navigation failure. `load()` can reject before the previous page is back. If the previous page fails to load as well, the viewport can stay empty until the next navigation:
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class NavigationService {
   private router = resolve(IRouter);
 
@@ -293,6 +296,8 @@ Handle errors at the component level for fine-grained control:
 
 ```typescript
 export class ProductListComponent implements IRouteViewModel {
+  private readonly router = resolve(IRouter);
+  private readonly currentRoute = resolve(ICurrentRoute);
   private products: Product[] = [];
   private error: string | null = null;
   private isLoading = false;

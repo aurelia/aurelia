@@ -165,7 +165,7 @@ export class NavigationService implements IDisposable {
   }
 
   private handleLocationChange(event: LocationChangeEvent): void {
-    // Update analytics, breadcrumbs, etc.
+    // Track Back and Forward
   }
 
   private handleNavigationStart(event: NavigationStartEvent): void {

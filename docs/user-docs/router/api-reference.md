@@ -303,13 +303,17 @@ interface IRouterConfigurationOptions extends IRouterOptions {
 ```typescript
 import Aurelia from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
-Aurelia.register(
-  RouterConfiguration.customize({
-    useUrlFragmentHash: false,
-    activeClass: 'active',
-  })
-);
+Aurelia
+  .register(
+    RouterConfiguration.customize({
+      useUrlFragmentHash: false,
+      activeClass: 'active',
+    })
+  )
+  .app(MyApp)
+  .start();
 ```
 
 ---
@@ -325,8 +329,12 @@ When it is registered, a URL that the browser brings, at startup or when the use
 ```typescript
 import Aurelia from 'aurelia';
 import { RouterConfiguration, LegacyUrlSyntax } from '@aurelia/router';
+import { MyApp } from './my-app';
 
-Aurelia.register(RouterConfiguration, LegacyUrlSyntax);
+Aurelia
+  .register(RouterConfiguration, LegacyUrlSyntax)
+  .app(MyApp)
+  .start();
 ```
 
 See [Legacy URL syntax](./router-configuration.md#legacy-url-syntax).

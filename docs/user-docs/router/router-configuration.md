@@ -189,6 +189,7 @@ If your host does not behave like a normal browser history stack (for example, a
 import Aurelia from 'aurelia';
 import { RouterConfiguration, ILocationManager } from '@aurelia/router';
 import { Registration } from '@aurelia/kernel';
+import { MyApp } from './my-app';
 
 class WebViewLocationManager implements ILocationManager {
   constructor(private readonly host = window) {}
@@ -210,10 +211,13 @@ class WebViewLocationManager implements ILocationManager {
   removeBaseHref(path: string) { return path.replace('/app/', ''); }
 }
 
-Aurelia.register(
-  RouterConfiguration.customize(),
-  Registration.singleton(ILocationManager, WebViewLocationManager),
-);
+Aurelia
+  .register(
+    RouterConfiguration.customize(),
+    Registration.singleton(ILocationManager, WebViewLocationManager),
+  )
+  .app(MyApp)
+  .start();
 ```
 
 `BrowserLocationManager` is only the default implementation of `ILocationManager`, so registering your custom implementation replaces it everywhere. Match the method contracts of `BrowserLocationManager` so the router keeps receiving normalized URLs and can keep raising `au:router:location-change`.

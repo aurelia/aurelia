@@ -53,7 +53,7 @@ A point to note is that multiple validation targets can also be used for a singl
 </div>
 ```
 
-The usage of this custom element can be deactivated by using `UseSubscriberCustomAttribute` configuration option.
+The usage of this custom attribute can be deactivated by using `UseSubscriberCustomAttribute` configuration option.
 
 ```typescript
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';

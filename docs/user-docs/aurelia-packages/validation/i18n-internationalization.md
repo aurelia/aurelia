@@ -15,8 +15,8 @@ import Aurelia from 'aurelia';
 import { ValidationI18nConfiguration } from '@aurelia/validation-i18n'; // <-- get the configuration
 import { I18nConfiguration } from '@aurelia/i18n';
 import { MyApp } from './my-app';
-import * as en from "./locales/en.json";
-import * as de from "./locales/de.json";
+import en from "./locales/en.json";
+import de from "./locales/de.json";
 
 Aurelia
   .register(

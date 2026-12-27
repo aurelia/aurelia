@@ -291,7 +291,7 @@ export class MyApp {
 }
 </code></pre>
 
-We make a slight change to our website rules by using `.when` to introduce a condition to our validation. The `obj` The object itself is returned, allowing us to inspect other object property values.
+We make a slight change to our website rules by using `.when` to introduce a condition to our validation. The `obj` parameter is the object itself, allowing us to inspect other object property values.
 
 * When the `type` value is user
 * Make the `website` property mandatory

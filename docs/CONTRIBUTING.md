@@ -90,8 +90,6 @@ Before you submit your pull request consider the following guidelines:
     git push -f
     ```
 
-> Note: The first time you submit a PR to a project under the Aurelia organization on GitHub, you will be prompted to sign the Contributor License Agreement (CLA). We cannot accept the PR without this (see below for details).
-
 ### After Your Pull Request is Merged
 
 After your pull request is merged, you can safely delete your branch and pull the changes from the main (upstream) repository:
@@ -190,10 +188,6 @@ For practical reasons, different degrees of strictness apply depending on the ty
 #### Scope
 
 The scope could be anything specifying the package, file, or theme of the commit change. For example `kernel`, `di` or `examples`.
-
-## Signing the CLA
-
-Please sign our Contributor License Agreement (CLA) as part of the pull request process. You will see GitHub prompt you in the "checks" section of the PR after you have made your submission. For any code changes to be accepted, the CLA must be signed. It's a quick process, we promise! You can view the CLA in advance [here](https://gist.github.com/EisenbergEffect/fda70f8bf335118dd4fb84ee6d49e64a).
 
 ## Joining the Core Team
 

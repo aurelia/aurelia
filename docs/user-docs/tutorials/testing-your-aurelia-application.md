@@ -520,6 +520,8 @@ test.describe('Greeting Component', () => {
 
 ### Testing User Flows
 
+These tests need a route `users/:id` to a page that shows `<user-profile>` and calls its `loadUser()` with the ID. The first test also needs an API that returns the user with this name and email address.
+
 ```typescript
 // e2e/user-profile.spec.ts
 import { test, expect } from '@playwright/test';

@@ -140,7 +140,7 @@ START: I'm creating a test fixture...
 │  │  └─→ Use .build() and await fixture.startPromise
 │  │      Example:
 │  │      const fixture = createFixture.html`...`.build();
-│  │      // Do setup...
+│  │      // build() starts the app, so do the setup before it
 │  │      await fixture.startPromise;
 │  │
 │  └─ Automatic?
@@ -159,7 +159,7 @@ START: I'm creating a test fixture...
 │        .component(class App {})
 │        .html`<form></form>`
 │        .config({
-│          /* custom Aurelia config */
+│          allowActionlessForm: true
 │        })
 │        .build()
 │
@@ -208,9 +208,9 @@ START: I need to mock a dependency...
 │  │      }
 │  │
 │  └─ Mocking entire service?
-│     └─→ Use provided mock from @aurelia/testing
+│     └─→ Register a mock object in place of the service
 │         Example:
-│         import { MockServiceLocator } from '@aurelia/testing';
+│         .deps(Registration.instance(IService, mockService))
 │
 ├─ Need to change mock behavior during test?
 │  │
@@ -322,12 +322,12 @@ START: I want to assert...
 ├─ Styles?
 │  │
 │  ├─ Computed styles?
-│  │  └─→ assertStyles(selector, { prop: value })
-│  │      Example: assertStyles('.el', { color: 'rgb(255, 0, 0)' });
+│  │  └─→ Use getBy() + getComputedStyle()
+│  │      Example: expect(getComputedStyle(getBy('.el')).color).toBe('rgb(255, 0, 0)');
 │  │
 │  └─ Inline styles?
-│     └─→ Use getBy() + check style attribute
-│         Example: expect(getBy('.el').style.color).toBe('red');
+│     └─→ assertStyles(selector, { prop: value })
+│         Example: assertStyles('.el', { color: 'red' });
 │
 ├─ Form values?
 │  │
@@ -417,7 +417,7 @@ START: My component does async work...
 │  │      assertText('updated');
 │  │
 │  └─ Multiple tasks?
-│     └─→ Keep yielding until complete
+│     └─→ One await waits for all of them
 │         Example:
 │         await tasksSettled();
 │
@@ -490,7 +490,7 @@ START: When should I test...
 │      Example:
 │      class {
 │        attached() {
-│          this.width = this.element.offsetWidth; // Valid
+│          this.width = this.element.offsetWidth; // Valid in a browser, always 0 in JSDOM
 │        }
 │      }
 │
@@ -650,7 +650,7 @@ START: I need to simulate...
 │
 ├─ Scroll events?
 │  │
-│  └─→ Use scrollBy helper
+│  └─→ Use scrollBy helper in a browser, trigger.scroll(selector) in JSDOM
 │      Example:
 │      scrollBy('.scrollable', { top: 100 });
 │      expect(component.scrolled).toBe(true);

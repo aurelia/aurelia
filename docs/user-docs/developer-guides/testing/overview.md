@@ -166,7 +166,7 @@ describe('MyComponent', () => {
 
 ### Troubleshooting Common Issues
 
-**"Platform not set" error:**
+**"AUR0012" error for `IPlatform`:**
 ```typescript
 // Ensure bootstrapTestEnvironment() is called before createFixture
 bootstrapTestEnvironment();

@@ -23,7 +23,7 @@ Practical answers to common testing questions in Aurelia 2.
 
 ### How do I set up my test environment?
 
-These examples use Aurelia 2 RC.2, Jest with JSDOM and TypeScript with standard decorators. Use matching versions of `aurelia`, `@aurelia/testing`, `@aurelia/platform-browser`, `@aurelia/kernel` and `@aurelia/runtime`. Install `jest-environment-jsdom` and `@types/jest` for your Jest version. Add the options below to your existing Jest configuration with its TypeScript transform.
+These examples use Aurelia 2, Jest with JSDOM and TypeScript with standard decorators. Use matching versions of `aurelia`, `@aurelia/testing`, `@aurelia/platform-browser`, `@aurelia/kernel` and `@aurelia/runtime`. Install `jest-environment-jsdom` and `@types/jest` for your Jest version. Add the options below to your existing Jest configuration with its TypeScript transform.
 
 In `test-setup.ts`, register the platform and clean up fixtures after each test, even when an assertion fails:
 
@@ -1085,7 +1085,7 @@ fixture.assertText('result-card', 'test');
 
 ## Troubleshooting
 
-### Why is "Platform not set" error appearing?
+### Why is an "AUR0012" error for `IPlatform` appearing?
 
 **Problem:** Test runs before platform initialization.
 

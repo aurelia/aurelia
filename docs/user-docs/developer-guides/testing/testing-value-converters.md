@@ -19,7 +19,7 @@ export class ToUpper {
 ```
 {% endcode %}
 
-This value converter checks if the input is a string and, if so, transforms it to uppercase. If the input is null or undefined, it simply returns the input without modification.
+This value converter checks if the input has a value and, if so, transforms it to uppercase. If the input is null or undefined, it simply returns the input without modification.
 
 ## Writing Tests for Value Converters
 

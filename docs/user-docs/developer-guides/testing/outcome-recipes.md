@@ -126,7 +126,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        .build()
        .started;
 
-     // Wait for async operation
+     // Wait for the view to update
      await tasksSettled();
 
      // Verify error is displayed
@@ -173,7 +173,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        .build()
        .started;
 
-     // Wait for initial failed load
+     // Wait for the view to update after the failed load
      await tasksSettled();
      expect(component.error).toBeTruthy();
 
@@ -199,7 +199,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 - Successful API calls populate component data
 - Error states are handled and displayed
 - Retry functionality reloads data
-- All async operations can be waited using `await tasksSettled()` for timing
+- `.started` waits for async lifecycle hooks, and `await tasksSettled()` for queued view updates
 
 ## 2. Testing router navigation and route parameters
 
@@ -731,7 +731,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
    import { createFixture } from '@aurelia/testing';
 
    describe('Lifecycle hooks', () => {
-     it('should complete async attached hook before rendering', async () => {
+     it('should complete async attached hook before started resolves', async () => {
        let attachedCompleted = false;
        const loadedData = { id: 1, name: 'Test' };
 
@@ -1009,7 +1009,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
          .build()
          .started;
 
-       // Wait for attached() to complete
+       // Wait for the view to update
        await tasksSettled();
 
        // Verify data was loaded
@@ -1111,7 +1111,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 
 | Scenario | Key Approach | Tools/APIs |
 | --- | --- | --- |
-| Async API calls | Mock HTTP client + `await tasksSettled()` | `MockHttpClient`, `await tasksSettled()` |
+| Async API calls | Mock HTTP client + `.started`, then `await tasksSettled()` | `MockHttpClient`, `.started`, `await tasksSettled()` |
 | Router navigation | Router configuration + `router.load()` | `RouterConfiguration`, `IRouter` |
 | Form validation | Validation rules + controller | `IValidationRules`, `IValidationController` |
 | Component interaction | Bindables + custom events | `@bindable`, `CustomEvent` |

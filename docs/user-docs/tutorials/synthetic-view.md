@@ -398,7 +398,7 @@ async detaching() {
 
 ### 1. Server-Rendered Content with Aurelia Bindings
 
-This example shows how to take HTML content from a server (like a CMS) and make it interactive with Aurelia bindings:
+This example shows how to take HTML content from a server (like a CMS) and make it interactive with Aurelia bindings. Only use HTML that you trust, because its expressions and event handlers run in your application:
 
 ```typescript
 @customElement({

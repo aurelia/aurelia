@@ -14,7 +14,7 @@ As of November 17, 2025 the current stable Vue release is 3.5 "Tengen Toppa Gurr
    npm install vue@^3.5 pinia
    ```
 
-   - `vue@^3.5` pulls the latest 3.5.x patch (currently 3.5.17) with the reworked reactivity engine.
+   - `vue@^3.5` pulls the latest 3.5.x patch with the reworked reactivity engine.
    - `pinia` is Vue's official state management library and is easier to adopt than legacy Vuex.
 
 2. **Tooling for Aurelia + Vue single-file components (SFCs)**
@@ -275,11 +275,11 @@ export class MyView {
 
 ### Forward Vue Events into Aurelia
 
-Instead of wiring custom DOM events manually, pass callback props (`onCustomEvent`) from Aurelia to Vue. Vue's emitters can call them alongside standard emits, keeping data in Aurelia land without extra DOM listeners.
+Instead of wiring custom DOM events manually, pass callback props (`onCustomEvent`) from Aurelia to Vue. Vue calls `onCustomEvent` when the component emits `custom-event`, keeping data in Aurelia land without extra DOM listeners.
 
 ### Share Global State with Pinia
 
-Create stores once per wrapper instance to avoid cross-request leakage:
+To share state between wrappers, create one Pinia instance in a module and pass it to `app.use()` in each `configureVue`. A Pinia instance that is created inside `configureVue`, as here, belongs to one wrapper:
 
 ```typescript
 import { createPinia, defineStore } from 'pinia';
@@ -299,15 +299,15 @@ Pinia is the officially recommended state manager, so this approach stays aligne
 
 ### Trusted Types, Teleport, and Suspense
 
-Vue 3.5 automatically generates `TrustedHTML` for compiler output, so you can embed the wrapper inside strict Content Security Policy contexts. Features like deferred Teleport and Suspense now work even when their targets are rendered in the same tick—great for overlay widgets inside Aurelia layouts.
+Vue 3.5 automatically generates `TrustedHTML` for compiler output. Aurelia itself assigns plain strings to `innerHTML`, so a page with `require-trusted-types-for 'script'` also needs a default Trusted Types policy. Features like deferred Teleport and Suspense now work even when their targets are rendered in the same tick—great for overlay widgets inside Aurelia layouts.
 
 ### Error Visibility in Production
 
-Use the new `throwUnhandledErrorInProduction` flag plus Aurelia's own logging to bubble up silent Vue runtime errors, especially when third-party Vue widgets swallow exceptions by default.
+The `errorHandler` of the wrapper receives the Vue runtime errors, so pass them on to Aurelia's own logging from there. The new `throwUnhandledErrorInProduction` flag only works in an app without an `errorHandler`. There, Vue throws the error in production instead of only writing it to the console.
 
 ### Performance Tips
 
-- Pass stable object references from Aurelia (`this.vueProps`) instead of inline literal objects, so `Object.assign` only runs when the data actually changes.
+- Pass stable object references from Aurelia (`this.vueProps`) instead of inline literal objects, so `Object.assign` only runs when you assign a new object. Changing a property of the same object does not reach Vue.
 - For rapid prop churn, move hot data into a Pinia store or `reactive` object inside Vue and only pass IDs or primitives from Aurelia.
 - Keep Vue components `markRaw` when stored on Aurelia classes to avoid unintended reactivity tracking and memory pressure.
 

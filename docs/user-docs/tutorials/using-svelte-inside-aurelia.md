@@ -43,7 +43,7 @@ export default defineConfig({
 });
 ```
 
-The `extensions` setting ensures rune-enabled helper modules such as `.svelte.ts` files go through the Svelte compiler rather than the plain TypeScript loader.
+Rune-enabled helper modules such as `.svelte.ts` files go through the Svelte compiler without any setting. Do not add `.svelte.ts` to the `extensions` option, which is only for components.
 
 ## TypeScript and Tooling Setup
 
@@ -284,6 +284,6 @@ As you migrate Svelte 4 code to runes, you can drop the compatibility wrapper an
 
 - Prefer passing stable object references from Aurelia to avoid needless `Object.assign` churn in `propertyChanged`.
 - For frequent prop changes, shift more state into the Svelte component itself (or a shared `$state` module) and only forward primitive inputs from Aurelia.
-- Svelte 5 no longer exposes `beforeUpdate`/`afterUpdate`; if you depend on those hooks, move DOM work into `$effect` blocks or Aurelia lifecycle callbacks.
+- Components that use runes cannot use `beforeUpdate`/`afterUpdate`; if you depend on those hooks, move DOM work into `$effect` blocks or Aurelia lifecycle callbacks.
 
 Following these steps keeps both frameworks aligned with their modern APIs while letting you reuse any bespoke Svelte UI inside Aurelia. Once everything is wired, run `npm run build && npm run check:svelte` before shipping to ensure the Aurelia and Svelte toolchains agree on the generated output.

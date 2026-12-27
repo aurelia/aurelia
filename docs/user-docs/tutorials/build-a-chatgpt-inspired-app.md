@@ -930,7 +930,7 @@ Our ChatGPT-inspired app includes:
 - **Real-time Chat Interface**: Smooth messaging experience with loading states
 - **Error Handling**: Comprehensive error handling for API failures, rate limits, and network issues
 - **Responsive Design**: Mobile-friendly layout that works on all screen sizes
-- **Connection Status**: Visual indicator showing server connectivity
+- **Connection Status**: Visual indicator that shows whether the server answered when the app started
 - **Message Persistence**: Chat history maintained during the session
 - **Typing Indicators**: Visual feedback when the AI is generating a response
 - **Accessibility**: Keyboard navigation and screen reader support
@@ -947,7 +947,7 @@ Our ChatGPT-inspired app includes:
 To further enhance your application, consider adding:
 
 ### Streaming Responses
-Implement OpenAI's streaming API for real-time text generation:
+Implement OpenAI's streaming API for real-time text generation. The server also needs an endpoint `/api/chat-stream` that passes the stream on:
 
 ```typescript
 // In your chat service
@@ -970,6 +970,8 @@ Add markdown rendering for formatted responses:
 ```bash
 npm install marked
 ```
+
+`marked` keeps HTML that is part of the text. Before you bind its result to `innerhtml`, clean it with `dompurify`, as shown in [Markdown integration](../developer-guides/scenarios/markdown-integration.md).
 
 ### Conversation History
 Persist conversations in localStorage or a database:
@@ -1041,7 +1043,9 @@ curl -X POST http://localhost:3001/api/chat \
 
 **"Invalid API key" error:**
 - Verify your OpenAI API key is correct in the `.env` file
-- Ensure you have credits in your OpenAI account
+
+**"Insufficient credits" error:**
+- Add credits to your OpenAI account
 
 **"Rate limit exceeded" error:**
 - You're sending too many requests. Wait a moment and try again
@@ -1053,6 +1057,7 @@ curl -X POST http://localhost:3001/api/chat \
 
 **Connection issues:**
 - Verify both backend (port 3001) and frontend (port 9000) are running
+- Reload the page after you start the backend. The app checks the connection only when it starts
 - Check browser console for network errors
 - Ensure firewall isn't blocking the ports
 
@@ -1068,7 +1073,7 @@ You've built a modern, feature-rich ChatGPT-inspired application using Aurelia 2
 
 ### Best Practices
 - **Error Handling**: Comprehensive error management and user feedback
-- **Responsive Design**: Mobile-first approach with modern CSS
+- **Responsive Design**: Mobile-friendly layout with modern CSS
 - **Performance**: Optimized rendering and smooth animations
 - **Accessibility**: Keyboard navigation and semantic HTML
 
@@ -1076,7 +1081,7 @@ You've built a modern, feature-rich ChatGPT-inspired application using Aurelia 2
 - **Environment Configuration**: Secure API key management
 - **Health Checks**: Server monitoring endpoints
 - **Loading States**: Clear user feedback during operations
-- **Connection Status**: Real-time connectivity monitoring
+- **Connection Status**: Shows whether the server answered when the app started
 
 This application serves as an excellent foundation for building more complex AI-powered chat interfaces. You can extend it with additional features like conversation persistence, user authentication, file uploads, or integration with other AI services.
 

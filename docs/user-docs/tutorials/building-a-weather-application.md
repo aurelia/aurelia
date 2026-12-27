@@ -24,7 +24,7 @@ Run the following command to scaffold a new Aurelia 2 project using **Vite**:
 npx makes aurelia
 ```
 
-Select **"Default TypeScript App"** and **"Vite"** as the bundler when prompted. When you're asked for a name, make something up or use `weather-app`.
+Select **"Default TypeScript Aurelia 2 App"** when prompted. It uses **Vite** as the bundler. When you're asked for a name, make something up or use `weather-app`.
 
 ### Navigate to Your Project Directory
 
@@ -65,7 +65,7 @@ export default defineConfig({
 
 ### Include Tailwind in Your CSS
 
-In your scaffolded project, you'll see a `my-app.css` file. Open it and add the following:
+Create the file `src/my-app.css` with the following content:
 
 ```css
 /* src/my-app.css */

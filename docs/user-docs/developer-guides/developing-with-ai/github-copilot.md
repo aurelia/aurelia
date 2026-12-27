@@ -12,7 +12,7 @@ description: Set up GitHub Copilot for an Aurelia 2 project with AGENTS.md, path
 | `.github/copilot-instructions.md` | Repository-wide instructions for Copilot Chat and code review. |
 | `.github/instructions/*.instructions.md` | Rules for specific paths, selected with `applyTo`. |
 
-If you have both `AGENTS.md` and `.github/copilot-instructions.md`, Copilot applies both. Don't repeat rules across them: when instructions conflict, GitHub says Copilot's choice is non-deterministic. A short `copilot-instructions.md` that says "Follow `AGENTS.md`" plus any Chat-specific notes avoids that.
+If you have both `AGENTS.md` and `.github/copilot-instructions.md`, Copilot applies both. Don't repeat rules across them: when instructions conflict, most Copilot clients don't define which one wins. A short `copilot-instructions.md` that says "Follow `AGENTS.md`" plus any Chat-specific notes avoids that.
 
 ## Path-specific instructions
 
@@ -32,7 +32,7 @@ Save it as `.github/instructions/aurelia-templates.instructions.md`. Add `exclud
 
 ## Cloud agent setup
 
-The Copilot cloud agent works in a GitHub Actions environment. Install dependencies there so it can run your build and tests. Create `.github/workflows/copilot-setup-steps.yml` on your default branch:
+Copilot runs cloud sessions in a cloud sandbox by default. Setup steps apply only to sessions on GitHub Actions, such as those you start by assigning an issue to Copilot or by choosing **Actions**. Use them to install dependencies so Copilot can run your build and tests. Create `.github/workflows/copilot-setup-steps.yml` on your default branch:
 
 ```yaml
 name: Copilot setup steps

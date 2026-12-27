@@ -36,7 +36,7 @@ When creating a new Aurelia 2 application, it is considered best practice to use
 npx makes aurelia aurelia-2-dashboard -s typescript
 ```
 
-For this tutorial application, we will be using TypeScript for writing our view models and CSS Modules for our CSS to keep things neat. If you are interested in using Shadow DOM, please see our other tutorial [Building a realtime cryptocurrency price tracker](building-a-realtime-cryptocurrency-price-tracker.md) to see Shadow DOM in action.
+For this tutorial application, we will be using TypeScript for writing our view models and plain CSS files for our styles. If you are interested in using Shadow DOM, please see our other tutorial [Building a realtime cryptocurrency price tracker](building-a-realtime-cryptocurrency-price-tracker.md) to see Shadow DOM in action.
 
 We now have the barebones Aurelia starter for the basis of our dashboard application.
 
@@ -136,7 +136,7 @@ If you have [read up on the promise controller](../templates/template-syntax/tem
 
 ## Base styling
 
-Our dashboard application is going to be a series of components with varied sizes. Because this isn't a CSS tutorial, here are the styles to make everything look pretty. Add these into your `my-app.css` file as they will form the basis of the core dashboard styling.
+Our dashboard application is going to be a series of components with varied sizes. Because this isn't a CSS tutorial, here are the styles to make everything look pretty. Create a `my-app.css` file next to `my-app.html` and add these to it, as they will form the basis of the core dashboard styling.
 
 If you are comfortable with CSS, feel free to change things. For this tutorial, this merely serves to make the dashboard feel like a dashboard and look nicer.
 
@@ -460,7 +460,7 @@ export class ExchangeComponent {
 }
 ```
 
-Like component 4 and component 2, the code is basically the same (the method name is different and the endpoint is different, but that's it).
+Like component 3 and component 2, the code is basically the same (the method name is different and the endpoint is different, but that's it).
 
 Now, we create the view for our component `exchange-component.html`
 
@@ -482,7 +482,7 @@ Now, we create the view for our component `exchange-component.html`
 </div>
 ```
 
-Like the other promise-based examples before this one (component 4 and component 2), we use the promise controller syntax. Inside  `then` we assign the response to a variable called `data` and then we can access the properties. In our case, we are accessing exchange rates.
+Like the other promise-based examples before this one (component 3 and component 2), we use the promise controller syntax. Inside  `then` we assign the response to a variable called `data` and then we can access the properties. In our case, we are accessing exchange rates.
 
 Now, let's create the accompanying CSS file for our component of the same name, `exchange-component.css`
 

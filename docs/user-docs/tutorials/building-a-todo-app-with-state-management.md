@@ -217,7 +217,7 @@ import { IStateMiddleware, MiddlewarePlacement } from '@aurelia/state';
 import { AppState } from './app-state';
 
 /**
- * Logging middleware that logs every action and the resulting state.
+ * Logging middleware that logs every action and the state before it.
  * Runs BEFORE action handlers process the action.
  */
 export const loggingMiddleware: IStateMiddleware<AppState> = (state, action) => {
@@ -832,7 +832,8 @@ export type TodoAction =
   | { type: 'TOGGLE_TODO'; id: string }
   | { type: 'DELETE_TODO'; id: string };
 
-// TypeScript will catch typos and missing properties
+// With the action type in IStore, TypeScript will catch typos and missing properties
+// private store = resolve(IStore) as IStore<AppState, TodoAction>;
 store.dispatch({ type: 'ADD_TODOO', text: 'Test' }); // ❌ Error: 'ADD_TODOO' doesn't exist
 store.dispatch({ type: 'ADD_TODO' }); // ❌ Error: 'text' is required
 ```

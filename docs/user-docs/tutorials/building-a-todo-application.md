@@ -135,7 +135,7 @@ export class TodoComponent {
   * We check if the key pressed is enter (using `event.key === 'Enter'`)
   * If it is, we `unshift` our todo into the `todos` array
   * We then reset the `todo` property
-* **Line 21:** We return `true` to allow the default browser action for the keypress event to occur. If we didn't, typing in the input would be prevented.
+* **Line 21:** We return `true`, but it makes no difference here. Aurelia only prevents the default browser action of a key press if you ask for it with `keypress.trigger:prevent`, so typing in the input works either way.
 * **Line 24:** `deleteTodo` will remove a todo from our `todos` array and is passed an index
   * We call Array.splice on the `todos` array and tell it we want to delete one item
 
@@ -243,7 +243,7 @@ For this component, we are going to be creating an HTML-only component. It means
 
 * **Lines 1, 2 & 3:** The bindable attribute allows us to specify bindable properties for our custom element. This allows us to bind to these values and read them inside of our view. The `deleteTodo` bindable is interesting because it is bindable for a function that gets passed in.
 * **Line 5:** we use the `.class` binding to add a class to our element of `completed` if the `todo.completed` property is true or remove it if it's false.
-* **Line 6:** We bind the native checkbox `checked` event to the `completed` property, which sets it to true or false
+* **Line 6:** We bind the native checkbox `checked` property to the `completed` property, which sets it to true or false
 * **Line 7:** We are making our paragraph element a `contenteditable` element, which allows it to be edited (it doesn't save, but we can temporarily edit our text). We also display the text value using our interpolation `${}`
 * **Line 8:** Lastly, we have a `click.trigger` to call our passed-in `deleteTodo` bindable function callback when clicked
 
@@ -309,7 +309,7 @@ To round it all off, let's open up `my-app.html` and add the following:
 
 This forms the basis of our application. The `todo-component` custom element is the main application container for our app. We import it and then reference it by its HTML tag name.
 
-Now, let's run the app: `npm start` on the command line and wait for the browser to open. You should see a functioning todo list application. It should look something like the following screenshot. Type into the todo input field and hit enter to see it works.
+Now, let's run the app: `npm install` and then `npm start` on the command line in the folder of your project, and wait for the browser to open. You should see a functioning todo list application. It should look something like the following screenshot. Type into the todo input field and hit enter to see it works.
 
 ![](../.gitbook/assets/image.png)
 

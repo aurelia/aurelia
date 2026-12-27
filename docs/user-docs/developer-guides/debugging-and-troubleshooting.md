@@ -361,6 +361,8 @@ export class MyWidget {} // Doesn't match the file name
 export class MyElement {}
 ```
 
+If the names don't match, `my-element.html` isn't used. With `@customElement('my-element')` above such a class, the element is known, but it stays empty.
+
 ### Memory Leaks
 
 **Issue:** Components not being garbage collected

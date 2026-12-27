@@ -519,6 +519,8 @@ export class UserProfile {
 </div>
 ```
 
+Leave out the `Component` suffix, because the class name has to match the file name: `UserProfile` in `user-profile.ts`, next to `user-profile.html`. Otherwise the HTML file isn't used and the element stays empty, without a message.
+
 ### **3. Experience the Improvements**
 - **No change detection cycles** - updates happen directly
 - **No modules to configure** - an `<import>` in the template makes a component available

@@ -936,6 +936,8 @@ async exitWizard() {
 
 The [`context` navigation option](#using-navigation-options) gives a single call on `IRouter` the component that a path starts at: `router.load('../1', { context: this })` resolves the path from the routing context of the given view-model instance, and `context: null` selects the root.
 
+Did a link or a call stop working when you moved it to another component? [Moving a link from a layout into a page](./route-expression-syntax.md#moving-a-link-from-a-layout-into-a-page) compares a link, an `IContextRouter`, and an `IRouter` in the same page.
+
 ### Using non-string routing instructions
 
 The `load` method also support non-string routing instruction.

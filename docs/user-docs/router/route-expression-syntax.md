@@ -16,7 +16,7 @@ An `href` that holds an external URL, such as `https://example.com` or a `mailto
 |--------|---------|---------|
 | `/x` | A path from the root of your application | `/dashboard` |
 | `x`, `./x` | A child route of the component that owns the path | `items`, `./items` |
-| `../x`, `../../x` | A route one level above that component; each further `../` goes up one more level | `../invoice`, `../../reports` |
+| `../x`, `../../x` | A child route of the component one level above; each further `../` goes up one more level | `../invoice`, `../../reports` |
 | `.`, `./`, and `""` in code | The route of that component itself | `./` |
 | `a/b` | A path with several segments, which can cross levels | `orders/42/items` |
 | `?query` | Keeps the page that is open and replaces its query | `?page=2` |
@@ -169,21 +169,93 @@ owns it, and what that route leaves over is matched among the child routes of th
 
 The route `orders/:orderId` of the root takes `orders/42`. What is left, `items`, is a child route of `OrderLayout`.
 
-## Bare names in a page without child routes
+## Moving a link from a layout into a page
 
-A bare name is a child route of the component that owns it. In a page, a routed component without child routes such as `OrderItems`, you write the page next to it as `../invoice`, or as a path from the root:
+`my-app.html` has a menu next to its viewport, with this link:
 
 ```html
-<!-- order-items.html: OrderItems owns these links -->
-<a href="../invoice">Invoice</a>            <!-- /orders/42/invoice -->
-<a href="/orders/42/invoice">Invoice</a>    <!-- /orders/42/invoice -->
+<a load="reports">Reports</a>
 ```
 
-In code, give the same paths to the `IContextRouter` of the page.
+It works. Now move it into `dashboard.html`. `Dashboard` is the start page, so you see it at `/`. There, the link still shows the right address, `/reports`. If you open it in a new tab, you get the reports. But if you click it, you stay on the start page.
 
-A name that is written in a page is looked up among the child routes of the page, and a page has none, so `invoice`, `./invoice` and `invoice/notes` name no route in `OrderItems`. A call of `load('invoice')` on the `IContextRouter` of `OrderItems` is rejected with [AUR3401](../developer-guides/error-messages/router/aur3401.md). `<a href="invoice">` in its template renders `/orders/42/items/invoice`, and a click on it keeps the page and logs the same error. No `fallback` is asked for such a path, not one that `OrderItems` configures and not one of `OrderLayout` or `MyApp`.
+What changed is the component that [owns the link](#where-a-path-starts). It was `MyApp`, and now it's `Dashboard`. Both are on the screen, and these are their child routes:
 
-In a development build the message names the path that leads to the route: `'invoice' matches a route in the routes list of 'order-layout'; from 'order-items' that route is '../invoice'.`
+- `MyApp`: `dashboard`, `reports`, `orders/:orderId`
+  - `Dashboard`: none. This is where the link is now.
+
+Clicking starts the search at the owner. `Dashboard` has no child routes, and the router doesn't look any further up. With `../reports`, the search begins one level higher, at `MyApp`, and the link works again.
+
+The new tab worked all along. The start page adds nothing to the URL, so the address was right, and in a new tab, the router reads it from the root. So test a link by clicking it, not by looking at its address.
+
+Four questions tell you which route a link opens:
+
+1. What did you write?
+2. Which component owns it?
+3. Where does the search begin? At the owner, or one level higher for each `../`. A path that starts with `/` begins at the root.
+4. Does the component at that level have the route? If not, you stay where you are. If the search began at a layout or at the root, a [`fallback`](./configuring-routes.md#fallback-redirecting-the-unknown-path) can open instead.
+
+### Try it one level deeper
+
+At `/orders/42/items`, three components are on the screen:
+
+- `MyApp`: `dashboard`, `reports`, `orders/:orderId`
+  - `OrderLayout`: `summary`, `items`, `invoice`
+    - `OrderItems`: none
+
+These two links work in `order-layout.html`, next to its viewport:
+
+```html
+<a load="invoice">Invoice</a>
+<a load="../reports">Reports</a>
+```
+
+What do you have to write when you move them into `order-items.html`? Answer the four questions before you read on.
+
+`OrderItems` is one level further down, so each link needs one more step: `../invoice` and `../../reports`.
+
+| Written in `OrderItems` | The search begins at | What happens |
+| --- | --- | --- |
+| `load="invoice"` | `OrderItems` | You stay on the items page |
+| `load="../invoice"` | `OrderLayout` | The invoice opens |
+| `load="../reports"` | `OrderLayout` | You stay on the items page |
+| `load="../../reports"` | `MyApp` | The reports open |
+
+On the items page, the links that don't work also show the wrong address, such as `/orders/42/items/invoice`.
+
+When a link does nothing, look at the console of a development build. The error, [AUR3401](../developer-guides/error-messages/router/aur3401.md), names the level where the search failed, such as `'my-app/order-layout/order-items'`. If the route is further up, it also tells you the path to that route: `from 'order-items' that route is '../invoice'`. In production, nothing is logged.
+
+### When the search begins too high
+
+With too few steps, you usually stay where you are. With too many, the wrong page can open, and no error tells you. Suppose `MyApp` also had an `invoice` route, for a blank invoice. In `order-layout.html`, `../invoice` would then open the blank one. So would `../../invoice`, because there's no level above the root.
+
+In code, using the wrong router has the same effect. `IContextRouter` belongs to the component that injects it, like a link in its template. `IRouter` belongs to the root, where `../` changes nothing. A development build warns you about that.
+
+```typescript
+// In OrderItems
+private readonly contextRouter = resolve(IContextRouter);
+private readonly appRouter = resolve(IRouter);
+
+showInvoice() {
+  // Begins at OrderLayout: this order's invoice
+  return this.contextRouter.load('../invoice');
+}
+
+showBlankInvoice() {
+  // Begins at MyApp: the blank invoice. Without that route or a fallback, the call rejects.
+  return this.appRouter.load('../invoice');
+}
+```
+
+A route that takes any name, such as `:page`, would catch the path as well.
+
+### Which link to write
+
+- **In the layout, write the name:** `invoice`. That's the right place for a link that every page of the order should have.
+- **In a page, count the levels:** `../invoice`, or `../../invoice` in a page one level further down. A component without its own route, such as a menu or a table row, adds no level. In a dialog, write a path from the root.
+- **After the `../`, write the whole route path.** Suppose `OrderLayout` also had an `items/:itemId` route. In the items page, `load="7"` would show the right address, `/orders/42/items/7`, but a click would do nothing. `../items/7` works, and so does `load="../items/${item.id}"` in a list.
+- **If you don't want to count, use a [route id](./navigating.md#where-a-route-id-is-looked-up):** `load="route: invoice"`. This search moves up until a level has the route, so the same link works in the layout and in the page. A [route without an `id`](./navigating.md#a-route-without-an-id) goes by its first route path, here `invoice`. For `OrderSummary`, that's the empty one, so give its route an `id` before you link to it this way. An `href` can't hold a route id.
+- **Write a path from the root only if you mean exactly that place.** `/orders/42/invoice` works everywhere, but it always opens order 42.
 
 ## Query strings and fragments
 

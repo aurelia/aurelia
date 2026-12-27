@@ -115,6 +115,7 @@ export class AdminStatsStore {
 ```typescript
 import { IRouteViewModel, Params } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
+import { AdminStatsStore } from './admin-stats-store';
 
 export class AdminLayout implements IRouteViewModel {
   private readonly store = resolve(AdminStatsStore);
@@ -128,6 +129,7 @@ export class AdminLayout implements IRouteViewModel {
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
+import { AdminStatsStore } from '../admin-stats-store';
 
 export class UsersPage {
   private readonly store = resolve(AdminStatsStore);

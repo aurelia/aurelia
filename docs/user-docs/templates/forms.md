@@ -2832,7 +2832,7 @@ export class RealTimeValidationForm {
     <label for="username">Username</label>
     <div class="input-with-feedback">
       <input id="username" 
-             value.bind="user.username & validate & debounce:100"
+             value.bind="user.username & validate"
              class="form-control"
              class.bind="{ 
                'is-valid': validationStates.username.available,
@@ -2858,7 +2858,7 @@ export class RealTimeValidationForm {
     <div class="input-with-feedback">
       <input id="email" 
              type="email"
-             value.bind="user.email & validate & debounce:200"
+             value.bind="user.email & validate"
              class="form-control"
              class.bind="{ 
                'is-valid': validationStates.email.valid,

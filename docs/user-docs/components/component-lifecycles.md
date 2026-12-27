@@ -3,7 +3,7 @@
 Aurelia components offer a rich **lifecycle** that lets you hook into specific moments of a component's existence—from construction, through activation, to eventual disposal. Understanding the order and intent of each hook will help you write components that are predictable, testable, and memory-leak-free.
 
 {% hint style="info" %}
-All lifecycle callbacks are **optional**. Implement only what you need. Hooks such as `binding`/`unbinding` or `attaching`/`detaching` are often implemented in pairs so you can clean up resources you set up in the first hook.
+All lifecycle callbacks are **optional**. Implement only what you need. Their names are reserved: call a date `createdAt`, for example, not `created`, because Aurelia calls whatever has the name of a hook. Hooks such as `binding`/`unbinding` or `attaching`/`detaching` are often implemented in pairs so you can clean up resources you set up in the first hook.
 {% endhint %}
 
 {% hint style="info" %}

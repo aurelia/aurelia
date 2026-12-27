@@ -41,7 +41,7 @@ export class UserCard {
 {% endtab %}
 {% endtabs %}
 
-Aurelia automatically pairs `user-card.ts` with `user-card.html` by convention, creating a `<user-card>` element you can use in templates. The class has to be called `UserCard` or `UserCardCustomElement`. With any other name, the HTML file isn't used and the element stays empty, without a message, even if `@customElement('user-card')` is above the class.
+Aurelia automatically pairs `user-card.ts` with `user-card.html` by convention, creating a `<user-card>` element you can use in templates. Name the class after the file: `UserCard`, or `UserCardCustomElement`. The pairing goes by this name. `@customElement('user-card')` names the element, but doesn't pair the files.
 
 ## Component Configuration
 

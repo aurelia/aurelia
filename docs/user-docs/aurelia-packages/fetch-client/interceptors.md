@@ -582,6 +582,8 @@ export class OrderedInterceptorService {
 }
 ```
 
+The exponential retry interceptor here uses the default `interval` of 1000 ms, which satisfies its one-second minimum, so this configuration is accepted. Registration order still matters: the retry interceptor is registered last, and a retry actually happens only after the failure passes the retry policy (idempotent methods, since no `doRetry` is given).
+
 ### Performance Optimization
 
 ```typescript

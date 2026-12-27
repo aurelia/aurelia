@@ -130,6 +130,8 @@ http.configure(config => config.withRetry({
 }));
 ```
 
+No `interval` is given here, so it defaults to 1000 ms — the smallest value the exponential strategy accepts, which makes this configuration valid. Accepting the configuration is not the same as retrying: only failing 5xx responses (per `doRetry`) are actually retried.
+
 ### **Powerful Interceptors**
 Implement cross-cutting concerns like authentication, logging, and error handling:
 ```typescript

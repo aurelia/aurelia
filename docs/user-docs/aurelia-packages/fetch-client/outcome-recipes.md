@@ -10,12 +10,14 @@ Use these patterns when you know the experience you want - resilient API calls, 
 
 **Goal:** Add an Authorization header to every request, refresh expired tokens, and retry transient 5xx errors with exponential backoff.
 
+The example assumes a `tokenStore` object that owns the access token: a `current` property holding the latest token and an async `refresh()` method that obtains a new one. Adapt both to your auth service.
+
 ### Steps
 
 1. Configure the shared `IHttpClient` once during app startup:
    ```typescript
    import Aurelia, { AppTask } from 'aurelia';
-   import { IHttpClient } from '@aurelia/fetch-client';
+   import { IHttpClient, RetryStrategy } from '@aurelia/fetch-client';
 
    Aurelia.register(AppTask.creating(IHttpClient, http => {
      http.configure(config => config
@@ -25,12 +27,7 @@ Use these patterns when you know the experience you want - resilient API calls, 
            'Content-Type': 'application/json'
          }
        })
-       .withRetry({
-         maxRetries: 3,
-         strategy: RetryStrategy.exponential,
-         interval: 2000,
-         doRetry: (error) => error.status >= 500
-       })
+       .rejectErrorResponses()
        .withInterceptor({
          request(request) {
            request.headers.set('Authorization', `Bearer ${tokenStore.current}`);
@@ -44,8 +41,13 @@ Use these patterns when you know the experience you want - resilient API calls, 
            throw error;
          }
        })
-       .rejectErrorResponses()
-     ));
+       .withRetry({
+         maxRetries: 3,
+         strategy: RetryStrategy.exponential,
+         interval: 2000,
+         doRetry: (error) => error.status >= 500
+       })
+     );
    }));
    ```
 2. Use helper methods (`http.get`, `http.post`, etc.) everywhere else - each call now benefits from the shared interceptors and retry policy.

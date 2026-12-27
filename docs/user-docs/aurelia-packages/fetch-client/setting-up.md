@@ -514,6 +514,8 @@ http.configure(config => config.withRetry({
 }));
 ```
 
+`interval: 1000` meets the exponential strategy's one-second floor, so this configuration is accepted as written. Accepting the configuration is not the same as retrying: a retry only happens when a request actually fails, and without `doRetry` only the idempotent methods are retried.
+
 ### Retry Strategies
 
 #### Fixed Interval
@@ -548,6 +550,8 @@ config.withRetry({
 });
 // Retries after: 1s, 2s, 4s
 ```
+
+An `interval` of 1000 is the smallest value the exponential strategy accepts — smaller intervals throw `AUR5007` when the client is configured. The delays shown apply only when a request fails and is actually retried.
 
 #### Random Interval
 Random delay within specified bounds:
@@ -594,6 +598,8 @@ config.withRetry({
   }
 });
 ```
+
+Here `interval` is omitted and defaults to 1000 ms, which passes the exponential strategy's one-second floor, so the configuration is valid. Which failing requests are actually retried is decided by `doRetry` — in this example, only 5xx responses.
 
 Without `doRetry`, only the idempotent methods — GET, HEAD, OPTIONS, PUT and DELETE — are retried. POST and PATCH are skipped because the server may already have applied them before the failure surfaced. Supplying `doRetry` replaces that default entirely, so opt non-idempotent methods in deliberately. The first argument is a `Response` when the server replied (with `rejectErrorResponses` configured) or an `Error`, such as a `TypeError`, for network failures. Aborted requests are never retried, so `doRetry` is not consulted for them.
 
@@ -643,5 +649,7 @@ http.configure(config => config.withRetry({
   }
 }));
 ```
+
+`interval: 1000` is accepted because it equals the exponential strategy's one-second minimum. Retries only happen for requests that `doRetry` allows, in this example 5xx responses and network failures.
 
 > **Important**: Only one retry interceptor can be configured per client, and it must be the last interceptor in the chain.

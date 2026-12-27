@@ -72,4 +72,4 @@ This is the umbrella package for Aurelia 2. It re-exports selected internals fro
 
 It's designed to simplify app development, and we recommend all app authors to use this package. Ideally, unused Aurelia 2 features will be tree-shaken off by JavaScript bundlers.
 
-Note plugin authors should instead use individual scoped `@aurelia/*` packages in order to avoid bringing in unnecessary dependencies.
+If you write an Aurelia plugin, publish it as an ES module, import from `aurelia`, and list `aurelia` in `peerDependencies`. That way, the plugin uses the application's copy of Aurelia instead of bringing its own. See [Building plugins](https://docs.aurelia.io/developer-guides/building-plugins) in the Aurelia guide.

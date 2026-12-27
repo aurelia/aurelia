@@ -409,6 +409,8 @@ Aurelia
 
 #### Global Registration (Application-wide)
 ```typescript
+import { valueConverter } from 'aurelia';
+
 // Available throughout the entire application once it is registered in main.ts:
 // Aurelia.register(GlobalConverter).app(MyApp).start();
 @valueConverter('global')

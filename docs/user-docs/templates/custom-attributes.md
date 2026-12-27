@@ -494,7 +494,7 @@ When you have more than one bindable property, you can use options binding synta
 <!-- Mix of binding modes -->
 <div advanced-input="value.two-way: inputValue; 
   placeholder.to-view: placeholderText; 
-  max-length.one-time: 50;
+  validation.one-time: validationRules;
 "></div>
 ```
 
@@ -988,7 +988,7 @@ Usage:
 You can also use the static definition approach:
 
 ```typescript
-import { IViewFactory, ISyntheticView, IRenderLocation, type CustomAttributeStaticAuDefinition } from '@aurelia/runtime-html';
+import { IViewFactory, ISyntheticView, IRenderLocation, ICustomAttributeController, IHydratedController, type CustomAttributeStaticAuDefinition } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
 
 export class Permission {
@@ -1168,8 +1168,7 @@ const TrackingAttribute = CustomAttribute.define({
   bindables: {
     category: { mode: BindingMode.oneTime },
     data: { mode: BindingMode.twoWay }
-  },
-  dependencies: [AnalyticsService]
+  }
 }, class {
   public static readonly watches = [
     { expression: 'data.total', callback: 'logChange' }

@@ -395,8 +395,6 @@ export class TagSelectionForm {
 </form>
 ```
 
-### Resource-Keyed Collections (Expert Level)
-
 ### Per-Resource Permission Sets (Expert Level)
 
 For complex key-value selections (e.g., multiple actions per resource), keep a `Set` per resource so each checkbox can reuse Aurelia's built-in collection handling. The template uses the `capitalize` converter from [Value Converters](value-converters.md#simple-converter-example), which has to be registered:
@@ -676,7 +674,7 @@ Building performant, dynamic forms requires understanding Aurelia's observation 
 
 ### Dynamic Field Generation
 
-Create forms that adapt their structure based on configuration. The template doesn't show the validation messages. See [Advanced Validation Display](#advanced-validation-display) for how to add them:
+Create forms that adapt their structure based on configuration. The example uses the validation plugin, so [install and register it](../aurelia-packages/validation/README.md#install-and-register-the-plugin) first. The template doesn't show the validation messages. See [Advanced Validation Display](#advanced-validation-display) for how to add them:
 
 ```typescript
 import { resolve, newInstanceForScope } from '@aurelia/kernel';

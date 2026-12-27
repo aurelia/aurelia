@@ -116,6 +116,7 @@ export class CheckoutComponent {
 You can also resolve multiple keys in one call and destructure the tuple result:
 
 ```typescript
+// In the constructor of a class that the container creates
 const [router, logger] = resolve(IRouter, ILogger);
 ```
 This uses the runtime helper defined in packages/kernel/src/di.container.ts to pull each token from the currently active container, which keeps the code concise when a class needs several collaborators.
@@ -877,6 +878,7 @@ export interface AppConfig {
 }
 
 export const IAppConfig = DI.createInterface<AppConfig>('IAppConfig');
+export type IAppConfig = AppConfig;
 
 // Register in main.ts
 import { Registration } from '@aurelia/kernel';
@@ -892,6 +894,8 @@ Aurelia.register(
   })
 ).app(MyApp).start();
 ```
+
+For TypeScript to know `import.meta.env`, add the line `/// <reference types="vite/client" />` to a `.d.ts` file in `src`, such as `src/env.d.ts`.
 
 Use in services:
 ```typescript
@@ -1070,6 +1074,7 @@ export type IUserService = UserService;
 2. **Manual registration missing**:
 ```typescript
 // In main.ts
+import { Registration } from '@aurelia/kernel';
 import { UserService, IUserService } from './services/user-service';
 
 Aurelia.register(

@@ -109,7 +109,8 @@ Step 2: Check parent container
                ↓
 Step 3: No more parents
 ┌────────────────────────────────────┐
-│ ❌ ERROR: Cannot resolve key       │
+│ ❌ AUR0012: Attempted to           │
+│    jitRegister an interface:       │
 │    IUnknownService                 │
 └────────────────────────────────────┘
 
@@ -1482,7 +1483,8 @@ First request without this registration:
 │     ↓                                           │
 │ NO callback (you didn't provide one)            │
 │     ↓                                           │
-│ ❌ ERROR: Cannot resolve IUserService           │
+│ ❌ AUR0012: Attempted to jitRegister an         │
+│    interface: IUserService                      │
 └─────────────────────────────────────────────────┘
 
 

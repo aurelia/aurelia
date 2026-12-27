@@ -26,9 +26,10 @@ npm install @aurelia/validation @aurelia/validation-html
 // src/main.ts
 import Aurelia from 'aurelia';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
+import { MyApp } from './my-app';
 
 Aurelia.register(ValidationHtmlConfiguration)
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 

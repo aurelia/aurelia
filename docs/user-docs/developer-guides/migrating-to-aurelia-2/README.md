@@ -310,6 +310,20 @@ Without shadow DOM, `<slot>` stops the application with [AUR0717](../error-messa
 
 In Aurelia 1, a class got the HTML file next to it, whatever the class was called. In Aurelia 2, the class name has to match the file name: `UserList` or `UserListCustomElement` in `user-list.ts`, next to `user-list.html`. With any other name, the HTML file isn't used and the element stays empty, even if `@customElement('user-list')` is above the class.
 
+### Another object for `with`
+
+In Aurelia 1, everything inside `with.bind="selected"` followed when `selected` changed. In Aurelia 2, some parts [keep the first object](../../templates/with.md#gotchas): the content of an `if` or an `else`, the content for an `<au-slot>`, and in the rows of a `repeat`, everything except the items. An input in one of them shows and changes the wrong object. If `selected` is loaded later, they stay empty. Write the whole path there, such as `selected.name`, or pass the object to a component.
+
+### Validation rules for nested objects
+
+In Aurelia 1, a rule for the class `Address` also ran for a field with `value.bind="person.address.street & validate"`. In Aurelia 2, a field only uses [the rules of the first object in its path](../../aurelia-packages/validation/defining-rules.md#specify-validation-target-using-.on), here `person`. With the rule on `Address`, this field is never checked, the form counts as valid, and nothing is logged. Define the rule on `Person` instead:
+
+```typescript
+resolve(IValidationRules).on(Person).ensure(p => p.address.street).required();
+```
+
+A component that gets the address and has `address.street` in its own template still uses the rules of `Address`.
+
 ## COMPAT PACKAGE
 
 [Option 1](#option-1-quick-start-with-compat-package-recommended-for-initial-migration) shows how to install and register `@aurelia/compat-v1`, and what it doesn't cover.

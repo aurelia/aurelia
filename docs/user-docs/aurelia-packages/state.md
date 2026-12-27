@@ -195,7 +195,7 @@ Note: by default, bindings created from `.state` and `.dispatch` commands will o
 
 To bind against non-default store:
 
-Use the `:{store-name} specifier:
+Use the `:{store-name}` specifier:
 
 ```html
 <div textcontent.state:users="users.length"></div>
@@ -751,31 +751,14 @@ Aurelia
 
 ### DevTools Configuration Options
 
-For advanced DevTools configuration, you can provide options:
+For advanced DevTools configuration, you can pass more options to `connectDevTools()`:
 
 ```typescript
-import { StateDefaultConfiguration } from '@aurelia/state';
-
-const devToolsOptions = {
+this.store.connectDevTools({
   name: 'My Aurelia App',
   maxAge: 50,
-  latency: 500,
-  disable: process.env.NODE_ENV === 'production'
-};
-
-Aurelia
-  .register(
-    StateDefaultConfiguration.init(
-      initialState,
-      {
-        devToolsOptions,
-        middlewares: [/* your middleware */]
-      },
-      ...actionHandlers
-    )
-  )
-  .app(MyApp)
-  .start();
+  latency: 500
+});
 ```
 
 ### DevTools Features Available

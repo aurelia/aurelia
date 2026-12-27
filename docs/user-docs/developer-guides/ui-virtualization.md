@@ -60,12 +60,14 @@ Examples:
 
 ```html
 <!-- Vertical layout (default) -->
-<div virtual-repeat.for="row of rows; item-height: 40; buffer-size: 3; min-views: 5">
+<div virtual-repeat.for="row of rows; item-height: 40; buffer-size: 3; min-views: 5"
+     style="height: 40px;">
   ${row}
 </div>
 
-<!-- Horizontal layout -->
-<div virtual-repeat.for="item of items; layout: horizontal; item-width: 120; buffer-size: 2">
+<!-- Horizontal layout - the container needs white-space: nowrap -->
+<div virtual-repeat.for="item of items; layout: horizontal; item-width: 120; buffer-size: 2"
+     style="display: inline-block; width: 120px;">
   ${item}
 </div>
 
@@ -75,7 +77,8 @@ Examples:
 </div>
 
 <!-- Variable width horizontal -->
-<div virtual-repeat.for="tag of tags; layout: horizontal; variable-width: true; buffer-size: 2">
+<div virtual-repeat.for="tag of tags; layout: horizontal; variable-width: true; buffer-size: 2"
+     style="display: inline-block;">
   ${tag.name}
 </div>
 ```

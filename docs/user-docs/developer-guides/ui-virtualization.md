@@ -104,7 +104,7 @@ The virtual repeat supports horizontal scrolling layouts, allowing you to create
 ```html
 <template>
   <div style="width: 600px; height: 100px; overflow: auto; white-space: nowrap;">
-    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 140"
+    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 120"
          style="display: inline-block; width: 120px; height: 80px;">
       ${item.name}
     </div>
@@ -141,7 +141,7 @@ The virtual repeat supports horizontal scrolling layouts, allowing you to create
 ```html
 <template>
   <div class="horizontal-scroller">
-    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 160; buffer-size: 3; min-views: 4"
+    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 170; buffer-size: 3; min-views: 4"
          class="horizontal-item">
       <img src.bind="item.imageUrl" alt.bind="item.title">
       <h4>${item.title}</h4>
@@ -159,8 +159,8 @@ The virtual repeat supports horizontal scrolling layouts, allowing you to create
     near-bottom.trigger="loadMoreItems($event)"
     near-top.trigger="loadPreviousItems($event)"
   >
-    <div virtual-repeat.for="photo of photos; layout: horizontal; item-width: 200"
-         class="photo-item">
+    <div virtual-repeat.for="photo of photos; layout: horizontal; item-width: 170"
+         class="horizontal-item">
       <img src.bind="photo.thumbnailUrl" alt.bind="photo.title">
     </div>
   </div>
@@ -168,8 +168,18 @@ The virtual repeat supports horizontal scrolling layouts, allowing you to create
 ```
 
 ```typescript
+import {
+  IVirtualRepeatNearBottomEvent,
+  IVirtualRepeatNearTopEvent
+} from '@aurelia/ui-virtualization';
+
 export class HorizontalGallery {
   public photos: Photo[] = [];
+
+  // The events only fire while the user scrolls, so the first page is loaded here
+  public async attached() {
+    this.photos = await this.photoService.loadMore();
+  }
 
   public async loadMoreItems(event: IVirtualRepeatNearBottomEvent) {
     const newPhotos = await this.photoService.loadMore();
@@ -316,29 +326,34 @@ import {
 
 export class InfiniteScrollList {
   public items: Item[] = [];
-  private loading = false;
+  private isLoading = false;
+
+  // The events only fire while the user scrolls, so the first page is loaded here
+  public async attached() {
+    this.items = await this.dataService.loadMore(0);
+  }
 
   public async loadMoreItems(event: IVirtualRepeatNearBottomEvent) {
-    if (this.loading) return;
-    this.loading = true;
+    if (this.isLoading) return;
+    this.isLoading = true;
     try {
       const { lastVisibleIndex, itemCount } = event.detail;
       const newItems = await this.dataService.loadMore(itemCount);
       this.items.push(...newItems);
     } finally {
-      this.loading = false;
+      this.isLoading = false;
     }
   }
 
   public async loadPreviousItems(event: IVirtualRepeatNearTopEvent) {
-    if (this.loading) return;
-    this.loading = true;
+    if (this.isLoading) return;
+    this.isLoading = true;
     try {
       const { firstVisibleIndex, itemCount } = event.detail;
       const previousItems = await this.dataService.loadPrevious(firstVisibleIndex);
       this.items.unshift(...previousItems);
     } finally {
-      this.loading = false;
+      this.isLoading = false;
     }
   }
 }
@@ -370,7 +385,7 @@ export class InfiniteScrollList {
 ```html
 <template>
   <div style="overflow: auto; white-space: nowrap;">
-    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 150"
+    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 120"
          style="display: inline-block; width: 120px;">
       ${$index} ${item}
     </div>
@@ -382,11 +397,13 @@ export class InfiniteScrollList {
 
 ```html
 <template>
-  <ul style="height: 500px; overflow: auto;">
-    <li virtual-repeat.for="user of users">
-      <strong>${user.name}</strong> – ${user.email}
-    </li>
-  </ul>
+  <div style="height: 500px; overflow: auto;">
+    <ul>
+      <li virtual-repeat.for="user of users">
+        <strong>${user.name}</strong> – ${user.email}
+      </li>
+    </ul>
+  </div>
 </template>
 ```
 
@@ -394,12 +411,14 @@ export class InfiniteScrollList {
 
 ```html
 <template>
-  <ul style="overflow: auto; white-space: nowrap; list-style: none; padding: 0;">
-    <li virtual-repeat.for="item of items; layout: horizontal; item-width: 200"
-        style="display: inline-block; width: 180px;">
-      ${$index} ${item}
-    </li>
-  </ul>
+  <div style="overflow: auto;">
+    <ul style="white-space: nowrap; list-style: none; padding: 0;">
+      <li virtual-repeat.for="item of items; layout: horizontal; item-width: 180"
+          style="display: inline-block; width: 180px;">
+        ${$index} ${item}
+      </li>
+    </ul>
+  </div>
 </template>
 ```
 
@@ -410,7 +429,7 @@ For tables, virtual repeat works on table rows while preserving the table struct
 ```html
 <template>
   <div style="height: 600px; overflow: auto;">
-    <table class="table">
+    <table class="table" style="border-collapse: collapse;">
       <thead>
         <tr>
           <th>ID</th>
@@ -442,6 +461,7 @@ Virtual repeat provides all standard repeat context properties:
 <template>
   <div style="height: 400px; overflow: auto;">
     <div virtual-repeat.for="item of items"
+         style="height: 50px;"
          class="${$odd ? 'odd-row' : 'even-row'}">
       <span>Index: ${$index}</span>
       <span>Item: ${item.name}</span>
@@ -483,7 +503,7 @@ export class DynamicList {
   }
 
   clearAll() {
-    this.items.length = 0;
+    this.items.splice(0);
   }
 }
 ```
@@ -532,8 +552,8 @@ All items must have equal height (measured from the first item):
     }
     .odd-row  { background-color: #f9f9f9; }
     .even-row { background-color: white; }
-    .first-item { border-top: 3px solid #007bff; }
-    .last-item  { border-bottom: 3px solid #007bff; }
+    .first-item { box-shadow: inset 0 3px #007bff; }
+    .last-item  { box-shadow: inset 0 -3px #007bff; }
   </style>
 
   <div style="height: 500px; overflow: auto;">
@@ -689,8 +709,8 @@ Avoid selectors that rely on DOM order:
   <div style="height: 400px; overflow: auto;">
     <div virtual-repeat.for="item of items"
          style="height: 50px;"
-         class="${item.isActive & oneTime ? 'active' : 'inactive'}">
-      ${item.name & debounce:500}
+         class="${item.isActive ? 'active' : 'inactive'}">
+      ${item.name & signal:'names-changed'}
     </div>
   </div>
 </template>
@@ -703,7 +723,7 @@ Avoid selectors that rely on DOM order:
   <div style="height: 400px; overflow: auto;">
     <div virtual-repeat.for="item of items" style="height: 60px;">
       <h4>${item.title | truncate:50}</h4>
-      <p>${item.createdAt | dateFormat:'MM/DD/YYYY'}</p>
+      <p>${item.createdAt | dateFormat}</p>
     </div>
   </div>
 </template>
@@ -720,13 +740,19 @@ Avoid selectors that rely on DOM order:
 **Debugging**
 
 ```typescript
+import { ICustomElementController } from '@aurelia/runtime-html';
 import { VirtualRepeat } from '@aurelia/ui-virtualization';
 
 export class DebugVirtualRepeat {
-  virtualRepeat: VirtualRepeat;
+  readonly $controller: ICustomElementController;
 
   attached() {
-    const distances = this.virtualRepeat.getDistances();
+    // Finds a virtual repeat that isn't inside another template controller, such as `if`
+    const virtualRepeat = this.$controller.children
+      .map(child => child.viewModel)
+      .find(viewModel => viewModel instanceof VirtualRepeat) as VirtualRepeat;
+
+    const distances = virtualRepeat.getDistances();
     console.log('Top buffer:', distances[0], 'Bottom buffer:', distances[1]);
   }
 }

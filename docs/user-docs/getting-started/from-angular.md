@@ -519,7 +519,7 @@ export class UserProfile {
 </div>
 ```
 
-Leave out the `Component` suffix, because the class name has to match the file name: `UserProfile` in `user-profile.ts`, next to `user-profile.html`. Otherwise the HTML file isn't used and the element stays empty, without a message.
+Leave out the `Component` suffix. The class is named after its file, `UserProfile` in `user-profile.ts`, and that's how Aurelia finds `user-profile.html` next to it.
 
 ### **3. Experience the Improvements**
 - **No change detection cycles** - updates happen directly

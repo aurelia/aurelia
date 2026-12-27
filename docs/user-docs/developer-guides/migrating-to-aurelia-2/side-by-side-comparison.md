@@ -849,7 +849,8 @@ export class UserDetailPage implements IRouteViewModel {
       // not a parameter of the route path `login`, so it goes into the query:
       // /login?returnUrl=users%2F42 for the URL /users/42.
       // A path works too: return '/login';
-      return { route: 'login', params: { returnUrl: next.computeAbsolutePath() } };
+      const query = next.queryParams.toString();
+      return { route: 'login', params: { returnUrl: next.computeAbsolutePath() + (query ? `?${query}` : '') } };
     }
     return true;
   }

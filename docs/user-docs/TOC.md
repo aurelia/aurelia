@@ -26,6 +26,10 @@
   * [Step 4: Detail route + guards](getting-started/extended-tutorial/step-4-project-detail-and-guards.md)
   * [Step 5: Router events + polish](getting-started/extended-tutorial/step-5-router-events-and-polish.md)
   * [Step 6: Route data + auth roles](getting-started/extended-tutorial/step-6-route-data-and-roles.md)
+  * [Step 7: Internationalization (i18n)](getting-started/extended-tutorial/step-7-internationalization.md)
+  * [Step 8: Form validation with i18n](getting-started/extended-tutorial/step-8-form-validation.md)
+  * [Step 9: Dialogs](getting-started/extended-tutorial/step-9-dialogs.md)
+  * [Step 10: State management](getting-started/extended-tutorial/step-10-state-management.md)
 
 ### Coming from Another Framework?
 * [From React to Aurelia](getting-started/from-react.md)

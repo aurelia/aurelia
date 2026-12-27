@@ -427,6 +427,18 @@ The watcher re-runs whenever:
 - Any player's `isActive` property changes
 - You replace the entire `players` array
 
+`sort()` is an exception. Aurelia doesn't track what its comparison function reads. If only the sort key of an item changes, neither a watcher nor a getter runs again. Spread the array first, and the comparison is tracked like everything else. `slice()` isn't enough:
+
+```typescript
+get byPriority() {
+  return [...this.tasks]
+    .filter(task => task.active)
+    .sort((a, b) => a.priority - b.priority);
+}
+```
+
+`toSorted()` works, too. In a template, `sort()` doesn't have this limit.
+
 ### Manual Dependency Registration
 
 The computed function also receives a second parameter, which lets you manually register dependencies:
@@ -1002,7 +1014,7 @@ class PerformanceExamples {
   // ⚠️ Caution: Expensive computed getter
   @watch((example: PerformanceExamples) => {
     // This runs every time any dependency changes
-    return example.items
+    return [...example.items]
       .filter(item => item.active)
       .sort((a, b) => a.priority - b.priority)
       .slice(0, 10);

@@ -182,7 +182,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 - Success updates data and clears loading/error
 - Failure shows error message with retry option
 - Component uses `@fromState` for reactive updates
-- Async action handlers return Promise
+- The async function dispatches an action for each step
 - State transitions are tracked (request → success/failure)
 
 ## 2. Form state management with validation
@@ -874,7 +874,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    });
    ```
 
-3. Test async action handlers:
+3. Test async actions:
    ```typescript
    import { describe, it, expect, jest, beforeEach } from '@jest/globals';
    import { IHttpClient } from '@aurelia/fetch-client';
@@ -1599,7 +1599,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 - Batch action combines multiple updates
 - Only one state emission for batched actions
-- Components re-render once instead of N times
+- Subscribers are notified once instead of N times
 - Batch middleware can auto-batch within time window
 - Complex operations remain atomic
 - State consistency maintained throughout batch
@@ -1608,7 +1608,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 | Pattern | Key API | Use When |
 | --- | --- | --- |
-| Async workflows | Async action handlers + loading state | Making API calls, handling loading/error states |
+| Async workflows | Async functions that dispatch + loading state | Making API calls, handling loading/error states |
 | Form management | Nested state with validation | Complex forms with validation logic |
 | Memoized selectors | `createStateMemoizer` | Deriving computed values, optimizing performance |
 | Testing | Test helpers + mocks | Writing unit/integration tests for store |
@@ -1626,7 +1626,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 7. **Memoize expensive computations**: Use `createStateMemoizer` for derived state
 8. **Batch related updates**: Use batch actions for complex operations
 9. **Structure by feature**: Group related actions/state together
-10. **Subscribe in constructors, unsubscribe in dispose**: Prevent memory leaks
+10. **Subscribe in `binding()`, unsubscribe in `unbinding()`**: Prevent memory leaks
 
 ## See also
 

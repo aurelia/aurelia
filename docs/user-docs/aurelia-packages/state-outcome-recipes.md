@@ -12,7 +12,7 @@ Use these guides when you know the behavior you want and need the exact combinat
 
 ### Steps
 
-1. Model the optimistic action so it records the previous value alongside the new value:
+1. Write an action handler that applies a patch to one item. The same action later applies the new value and, if saving fails, the previous one:
    ```typescript
    type AppState = { todos: Todo[] };
 
@@ -131,11 +131,11 @@ Use these guides when you know the behavior you want and need the exact combinat
      }
    }
    ```
-3. Optionally wire it to Redux DevTools by enabling the built-in devtools middleware in `StateDefaultConfiguration` or `StoreConfiguration`.
+3. Optionally connect the store to [Redux DevTools](./state.md#redux-devtools-integration).
 
 ### Checklist
 
-- Timeline entries display in the browser console (or DevTools) for each dispatch.
+- `TimelineService.entries` has one more entry after each dispatch.
 - Calling `jumpTo(n)` restores the exact state at that point.
 - Production builds can disable the middleware to reduce memory usage.
 

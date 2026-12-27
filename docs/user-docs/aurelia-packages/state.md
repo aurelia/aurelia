@@ -56,7 +56,7 @@ The initial state above isn't meant to be mutated directly. In order to produce 
 const actionHandler = (state, action) => newState
 ```
 
-An example of an action handler that produces a new state with the updated keyword on a `keyword` action:
+An example of an action handler that produces a new state with the updated keywords on a `newKeywords` action:
 
 ```ts
 export function keywordsHandler(currentState, action) {
@@ -125,7 +125,7 @@ If you are familiar with Redux, you'll find this plugin familiar. The most obvio
 
 #### Multiple stores
 
-Large applications often need more than a single global store. You can register additional stores by providing a `storeName` (string) when calling `StateDefaultConfiguration.init`:
+Large applications often need more than a single global store. To register additional stores, call `withStore()` on the result of `StateDefaultConfiguration.init` and give each store a name:
 
 ```ts
 import Aurelia from 'aurelia';
@@ -151,7 +151,7 @@ export class DataService {
 }
 ```
 
-The first registered store (or any store configured with `isDefault: true`) continues to resolve via `IStore`, ensuring existing code keeps working. Named or keyed stores can be retrieved through `IStoreRegistry` or directly addressed from templates, as shown in the next section. Prefer constructor injection (as above) or call `resolve(IStoreRegistry)` inside a method when you need to look up stores outside the DI lifecycle.
+The store that `init` creates continues to resolve via `IStore`, ensuring existing code keeps working. Named stores can be retrieved through `IStoreRegistry` or directly addressed from templates, as shown in the next section. Prefer constructor injection (as above) or `resolve(IStoreRegistry)` in a field. When you need to look up stores later, call `getStore()` on that field, because `resolve()` throws inside a method.
 
 ## Template binding
 
@@ -215,7 +215,7 @@ Binding behaviors accept the store locator as their first argument:
 <span textcontent.bind="name & state:'users'"></span>
 ```
 
-You can supply store instances or DI keys instead of strings when needed.
+The `& state` binding behavior also accepts a store instance, for example a property of the view model, instead of the name.
 
 ### Using `@fromState` with named stores
 
@@ -234,7 +234,7 @@ class UsersPanel {
 }
 ```
 
-Pass a store instance or DI key when you need finer grained control.
+The store is always selected by its name.
 
 ### Promise and Observable Support
 
@@ -283,7 +283,7 @@ const initialState = {
 - Promises are resolved once and the resolved value is bound
 - Observables continuously update the bound value
 - Cleanup functions are called when components are destroyed
-- Works with both `.state` command and `& state` binding behavior
+- Works with the `.state` command and `@fromState`, but not with the `& state` binding behavior
 
 ## View model binding
 
@@ -351,7 +351,7 @@ In contrast, writing the filter inline like `@fromState(s => s.items.filter(i =>
 
 ## Authoring action handlers
 
-As mentioned at the start of this guide, action handlers are the way to handle mutation of the global state. They are expected to return to a new state instead of mutating it. Even though normal mutation works, it may break future integration with devtool.
+As mentioned at the start of this guide, action handlers are the way to handle mutation of the global state. They are expected to return to a new state instead of mutating it. If a handler mutates the state instead, the page can miss the change. For example, a `repeat.for` with `& state` doesn't show an item that was pushed into the existing array.
 
 Action handlers can be either synchronous or asynchronous. An application may have one or more action handlers, and if one action handler is asynchronous, a promise will be returned for the `dispatch` call.
 
@@ -425,7 +425,7 @@ export const validationMiddleware = (state, action) => {
 
 ### Registering middleware
 
-Middleware is registered during state plugin configuration using the `MiddlewarePlacement` enum to specify when the middleware should run:
+Middleware is registered during state plugin configuration using `placement` to specify when the middleware should run, `'before'` or `'after'` the action handlers:
 
 ```typescript
 import Aurelia from 'aurelia';

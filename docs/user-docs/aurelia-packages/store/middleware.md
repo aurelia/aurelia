@@ -1,8 +1,10 @@
 ---
-description: Using middleware in Aurelia Store to intercept and transform state changes
+description: Using middleware in Aurelia State to intercept and transform state changes
 ---
 
 # Middleware
+
+This page describes the middleware of the [State plugin](../state.md), `@aurelia/state`.
 
 Middleware act as an intermediary step in your application to allow you to intercept, modify, or block state changes. They run either **before** or **after** your action handlers execute, giving you powerful control over state transitions.
 
@@ -148,7 +150,7 @@ const timestampMiddleware: IStateMiddleware<AppState> = (state, action: any) => 
 store.registerMiddleware(timestampMiddleware, 'after');
 ```
 
-### Async Middleware
+### Persistence Middleware
 
 ```typescript
 import { IStateMiddleware } from '@aurelia/state';
@@ -279,6 +281,6 @@ const typedMiddleware: IStateMiddleware<AppState, MiddlewareSettings> = (state, 
 1. **Keep middleware focused** — Each middleware should have a single responsibility
 2. **Avoid side effects in 'before' middleware** — Save side effects (API calls, logging) for 'after' middleware when possible
 3. **Clean up middleware** — Unregister middleware when components are destroyed to prevent memory leaks
-4. **Handle errors gracefully** — Errors in middleware are caught and logged, but the state passes through unchanged
+4. **Handle errors gracefully** — Errors in middleware are caught and logged (in production, only if you register a log sink), but the state passes through unchanged
 5. **Use settings for configuration** — Pass configuration via settings rather than closures for better testability
 6. **Consider async implications** — Async middleware can delay state updates; use sparingly for time-sensitive operations

@@ -59,11 +59,11 @@ Form Element ← DOM Update ← Binding ← Property Change ← View Model
 ### Automatic Change Detection
 
 Aurelia automatically observes:
-- **Text inputs**: `input`, `change`, `keyup` events
+- **Text inputs**: `input`, `change` events
 - **Checkboxes/Radio**: `change` events with array synchronization
 - **Select elements**: `change` events with mutation observation
 - **Collections**: Array mutations, Set/Map changes
-- **Object properties**: Deep property observation
+- **Object properties**: Every property that a binding reads, including nested ones
 
 This means you typically don't need manual event handlers—Aurelia handles the complexity automatically while providing hooks for customization when needed.
 
@@ -177,7 +177,7 @@ export class ProfileForm {
 }
 ```
 
-`value-as-number` binds to the input's `valueAsNumber`, so `age` is a `number` (or `NaN` when the field is empty/invalid). `value-as-date` binds to `valueAsDate`, giving you a `Date | null`. If you keep `value.bind`, the value remains a string—be sure to convert it before serializing to JSON for APIs.
+`value-as-number` binds to the input's `valueAsNumber`, so `age` is a `number` (or `NaN` when the field is empty/invalid). `value-as-date` binds to `valueAsDate`, giving you a `Date | null`. A `datetime-local` input doesn't support `valueAsDate`, so bind its `value`. If you keep `value.bind`, the value remains a string—be sure to convert it before serializing to JSON for APIs.
 
 ---
 
@@ -220,7 +220,7 @@ Any changes to `textAreaValue` in the view model will show up in the `<textarea>
 
 ## Advanced Collection Patterns
 
-One of Aurelia's most powerful features is its sophisticated support for collection-based form controls. Beyond simple arrays, Aurelia supports Sets, Maps, and custom collection types with optimal performance characteristics.
+One of Aurelia's most powerful features is its sophisticated support for collection-based form controls. Beyond simple arrays, Aurelia supports Sets and Maps with optimal performance characteristics.
 
 ### Boolean Checkboxes
 
@@ -595,16 +595,16 @@ export class SearchForm {
          value.bind="scrollPosition & throttle:100"
          input.trigger="onScroll($event.target.valueAsNumber) & throttle:100" />
 
-  <!-- Signal-based cache invalidation -->
+  <!-- Dispatching 'searchSignal' writes a pending value right away -->
   <input type="text" 
          value.bind="searchTerm & debounce:300:'searchSignal'"
-         placeholder="Cache-aware search" />
+         placeholder="Search with 300ms debounce and a signal..." />
 </form>
 ```
 
 ### Signal-Based Reactive Updates
 
-Signals provide cache invalidation and coordinated updates across components:
+Dispatching a signal refreshes every binding that has `& signal` with its name. It also writes values that are still waiting in a `debounce` or `throttle` with that name:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
@@ -675,7 +675,7 @@ Building performant, dynamic forms requires understanding Aurelia's observation 
 
 ### Dynamic Field Generation
 
-Create forms that adapt their structure based on configuration:
+Create forms that adapt their structure based on configuration. The template doesn't show the validation messages. See [Advanced Validation Display](#advanced-validation-display) for how to add them:
 
 ```typescript
 import { resolve, newInstanceForScope } from '@aurelia/kernel';
@@ -1249,7 +1249,7 @@ export class PaymentSelectionForm {
 
 ### Advanced Select Elements with Smart Filtering
 
-Sophisticated select components with search, grouping, and virtual scrolling:
+Sophisticated select components with search, grouping, and virtual scrolling. `virtual-repeat.for` comes from a plugin, so [install and register it](../developer-guides/ui-virtualization.md#installation) first:
 
 ```typescript
 import { observable } from 'aurelia';
@@ -1481,7 +1481,7 @@ Modern web applications require sophisticated form submission strategies that ha
 
 ### Basic Form Submission with State Management
 
-Implement comprehensive submission state management for better user experience:
+Implement comprehensive submission state management for better user experience. The example uses the validation plugin, so [install and register it](../aurelia-packages/validation/README.md#install-and-register-the-plugin) first:
 
 ```typescript
 import { resolve, newInstanceForScope } from '@aurelia/kernel';
@@ -2062,7 +2062,7 @@ export class MultiStepFormSubmission {
 
 ## File Inputs and Upload Handling
 
-Working with file uploads in Aurelia typically involves using the standard `<input type="file">` element and handling file data in your view model. While Aurelia doesn’t provide special bindings for file inputs, you can easily wire up event handlers or use standard properties to capture and upload files.
+Working with file uploads in Aurelia typically involves using the standard `<input type="file">` element and handling file data in your view model. You can bind the selected `FileList` with `files.bind`, or wire up an event handler to capture and upload files.
 
 ### Capturing File Data
 
@@ -2146,7 +2146,7 @@ export class FileUploadComponent {
 
 - Reading File Data: `input.files` returns a `FileList`; converting it to an array (`Array.from`) makes it easier to iterate over.
 - FormData: Using `FormData` to append files is a convenient way to send them to the server (via Fetch).
-- Error Handling: Always check `response.ok` to handle server or network errors.
+- Error Handling: Always check `response.ok` to handle server errors. `fetch` rejects on a network error, so you also need the `catch` block.
 - Disabling the Button: In the HTML, `disabled.bind="!selectedFiles.length"` keeps the button disabled until at least one file is selected.
 
 ### Single File Inputs
@@ -2176,7 +2176,7 @@ When handling file uploads, consider adding validation and security measures:
 
 ## Validation Integration
 
-Aurelia's validation system integrates seamlessly with forms through the `& validate` binding behavior and specialized validation components. This section covers practical validation patterns for production applications.
+Aurelia's validation system integrates seamlessly with forms through the `& validate` binding behavior and specialized validation components. It is a plugin, so [install and register it](../aurelia-packages/validation/README.md#install-and-register-the-plugin) first. This section covers practical validation patterns for production applications.
 
 ### Basic Validation with & validate
 

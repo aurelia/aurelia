@@ -649,7 +649,7 @@ Show different UI based on cart state:
 </div>
 ```
 
-Lambda expressions work seamlessly with conditionals: `if.bind="cartItems.length"` or `if.bind="!cartItems.length"`.
+Lambda expressions work seamlessly with conditionals: `if.bind="cartItems.some(item => item.quantity > 1)"`.
 
 ### 7. Currency Formatting with Value Converter
 

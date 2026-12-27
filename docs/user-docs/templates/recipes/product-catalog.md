@@ -8,7 +8,7 @@ A complete product catalog featuring real-time search, category filtering, sorti
 - **Computed properties** - Filtered product list based on search and filters
 - **`repeat.for` with keys** - Efficient list rendering
 - **Event handling** - Sort buttons, filter checkboxes
-- **Conditional rendering** - Empty states, loading states
+- **Conditional rendering** - Empty states, stock badges
 - **Value converters** - Currency formatting
 - **CSS class binding** - Active filters, selected sort order
 - **Debouncing** - Optimize search performance
@@ -617,7 +617,7 @@ Aurelia automatically adds/removes items from the `selectedCategories` array.
 
 ### 4. Efficient List Rendering
 
-Using `key: id` tells Aurelia to track products by ID, enabling efficient DOM updates when sorting or filtering:
+Using `key: id` tells Aurelia to track products by ID, so it reuses the DOM of a product when a refresh creates new objects for the same products. Sorting and filtering the same objects needs no key:
 
 ```html
 <div repeat.for="product of filteredProducts; key: id">

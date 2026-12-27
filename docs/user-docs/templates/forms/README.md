@@ -37,11 +37,11 @@ Form Element ← DOM Update ← Binding ← Property Change ← View Model
 ### Automatic Change Detection
 
 Aurelia automatically observes:
-- **Text inputs**: `input`, `change`, `keyup` events
+- **Text inputs**: `input`, `change` events
 - **Checkboxes/Radio**: `change` events with array synchronization
 - **Select elements**: `change` events with mutation observation
 - **Collections**: Array mutations, Set/Map changes
-- **Object properties**: Deep property observation
+- **Object properties**: Every property that a binding reads, including nested ones
 
 This means you typically don't need manual event handlers—Aurelia handles the complexity automatically while providing hooks for customization when needed.
 
@@ -158,7 +158,7 @@ export class ProfileForm {
 }
 ```
 
-`value-as-number` binds to the input's `valueAsNumber`, so `age` is a `number` (or `NaN` when the field is empty/invalid). `value-as-date` binds to `valueAsDate`, giving you a `Date | null`. If you keep `value.bind`, the value remains a string—convert it before serializing to JSON for APIs.
+`value-as-number` binds to the input's `valueAsNumber`, so `age` is a `number` (or `NaN` when the field is empty/invalid). `value-as-date` binds to `valueAsDate`, giving you a `Date | null`. A `datetime-local` input doesn't support `valueAsDate`, so bind its `value`. If you keep `value.bind`, the value remains a string—convert it before serializing to JSON for APIs.
 
 ### Input Types and Binding
 
@@ -175,7 +175,7 @@ Aurelia supports all HTML5 input types:
 | `search` | string | Search queries |
 | `date` | string (use `value-as-date` for `Date`) | Date selection |
 | `time` | string | Time selection |
-| `datetime-local` | string (use `value-as-date` for `Date`) | Date and time |
+| `datetime-local` | string | Date and time |
 | `color` | string | Color picker |
 | `range` | string (use `value-as-number` for `number`) | Slider input |
 
@@ -334,7 +334,7 @@ Now that you understand basic form inputs, explore:
 
 - **Forgetting `.bind`** - Must use `.bind` for two-way binding
 - **Type mismatches** - Number inputs return strings, convert if needed
-- **Direct object mutation** - Use `this.form.prop = value`, not `form[prop] = value`
+- **Array index assignment** - Use `this.items.splice(index, 1, value)`, not `this.items[index] = value`
 - **Missing labels** - Always include labels for accessibility
 
 ## Related Documentation

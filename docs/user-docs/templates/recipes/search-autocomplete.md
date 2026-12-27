@@ -6,11 +6,10 @@ A complete autocomplete/typeahead search component with keyboard navigation, hig
 
 - **Two-way data binding** - Search input
 - **Debouncing** - Optimize API calls
-- **Computed properties** - Filtered results
+- **Computed properties** - Empty state
 - **Keyboard navigation** - Arrow keys, Enter, Escape
 - **Focus management** - Keep track of selected item
 - **Click outside** - Close dropdown
-- **Custom attributes** - Auto-focus
 - **Template references** - Access DOM elements
 - **Conditional rendering** - Loading states, empty states
 
@@ -550,7 +549,7 @@ The `highlightMatch` method uses regex to wrap matching text in `<mark>` tags. T
 {% hint style="warning" %}
 **Security Note**
 
-Be careful with `innerhtml.bind`. In this case it's safe because we're only highlighting text we control. For user-generated content, use the `sanitize` value converter.
+Be careful with `innerhtml.bind`. It is safe here only as long as you control the titles of the results. For user-generated content, use the `sanitize` value converter. It throws an error until you [register your own sanitizer](../value-converters.md#sanitize-converter).
 {% endhint %}
 
 ### Accessibility
@@ -566,7 +565,7 @@ Be careful with `innerhtml.bind`. In this case it's safe because we're only high
 
 ### Recent Searches
 
-Store and show recent searches when input is focused but empty:
+Store recent searches, so that you can show them when the input is focused but empty:
 
 ```typescript
 private recentSearches: string[] = [];

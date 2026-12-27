@@ -5,12 +5,11 @@ A complete notification system with auto-dismiss, multiple types, animations, an
 ## Features Demonstrated
 
 - **Dependency Injection** - Singleton service pattern
-- **Event Aggregator** - Global notification triggering
-- **Animations** - CSS transitions for enter/leave
+- **Animations** - CSS animation when a notification appears
 - **Timers** - Auto-dismiss with setTimeout
 - **Array manipulation** - Add/remove notifications
 - **Dynamic CSS classes** - Type-based styling
-- **Conditional rendering** - Show/hide based on array length
+- **Conditional rendering** - Progress bar and close button only where they apply
 
 ## Code
 
@@ -476,13 +475,13 @@ The `notifications` array is a reactive property. When notifications are added o
 
 ### Progress Bar Animation
 
-The progress bar uses a computed property (`getProgressWidth`) that calculates the percentage remaining based on elapsed time. This creates a smooth countdown animation.
+The progress bar uses a method (`getProgressWidth`) that calculates the percentage from the remaining time. This creates a smooth countdown animation.
 
 ## Variations
 
 ### Stacking vs Replacing
 
-Current implementation stacks notifications. For "replacing" behavior (only show one at a time):
+Current implementation stacks notifications. For "replacing" behavior (only show one of each type at a time):
 
 ```typescript
 show(options: Partial<Notification>): string {

@@ -8,7 +8,7 @@ Complex form scenarios with multi-step wizards, dynamic fields, conditional vali
 * Multi-step wizard forms with progress tracking
 * Dynamic forms (add/remove fields at runtime)
 * Conditional validation based on field dependencies
-* Form state management (dirty, pristine, touched)
+* Form state management (dirty and pristine)
 * Autosave and draft management
 * Complex file uploads with preview and progress
 * Form arrays (repeating field groups)
@@ -33,6 +33,8 @@ Aurelia.register(ValidationHtmlConfiguration)
 ```
 
 See [Validation documentation](../../aurelia-packages/validation/README.md) for setup details.
+
+To keep the examples short, most of the templates don't show the validation messages. See [Displaying Errors](../../aurelia-packages/validation/displaying-errors.md) for how to add them.
 
 ---
 
@@ -952,7 +954,7 @@ export class ShippingFormComponent {
 
 ---
 
-## Form State Management (Dirty, Pristine, Touched)
+## Form State Management (Dirty and Pristine)
 
 Track whether forms have been modified and warn users before losing changes.
 
@@ -2419,4 +2421,4 @@ These advanced patterns handle complex real-world scenarios:
 7. **Dependent dropdowns** - Cascading selects (country → state → city) with auto-reset and loading states
 8. **Reusable form fields** - Encapsulated field components with built-in validation display
 
-All examples use proper Aurelia 2 syntax with the validation plugin and follow accessibility best practices. Each pattern includes complete, production-ready code with TypeScript interfaces, validation rules, and accessible HTML templates.
+All examples use proper Aurelia 2 syntax with the validation plugin. Each pattern includes complete code with TypeScript interfaces, validation rules, and HTML templates. Replace the simulated requests and the `console.log()` calls with calls to your own server.

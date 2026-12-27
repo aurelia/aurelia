@@ -291,6 +291,8 @@ export class AutoSaveForm {
 
 ## Rate Limiting
 
+Read `canSubmit` and `cooldownRemaining` only in the handler. A binding such as `disabled.bind="!canSubmit"` doesn't notice that time passes, so the button stays disabled after the cooldown.
+
 ```typescript
 export class RateLimitedForm {
   lastSubmission: Date | null = null;
@@ -326,7 +328,7 @@ export class RateLimitedForm {
 
 ## Multi-Step Forms
 
-See the [Template Recipes collection](../recipes/README.md) for complete examples, including community-contributed multi-step flows.
+See [Multi-Step Wizard Forms](advanced-patterns.md#multi-step-wizard-forms) for a complete example.
 
 ## Best Practices
 

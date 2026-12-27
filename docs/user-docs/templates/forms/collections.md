@@ -4,7 +4,7 @@ Learn how to work with checkboxes, radio buttons, select elements, and advanced 
 
 ## Overview
 
-Aurelia provides sophisticated support for collection-based form controls, going beyond simple arrays to support Sets, Maps, and custom collection types with optimal performance.
+Aurelia provides sophisticated support for collection-based form controls, going beyond simple arrays to support Sets and Maps with optimal performance.
 
 ## Checkboxes
 

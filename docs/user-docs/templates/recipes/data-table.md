@@ -8,8 +8,8 @@ A complete, production-ready data table with sorting, filtering, pagination, row
 - **Computed properties** - Filtered, sorted, and paginated data
 - **`repeat.for` with keys** - Efficient list rendering with tracking
 - **Event handling** - Sort, filter, pagination clicks
-- **Conditional rendering** - Empty states, loading states
-- **Value converters** - Date and number formatting
+- **Conditional rendering** - Empty state, pagination
+- **Value converters** - Date formatting
 - **CSS class binding** - Active sort, selected rows
 - **Debouncing** - Optimize search performance
 
@@ -794,7 +794,7 @@ Each computed property builds on the previous one, keeping the logic clean and t
 
 ### Sorting
 
-Click column headers to sort. The first click sorts ascending, the second descending, and subsequent clicks toggle between the two. The active sort column is highlighted.
+Click column headers to sort. The first click on another column sorts ascending, the second descending, and subsequent clicks toggle between the two. The active sort column is highlighted.
 
 ### Pagination
 

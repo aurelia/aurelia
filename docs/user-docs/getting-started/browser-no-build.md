@@ -27,13 +27,13 @@ The smallest useful page looks like this:
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Aurelia without a build step</title>
-    <link rel="modulepreload" href="https://esm.sh/aurelia@2.0.0-rc.1" crossorigin>
+    <link rel="modulepreload" href="https://esm.sh/aurelia@2.0.0-rc.2" crossorigin>
   </head>
   <body>
     <app-root></app-root>
 
     <script type="module">
-      import { Aurelia, CustomElement } from 'https://esm.sh/aurelia@2.0.0-rc.1';
+      import { Aurelia, CustomElement } from 'https://esm.sh/aurelia@2.0.0-rc.2';
 
       const AppRoot = CustomElement.define({
         name: 'app-root',
@@ -64,15 +64,15 @@ In CodePen, put the host element and the `<script type="module">` block in the H
 Use `@latest` only for quick local experiments. For bug reports, examples in issues, CodePen links, and documentation, pin every Aurelia package to the same version:
 
 ```javascript
-import { Aurelia, CustomElement } from 'https://esm.sh/aurelia@2.0.0-rc.1';
-import { I18nConfiguration } from 'https://esm.sh/@aurelia/i18n@2.0.0-rc.1';
+import { Aurelia, CustomElement } from 'https://esm.sh/aurelia@2.0.0-rc.2';
+import { I18nConfiguration } from 'https://esm.sh/@aurelia/i18n@2.0.0-rc.2';
 ```
 
 When you update one Aurelia package URL, update the others in the same page. Mixing versions can produce duplicate containers, missing registrations, or subtle binding/runtime mismatches.
 
 Avoid bundling each Aurelia package URL independently in a multi-package browser demo. For example, do not add `?bundle` to both `aurelia` and `@aurelia/i18n` unless you have confirmed the CDN keeps a single shared copy of Aurelia's internals. Separate bundles can hide duplicated framework modules.
 
-The examples on this page use `esm.sh`. The same pattern also works with other CDNs that serve browser-ready ES modules. For example, jsDelivr exposes Aurelia's ESM build at `https://cdn.jsdelivr.net/npm/aurelia@2.0.0-rc.1/+esm`.
+The examples on this page use `esm.sh`. The same pattern also works with other CDNs that serve browser-ready ES modules. For example, jsDelivr exposes Aurelia's ESM build at `https://cdn.jsdelivr.net/npm/aurelia@2.0.0-rc.2/+esm`.
 
 ## Add official Aurelia packages
 
@@ -82,8 +82,8 @@ Import each package from the CDN and register its configuration before calling `
 <app-root></app-root>
 
 <script type="module">
-  import { Aurelia, CustomElement } from 'https://esm.sh/aurelia@2.0.0-rc.1';
-  import { I18nConfiguration } from 'https://esm.sh/@aurelia/i18n@2.0.0-rc.1';
+  import { Aurelia, CustomElement } from 'https://esm.sh/aurelia@2.0.0-rc.2';
+  import { I18nConfiguration } from 'https://esm.sh/@aurelia/i18n@2.0.0-rc.2';
 
   const AppRoot = CustomElement.define({
     name: 'app-root',
@@ -135,7 +135,7 @@ Use `enhance(...)` when the page already contains the markup you want Aurelia to
     <p>${message}</p>
 
     <script type="module">
-      import { Aurelia } from 'https://esm.sh/aurelia@2.0.0-rc.1';
+      import { Aurelia } from 'https://esm.sh/aurelia@2.0.0-rc.2';
 
       await new Aurelia()
         .enhance({

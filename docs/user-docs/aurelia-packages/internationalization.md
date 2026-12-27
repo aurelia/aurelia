@@ -559,6 +559,10 @@ export class MyDemoVm {
 }
 ```
 
+{% hint style="info" %}
+If a Backend plugin loads the resources, they aren't there yet when the root component and the components in its template are constructed. `tr` returns the key, and `getLocale` returns `undefined`. Call them in `binding()` or later in these components.
+{% endhint %}
+
 #### Handling missing keys
 
 If a key is missing in the translation resources, by default, the key's name will be rendered instead of the value. This is a sensible default as it immediately shows that a translation is missing for certain keys when inspecting the app.&#x20;
@@ -574,7 +578,7 @@ new Aurelia()
   }));
 ```
 
-Setting `skipTranslationOnMissingKey` to `true` instructs the plugin to return empty strings for missing keys.
+Setting `skipTranslationOnMissingKey` to `true` instructs the `t` attribute to leave the element as it is when a key is missing, and to write a warning to the console. `I18N#tr` and the `t` ValueConverter and BindingBehavior still return the key.
 
 ### Formatting numbers
 
@@ -833,7 +837,7 @@ However, there is a small number of breaking changes in the API which will be ex
 
 ### The version of i18next has changed
 
-`aurelia-i18n` used `i18next@14.x.x`, whereas `@aurelia/i18n` uses `i18next@17.x.x`. Therefore all/any of the breaking changes from `i18next` also apply here.
+`aurelia-i18n` used `i18next@14.x.x`, whereas `@aurelia/i18n` accepts `i18next` 17.3.1 and later, and npm installs the newest version. Therefore all/any of the breaking changes from `i18next` also apply here.
 
 ### Formatting methods return formatted numbers and strings
 

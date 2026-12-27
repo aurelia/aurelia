@@ -4,9 +4,9 @@ description: Display validation errors in other languages.
 
 # I18n Internationalization
 
-If you are already using the `aurelia/i18n` plugin, you would also naturally want localization support for validation. The package provides out-of-the-box localization support.&#x20;
+If you are already using the `@aurelia/i18n` plugin, you would also naturally want localization support for validation. The package provides out-of-the-box localization support.&#x20;
 
-The plugin has a dependency on [`@aurelia/i18n` package](https://github.com/aurelia/aurelia/tree/96e6b82da8095ba591c0fb93c0b1600519d9c022/docs/user-docs/validation/internationalization.md). It assumes that the `@aurelia/i18n` package is correctly registered/configured and uses the I18N services to provide the translations.
+The plugin has a dependency on [`@aurelia/i18n` package](../internationalization.md). It assumes that the `@aurelia/i18n` package is correctly registered/configured and uses the I18N services to provide the translations.
 
 To add localization support, you must first register the plugin.
 
@@ -34,7 +34,7 @@ Aurelia
   .start();
 ```
 
-Note that the `@aurelia/validation-i18n` wraps the `@aurelia/validation` plugin. Stated differently, it [customizes](defining-rules.md) the `@aurelia/validation` plugin with custom implementations of the following:
+Note that the `@aurelia/validation-i18n` wraps the `@aurelia/validation` plugin. Stated differently, it [customizes](configuration-and-customization.md) the `@aurelia/validation` plugin with custom implementations of the following:
 
 * Validation controller factory ( see the `ValidationControllerFactoryType` customization option): This ensures that the validation controller reacts to locale change.
 * Message provider (see the `MessageProviderType` customization option): This ensures that localized error message templates and property names are used to create the error messages. With this place, the evaluation `expr` in `withMessageKey(expr)` is used as an I18N key, and the value is looked up in the I18N resources. This also happens for the display names of the properties, where the property name is used as the I18N key.

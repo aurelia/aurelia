@@ -20,7 +20,7 @@ export class ParentCe {
   private controller = resolve(newInstanceForScope(IValidationController));
 }
 
-// child-ce.ts
+// child-ce.ts, with its template in child-ce.html
 import { resolve } from '@aurelia/kernel';
 import { IValidationController } from '@aurelia/validation-html';
 
@@ -53,7 +53,7 @@ await validationController.validate(new ValidateInstruction(person));
 await validationController.validate(new ValidateInstruction(person, 'name'));
 ```
 
-> This method is in essence similar to the `validate` method in validator. However, there are some differences. If the method is called with an instruction, the instruction is executed. Otherwise all the [registered objects](#addobject-and-removeobject), as well as the [registered bindings](validate-binding-behavior.md) are validated. After the validation, all the [registered subscribers](#addsubscriber-and-removesubscriber) are notified of the change. Refer to the workflow diagram in the [architecture overview](architecture.md) to understand it better. To know more about `ValidateInstruction` refer [the dedicated section](defining-rules.md#validateinstruction).
+> This method is in essence similar to the `validate` method in validator. However, there are some differences. If the method is called with an instruction, the instruction is executed. Otherwise all the [registered objects](#addobject-and-removeobject), as well as the [registered bindings](validate-binding-behavior.md) are validated. After the validation, all the [registered subscribers](#addsubscriber-and-removesubscriber) are notified of the change. Refer to the workflow diagram in the [architecture overview](architecture.md) to understand it better. To know more about `ValidateInstruction` refer [the dedicated section](defining-rules.md#validator-and-validate-instruction).
 
 The `reset` method on the other hand removes the errors from the validation controller. It also has an optional argument of type `ValidateInstruction` which when provided instructs the controller to remove errors for specific object, and/or properties. Note that other properties of the instruction object has no effect on resetting the errors.
 
@@ -159,10 +159,10 @@ Validates a specific binding that was registered using the `& validate` binding 
 
 ```typescript
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
-import { IValidationController } from '@aurelia/validation-html';
+import { IValidationController, ValidationController } from '@aurelia/validation-html';
 
 export class AdvancedForm {
-  private validationController = resolve(newInstanceForScope(IValidationController));
+  private validationController = resolve(newInstanceForScope(IValidationController)) as ValidationController;
 
   public async validateSpecificField(binding: any): Promise<void> {
     // Validate only this specific binding
@@ -221,10 +221,10 @@ Here's an example showing how to use these advanced methods to implement custom 
 ```typescript
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
-import { IValidationController } from '@aurelia/validation-html';
+import { IValidationController, ValidationController } from '@aurelia/validation-html';
 
 export class CustomValidationForm {
-  private validationController = resolve(newInstanceForScope(IValidationController));
+  private validationController = resolve(newInstanceForScope(IValidationController)) as ValidationController;
   private validationRules = resolve(IValidationRules);
 
   public username: string = '';
@@ -245,12 +245,14 @@ export class CustomValidationForm {
       .email();
   }
 
-  // Store binding references when they're created
-  public registerBinding(propertyName: string, binding: any): void {
-    if (propertyName === 'username') {
-      this.usernameBinding = binding;
-    } else if (propertyName === 'email') {
-      this.emailBinding = binding;
+  // Store the bindings of the inputs with the ids `username` and `email`
+  public attached(): void {
+    for (const [binding, info] of this.validationController.bindings) {
+      if (info.target.id === 'username') {
+        this.usernameBinding = binding;
+      } else if (info.target.id === 'email') {
+        this.emailBinding = binding;
+      }
     }
   }
 

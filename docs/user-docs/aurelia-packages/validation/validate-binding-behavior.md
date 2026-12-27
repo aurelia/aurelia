@@ -51,13 +51,14 @@ The examples above show an explicit usage of trigger. However, this is an option
 ```typescript
 import { ValidationHtmlConfiguration, ValidationTrigger } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(ValidationHtmlConfiguration.customize((options) => {
     // customization callback
     options.DefaultTrigger = ValidationTrigger.changeOrFocusout;
   }))
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 

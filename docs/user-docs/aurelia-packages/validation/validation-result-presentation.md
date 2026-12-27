@@ -48,16 +48,19 @@ By default, when you use the `& validate` binding behavior, error messages are a
 // my-form.ts
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
-import { IValidationController } from '@aurelia/validation-html';
+import { IValidationController, IValidationResultPresenterService } from '@aurelia/validation-html';
 
 export class MyForm {
   private validationController = resolve(newInstanceForScope(IValidationController));
   private validationRules = resolve(IValidationRules);
+  private presenter = resolve(IValidationResultPresenterService);
 
   public username: string = '';
   public email: string = '';
 
   public constructor() {
+    this.validationController.addSubscriber(this.presenter);
+
     this.validationRules
       .on(this)
       .ensure('username')
@@ -140,7 +143,7 @@ Understanding the generated DOM structure is important for styling and customiza
   <input type="text" value.bind="username & validate">
 </div>
 
-<!-- After validation fails with 2 errors -->
+<!-- After validation of the empty field -->
 <div>
   <input type="text" value="">
   <div validation-result-container>
@@ -241,20 +244,19 @@ import { DI } from '@aurelia/kernel';
 import { ValidationEvent, ValidationResultsSubscriber } from '@aurelia/validation-html';
 
 export interface ICustomPresenter extends CustomPresenter {}
-export const ICustomPresenter = DI.createInterface<ICustomPresenter>('ICustomPresenter');
+export const ICustomPresenter = DI.createInterface<ICustomPresenter>('ICustomPresenter', x => x.singleton(CustomPresenter));
 
 export class CustomPresenter implements ValidationResultsSubscriber {
   public handleValidationEvent(event: ValidationEvent): void {
-    // Handle validation events
-    if (event.kind === 'validate') {
-      for (const { result, targets } of event.addedResults) {
-        if (!result.valid) {
-          this.showError(targets, result.message!);
-        }
-      }
-    } else if (event.kind === 'reset') {
-      for (const { targets } of event.removedResults) {
+    // Every event can remove old results and add new ones
+    for (const { result, targets } of event.removedResults) {
+      if (!result.valid) {
         this.clearErrors(targets);
+      }
+    }
+    for (const { result, targets } of event.addedResults) {
+      if (!result.valid) {
+        this.showError(targets, result.message!);
       }
     }
   }
@@ -285,6 +287,7 @@ Register and use your custom presenter:
 ```typescript
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationController } from '@aurelia/validation-html';
+import { ICustomPresenter } from './custom-presenter';
 
 export class MyComponent {
   private validationController = resolve(newInstanceForScope(IValidationController));
@@ -330,9 +333,18 @@ Display all errors in a central location instead of next to each input:
 Show errors only after the user has attempted to submit:
 
 ```typescript
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
+import { IValidationController, IValidationResultPresenterService } from '@aurelia/validation-html';
+
 export class MyForm {
   private validationController = resolve(newInstanceForScope(IValidationController));
+  private presenter = resolve(IValidationResultPresenterService);
   public showErrors: boolean = false;
+
+  public constructor() {
+    this.validationController.addSubscriber(this.presenter);
+    // Define the rules for username here
+  }
 
   public async submit(): Promise<void> {
     const result = await this.validationController.validate();
@@ -348,10 +360,10 @@ export class MyForm {
 ```
 
 ```html
-<form>
+<form submit.trigger="submit()">
   <div>
     <input type="text" value.bind="username & validate">
-    <div validation-result-container if.bind="showErrors"></div>
+    <div validation-result-container show.bind="showErrors"></div>
   </div>
 </form>
 ```

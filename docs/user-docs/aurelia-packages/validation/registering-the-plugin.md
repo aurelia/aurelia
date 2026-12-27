@@ -11,25 +11,27 @@ In the previous step [here](validation-tutorial.md), we already went over this. 
 ```typescript
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(ValidationHtmlConfiguration)
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 
 This sets up the plugin with the required dependency registrations. You can also customize the validation plugin via the `customize` method, which provides an options object we can use to configure default settings.
 
 ```typescript
-import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
+import { ValidationHtmlConfiguration, ValidationTrigger } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(ValidationHtmlConfiguration.customize((options) => {
     // customization callback
-    options.DefaultTrigger = customDefaultTrigger;
+    options.DefaultTrigger = ValidationTrigger.changeOrFocusout;
   }))
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 

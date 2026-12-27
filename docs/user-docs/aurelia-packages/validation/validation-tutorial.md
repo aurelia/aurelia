@@ -8,7 +8,7 @@ description: >-
 
 ## Introduction
 
-Aurelia provides a powerful validation library that allows you to add validation to your applications. If you are new to Aurelia, we recommend visiting the [Getting Started](../../router/getting-started.md) section first to familiarize yourself with the framework.
+Aurelia provides a powerful validation library that allows you to add validation to your applications. If you are new to Aurelia, we recommend visiting the [Getting Started](../../getting-started/complete-guide.md) section first to familiarize yourself with the framework.
 
 This tutorial aims to teach you all the basics of validation. Enabling it, validation rules, conditional validation and multiple objects.
 
@@ -57,7 +57,7 @@ Because we will be using the validation package on a form (the most common scena
   <br>
   <div><input type="text" placeholder="Last Name" value.bind="lastName & validate"></div>
   <br>
-  <div><input type="number" placeholder="Age value.bind="age & validate"></div>
+  <div><input type="number" placeholder="Age" value.bind="age & validate"></div>
   <br>
   <div><input type="email" placeholder="Email Address" value.bind="email & validate"></div>
   <br>
@@ -232,7 +232,7 @@ We could end things here. Our form has validation, and it shows error messages a
 <strong>      &#x3C;input type="radio" name="type" checked.bind="type" value="customer" />
 </strong>      Customer
 <strong>    &#x3C;/label>
-</strong>    &#x3C;input type="hidden" value.bind="type &#x26; validate" />
+</strong>    &#x3C;input type="hidden" value.bind="type &#x26; validate:'change'" />
 <strong>  &#x3C;/div>
 </strong>  &#x3C;br>
   &#x3C;div validation-errors.from-view="emailErrors">

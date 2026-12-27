@@ -384,11 +384,11 @@ validationRules
   .ensure('certificate')
     .satisfiesState(
       /* valid state                 */'ok',
-      /* state (validation) function */ (value) => validateCertificate(value),
+      /* state (validation) function */ (value: string) => validateCertificate(value),
       /* state to message lookup     */ {
         expired: 'The certificate was expired.',
         revoked: 'The certificate was revoked.',
-        not-yet-valid: 'The certificate is not yet valid.',
+        'not-yet-valid': 'The certificate is not yet valid.',
         // no message for 'ok' state, as it is the valid state
       }
     );
@@ -429,7 +429,6 @@ validationRules
             ? { property: 'departureDate', message: 'Not possible to go back in time' }
             : true;
         case 'one-way':
-          if ($departureDate < currentDate) return { property: 'departureDate', message: 'No time travel possible' };
           if ($returnDate) return { property: 'returnDate', message: 'One way flight has no return' };
           return true;
         default:
@@ -542,6 +541,7 @@ The messages can be customized globally during registering the plugin, using the
 import { RequiredRule, RangeRule, } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 const customMessages: ICustomMessage[] = [
   {
@@ -569,7 +569,7 @@ Aurelia
         options.CustomMessages = customMessages;
       })
   )
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 {% endtab %}
@@ -626,6 +626,7 @@ Note that a new key can also be added to any out of the box rule, and can be ref
 import { RequiredRule, ICustomMessage } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 const customMessages: ICustomMessage[] = [
   {
@@ -643,7 +644,7 @@ Aurelia
         options.CustomMessages = customMessages;
       })
   )
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 {% endtab %}
@@ -745,6 +746,10 @@ It has only a single method called `validate`, which accepts an instruction that
 The plugin ships a standard implementation of the `IValidator` interface. This can be injected to manually perform the validation on objects. Note that validator is the core component that executes the validation rules without any connection with the view. This is the main difference between validator and validation controller. The following example shows how to use it.
 
 ```typescript
+import { resolve } from 'aurelia';
+import { IValidationRules, IValidator, ValidateInstruction } from '@aurelia/validation';
+import { Person } from './person';
+
 export class AwesomeComponent {
 
   private person: Person;
@@ -754,7 +759,7 @@ export class AwesomeComponent {
      private validator: IValidator = resolve(IValidator)
      validationRules: IValidationRules = resolve(IValidationRules)
   ) {
-      this.person = new Person();
+      this.person = new Person('', 42, '', [], { line1: '', city: '', pin: 1234 });
       validationRules
         .on(this.person)
           .ensure("name")

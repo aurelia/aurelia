@@ -170,7 +170,7 @@ Create a custom factory if you need to modify how validation controllers are ins
 
 ```typescript
 import { IFactory, Constructable, IContainer, Key } from '@aurelia/kernel';
-import { IValidationController, ValidationController } from '@aurelia/validation-html';
+import { IValidationController, ValidationController, ValidationHtmlConfiguration } from '@aurelia/validation-html';
 
 export class CustomValidationControllerFactory implements IFactory<Constructable<IValidationController>> {
   public Type: Constructable<IValidationController> = undefined!;
@@ -214,6 +214,7 @@ Create a custom validator if you need to modify core validation behavior or add 
 
 ```typescript
 import { IValidator, StandardValidator, ValidateInstruction, ValidationResult } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 
 export class CustomValidator extends StandardValidator {
   public async validate(instruction: ValidateInstruction): Promise<ValidationResult[]> {
@@ -248,6 +249,7 @@ import {
   ValidationMessageProvider,
   IValidationRule
 } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { Interpolation, PrimitiveLiteralExpression } from '@aurelia/expression-parser';
 
 export class CustomMessageProvider extends ValidationMessageProvider {
@@ -287,6 +289,7 @@ interface ICustomMessage {
 
 ```typescript
 import { BaseValidationRule, LengthRule, RegexRule, RequiredRule } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 
 ValidationHtmlConfiguration.customize((options) => {
   options.CustomMessages = [
@@ -342,6 +345,8 @@ import {
   IValidationRule,
   IValidationRules
 } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
+import { CustomRule } from './custom-rule';
 
 export class CustomHydrator extends ModelValidationExpressionHydrator {
   protected hydrateRule(ruleName: string, ruleConfig: any): IValidationRule {

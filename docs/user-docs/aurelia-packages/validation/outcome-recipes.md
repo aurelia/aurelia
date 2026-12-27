@@ -14,7 +14,7 @@ These recipes start with the result you want and walk through the minimal steps 
 
 1. Register the HTML adapter as usual:
    ```typescript
-   Aurelia.register(ValidationHtmlConfiguration);
+   Aurelia.register(ValidationHtmlConfiguration).app(MyApp).start();
    ```
 2. In your form component, define rules for the model:
    ```typescript
@@ -54,6 +54,8 @@ These recipes start with the result you want and walk through the minimal steps 
        </label>
        <p class="error" repeat.for="error of emailErrors">${error.result.message}</p>
      </div>
+
+     <button>Sign up</button>
    </form>
    ```
 
@@ -71,7 +73,12 @@ These recipes start with the result you want and walk through the minimal steps 
 
 1. Model each step separately and register them with the controller:
    ```typescript
+   import { IValidationRules } from '@aurelia/validation';
+   import { IValidationController } from '@aurelia/validation-html';
+   import { newInstanceForScope, resolve } from '@aurelia/kernel';
+
    export class CheckoutWizard {
+     currentStep: 'shipping' | 'payment' = 'shipping';
      shipping = { street: '', city: '' };
      payment = { cardNumber: '', expiry: '' };
      controller = resolve(newInstanceForScope(IValidationController));
@@ -87,15 +94,16 @@ These recipes start with the result you want and walk through the minimal steps 
      }
 
      async goTo(step: 'shipping' | 'payment') {
-       const target = step === 'payment' ? this.shipping : this.payment;
-       const { valid } = await this.controller.validate({ object: target });
-       if (!valid) return;
+       if (step === 'payment') {
+         const { valid } = await this.controller.validate({ object: this.shipping });
+         if (!valid) return;
+       }
        this.currentStep = step;
      }
    }
    ```
 2. Bind each step’s inputs to the respective object and call `goTo('payment')` on the “Continue” button.
-3. Use `controller.reset({ object: this.payment })` when users move backward so stale errors disappear.
+3. Use `controller.reset(new ValidateInstruction<IValidateable>(this.payment))` (import both names from `@aurelia/validation`) when users move backward so stale errors disappear.
 
 ### Checklist
 
@@ -145,7 +153,7 @@ These recipes start with the result you want and walk through the minimal steps 
 ### Checklist
 
 - Fields marked with `validate:'manual'` don’t show inline errors until submit.
-- Calling `validate({ propertyName })` updates only the specified property’s errors.
+- Calling `validate({ object, propertyName })` updates only the specified property’s errors.
 - The controller’s `results` array stays small even on big forms.
 
 ## 5. Cross-field confirmation (password + confirm password)
@@ -156,6 +164,10 @@ These recipes start with the result you want and walk through the minimal steps 
 
 1. Define both rules within the same `on(this.account)` chain so the validator has access to the whole object:
    ```typescript
+   import { IValidationRules } from '@aurelia/validation';
+   import { IValidationController } from '@aurelia/validation-html';
+   import { newInstanceForScope, resolve } from '@aurelia/kernel';
+
    export class AccountForm {
      account = { password: '', confirmPassword: '' };
      controller = resolve(newInstanceForScope(IValidationController));
@@ -189,6 +201,11 @@ These recipes start with the result you want and walk through the minimal steps 
 
 1. Create an async rule that calls your service and returns `true` or `false`:
    ```typescript
+   import { IValidationRules } from '@aurelia/validation';
+   import { IValidationController } from '@aurelia/validation-html';
+   import { newInstanceForScope, resolve } from '@aurelia/kernel';
+   import { UserService } from './user-service';
+
    export class UsernameForm {
      model = { username: '' };
      controller = resolve(newInstanceForScope(IValidationController));
@@ -198,7 +215,7 @@ These recipes start with the result you want and walk through the minimal steps 
          .ensure('username')
            .required()
            .satisfies(async value => {
-             if (!value) return false;
+             if (!value) return true; // required() reports the empty field
              return await this.users.isAvailable(value);
            })
            .withMessage('That username is already taken');

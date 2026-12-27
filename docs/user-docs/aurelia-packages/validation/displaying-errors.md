@@ -58,13 +58,14 @@ The usage of this custom element can be deactivated by using `UseSubscriberCusto
 ```typescript
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(ValidationHtmlConfiguration.customize((options) => {
     // customization callback
     options.UseSubscriberCustomAttribute = false;
   }))
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 

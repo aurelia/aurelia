@@ -8,7 +8,7 @@ It is a commonly known best practice to perform data validation both on the serv
 
 On the other hand, client-side validation is equally important to ensure a better user experience so that the client can quickly provide feedback to the end users without making a round trip to the server. For this reason, it is often the case that the validation rules are defined on the server, and the client ends up duplicating those definitions.
 
-With the support of model-based validation, `@aurelia/validation` plugin tries to reduce duplication. We assume the server can communicate the validation rules with the client in JSON data. The plugin uses an implementation of `IValidationHydrator` to adapt the JSON data to Aurelia validation rules. Let us see an example of this.
+With the support of model-based validation, `@aurelia/validation` plugin tries to reduce duplication. We assume the server can communicate the validation rules with the client in JSON data. The plugin uses an implementation of `IValidationExpressionHydrator` to adapt the JSON data to Aurelia validation rules. Let us see an example of this.
 
 {% embed url="https://stackblitz.com/edit/au2-validation-model-based-validation" %}
 
@@ -51,11 +51,11 @@ export class ModelBasedRule {
 }
 ```
 
-The constructor of the class, as shown above, takes 2 arguments. The first is the ruleset. The second is an optional object tag (refer to the [validate instruction](validate-binding-behavior.md)). The ruleset, although typically a plain javascript object, can take any shape that is supported by the implementation of `IValidationHydrator`.
+The constructor of the class, as shown above, takes 2 arguments. The first is the ruleset. The second is an optional object tag (refer to the [validate instruction](defining-rules.md#validator-and-validate-instruction)). The ruleset, although typically a plain javascript object, can take any shape that is supported by the implementation of `IValidationExpressionHydrator`.
 
 ## Default model-based ruleset schema
 
-The out-of-the-box implementation of `IValidationHydrator` supports plain javascript objects with a specific schema. The expected schema is explained below.
+The out-of-the-box implementation of `IValidationExpressionHydrator` supports plain javascript objects with a specific schema. The expected schema is explained below.
 
 ```javascript
 {
@@ -69,7 +69,7 @@ The out-of-the-box implementation of `IValidationHydrator` supports plain javasc
           // common properties
           "messageKey": "optional message key",
           "tag": "optional tag",
-          "when": "boolean > expression"|function() { return boolean; }, // see later
+          "when": "boolean expression"|function() { return boolean; }, // see later
 
           // rule specific properties, see later
         },
@@ -130,7 +130,7 @@ If you have either use-case, you would want to create a custom rule hydrator.
 Implementing a custom hydrator ends up implementing the following interface.
 
 ```typescript
-export interface IValidationHydrator {
+export interface IValidationExpressionHydrator {
   readonly astDeserializer: Deserializer;
   readonly parser: IExpressionParser;
   readonly messageProvider: IValidationMessageProvider;

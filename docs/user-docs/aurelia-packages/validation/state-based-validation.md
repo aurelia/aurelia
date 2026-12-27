@@ -62,6 +62,7 @@ The state function can also be asynchronous, allowing you to perform server-side
 ```typescript
 import { resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
+import { IUserService } from './user-service';
 
 export class AccountSettings {
   private validationRules = resolve(IValidationRules);
@@ -140,6 +141,7 @@ Here's a comprehensive example showing state-based validation in a user registra
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
+import { IUserService } from './user-service';
 
 export class UserRegistration {
   private validationController = resolve(newInstanceForScope(IValidationController));

@@ -1315,6 +1315,11 @@ function resolveLazyRoutesThen<T>(lazies: LazyRoute[], retry: () => MaybePromise
 // (`component: import('./x')` or a routeable promise), or a not-yet-loaded lazy route.
 export type RouteTableEntry = RouteConfig | Promise<RouteConfig> | LazyRoute;
 
+/** @internal */
+export function hasRouteConfigHook(config: RouteConfig): boolean {
+  return typeof ((config.component as RouteType).prototype as IRouteViewModel)?.getRouteConfig === 'function';
+}
+
 export interface IRouteConfigContext extends RouteConfigContext { }
 export class RouteConfigContext {
 
@@ -1444,8 +1449,7 @@ export class RouteConfigContext {
     const childrenRoutes = config.routes ?? noRoutes;
     const len = childrenRoutes.length;
     if (len === 0) {
-      const getRouteConfig = ((config.component as RouteType).prototype as IRouteViewModel)?.getRouteConfig;
-      this._childRoutesConfigured = getRouteConfig == null ? true : typeof getRouteConfig !== 'function';
+      this._childRoutesConfigured = !hasRouteConfigHook(config);
       return;
     }
 

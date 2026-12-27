@@ -13,9 +13,11 @@ description: Outcome-based recipes for @aurelia/dialog to help you build confirm
 1. Create the dialog view-model that exposes a message and resolves when buttons are clicked:
    ```typescript
    import { IDialogController } from '@aurelia/dialog';
+   import { resolve } from 'aurelia';
 
    export class ConfirmDialog {
-     constructor(private readonly controller: IDialogController) {}
+     message: string;
+     private readonly controller = resolve(IDialogController);
 
      activate(model: { message: string }) {
        this.message = model.message;
@@ -30,6 +32,12 @@ description: Outcome-based recipes for @aurelia/dialog to help you build confirm
      }
    }
    ```
+   ```html
+   <!-- confirm-dialog.html -->
+   <p>${message}</p>
+   <button click.trigger="approve()">Delete</button>
+   <button click.trigger="cancel()">Cancel</button>
+   ```
 2. Invoke the dialog from any service or component:
    ```typescript
    import { IDialogService } from '@aurelia/dialog';
@@ -39,12 +47,12 @@ description: Outcome-based recipes for @aurelia/dialog to help you build confirm
      private readonly dialogs = resolve(IDialogService);
 
      async deleteItem(item: Todo) {
-       const { wasCancelled } = await this.dialogs.open({
-         component: () => import('./confirm-dialog'),
+       const { status } = await this.dialogs.open({
+         component: () => import('./confirm-dialog').then(m => m.ConfirmDialog),
          model: { message: `Delete ${item.title}?` },
-       });
+       }).whenClosed();
 
-       if (!wasCancelled) {
+       if (status === 'ok') {
          await api.delete(item.id);
        }
      }
@@ -73,7 +81,7 @@ description: Outcome-based recipes for @aurelia/dialog to help you build confirm
   <ol class="steps">
     <li repeat.for="step of steps" class.bind="{ active: step === current }">${step.title}</li>
   </ol>
-  <component :component.bind="current.component" :model.bind="state"></component>
+  <au-compose component.bind="current.component" model.bind="state"></au-compose>
   <footer>
     <button click.trigger="previous()" disabled.bind="!hasPrevious">Back</button>
     <button click.trigger="next()">${isLast ? 'Finish' : 'Next'}</button>
@@ -101,8 +109,13 @@ import { IDialogController, IDialogComponentCanDeactivate, DialogCloseResult } f
 import { resolve } from 'aurelia';
 
 export class EditProfileDialog implements IDialogComponentCanDeactivate {
+  model: { name: string };
   saving = false;
   private controller = resolve(IDialogController);
+
+  activate(model: { name: string }) {
+    this.model = model;
+  }
 
   // Prevent closing while save is in progress
   canDeactivate(result: DialogCloseResult): boolean {
@@ -114,6 +127,7 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
 
     try {
       await api.saveProfile(this.model);
+      this.saving = false;
       this.controller.ok(this.model);
     } catch (err) {
       notifications.error('Save failed');
@@ -142,24 +156,29 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
      settings.options.modal = false; // drawer, not modal
      settings.options.overlayStyle = 'background: transparent';
      settings.options.show = dom => dom.root.classList.add('drawer-open');
-     settings.options.hide = dom => dom.root.classList.remove('drawer-open');
-   }));
+     settings.options.hide = dom => {
+       dom.root.classList.remove('drawer-open');
+       return Promise.all(dom.root.getAnimations().map(a => a.finished)).then(() => undefined);
+     };
+   })).app(MyApp).start();
    ```
 2. Provide CSS for the drawer animation:
    ```css
-   dialog.drawer-open {
+   dialog {
      width: 420px;
      height: 100vh;
+     box-sizing: border-box;
      position: fixed;
      right: 0;
      top: 0;
+     margin: 0 0 0 auto;
      border: none;
-     transform: translateX(0);
+     transform: translateX(100%);
      transition: transform 200ms ease;
    }
 
-   dialog:not(.drawer-open) {
-     transform: translateX(100%);
+   dialog.drawer-open {
+     transform: translateX(0);
    }
    ```
 3. Open dialogs as usual. Because `modal` is false, the drawer behaves like a panel but still benefits from the dialog lifecycle.
@@ -183,14 +202,14 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
      settings.options.overlayDismiss = false;    // extra safety
      settings.options.keyboard = ['Escape'];     // allow ESC to cancel via pipeline
      settings.options.startingZIndex = 2000;     // keep above other overlays
-   }));
+   })).app(MyApp).start();
    ```
 2. When opening a dialog you can still override per-instance options:
    ```typescript
    dialogService.open({
      component: CreateUserDialog,
      rejectOnCancel: true, // throw when cancelled
-     options: { keyboard: ['Escape', 'Enter'] } // allow Enter to submit
+     options: { keyboard: ['Escape', 'Enter'] } // Enter calls ok() without a value
    });
    ```
 3. The Classic renderer works without `<dialog>`, so it is ideal for browsers that lack native support or when you need finer control of z-index stacking.
@@ -209,7 +228,7 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
 
 1. Keep your global registration on the Standard configuration:
    ```typescript
-   Aurelia.register(DialogConfigurationStandard);
+   Aurelia.register(DialogConfigurationStandard).app(MyApp).start();
    ```
 2. When opening a dialog that needs Classic behavior, pass the renderer explicitly:
    ```typescript
@@ -239,7 +258,7 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
    Aurelia.register(DialogConfigurationStandard.customize(settings => {
      settings.rejectOnCancel = true;
      settings.options.modal = true;
-   }));
+   })).app(MyApp).start();
    ```
 2. Override per open when only one dialog needs a tweak:
    ```typescript
@@ -259,4 +278,4 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
 ## Reference material
 
 - [Dialog docs](./dialog.md)
-- [API reference](https://docs.aurelia.io/packages/dialog)
+- [API reference](./dialog.md#service-and-controller-apis)

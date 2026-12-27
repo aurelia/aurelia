@@ -243,14 +243,14 @@ Aurelia
       return dom.contentHost.animate([
         { transform: 'translateY(-50px)', opacity: 0 },
         { transform: 'translateY(0)', opacity: 1 }
-      ], { duration: 300 }).finished;
+      ], { duration: 300 }).finished.then(() => undefined);
     };
     settings.options.hide = (dom) => {
       // Custom hide animation
       return dom.contentHost.animate([
         { transform: 'translateY(0)', opacity: 1 },
         { transform: 'translateY(-50px)', opacity: 0 }
-      ], { duration: 300 }).finished;
+      ], { duration: 300 }).finished.then(() => undefined);
     };
   }))
   .app(MyApp)
@@ -263,11 +263,12 @@ If it's desirable to change some of the default implementations, we can **instea
 
 ```typescript
 import { DialogConfiguration } from '@aurelia/dialog';
+import { Aurelia } from 'aurelia';
 
 Aurelia
   .register(DialogConfiguration.customize(
     settings => {
-      // customize settings here if needed
+      settings.renderer = MyCustomRenderer;
     }))
   .app(MyApp)
   .start();
@@ -292,7 +293,7 @@ Normally, the global settings would be changed during the app startup/or before,
 
         ```ts
         Aurelia
-          .reigster(DialogConfigurationStandard.customize((settings) => {
+          .register(DialogConfigurationStandard.customize((settings) => {
             settings.options.modal = true;
             settings.options.show = (dom) => dom.root.animate(...).finished.then(() => undefined);
             settings.options.hide = (dom) => dom.root.animate(...).finished.then(() => undefined);
@@ -311,7 +312,6 @@ Normally, the global settings would be changed during the app startup/or before,
               .register(DialogConfigurationClassic.customize((settings) => {
                 settings.options.lock = true;
                 settings.options.startingZIndex = 5;
-                settings.options.keyboard = true;
               }))
               .app(MyApp)
               .start();
@@ -334,14 +334,14 @@ Normally, the global settings would be changed during the app startup/or before,
         ```
 
     - For the classic implementation:
-        Displaying an alert dialog, which has `z-index` value as 10 to stay on top of all other dialogs, and will be dismissed when the user hits the `ESC` key.
+        Displaying an alert dialog, which has `z-index` value as 3000 to stay on top of all other dialogs, and will be dismissed when the user hits the `ESC` key.
 
         ```typescript
         dialogService.open({
           component: Alert,
           options: {
             lock: false,
-            startingZIndex: 10,
+            startingZIndex: 3000,
           }
         });
         ```
@@ -354,7 +354,7 @@ The main settings that are available in the `open` method of the dialog service:
 * `host` allows providing the element which will parent the dialog - if not provided the document body will be used.
 * `renderer` allows providing a custom renderer to be used, instead of the pre-registered one. This allows a single dialog service to be able to use multiple renderers for different purposes: default for modals, and a different one for notifications, alert etc...
 * `container` allows specifying the DI Container instance to be used for the dialog. If not provided a new child container will be created from the root one.
-* `rejectOnCancel` is a boolean that must be set to `true` if cancellations should be treated as rejection. The reason will be an `IDialogCancelError` - the property `wasCancelled` will be set to `true` and if cancellation data was provided it will be set to the `value` property.
+* `rejectOnCancel` is a boolean that must be set to `true` if cancellations should be treated as rejection. The reason will be a `DialogCancelError` - the property `wasCancelled` will be set to `true` and if cancellation data was provided it will be set to the `value` property.
 * `options` options passed to the renderer.
 
 ## Renderer Options Reference
@@ -383,7 +383,7 @@ Option Details:
 Default Global Settings:
 ```typescript
 {
-  modal: true,
+  options: { modal: true },
   rejectOnCancel: false
 }
 ```
@@ -415,8 +415,7 @@ Option Details:
 Default Global Settings:
 ```typescript
 {
-  lock: true,
-  startingZIndex: 1000,
+  options: { lock: true, startingZIndex: 1000 },
   rejectOnCancel: false
 }
 ```
@@ -579,12 +578,13 @@ An important feature of the dialog plugin is that it is possible to resolve and 
 
     ```typescript
     import { EditPerson } from './edit-person';
-    import { IDialogService, DialogDeactivationStatuses } from '@aurelia/dialog';
+    import { IDialogService } from '@aurelia/dialog';
 
     export class Welcome {
       static inject = [IDialogService];
 
       person = { firstName: 'Wade', middleName: 'Owen', lastName: 'Watts' };
+      dialogService: IDialogService;
       constructor(dialogService) {
         this.dialogService = dialogService;
       }
@@ -619,12 +619,13 @@ An important feature of the dialog plugin is that it is possible to resolve and 
 
     ```typescript
     import { EditPerson } from './edit-person';
-    import { IDialogService, DialogDeactivationStatuses } from '@aurelia/dialog';
+    import { IDialogService } from '@aurelia/dialog';
 
     export class Welcome {
       static inject = [IDialogService];
 
       person = { firstName: 'Wade', middleName: 'Owen', lastName: 'Watts' };
+      dialogService: IDialogService;
       constructor(dialogService) {
         this.dialogService = dialogService;
       }
@@ -658,11 +659,12 @@ Given an error list, open a dialog for each error, and close all of them after 5
 
 ```typescript
 import { Alert } from './dialog-alert';
-import { IDialogService, DialogDeactivationStatuses } from '@aurelia/dialog';
+import { IDialogService } from '@aurelia/dialog';
 
 export class Welcome {
   static inject = [IDialogService];
 
+  dialogService: IDialogService;
   constructor(dialogService) {
     this.dialogService = dialogService;
   }
@@ -682,12 +684,13 @@ If there's no need for the opening result of a dialog, and only the response of 
 
 ```typescript
 import { EditPerson } from './edit-person';
-import { IDialogService, DialogDeactivationStatuses } from '@aurelia/dialog';
+import { IDialogService } from '@aurelia/dialog';
 
 export class Welcome {
   static inject = [IDialogService];
 
   person = { firstName: 'Wade', middleName: 'Owen', lastName: 'Watts' };
+  dialogService: IDialogService;
   constructor(dialogService) {
     this.dialogService = dialogService;
   }
@@ -717,10 +720,16 @@ The dialog service supports rendering dialogs with only template specified. A te
 
 ```typescript
 dialogService.open({
-  template: () => fetch('https://some-server.com/alert-dialog.html').then(r => r.text()),
-  template: () => '<div>Welcome to Aurelia</div>',
+  template: () => fetch('https://some-server.com/alert-dialog.html').then(r => r.text())
+});
+
+dialogService.open({
+  template: () => '<div>Welcome to Aurelia</div>'
+});
+
+dialogService.open({
   template: '<div>Are you ready?</div>'
-})
+});
 ```
 
 **Retrieving the dialog controller**
@@ -820,7 +829,8 @@ Note that the `contentHost` property on `IDialogDom` is the same as the host ele
     dialogService.open({
       component: Alert,
       options: {
-        overlayStyle: 'rgba(0,0,0,0.5)'
+        modal: false,
+        overlayStyle: 'background: rgba(0,0,0,0.5)'
       }
     })
     ```
@@ -833,7 +843,7 @@ Note that the `contentHost` property on `IDialogDom` is the same as the host ele
       component: Alert,
       options: {
         modal: true,
-        overlayStyle: 'rgba(0,0,0,0.5)'
+        overlayStyle: 'background: rgba(0,0,0,0.5)'
       }
     })
     ```
@@ -846,7 +856,7 @@ Note that the `contentHost` property on `IDialogDom` is the same as the host ele
 
     export class MyDialog {
       constructor(dialogDom = resolve(IDialogDom) as DialogDomStandard) {
-        dialogDom.setOverlayStyle("rgba(0, 0, 0, 0.5)");
+        dialogDom.setOverlayStyle("background: rgba(0, 0, 0, 0.5)");
       }
     }
     ```
@@ -857,10 +867,10 @@ Note that the `contentHost` property on `IDialogDom` is the same as the host ele
 
     ```typescript
     import { resolve } from 'aurelia';
-    import { IDialogDom } from '@aurelia/dialog';
+    import { IDialogDom, DialogDomClassic } from '@aurelia/dialog';
 
     export class MyDialog {
-      constructor(dialogDom: IDialogDom = resolve(IDialogDom)) {
+      constructor(dialogDom = resolve(IDialogDom) as DialogDomClassic) {
         dialogDom.overlay.style.backgroundColor = "rgba(0, 0, 0, 0.5)";
       }
     }
@@ -875,7 +885,7 @@ The dialog plugin's modular architecture makes it easy to create custom renderer
 All dialog renderers must implement the `IDialogDomRenderer<TOptions>` interface:
 
 ```typescript
-interface IDialogDomRenderer<TOptions = any> {
+interface IDialogDomRenderer<TOptions> {
   render(dialogHost: Element, controller: IDialogController, options: TOptions): IDialogDom;
 }
 ```
@@ -897,7 +907,6 @@ Note: The `IDialogDom` interface only requires `contentHost`. The Standard and C
 Let's create a custom renderer that follows Material Design principles:
 
 ```typescript
-import { DI, IDisposable } from 'aurelia';
 import { IDialogDomRenderer, IDialogDom, IDialogController } from '@aurelia/dialog';
 
 // Define custom options for your renderer
@@ -1022,11 +1031,11 @@ export class MaterialDialogRenderer implements IDialogDomRenderer<MaterialDialog
       position: fixed;
       top: 50%;
       left: 50%;
-      transform: translate(-50%, -50%);
+      translate: -50% -50%;
       z-index: 1001;
       min-width: 280px;
-      max-width: 560px;
-      max-height: calc(100vh - 64px);
+      max-width: ${options.fullscreen ? 'none' : '560px'};
+      max-height: ${options.fullscreen ? 'none' : 'calc(100vh - 64px)'};
     `;
 
     // Create content host with Material Design styling
@@ -1051,31 +1060,28 @@ export class MaterialDialogRenderer implements IDialogDomRenderer<MaterialDialog
     root.appendChild(contentHost);
     host.appendChild(root);
 
+    const dom = new MaterialDialogDom(root, overlay, contentHost, host, options);
+
     // Handle ESC key for non-persistent dialogs
     if (!options.persistent) {
       const handleKeydown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
+        // Only the dialog on top reacts
+        const dialogs = document.querySelectorAll('.material-dialog-container');
+        if (e.key === 'Escape' && dialogs[dialogs.length - 1] === root) {
           controller.cancel();
         }
       };
       document.addEventListener('keydown', handleKeydown);
 
       // Clean up listener when dialog is disposed
-      const originalDispose = MaterialDialogDom.prototype.dispose;
-      MaterialDialogDom.prototype.dispose = function() {
+      const originalDispose = dom.dispose;
+      dom.dispose = () => {
         document.removeEventListener('keydown', handleKeydown);
-        originalDispose.call(this);
+        originalDispose.call(dom);
       };
     }
 
-    return new MaterialDialogDom(root, overlay, contentHost, host, options);
-  }
-
-  // Registration helper
-  static register(container: any) {
-    return container.register(
-      DI.createInterface<IDialogDomRenderer>('IDialogDomRenderer', x => x.singleton(MaterialDialogRenderer))
-    );
+    return dom;
   }
 }
 ```
@@ -1089,8 +1095,10 @@ There are several ways to use your custom renderer:
 Replace the default renderer globally:
 
 ```typescript
+import { Aurelia } from 'aurelia';
 import { DialogConfiguration } from '@aurelia/dialog';
 import { MaterialDialogRenderer } from './material-dialog-renderer';
+import { MyApp } from './my-app';
 
 Aurelia.register(
   DialogConfiguration.customize(settings => {
@@ -1127,12 +1135,17 @@ Register multiple renderers and choose them based on dialog type:
 
 ```typescript
 // In your dialog service wrapper
+import { resolve } from 'aurelia';
+import { IDialogService } from '@aurelia/dialog';
+import { MaterialDialogRenderer } from './material-dialog-renderer';
+
 class MyDialogService {
-  constructor(private dialogService: IDialogService) {}
+  private dialogService = resolve(IDialogService);
 
   openAlert(message: string) {
     return this.dialogService.open({
-      template: `<div>${message}</div>`,
+      component: () => ({ message }),
+      template: '<div>${message}</div>',
       renderer: new MaterialDialogRenderer(),
       options: { elevation: 1, persistent: false }
     });
@@ -1195,23 +1208,22 @@ type DialogCloseError<T> = DialogError<T> & { wasCancelled: false };
 
 ```typescript
 try {
-  const result = await dialogService.open({
+  const { dialog } = await dialogService.open({
     component: ConfirmDialog,
-    model: { message: "Delete this item?" },
-    rejectOnCancel: true
+    model: { message: "Delete this item?" }
   });
 
-  // If we reach here, user clicked OK
-  console.log('Confirmed:', result.dialog.closed);
-
-} catch (error) {
-  if (error.wasCancelled) {
+  // Wait until the dialog is closed
+  const { status, value } = await dialog.closed;
+  if (status === 'ok') {
+    console.log('Confirmed:', value);
+  } else {
     // User cancelled (ESC, overlay click, Cancel button)
     console.log('User cancelled dialog');
-  } else {
-    // Error occurred (dialog.error() was called)
-    console.error('Dialog error:', error);
   }
+} catch (error) {
+  // Error occurred (dialog.error() was called)
+  console.error('Dialog error:', error);
 }
 ```
 
@@ -1228,23 +1240,23 @@ dialogService.open({
     console.log('Dialog confirmed:', result.value);
   } else if (result.status === 'cancel') {
     console.log('Dialog cancelled:', result.value);
-  } else if (result.status === 'error') {
-    console.log('Dialog error occurred:', result.value);
   }
+}, error => {
+  console.log('Dialog error occurred:', error);
 });
 ```
 
 ## Animation
 
-#### Using the `IDialogDomAnimator`
+#### Using the `show` and `hide` options
 
-If you use either the default implementations of the interface `IDialogRenderer`, then the in/out animations of a dialog can be configured via `show`/`hide`
+If you use either the default implementations of the interface `IDialogDomRenderer`, then the in/out animations of a dialog can be configured via `show`/`hide`
 the options settings, like the following examples:
 
 1. Global animations for all dialogs:
 
 ```typescript
-Aurelia.register(DialogStandardConfiguration.customize(settings => {
+Aurelia.register(DialogConfigurationStandard.customize(settings => {
   settings.options.show = (dom) => {
     const animation = dom.root.animate(
       [{ transform: 'scale(0)' }, { transform: 'scale(1)' }],
@@ -1252,7 +1264,7 @@ Aurelia.register(DialogStandardConfiguration.customize(settings => {
     );
     return animation.finished.then(() => undefined);
   };
-}))
+})).app(MyApp).start();
 ```
 
 2. Different animation per dialog `.open()`
@@ -1284,13 +1296,10 @@ import { resolve } from 'aurelia';
 
 export class MyDialog {
   host: Element = resolve(Element);
-  constructor(host: Element) {
-    this.host = host;
-  }
 
   attaching() {
     const animation = this.host.animate(
-      [{ transform: 'translateY(0px)' }, { transform: 'translateY(-300px)' }],
+      [{ transform: 'translateY(-300px)' }, { transform: 'translateY(0)' }],
       { duration: 200 },
     );
     return animation.finished;
@@ -1298,7 +1307,7 @@ export class MyDialog {
 
   detaching() {
     const animation = this.host.animate(
-      [{ transform: 'translateY(-300px)' }, { transform: 'translateY(0)' }],
+      [{ transform: 'translateY(0)' }, { transform: 'translateY(-300px)' }],
       { duration: 200 },
     );
     return animation.finished;
@@ -1410,10 +1419,12 @@ Aurelia.register(
     .withChild(
       'confirm',
       settings => {
-        // base settings for the confirm dialog service here
+        return {
+          // base settings for the confirm dialog service here
+        }
       }
     )
-);
+).app(MyApp).start();
 ```
 and then later it can be used:
 ```ts
@@ -1422,8 +1433,8 @@ class MyComponent {
   confirmService = resolve(IDialogService.child('confirm'));
 
   // or if you use the default DialogService implementation
-  alertService = resolve(DialogService.child('alert'));
-  confirmService = resolve(DialogService.child('confirm'));
+  // alertService = resolve(DialogService.child('alert'));
+  // confirmService = resolve(DialogService.child('confirm'));
 }
 ```
 
@@ -1478,7 +1489,7 @@ The Aurelia v1 dialog implementation is available as the **Classic configuration
      component: MyDialog,
      options: {
        lock: true,
-       keyboard: ['Escape', 'Enter'],
+       keyboard: ['Escape'],
        overlayDismiss: false
      }
    });
@@ -1573,7 +1584,7 @@ export class MyDialog {
 TypeScript Support:
 ```typescript
 // v2 - Implement interface for type safety
-import { IDialogCustomElementViewModel } from '@aurelia/dialog';
+import { IDialogController, IDialogCustomElementViewModel } from '@aurelia/dialog';
 
 export class MyDialog implements IDialogCustomElementViewModel {
   readonly $dialog: IDialogController;  // Type-safe property

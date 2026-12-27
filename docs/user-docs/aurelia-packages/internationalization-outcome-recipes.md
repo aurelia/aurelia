@@ -68,14 +68,23 @@ description: Outcome-oriented scenarios for @aurelia/i18n covering locale switch
 
 1. Configure the validation message provider to delegate to i18n using `ValidationI18nConfiguration`:
    ```typescript
+   import { I18nConfiguration } from '@aurelia/i18n';
    import { ValidationI18nConfiguration } from '@aurelia/validation-i18n';
+   import Aurelia from 'aurelia';
+   import { MyApp } from './my-app';
 
-   Aurelia.register(
-     ValidationI18nConfiguration.customize(options => {
-       options.DefaultNamespace = 'validation';
-       options.DefaultKeyPrefix = 'errors';
-     })
-   );
+   Aurelia
+     .register(
+       I18nConfiguration.customize(options => {
+         // your locales, as shown in the main guide
+       }),
+       ValidationI18nConfiguration.customize(options => {
+         options.DefaultNamespace = 'validation';
+         options.DefaultKeyPrefix = 'errors';
+       })
+     )
+     .app(MyApp)
+     .start();
    ```
 2. Provide translations for the built-in validation keys (for example, `validation.required`).
 3. When the locale service changes languages, validation errors re-render with the translated message.

@@ -119,7 +119,7 @@ Most edits fall into a few places:
 - **No conventions.** If your components use `@customElement({ name, template })`, replace the first rule under Components and drop the `<import>` rule if you register resources another way.
 - **Different test runner.** Replace Vitest with Jest or your runner, and add the setup file path so the agent doesn't create a second one.
 - **Plugins.** Add one line per first-party plugin you use, such as `@aurelia/validation`, `@aurelia/state`, `@aurelia/i18n`, or `@aurelia/dialog`, with the pattern your app follows.
-- **Monorepos.** Keep the root file short and put package-specific commands in an `AGENTS.md` inside each package. Most agents read the file nearest the code they are editing.
+- **Monorepos.** Keep the root file short and put package-specific commands in an `AGENTS.md` inside each package. Name those files in the root file and tell the agent to read them, because many tools only load the root file.
 - **Router choice.** If you use `@aurelia/router-direct`, change the Routing section. Its API is different.
 
 ## Check that it loads

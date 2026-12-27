@@ -73,7 +73,7 @@ Open **Customize → MCPs**, add a custom server, choose the HTTP transport, and
 
 ## Add an AGENTS.md file
 
-[`AGENTS.md`](https://agents.md/) is a plain Markdown file in your repository root that tells coding agents how your project works. Codex, Cursor, GitHub Copilot, Devin, Zed, Jules, and many other tools read it automatically. Claude Code reads it when there is no `CLAUDE.md`, and it can import it from one when there is.
+[`AGENTS.md`](https://agents.md/) is a plain Markdown file in your repository root that tells coding agents how your project works. Codex, Cursor, GitHub Copilot, Devin, Zed, Antigravity, and many other tools read it automatically. Claude Code reads it when there is no `CLAUDE.md`, and it can import it from one when there is.
 
 Write one `AGENTS.md` and let each tool read it. Keeping separate rule files per tool means they drift apart over time, and the agent ends up following whichever copy is out of date.
 
@@ -82,7 +82,7 @@ Start from the [Aurelia AGENTS.md template](developing-with-ai/agents-md-templat
 - **Lists the exact commands** for dev, build, test, and lint. Agents run these to check their own work, so a wrong command means unchecked code.
 - **States the Aurelia version and packages.** Write "Aurelia 2" and name the router package. This one line prevents most Aurelia 1 output.
 - **Records decisions the code doesn't show.** Examples: "We use conventions, not `@customElement`" or "State lives in `@aurelia/state`, not in services."
-- **Stays short.** Agents load the whole file into every session. Claude Code recommends staying under 200 lines, Devin reads only the first 64 KiB automatically, and Codex stops at 32 KiB by default. Move detail into nested `AGENTS.md` files or skills.
+- **Stays short.** Agents load the whole file into every session. Claude Code recommends staying under 200 lines, Devin reads only the first 64 KiB automatically, and Codex stops at 32 KiB by default. Move detail into skills, or into an `AGENTS.md` in the folder that it's about. Name those files in the root file, because many tools only load that one.
 
 Leave out generic advice such as "write clean code" or "use TypeScript best practices". Models already know it, and it takes space that project-specific rules need.
 
@@ -135,4 +135,4 @@ Each tool reads instructions from slightly different places. These pages show th
 - [Cursor](developing-with-ai/cursor.md)
 - [GitHub Copilot](developing-with-ai/github-copilot.md)
 - [Devin](developing-with-ai/devin.md)
-- [Other AI agents](developing-with-ai/other-ai-agents.md): Gemini CLI, Zed, Aider, Junie, and others
+- [Other AI agents](developing-with-ai/other-ai-agents.md): Antigravity, Zed, Aider, Junie, and others

@@ -8,8 +8,8 @@ description: Set up GitHub Copilot for an Aurelia 2 project with AGENTS.md, path
 
 | File | Use it for |
 | --- | --- |
-| `AGENTS.md` | Main project instructions. The nearest file in the directory tree takes precedence. |
-| `.github/copilot-instructions.md` | Repository-wide instructions for Copilot Chat and code review. |
+| `AGENTS.md` | Main project instructions for the cloud agent, code review on GitHub, Copilot CLI, and chat in VS Code. VS Code only reads the one in the root unless you turn on the others. |
+| `.github/copilot-instructions.md` | Chat on GitHub.com and in Visual Studio, JetBrains IDEs, Eclipse, and Xcode, which don't read `AGENTS.md`. |
 | `.github/instructions/*.instructions.md` | Rules for specific paths, selected with `applyTo`. |
 
 If you have both `AGENTS.md` and `.github/copilot-instructions.md`, Copilot applies both. Don't repeat rules across them: when instructions conflict, most Copilot clients don't define which one wins. A short `copilot-instructions.md` that says "Follow `AGENTS.md`" plus any Chat-specific notes avoids that.

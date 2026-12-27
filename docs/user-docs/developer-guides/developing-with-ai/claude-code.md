@@ -18,7 +18,7 @@ If your team uses several agents, keep the rules in [`AGENTS.md`](agents-md-temp
 Notes that only apply to Claude Code go here.
 ```
 
-The `@AGENTS.md` line pulls the whole file into context. This works on every Claude Code version, and it keeps working after someone adds a `CLAUDE.md` for Claude-specific notes. Without the import, adding that `CLAUDE.md` would stop Claude from reading `AGENTS.md`.
+The `@AGENTS.md` line pulls the whole file into context. This works on every Claude Code version, and it keeps working after someone adds a `CLAUDE.md` for Claude-specific notes. Without the import, adding that `CLAUDE.md` would stop Claude from reading `AGENTS.md`. For the same reason, Claude doesn't load an `AGENTS.md` in a subfolder by itself once there is a `CLAUDE.md`. Name those files in the root file, or put a `CLAUDE.md` with an import next to each one.
 
 If Claude Code is the only agent on the project, put everything in `CLAUDE.md` instead. Running `/init` drafts one from your codebase. Review it before committing, because it may describe your app's current patterns rather than the ones you want.
 

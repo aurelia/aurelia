@@ -4,7 +4,7 @@ description: Set up Cursor for an Aurelia 2 project with AGENTS.md, project rule
 
 # Cursor
 
-[Cursor](https://docs.grok.com/build), now called Grok Build, reads `AGENTS.md` from the project root and from subdirectories. For most Aurelia apps, the [Aurelia AGENTS.md template](agents-md-template.md) is all you need.
+[Cursor](https://docs.grok.com/build), now called Grok Build, reads `AGENTS.md` from the project root. The desktop app also reads the ones in the subdirectories it works in. The terminal app reads the ones from the root down to the directory you start it in. For most Aurelia apps, the [Aurelia AGENTS.md template](agents-md-template.md) is all you need.
 
 Use project rules in `.cursor/rules/` when you want a rule to load only for certain files, or only when it's relevant.
 

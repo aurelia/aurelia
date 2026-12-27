@@ -23,6 +23,8 @@ apps/admin/AGENTS.md   # admin app commands and structure
 apps/store/AGENTS.md   # store app commands and structure
 ```
 
+Codex doesn't look below the directory you start it in. Start it in `apps/admin` to load the file of that app, or name the file in the root `AGENTS.md`.
+
 ## Skills
 
 Put repeatable procedures in `.agents/skills/<name>/SKILL.md`. Codex scans `.agents/skills` in every directory from where you launch it up to the repository root. See the [Claude Code page](claude-code.md#skills) for an example skill. The format is the same.

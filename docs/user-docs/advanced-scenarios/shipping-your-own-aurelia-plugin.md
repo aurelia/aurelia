@@ -208,18 +208,24 @@ my-aurelia-plugin/
   "types": "dist/types/index.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/types/index.d.ts",
       "import": "./dist/esm/index.js",
-      "require": "./dist/cjs/index.js",
-      "types": "./dist/types/index.d.ts"
+      "require": "./dist/cjs/index.js"
     }
   },
   "peerDependencies": {
-    "aurelia": "^2.0.0"
+    "aurelia": "^2.0.0",
+    "@aurelia/kernel": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@aurelia/kernel": { "optional": true }
   },
   "keywords": ["aurelia", "plugin", "aurelia2"],
   "files": ["dist", "README.md", "LICENSE"]
 }
 ```
+
+`@aurelia/kernel` is listed because the examples above import from it. [Let the application choose the version](../developer-guides/migrating-to-aurelia-2/for-plugin-authors.md#let-the-application-choose-the-version) explains why it's optional.
 
 ## Publishing Checklist
 

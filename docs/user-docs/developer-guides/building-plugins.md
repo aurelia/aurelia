@@ -837,18 +837,26 @@ my-aurelia-plugin/
   "types": "dist/types/index.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/types/index.d.ts",
       "import": "./dist/esm/index.js",
-      "require": "./dist/cjs/index.js",
-      "types": "./dist/types/index.d.ts"
+      "require": "./dist/cjs/index.js"
     }
   },
   "peerDependencies": {
-    "aurelia": "^2.0.0"
+    "aurelia": "^2.0.0",
+    "@aurelia/kernel": "^2.0.0",
+    "@aurelia/runtime-html": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@aurelia/kernel": { "optional": true },
+    "@aurelia/runtime-html": { "optional": true }
   },
   "keywords": ["aurelia", "plugin", "ui"],
   "files": ["dist"]
 }
 ```
+
+Most examples on this page import from `@aurelia/kernel` and `@aurelia/runtime-html`, so both packages are listed. If you import everything from `'aurelia'`, leave them out. [Let the application choose the version](migrating-to-aurelia-2/for-plugin-authors.md#let-the-application-choose-the-version) explains why they are optional.
 
 ### Mono-Repository Setup
 

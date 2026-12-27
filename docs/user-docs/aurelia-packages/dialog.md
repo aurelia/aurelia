@@ -259,7 +259,7 @@ Aurelia
 {% endtab %}
 {% endtabs %}
 
-If it's desirable to change some of the default implementations, we can **instead** use the export named `DialogConfiguration` and pass in the list of implementation for the main interfaces:
+If it's desirable to change some of the default implementations, we can **instead** use the export named `DialogConfiguration` and set the renderer in `customize`:
 
 ```typescript
 import { DialogConfiguration } from '@aurelia/dialog';
@@ -348,12 +348,12 @@ Normally, the global settings would be changed during the app startup/or before,
 
 The main settings that are available in the `open` method of the dialog service:
 
-* `component` can be class reference or instance, or a function that resolves to such, or a promise of such.
-* `template` can be HTML elements, string or a function that resolves to such, or a promise of such.
+* `component` can be a custom element class, or a function that returns a class, an instance, or a promise of such.
+* `template` can be HTML elements, string or a function that returns such or a promise of such.
 * `model` the data to be passed to the `canActivate` and `activate` methods of the view model if implemented.
 * `host` allows providing the element which will parent the dialog - if not provided the document body will be used.
 * `renderer` allows providing a custom renderer to be used, instead of the pre-registered one. This allows a single dialog service to be able to use multiple renderers for different purposes: default for modals, and a different one for notifications, alert etc...
-* `container` allows specifying the DI Container instance to be used for the dialog. If not provided a new child container will be created from the root one.
+* `container` allows specifying the DI Container instance to be used for the dialog. If not provided a new child container will be created.
 * `rejectOnCancel` is a boolean that must be set to `true` if cancellations should be treated as rejection. The reason will be a `DialogCancelError` - the property `wasCancelled` will be set to `true` and if cancellation data was provided it will be set to the `value` property.
 * `options` options passed to the renderer.
 
@@ -405,7 +405,7 @@ type DialogActionKey = 'Escape' | 'Enter';
 ```
 
 Option Details:
-- `lock`: When `true`, prevents dialog dismissal via ESC key or overlay clicks. Takes precedence over `keyboard` and `overlayDismiss`.
+- `lock`: When `true`, prevents dialog dismissal via ESC key or overlay clicks. `keyboard` and `overlayDismiss` take precedence over it.
 - `keyboard`: Array of keys that close the dialog. `'Escape'` cancels, `'Enter'` confirms. When `lock: false`, defaults to `['Enter', 'Escape']`. When `lock: true`, defaults to `[]`.
 - `mouseEvent`: Which mouse event type triggers overlay dismiss logic.
 - `overlayDismiss`: When `true`, clicking outside the dialog cancels it. Defaults to `!lock` value.
@@ -533,7 +533,7 @@ interface IDialogSettings<TOptions = any, TModel = any, TComponent extends objec
   renderer?: Constructable<IDialogDomRenderer<TOptions>> | IDialogDomRenderer<TOptions>;
 
   /**
-   * Component constructor, instance, or function returning component/promise
+   * Custom element class, or function returning a class, an instance, or a promise of such
    */
   component?: CustomElementType<Constructable<TComponent>>
     | Constructable<TComponent>
@@ -653,7 +653,7 @@ An important feature of the dialog plugin is that it is possible to resolve and 
     }
     ```
 
-By default, when an application is destroyed, the dialog service of that application will also try to close all the open dialogs that are registered with it via `closeAll` method. It can also be used whenever there's a need to forcefully close all open dialogs, as per following example:
+By default, when an application is destroyed, the dialog service of that application will also try to close all the open dialogs that are registered with it via `closeAll` method. It can also be used whenever there's a need to close all open dialogs, as per following example:
 
 Given an error list, open a dialog for each error, and close all of them after 5 seconds.
 
@@ -780,7 +780,7 @@ dialogService.open({
 
 ### The Default Dialog Renderer
 
-By default, the dialog DOM structure is rendered as follow:
+With the classic renderer, the dialog DOM structure is rendered as follow:
 
 ```
 > (1) Dialog host element
@@ -802,7 +802,7 @@ An example of the html structure when document body is the dialog host:
 
 #### Centering/Uncentering dialog position
 
-By default, the dialog content host is centered horizontally and vertically. It can be changed via `IDialogDom` injection:
+With the classic renderer, the dialog content host is centered horizontally and vertically. It can be changed via `IDialogDom` injection:
 
 ```typescript
 import { resolve } from 'aurelia';
@@ -1287,7 +1287,7 @@ dialogService.open({
 
 #### Using component lifecycles
 
-The lifecycles `attaching` and `detaching` can be used to animate a dialog, as in those lifecycles, if a promise is returned, it will be awaited during the activation/deactivation phases.
+The lifecycles `attaching` and `detaching` can be used to animate a dialog, as in those lifecycles, if a promise is returned, it will be awaited during the activation/deactivation phases. This works with the classic renderer. With the standard renderer, the `<dialog>` opens after `attached` and closes before `detaching`, so the animation isn't visible. Use `show` and `hide` instead.
 
 An example of animating a dialog on attaching and detaching, with the animation duration of 200 milliseconds:
 
@@ -1329,7 +1329,7 @@ This hook can be used to do any necessary init work. The hook is invoked with on
 
 #### `.canDeactivate(result: DialogCloseResult)`
 
-This hook can be used to cancel the closing of a dialog. To do so return `false` - `null` and `undefined` will be coerced to `true`. The passed in result parameter has a property `status`, indicating if the dialog was closed or cancelled, or the deactivation process itself has been aborted, and an `value` property with the dialog result which can be manipulated before dialog deactivation.
+This hook can be used to cancel the closing of a dialog. To do so return `false` - `null` and `undefined` will be coerced to `true`. The passed in result parameter has a property `status`, indicating if the dialog was closed or cancelled, and an `value` property with the dialog result which can be manipulated before dialog deactivation.
 
 The `DialogCloseResult` has the following interface:
 
@@ -1346,7 +1346,7 @@ type DialogDeactivationStatuses = 'ok' | 'error' | 'cancel' | 'abort';
 
 #### `.deactivate(result: DialogCloseResult)`
 
-This hook can be used to do any clean up work. The hook is invoked with one result parameter that has a property `status`, indicating if the dialog was closed (`Ok`) or cancelled (`Cancel`), and an `value` property with the dialog result.
+This hook can be used to do any clean up work. The hook is invoked with one result parameter that has a property `status`, indicating if the dialog was closed (`ok`), cancelled (`cancel`), or closed with an error (`error`), and an `value` property with the dialog result.
 
 #### Lifecycle Execution Order
 
@@ -1469,8 +1469,8 @@ The Aurelia v1 dialog implementation is available as the **Classic configuration
 2. Update property names:
    | v1 Property | v2 Property | Notes |
    |-------------|-------------|-------|
-   | `viewModel` | `component` | Same functionality |
-   | `view` | `template` | Same functionality |
+   | `viewModel` | `component` | A custom element class, or a function that returns a class or an instance. No module name |
+   | `view` | `template` | The HTML itself, not its URL |
    | `controller` | `$dialog` | Property on view model |
    | `closeResult` | `dialog.closed` | Now a promise on controller |
 

@@ -61,9 +61,9 @@ description: Outcome-based recipes for @aurelia/dialog to help you build confirm
 
 ### Checklist
 
-- The `open` call resolves with `wasCancelled` set correctly.
-- Keyboard shortcuts (Enter/Escape) map to `ok` and `cancel` automatically.
-- The caller awaits the promise and branches on `wasCancelled` without extra ceremony.
+- `whenClosed()` resolves with a `status` of `ok` or `cancel`.
+- Escape maps to `cancel` with the standard renderer. The classic renderer maps Enter and Escape to `ok` and `cancel` when `lock` is `false`.
+- The caller awaits the promise and branches on `status` without extra ceremony.
 
 ## 2. Multi-step wizard inside a dialog
 
@@ -103,6 +103,7 @@ description: Outcome-based recipes for @aurelia/dialog to help you build confirm
 
 1. Implement the `canDeactivate` hook on your dialog component to block closing while saving.
 2. Return `false` from `canDeactivate` to prevent the dialog from closing.
+3. With the standard renderer, open the dialog with `options: { closedby: 'none' }`. Otherwise Chrome closes it when Escape is pressed several times in a row, even while `canDeactivate` returns `false`. With `none`, Escape never closes the dialog, so give it a Cancel button.
 
 ```typescript
 import { IDialogController, IDialogComponentCanDeactivate, DialogCloseResult } from '@aurelia/dialog';
@@ -186,7 +187,7 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
 ### Checklist
 
 - Drawer slides in and out using the custom classes defined by `options.show` and `options.hide`.
-- Because the Standard renderer still manages the `<dialog>` semantics, focus trapping continues to work.
+- The page behind the drawer stays usable. Focus isn't trapped in the drawer, and Escape doesn't close it.
 - Multiple drawers share the same configuration without repeating the animation code.
 
 ## 5. Locked modal with Classic renderer options

@@ -118,6 +118,8 @@ That's it! You've built a reactive Aurelia application with:
 - Data binding
 - Real-time updates
 
+Using VS Code? [Change one word in `value.bind`](inspect-a-binding.md), predict what the heading will do, and check your answer in the editor and the browser.
+
 ## Key Concepts You Learned
 
 1. **Components**: Building blocks made of view-models and views

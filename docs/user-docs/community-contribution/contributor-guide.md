@@ -59,8 +59,8 @@ Before you submit your pull request consider the following guidelines:
     ```
 * Create your patch, **including appropriate test cases**.
 * Follow our code rules (see below).
-* Run the full test suite and ensure that all tests pass.
-*   Commit your changes using a descriptive commit message that follows our commit message conventions (see below). Adherence to the commit message conventions is required, and a Git hook checks each message.
+* If you changed code, run the tests for it and ensure that they pass. The command for all of them is below.
+*   Commit your changes using a descriptive commit message that follows our commit message conventions (see below). Adherence to the commit message conventions is required. No hook or check enforces them, so look at the message yourself.
 
     ```bash
     git commit -a
@@ -83,11 +83,13 @@ Before you submit your pull request consider the following guidelines:
 
     > **When to skip:** Documentation-only changes, test-only changes, and changes to non-published code (examples, e2e tests, benchmarks) don't need changesets.
 
-*   Build your changes locally and ensure all the tests in `__tests__` pass:
+*   If you changed code, build your changes and the tests, and ensure that all the tests in `__tests__` pass:
 
     ```bash
     npm run build
-    npm run test
+    cd packages/__tests__
+    npm run build
+    npm run test-chrome
     ```
 *   Push your branch to GitHub:
 

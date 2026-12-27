@@ -42,9 +42,9 @@ Before you submit your pull request consider the following guidelines:
 
 * Create your patch, **including appropriate test cases**.
 * Follow our code rules (see below).
-* Run the full test suite and ensure that all tests pass.
+* If you changed code, run the tests for it and ensure that they pass. The command for all of them is below.
 * Commit your changes using a descriptive commit message that follows our
-  commit message conventions (see below). Adherence to the commit message conventions is required because release notes are automatically generated from these messages.
+  commit message conventions (see below). Adherence to the commit message conventions is required. The release notes are generated from the changesets.
 
   ```shell
   git commit -a
@@ -67,10 +67,13 @@ Before you submit your pull request consider the following guidelines:
 
   > **When to skip:** Documentation-only changes, test-only changes, and changes to non-published code (examples, e2e tests, benchmarks) don't need changesets.
 
-* Build your changes locally and ensure all the tests in `__tests__` pass:
+* If you changed code, build your changes and the tests, and ensure that all the tests in `__tests__` pass:
 
   ```shell
-  npm run test
+  npm run build
+  cd packages/__tests__
+  npm run build
+  npm run test-chrome
   ```
 
 * Push your branch to GitHub:
@@ -129,7 +132,7 @@ To ensure consistency throughout the source code, keep these rules in mind as yo
 
 ## Git Commit Guidelines
 
-We have very precise rules over how our git commit messages can be formatted. This leads to **more readable messages** that are easy to follow when looking through the **project history**. But also, we use the git commit messages to **generate the change log**.
+We have very precise rules over how our git commit messages can be formatted. This leads to **more readable messages** that are easy to follow when looking through the **project history**. The **changelog** is generated from the changesets.
 
 ### Commit Message Format
 
@@ -155,7 +158,7 @@ docs: make some adjustments to git commit guidelines
 ```
 
 
-The description should preferably be less than 100 characters, but if a few more characters is needed for a more accurate description, adding `--no-verify` after the `git commit` command can be used to override the automated verification.
+Keep the first line, including type and scope, within 100 characters.
 
 #### Type
 

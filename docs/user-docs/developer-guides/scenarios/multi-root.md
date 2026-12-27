@@ -252,6 +252,8 @@ delete window.loginApp;
 
 If you no longer need the `Aurelia` instance itself, call `au.dispose()` after the stop promise resolves so its container tree is released.
 
+An element that already had an application can't take another one. To show the login root again after a logout, create a new host element or reload the page.
+
 ### Routing Configuration
 
 Each root needs its own router configuration:

@@ -132,20 +132,20 @@ Aurelia
   .start();
 ```
 
-### Local Registration
+### Registration in the Root Component
 
-Register patterns for specific components:
+You can also list patterns in the `dependencies` of the root component. In any other component they throw AUR0088, because Aurelia accepts no new patterns after it has read the first attribute. Patterns from the root component apply to the whole application:
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
 import { AngularTwoWayBindingAttributePattern } from './patterns/angular-patterns';
 
 @customElement({
-  name: 'my-component',
+  name: 'my-app',
   template: '<input [(value)]="message">',
   dependencies: [AngularTwoWayBindingAttributePattern]
 })
-export class MyComponent {
+export class MyApp {
   public message = 'Hello World';
 }
 ```
@@ -476,9 +476,9 @@ Design patterns so they hand off clear targets and commands to the downstream pi
 
 ### Registration Strategy
 
-1. **Global vs Local**: Use global registration for widely-used patterns, local for component-specific ones
+1. **Scope**: A pattern applies to the whole application, so register it at startup or in the root component
 2. **Bundle Size**: Consider the impact of registering many patterns globally
-3. **Tree Shaking**: Local registration helps with tree shaking unused patterns
+3. **Tree Shaking**: Bundlers usually keep a decorated class once its file is imported, so put patterns in separate files and import only the ones that you use
 
 ### Error Recovery
 

@@ -58,7 +58,7 @@ After the installation is finished you should see a little block of text with th
 
 Your web browser should open automatically and point to http://localhost:9000
 
-Any changes you make to the files in the `src` directory of your app will cause the dev server to refresh the page with your new changes. Edit `my-app.html` and save it to see the browser update. Cool!
+The dev server picks up the changes you make to the files in the `src` directory of your app. Edit `my-app.html`, save it, and reload the page to see your change. Cool!
 
 ## Building your app
 

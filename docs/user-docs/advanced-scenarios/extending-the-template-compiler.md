@@ -226,27 +226,7 @@ class CustomTemplateElementFactory implements ITemplateElementFactory {
 
 ### Template Wrapping Detection
 
-Customize how templates are wrapped for proper compilation:
-
-```typescript
-class SmartTemplateFactory implements ITemplateElementFactory {
-  createTemplate(markup: string): HTMLTemplateElement {
-    const wrapped = this.intelligentWrap(markup);
-    return this.createTemplateElement(wrapped);
-  }
-
-  private intelligentWrap(markup: string): string {
-    // Custom wrapping logic based on content
-    if (markup.includes('<tr>')) {
-      return `<table><tbody>${markup}</tbody></table>`;
-    }
-    if (markup.includes('<option>')) {
-      return `<select>${markup}</select>`;
-    }
-    return markup;
-  }
-}
-```
+Markup such as `<tr>` or `<option>` needs no `<table>` or `<select>` around it, because Aurelia parses it inside a `<template>` element. If the markup consists of a single `<template>`, Aurelia uses that element and adds no other one.
 
 ## Advanced Resource Resolution
 
@@ -282,23 +262,7 @@ class DynamicResourceResolver {
 
 ### Bindables Information Caching
 
-Optimize bindable resolution with custom caching:
-
-```typescript
-class OptimizedResourceResolver implements IResourceResolver {
-  private bindablesCache = new Map<Function, Record<string, BindableDefinition>>();
-
-  getBindables(Type: Function): Record<string, BindableDefinition> {
-    if (this.bindablesCache.has(Type)) {
-      return this.bindablesCache.get(Type)!;
-    }
-
-    const bindables = this.computeBindables(Type);
-    this.bindablesCache.set(Type, bindables);
-    return bindables;
-  }
-}
-```
+The resolver collects the bindables of a component once and keeps the result, so they need no cache of your own.
 
 ## Local Template System
 
@@ -431,31 +395,7 @@ class ScopedCompiler {
 
 ### Template Compilation Caching
 
-Implement aggressive template caching for performance:
-
-```typescript
-class CachedTemplateCompiler {
-  private compilationCache = new Map<string, ICompiledTemplate>();
-  private templateHashCache = new Map<string, string>();
-
-  compile(template: string, context: ICompilationContext): ICompiledTemplate {
-    const hash = this.getTemplateHash(template, context);
-    
-    if (this.compilationCache.has(hash)) {
-      return this.compilationCache.get(hash)!;
-    }
-
-    const compiled = this.performCompilation(template, context);
-    this.compilationCache.set(hash, compiled);
-    return compiled;
-  }
-
-  private getTemplateHash(template: string, context: ICompilationContext): string {
-    const contextHash = this.getContextHash(context);
-    return `${template.length}-${contextHash}`;
-  }
-}
-```
+Aurelia compiles the template of a component once and keeps the result for all of its instances. It also keeps the parsed markup, so two components with the same markup only parse it once. A cache of your own isn't needed.
 
 ### Compilation Mode Optimization
 
@@ -499,7 +439,6 @@ Aurelia
 ### 4. Performance Considerations
 
 - Profile template compilation in development
-- Use AOT compilation for production builds
 - Implement smart caching strategies
 - Monitor memory usage with large template caches
 

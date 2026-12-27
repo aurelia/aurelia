@@ -416,7 +416,8 @@ export class TaskRunner {
   private createTask = resolve<IFactoryResolver<ITask>>(factory(ITask));
 
   runTask(data: TaskData) {
-    // createTask returns ITask instances
+    // createTask returns ITask instances.
+    // ITask has to be registered first, even if it has a default implementation
     const task = this.createTask(data);
     return task.execute();
   }
@@ -516,14 +517,19 @@ export class ScopedService {
 Resolve from requestor or root, skipping intermediate containers:
 
 ```typescript
-import { resource, optionalResource, resolve } from '@aurelia/kernel';
+import { IContainer, resource, optionalResource, resolve } from '@aurelia/kernel';
 
 export class ComponentBase {
-  // Check requestor first, fallback to root, skip middle layers
-  private theme = resolve(resource(ITheme));
+  private container = resolve(IContainer);
 
-  // Optional variant
-  private customTheme = resolve(optionalResource(ICustomTheme));
+  // In a lifecycle hook, the container already has the component's own dependencies
+  binding() {
+    // Check requestor first, fallback to root, skip middle layers
+    const theme = this.container.get(resource(ITheme));
+
+    // Optional variant
+    const customTheme = this.container.get(optionalResource(ICustomTheme));
+  }
 }
 ```
 

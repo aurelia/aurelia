@@ -164,6 +164,8 @@ export class ShoppingCart {
 }
 ```
 
+While a template shows such a getter, it is computed again only with the next update. If a function changes a dependency and then reads the getter, it still gets the old value. Where you need the new value at once, set [`flush: 'sync'`](#flush-timing-with-flush).
+
 Basides the above basic usages, the `computed` decorator also supports a few more options, depending on the needs of an application.
 
 #### Method tracking with `@computed`

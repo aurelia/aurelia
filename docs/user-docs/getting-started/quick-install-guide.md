@@ -48,7 +48,7 @@ Your browser will automatically open to `http://localhost:9000` showing your new
 
 ## Verify Everything Works
 
-You should see a short text such as "Delete me" in your browser. The development server watches for changes and auto-reloads.
+You should see a short text such as "Delete me" in your browser. The development server watches for changes and updates the browser. After a change to the template of the root component, `src/my-app.html`, reload the page yourself.
 
 ## What's Next?
 

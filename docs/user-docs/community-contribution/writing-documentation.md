@@ -54,7 +54,7 @@ These syntaxes allow you to include interactive components (like dynamic code ex
 
 ### API Reference
 
-The API Reference provides descriptive documentation for each class, method, or property in the framework. Its main goal is to show users how to correctly utilize a specific API, often complemented by an inline example using the `@example` tag. API reference documentation is integrated directly into the source code via [TSDoc](https://github.com/Microsoft/tsdoc) syntax.
+Each class, method, or property is described directly in the source code via [TSDoc](https://github.com/Microsoft/tsdoc) syntax, and editors show that text. The main goal of these descriptions is to show users how to correctly utilize a specific API, often complemented by an inline example using the `@example` tag. The docs have no generated API reference.
 
 ### Code Examples
 

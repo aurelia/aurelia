@@ -17,7 +17,7 @@ By the end of this tutorial, you'll understand:
 - Using the `@fromState` decorator in components
 - Adding middleware for logging and persistence
 - Memoizing expensive derived state computations
-- Integrating Redux DevTools for debugging
+- Connecting Redux DevTools
 
 ## Prerequisites
 
@@ -35,7 +35,6 @@ A todo application with these features:
 - Filter todos by status (all, active, completed)
 - Display todo statistics (total, active, completed)
 - Persist todos to localStorage
-- Undo/redo support via Redux DevTools
 
 ## Step 1: Create the Project
 
@@ -313,11 +312,7 @@ Aurelia
             middleware: persistenceMiddleware,
             placement: 'after'
           }
-        ],
-        devToolsOptions: {
-          name: 'Aurelia Todo App',
-          maxAge: 50 // Keep last 50 actions for time-travel debugging
-        }
+        ]
       },
       todoActionHandler
     )
@@ -330,7 +325,6 @@ Aurelia
 
 - `mergedState`: Combines initial state with persisted data from localStorage
 - `middlewares`: Registers our logging and persistence middleware
-- `devToolsOptions`: Enables Redux DevTools integration (install the browser extension to use it)
 - `todoActionHandler`: Registers our action handler
 
 ## Step 7: Create the Todo Input Component
@@ -736,14 +730,25 @@ Install the Redux DevTools browser extension:
 - [Chrome Extension](https://chromewebstore.google.com/detail/redux-devtools/lmhkpmbekcpmknklioeibfkpmmfibljd)
 - [Firefox Extension](https://addons.mozilla.org/en-US/firefox/addon/reduxdevtools/)
 
-Open the extension and you'll see:
+Connect the store in `src/my-app.ts`. `connectDevTools()` throws if the extension isn't installed, so check for it first:
 
-- **Action History**: Every action dispatched in your app
-- **State Inspector**: Current state at any point in time
-- **Time Travel**: Jump back and forth through state changes
-- **State Diff**: See exactly what changed between states
+```typescript
+import { resolve } from '@aurelia/kernel';
+import { IStore } from '@aurelia/state';
 
-Try dispatching actions and watch them appear in real-time!
+export class MyApp {
+  message = 'Todo App with State Management';
+  private store = resolve(IStore);
+
+  attached() {
+    if ('__REDUX_DEVTOOLS_EXTENSION__' in window) {
+      this.store.connectDevTools({ name: 'Aurelia Todo App', maxAge: 50 });
+    }
+  }
+}
+```
+
+Open the extension and you'll see the initial state. You can also send an action to your app from there, such as `{ "type": "SET_FILTER", "filter": "active" }`. Actions that the app itself dispatches don't appear in DevTools.
 
 ## Understanding the Data Flow
 
@@ -855,7 +860,6 @@ Use `@aurelia/state` when:
 
 - Data needs to be shared across multiple components
 - You need a single source of truth
-- You want time-travel debugging
 - You need to persist state between sessions
 
 Use local component state when:
@@ -874,7 +878,7 @@ Yes! State management works great with routing. You might store the current rout
 
 - Action handlers combine reducers and action creators
 - Middleware works the same way
-- Redux DevTools integration is built-in
+- The store connects to Redux DevTools with `connectDevTools()`
 - Less boilerplate required
 
 ### Can I dispatch actions from templates?
@@ -898,7 +902,7 @@ You've built a complete todo application with centralized state management! You 
 ✅ Decorating properties with `@fromState`
 ✅ Creating middleware for logging and persistence
 ✅ Optimizing with memoized selectors
-✅ Debugging with Redux DevTools
+✅ Connecting Redux DevTools
 
 The patterns you learned here scale to applications of any size. As your app grows, you can split action handlers into multiple files, add more middleware, and create reusable selectors.
 

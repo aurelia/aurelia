@@ -527,23 +527,34 @@ import './styles.css';
 
 ### Error Boundary Pattern
 
-Create error boundary components:
+Aurelia has no hook that catches the errors of other components. A component can run an action, though, and show an error if the action fails:
 
 ```typescript
+import { bindable } from '@aurelia/runtime-html';
 import { ILogger, resolve } from '@aurelia/kernel';
 
 export class ErrorBoundary {
+  @bindable action: () => unknown;
   private logger = resolve(ILogger);
   hasError = false;
   error: Error | null = null;
 
-  errorCaught(error: Error) {
-    this.hasError = true;
-    this.error = error;
-    this.logger.error('Component error caught:', error);
-    
-    // Report to error tracking service
-    // this.errorTracker.captureException(error);
+  binding() {
+    return this.retry();
+  }
+
+  async retry() {
+    this.hasError = false;
+    try {
+      await this.action();
+    } catch (error) {
+      this.hasError = true;
+      this.error = error as Error;
+      this.logger.error('Component error caught:', error);
+
+      // Report to error tracking service
+      // this.errorTracker.captureException(error);
+    }
   }
 }
 ```
@@ -556,9 +567,15 @@ export class ErrorBoundary {
     <button click.trigger="retry()">Retry</button>
   </div>
   <div else>
-    <slot></slot>
+    <au-slot></au-slot>
   </div>
 </template>
+```
+
+```html
+<error-boundary action.bind="() => loadOrders()">
+  <p repeat.for="order of orders">${order.name}</p>
+</error-boundary>
 ```
 
 ## Testing and Debugging

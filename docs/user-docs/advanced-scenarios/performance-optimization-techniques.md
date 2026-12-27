@@ -284,10 +284,10 @@ Configure virtual-repeat inline for optimal performance with large datasets. It 
 
 #### Virtual Repeat with Variable Heights
 
-For items with varying heights, enable the `variable-height` option:
+For items with varying heights, enable the `variable-height` option. Items that are reached by scrolling aren't measured. They count with the size of the first item, so [items can jump while scrolling](../developer-guides/ui-virtualization.md#variable-sizing):
 
 ```html
-<!-- Variable height support - Aurelia will measure each item -->
+<!-- Variable height support - Aurelia measures the items that are rendered first -->
 <div virtual-repeat.for="item of items; variable-height: true; buffer-size: 2">
   <!-- flow-root keeps the margins of the content inside, where they are measured -->
   <div class="item" style="display: flow-root;">
@@ -496,35 +496,6 @@ export class SubscriptionComponent {
 ```
 
 ### Memory Leak Prevention
-
-#### Avoid Circular References
-
-```typescript
-// Avoid this pattern
-export class Parent {
-  children: Child[] = [];
-  
-  addChild(child: Child): void {
-    child.parent = this; // Circular reference
-    this.children.push(child);
-  }
-}
-
-// Better approach
-export class Parent {
-  children: Child[] = [];
-  
-  addChild(child: Child): void {
-    child.setParent(this);
-    this.children.push(child);
-  }
-  
-  dispose(): void {
-    this.children.forEach(child => child.setParent(null));
-    this.children = [];
-  }
-}
-```
 
 #### WeakMap for Metadata
 
@@ -1038,7 +1009,6 @@ export class ComplexForm {
 ### 2. Memory Management
 - Always clean up event listeners and subscriptions in `detaching()`
 - Use WeakMap for metadata storage that should be garbage collected
-- Avoid circular references or use explicit cleanup
 - Cancel persistent tasks when components detach
 - Monitor memory usage during development
 

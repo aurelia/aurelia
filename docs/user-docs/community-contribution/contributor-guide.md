@@ -13,7 +13,6 @@ We'd love for you to contribute to Aurelia's source code and help make our proje
 * Guidelines for submitting issues and pull requests.
 * Git/GitHub practices for contributing to our project.
 * Coding rules.
-* Legal
 {% endhint %}
 
 ## Got a Question or Problem?
@@ -105,12 +104,6 @@ Before you submit your pull request consider the following guidelines:
       git rebase master -i
       git push -f
       ```
-
-{% hint style="warning" %}
-**Important**
-
-The first time you submit a PR to a project under the Aurelia organization on GitHub, you will be prompted to sign the Contributor License Agreement (CLA). We cannot accept the PR without this (see below for details).
-{% endhint %}
 
 ### After Your Pull Request is Merged
 

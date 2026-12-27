@@ -81,7 +81,7 @@ Aurelia
 <user-card name="Jane Doe" title="Developer" email="jane@example.com" />
 
 <!-- In Vue -->
-<user-card :name="user.name" :title="user.title" :email="user.email"></user-card>
+<user-card :name.attr="user.name" :title.attr="user.title" :email.attr="user.email"></user-card>
 
 <!-- Programmatically -->
 <script>

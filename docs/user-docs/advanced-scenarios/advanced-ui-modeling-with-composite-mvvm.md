@@ -311,15 +311,18 @@ export class FormBuilder {
 
 ### View Recycling
 ```typescript
+import { type Constructable, IContainer, resolve } from '@aurelia/kernel';
+
 export class OptimizedDashboard {
-  // Reuse component instances
+  // Reuse component instances. Each widget needs its own id
+  private container = resolve(IContainer);
   private viewCache = new Map();
 
-  getOrCreateView(type: string) {
-    if (!this.viewCache.has(type)) {
-      this.viewCache.set(type, this.createView(type));
+  getOrCreateView(id: string, component: Constructable) {
+    if (!this.viewCache.has(id)) {
+      this.viewCache.set(id, this.container.invoke(component));
     }
-    return this.viewCache.get(type);
+    return this.viewCache.get(id);
   }
 }
 ```

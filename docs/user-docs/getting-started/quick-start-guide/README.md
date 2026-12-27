@@ -108,7 +108,7 @@ Update `src/my-app.html` to use your new component:
 
 ## Step 5: Test Your App
 
-Save your files and watch the browser automatically refresh. You'll see:
+Save your files and reload the page in the browser. You'll see:
 - A heading that says "Hello, World!"
 - A text input with "World" pre-filled
 - As you type in the input, the heading updates instantly

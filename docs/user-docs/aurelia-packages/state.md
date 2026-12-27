@@ -192,6 +192,17 @@ Note: by default, bindings created from `.state` and `.dispatch` commands will o
 <input value.state="$parent.prefix + keywords">
 ```
 
+Inside a `repeat.for`, the first `$parent` is the row. The current item is `$parent.item`, and a property of the view model is `$parent.$parent.prefix`:
+
+```html
+<div repeat.for="item of items & state">
+  ${item.name}
+  <button click.dispatch="{ type: 'removeItem', id: $parent.item.id }">Remove</button>
+</div>
+```
+
+With `item.id`, the action would arrive without its `id`, and Aurelia doesn't report it.
+
 ### Targeting specific stores
 
 To bind against non-default store:

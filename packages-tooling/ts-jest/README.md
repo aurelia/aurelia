@@ -18,7 +18,7 @@ In `jest.config.js` or `package.json`:
 
 ```js
 "transform": {
-  "\\.(js|html)$": "@aurelia/ts-jest"
+  "\\.(ts|html)$": "@aurelia/ts-jest"
 }
 ```
 
@@ -26,7 +26,7 @@ Use ShadowDOM:
 
 ```js
 "transform": {
-  "\\.(js|html)$": ["@aurelia/ts-jest", { defaultShadowOptions: { mode: 'open' } }]
+  "\\.(ts|html)$": ["@aurelia/ts-jest", { defaultShadowOptions: { mode: 'open' } }]
 }
 ```
 
@@ -34,6 +34,6 @@ Use CSS Modules:
 
 ```js
 "transform": {
-  "\\.(js|html)$": ["@aurelia/ts-jest", { useCSSModule: true }]
+  "\\.(ts|html)$": ["@aurelia/ts-jest", { useCSSModule: true }]
 }
 ```

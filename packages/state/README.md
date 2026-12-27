@@ -1,7 +1,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/%3C%2F%3E-TypeScript-%230074c1.svg)](http://www.typescriptlang.org/)
 [![CircleCI](https://circleci.com/gh/aurelia/aurelia.svg?style=shield)](https://circleci.com/gh/aurelia/aurelia)
-[![npm](https://img.shields.io/npm/v/@aurelia/metadata.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/metadata)
+[![npm](https://img.shields.io/npm/v/@aurelia/state.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/state)
 # @aurelia/state
 
 ## Installing
@@ -14,14 +14,16 @@ npm i @aurelia/state
 
 ## Multiple Stores
 
-Register additional stores by providing a `storeName` or `storeKey` when initializing the configuration:
+Register additional stores with `withStore()`, and give each one a name:
 
 ```ts
+import Aurelia from 'aurelia';
 import { StateDefaultConfiguration } from '@aurelia/state';
 
 Aurelia.register(
-  StateDefaultConfiguration.init({ counter: 0 }), // default store
-  StateDefaultConfiguration.init({ users: [] }, { storeName: 'users' }),
+  StateDefaultConfiguration
+    .init({ counter: 0 }) // default store
+    .withStore('users', { users: [] }),
 );
 ```
 

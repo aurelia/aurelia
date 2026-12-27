@@ -42,17 +42,14 @@ For apps in TypeScript, an extra typing definition is required for html module. 
 `html.d.ts`
 ```ts
 declare module '*.html' {
-  import { IContainer } from '@aurelia/kernel';
-  import { BindableDefinition } from '@aurelia/runtime';
+  import { IContainer, PartialBindableDefinition } from 'aurelia';
   export const name: string;
   export const template: string;
   export default template;
   export const dependencies: string[];
   export const containerless: boolean | undefined;
-  export const bindables: Record<string, BindableDefinition>;
-  export const shadowOptions: { mode: 'open' | 'closed'} | undefined;
-  export function register(container: IContainer);
+  export const bindables: Record<string, PartialBindableDefinition>;
+  export const shadowOptions: { mode: 'open' | 'closed' } | undefined;
+  export function register(container: IContainer): void;
 }
 ```
-
-TODO: add example of using other template syntax like markdown.

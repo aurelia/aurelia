@@ -58,20 +58,19 @@ Some custom Oxc settings can change class-field or import behavior after decorat
 
 If another compiler or AOT pipeline already removes decorators before Oxc, set `transformStandardDecorators: false`. The same opt-out is required when using `pre: false`.
 
-TypeScript applications need a module declaration for imported HTML files. The Aurelia CLI generates this declaration by default. If your project does not have one, add the following `html.d.ts` file to your typings:
+TypeScript applications need a module declaration for imported HTML files. Projects created with `npx makes aurelia` have it in `src/resource.d.ts`. If your project does not have one, add the following `html.d.ts` file to your typings:
 
 ```ts
 declare module '*.html' {
-  import { IContainer } from '@aurelia/kernel';
-  import { BindableDefinition } from '@aurelia/runtime';
+  import { IContainer, PartialBindableDefinition } from 'aurelia';
   export const name: string;
   export const template: string;
   export default template;
   export const dependencies: string[];
   export const containerless: boolean | undefined;
-  export const bindables: Record<string, BindableDefinition>;
-  export const shadowOptions: { mode: 'open' | 'closed'} | undefined;
-  export function register(container: IContainer);
+  export const bindables: Record<string, PartialBindableDefinition>;
+  export const shadowOptions: { mode: 'open' | 'closed' } | undefined;
+  export function register(container: IContainer): void;
 }
 ```
 

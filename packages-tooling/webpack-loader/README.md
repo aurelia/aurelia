@@ -25,22 +25,26 @@ module: {
     { test: /\.ts$/i, use: ['ts-loader', '@aurelia/webpack-loader'], exclude: /node_modules/ },
     // For apps don't want to use ShadowDOM or CSSModule
     { test: /\.html$/i, use: '@aurelia/webpack-loader', exclude: /node_modules/ }
-    // For apps want to use ShadowDOM or CSSModule
-    // available defaultShadowOptions are { mode: 'open' }, or { mode: 'closed' }, or null (default).
-    // by default, option useCSSModule is false. https://github.com/css-modules/css-modules
-    // Normally you would not use ShadowDOM and CSSModule together, but our tooling doesn't prevent you from doing that.
-    {
-      test: /\.html$/i,
-      use: {
-        loader: '@aurelia/webpack-loader',
-        options: {
-          defaultShadowOptions: { mode: 'open' },
-          useCSSModule: false
-        }
-      },
-      exclude: /node_modules/
-    }
   ]
+}
+```
+
+If you want to use Shadow DOM or CSS modules, use this rule for `.html` files instead. Don't keep both, or each template is compiled twice.
+
+```js
+{
+  test: /\.html$/i,
+  use: {
+    loader: '@aurelia/webpack-loader',
+    options: {
+      // available defaultShadowOptions are { mode: 'open' }, or { mode: 'closed' }, or null (default).
+      defaultShadowOptions: { mode: 'open' },
+      // by default, option useCSSModule is false. https://github.com/css-modules/css-modules
+      // Normally you would not use ShadowDOM and CSSModule together, but our tooling doesn't prevent you from doing that.
+      useCSSModule: false
+    }
+  },
+  exclude: /node_modules/
 }
 ```
 
@@ -49,15 +53,14 @@ For apps in TypeScript, an extra typing definition is required for html module. 
 `html.d.ts`
 ```ts
 declare module '*.html' {
-  import { IContainer } from '@aurelia/kernel';
-  import { BindableDefinition } from '@aurelia/runtime';
+  import { IContainer, PartialBindableDefinition } from 'aurelia';
   export const name: string;
   export const template: string;
   export default template;
   export const dependencies: string[];
   export const containerless: boolean | undefined;
-  export const bindables: Record<string, BindableDefinition>;
-  export const shadowOptions: { mode: 'open' | 'closed'} | undefined;
-  export function register(container: IContainer);
+  export const bindables: Record<string, PartialBindableDefinition>;
+  export const shadowOptions: { mode: 'open' | 'closed' } | undefined;
+  export function register(container: IContainer): void;
 }
 ```

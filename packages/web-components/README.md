@@ -38,16 +38,19 @@ import { HelloName} from './components/hello-name';
 registry.define('my-hello-name', HelloName);
 ```
 
-An example `vite.webcomponents.config`:
+An example `vite.webcomponents.config.js`:
 ```
+import { defineConfig } from 'vite';
+import aurelia from '@aurelia/vite-plugin';
+
 export default defineConfig({
-  ...
-  
+  plugins: [aurelia()], // Compiles the components and their templates
   build: {
     lib: {
       entry: './src/webcomponents.js', // Entry point for the web components
       name: 'MyComponents', // Global name for the library
       fileName: (format) => `my-components.${format}.js`, // Output file name
+      cssFileName: 'style', // Vite uses the name of your package otherwise
     },
     rollupOptions: {
       external: [], // Add external dependencies here if needed
@@ -57,7 +60,6 @@ export default defineConfig({
     },
     outDir: './dist-webcomponents', // Output directory for the web components
   },
-  ...
 });
 ```
 You may also add separate `buildwc` task for building web components inside `package.json`:
@@ -70,7 +72,7 @@ You may also add separate `buildwc` task for building web components inside `pac
   },
 ...
 ```  
-Then you may build web components using `npm run buildwc` and copy e.g. the resulting `dist/my-components.es.js` and style `style.css` into your desired location and use '<my-hello-name></my-hello-name>' web component in `index.html`:
+Then you may build web components using `npm run buildwc` and copy e.g. the resulting `dist-webcomponents/my-components.es.js` and `dist-webcomponents/style.css` into your desired location and use the `<my-hello-name></my-hello-name>` web component in `index.html`:
 ```
 <html>
   <head>

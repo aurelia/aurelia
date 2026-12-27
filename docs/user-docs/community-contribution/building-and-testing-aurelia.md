@@ -83,18 +83,19 @@ Key behaviors:
 
 ### Targeted unit-test commands
 
-The specs for the framework packages live under `packages/__tests__`, and those for the build tools under `packages-tooling/__tests__`. The first workspace exposes fine-grained npm scripts so you can validate exactly what changed. Run these from the repo root:
+The specs for the framework packages live under `packages/__tests__`, and those for the build tools under `packages-tooling/__tests__`. First, run `npm run build` in the package you changed and in `packages/__tests__`. Then run one of these from the repo root:
 
 | Scenario | Command | Notes |
 | --- | --- | --- |
 | Default Chrome CI run | `npm run test` | Root script that shells into `packages/__tests__` and executes `test-chrome`. |
 | Watch Chrome specs locally | `npm run test:watch` | Keeps Karma + ChromeHeadlessOpt running via `test-chrome:watch`. |
-| Node-only suite | `cd packages/__tests__ && npm run test-node` | Mocha over every compiled spec in Node. |
-| Package-specific Node suites | `cd packages/__tests__ && npm run test-node:router` (or `:state`, `:validation`, `:runtime`, etc.) | Uses the filtered commands defined in `package.json`. |
-| Browser cross-checks | `cd packages/__tests__ && npm run test-firefox` / `npm run test-safari` | Useful before shipping fixes that depend on browser quirks. |
+| All specs for Node | `cd packages/__tests__ && node z-scripts/run-node-tests.cjs "*"` | Lists each spec file with its number of tests. A case that needs a real browser is skipped. |
+| Some specs in Node | `cd packages/__tests__ && node z-scripts/run-node-tests.cjs "router/**"` | The pattern is a path under `packages/__tests__/src`. Keep the quotes. |
+| Some specs in Chrome | `cd packages/__tests__ && npm run test-chrome -- "router/**"` | The same patterns, in a real browser. |
+| Cross-check in Safari | `cd packages/__tests__ && npm run test-safari` | Only on a Mac. |
 | Debugging UI hangs | `npm run test:debugger` | Wraps `test-chrome:debugger`, which launches the Chrome debugging profile. |
 
-Refer to `packages/__tests__/package.json` for the full list (`test-node:runtime-html`, `test-node:i18n`, `test-node:store-v1`, and more).
+The scripts `test-node`, `test-node:runtime-html`, `test-node:validation`, and `test-node:i18n` skip some of their files in shells such as Bash, and still pass. The runner above doesn't have that problem.
 
 ### End-to-end fixtures
 

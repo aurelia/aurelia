@@ -91,6 +91,7 @@ const enhanceRoot = await Aurelia.enhance({
 4. **Forms without an `action`**: Submitting one inside the enhanced element no longer sends it to the server. Give each form that the server handles an `action` attribute
 5. **Template compilation**: Aurelia compiles the existing HTML for bindings and directives. This includes text from users that the server wrote into the page. Even when it is escaped for HTML, `${...}` in it runs as an expression. Keep such text out of the enhanced element, or load it as data and bind it
 6. **Bindings on the element itself**: Aurelia connects what's inside the enhanced element. A binding on the element itself, as in `<button id="save" click.trigger="save()">`, stops with [AUR0757](../developer-guides/error-messages/runtime-html/aur0757.md). Put an element around it and enhance that one
+7. **Plugins with app tasks**: With `Aurelia.register(plugin).enhance(...)`, the app tasks of a plugin don't run. The state plugin, for example, fails without them. Register such a plugin in the container that you [pass to `enhance`](#using-custom-containers)
 
 ### Proper Cleanup
 

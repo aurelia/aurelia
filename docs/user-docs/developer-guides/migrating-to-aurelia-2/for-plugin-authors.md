@@ -187,7 +187,7 @@ Aurelia
   .start();
 ```
 
-The templates of the application stay the same. `tooltip="text.bind: help; position: left"` and `${help | shorten:9}` work in both versions.
+The application's templates stay the same. `tooltip="text.bind: help; position: left"` and `${help | shorten:9}` work in both versions.
 
 What changed in the code:
 
@@ -206,11 +206,11 @@ In `tsconfig.json`, remove `experimentalDecorators` and `emitDecoratorMetadata`.
 
 Search your plugin for each of these. None of them logs anything, not even in a development build.
 
-**In the entry of the plugin:**
+**In the plugin's entry point:**
 
 | If this is still there | What happens |
 | --- | --- |
-| `export function configure`, and the application registers your module | The function never runs, so every option keeps its default. Of your resources, only those that the module exports are registered |
+| `export function configure`, and the application registers your module | The function never runs, so every option keeps its default. Only the resources exported by the module are registered |
 | A callback next to the plugin: `register(TooltipPlugin, config => { ... })` | It's ignored. Options go into `customize()` |
 | `register` returns a promise | Nothing waits for it. Put the work into `AppTask.creating`, which the application waits for |
 | A listener for the `aurelia-composed` event | The event never fires. Use `AppTask.activated` |
@@ -219,15 +219,16 @@ Search your plugin for each of these. None of them logs anything, not even in a 
 
 | If this is still there | What happens |
 | --- | --- |
-| `bind()`, `unbind()`, or `detached()` | They never run, so your listeners and timers stay after the element is gone. Write `binding()`, `unbinding()`, and `detaching()`. `binding(initiator, parent)` gets controllers. The old binding context is `parent.scope.bindingContext` |
-| A change handler that relied on the first call | The first value is missing until it changes. Call the handler in `binding()` |
+| `bind()`, `unbind()`, or `detached()` | They never run, so your listeners and timers stay after the element is gone. Write `binding()`, `unbinding()`, and `detaching()`. `binding(initiator, parent)` receives controllers. The old binding context is `parent.scope.bindingContext` |
+| A change handler that expects the first value | The value is missing until it first changes. Call the handler in `binding()` |
 | `valueChanged()` in an attribute without any `@bindable` | It never runs, not even for later changes. Declare `@bindable value` |
 | `@bindable({ primaryProperty: true })` | `tooltip="Save"` sets a property called `value`, not `text` |
 | `@bindable({ defaultBindingMode, changeHandler, defaultValue })` | All three are ignored. Write `mode` and `callback`, and initialize the property |
-| A resource without its decorator, or one that you forgot to register | An attribute does nothing. An element stays empty |
+| A resource without its decorator, or one that you forgot to register | An attribute does nothing. An element stays empty. Only a value converter or a binding behavior fails with an error |
 | `@inject` with the class of another attribute, or of the element that your attribute is on | You get a new object, not the one on the page. In `binding()`, use `CustomAttribute.closest(element, 'name')?.viewModel` or `CustomElement.for(element).viewModel` |
-| `if (element.au)` | It's never true. Use `CustomElement.for(element, { optional: true })` |
-| `<require>` or `<compose>` in a template string | Nothing appears, and `<import>` doesn't work in a string either. List the classes in the component's `dependencies`, and write `<au-compose component.bind="...">` |
+| `if (element.au)` | It's never true. Use `CustomElement.for(element, { optional: true })`, or `CustomAttribute.for(element, 'name')` for an attribute |
+| `<compose>` in a template | Nothing appears. Write `<au-compose component.bind="...">` |
+| `<require>` or `<import>` in a template string | The elements from it stay empty. List the classes in the component's `dependencies` |
 
 **Everywhere else:**
 
@@ -238,7 +239,7 @@ Search your plugin for each of these. None of them logs anything, not even in a 
 
 ### Test what an application does
 
-A quick look at the page often isn't enough. The tooltip appears, but in the wrong place, or it stays when its button is gone. So do in a test what an application does: register the plugin with an option that isn't the default, look at the first value, change it, and remove the element.
+A quick look at the page often isn't enough. The tooltip appears, but in the wrong place, or it stays after its button is gone. So in a test, do what an application does: register the plugin with an option that isn't the default, look at the first value, change it, and remove the element.
 
 ```typescript
 // tooltip.test.ts
@@ -267,21 +268,21 @@ it('shows the tooltip as configured, and removes it with its element', async () 
 });
 ```
 
-Which line fails if you forget to rename `detached()`? And which one if `binding()` is missing? The last `expect` catches the first mistake, because the tooltip stays. The first `expect` catches the second, because the tooltip is empty. It also fails if the options get lost.
+Which line fails if you forget to rename `detached()`? And which one if `binding()` is missing? The last `expect` catches the old `detached()`, because the tooltip stays. The first catches the missing `binding()`, because the tooltip is empty. It also fails if the options get lost.
 
-The [setup for Vitest](../testing/overview.md#mocha-vitest-setup) prepares the environment that `createFixture` needs.
+The [setup for Vitest](../testing/overview.md#mocha-vitest-setup) prepares the environment that `createFixture` needs. Name that file in `setupFiles`, and set `environment: 'jsdom'`.
 
 ### What was renamed or replaced
 
-These are easier. Your build reports each missing import, and the methods fail when they run:
+These are easier. TypeScript reports each missing import, and the methods fail when called. In a JavaScript plugin, a missing import may only show up when an application is built with it.
 
 | Aurelia 1 | Aurelia 2 |
 | --- | --- |
 | `container.registerInstance(Key, value)` | `container.register(Registration.instance(Key, value))` |
 | `bindingMode.twoWay` | `BindingMode.twoWay` |
-| `LogManager.getLogger('tooltip')` | `resolve(ILogger).scopeTo('tooltip')` in a class field. At the top of a module, it throws |
+| `LogManager.getLogger('tooltip')` | `resolve(ILogger).scopeTo('tooltip')` in a class field. At module level, it throws |
 | `TaskQueue` | `queueTask()`. To read the DOM after a change, `await tasksSettled()` from `@aurelia/runtime`. It also waits for the application's own tasks |
-| `ObserverLocator`, `BindingEngine` | `IObserverLocator`. A subscriber is an object with a `handleChange` method, or `handleCollectionChange` for an array, not a function |
+| `ObserverLocator`, `BindingEngine` | `IObserverLocator`. A subscriber is an object, not a function, with a `handleChange` method, or `handleCollectionChange` for an array |
 | `BoundViewFactory` and `ViewSlot` | `IViewFactory` and `IRenderLocation`, as in [this template controller](../../getting-to-know-aurelia/template-controllers.md) |
 | `TemplatingEngine.enhance()` | [`resolve(IAurelia).enhance()`](../../getting-to-know-aurelia/enhance.md). The static `Aurelia.enhance()` doesn't know the application's resources |
 | `element.au.controller.viewModel` | `CustomElement.for(element).viewModel` |
@@ -296,12 +297,12 @@ No RC.2 exports were removed, so most plugins compile as they are. Only code tha
 | If your plugin… | In 2.0 |
 | --- | --- |
 | has components in a `repeat` or a `with` that is inside an `if` or a `switch` | They keep their state when they are hidden and shown again. The constructor and `created()` don't run a second time, but `binding()` and `attached()` do |
-| has a base class with `@watch` | Every subclass inherits it. If you repeated the `@watch` in a subclass, remove it there, or both methods run |
+| has a base class with `@watch` | Every subclass inherits it. If you repeated the `@watch` in a subclass, both methods run. If a subclass overrides the method, the one in the base class still runs, unless `@watch` is on the class and names the method: `@watch('value', 'valueChanged')` |
 | adds bindables to a subclass | The base class and its other subclasses don't get them anymore |
 | logs with `ILogger` | Warnings and errors appear in the console of every development build, without any setup |
 | uses the router | A string is a path, never a route id. See [Router: from the 2.0 release candidates](router-from-release-candidates.md) |
 
-[Upgrading from a release candidate](from-release-candidates.md) explains the first row and the one about `ILogger`, and what else applications notice.
+[Upgrading from a release candidate](from-release-candidates.md) explains the first row and the one about `ILogger`, and what else affects applications.
 
 **Coming from a beta?** `tooltip="Save"` now sets a property called `value`, unless you name another one: `@customAttribute({ name: 'tooltip', defaultProperty: 'text' })`. The settings `primary: true` and `defaultBindingMode` no longer do anything. Set `mode` on each `@bindable` instead. If the attribute has none, declare `@bindable({ mode: 'twoWay' }) value`. TypeScript reports both settings, but in JavaScript, there's no message.
 
@@ -347,7 +348,7 @@ The people who use your plugin can end up with two copies as well. That happens 
 }
 ```
 
-npm refuses to install this package in an application that still uses RC.2. If your plugin works there too, write `">=2.0.0-rc.2 <3"`, and use the same range for every Aurelia package.
+An application that still uses RC.2 has to update all of its Aurelia packages first. Otherwise, npm either refuses your plugin, or it only updates `aurelia`, and packages such as the router stay at RC.2. If your plugin works with RC.2, too, write `">=2.0.0-rc.2 <3"`, and use the same range for every Aurelia package. Then the application can stay as it is.
 
 A few functions aren't in `aurelia`, such as `tasksSettled` from `@aurelia/runtime`. If your plugin needs one, declare its package too, but as optional. Without that, npm can install a newer version alongside the one in the application.
 
@@ -363,17 +364,19 @@ A few functions aren't in `aurelia`, such as `tasksSettled` from `@aurelia/runti
 }
 ```
 
-That's only for packages that come with `aurelia`. List others, such as `@aurelia/router`, without `optional`, and tell people to install them in the same version as `aurelia`.
+That's only for packages that come with `aurelia`. List others, such as `@aurelia/router`, without `optional`, and tell people to install them at the same version as `aurelia`.
 
 For your own build and tests, add all of these packages to `devDependencies` as well.
 
 ### Publish JavaScript that every bundler understands
 
-An application's build doesn't prepare the files in `node_modules` for Aurelia, so your package has to be ready. A library build with Vite does most of the work. It compiles the decorators, puts everything into one file, and turns `./tooltip.html?raw` and `./tooltip.css?inline` into strings. Mark `aurelia` and all `@aurelia/...` packages as `external`, or your package brings its own copy. The plugin project from `npx makes aurelia` is set up like this, but move its Aurelia packages to `peerDependencies`.
+An application's build doesn't prepare the files in `node_modules` for Aurelia, so your package has to be ready. A library build with Vite and `@aurelia/vite-plugin` does most of the work. It compiles the decorators, puts everything into one file, and turns `./tooltip.html?raw` and `./tooltip.css?inline` into strings. For `?raw`, TypeScript needs the types from `vite/client`. Mark `aurelia` and all `@aurelia/...` packages as `external`, or your package bundles its own copy. If the finished file imports from `@aurelia/runtime-html`, declare that package as optional, as above.
+
+The plugin project from `npx makes aurelia` is set up like this. In its `package.json`, remove `@aurelia/router` if you don't use it, and move the other Aurelia packages to `peerDependencies`, with a range instead of `latest`.
 
 If you only compile with TypeScript, check these points:
 
-- **Decorators:** set `"target": "ES2022"` or lower in `tsconfig.json`. Otherwise, webpack stops at the first `@`.
-- **Relative imports:** write the extension, as in `'./shorten.js'`. With `"type": "module"` in `package.json`, webpack doesn't find the file without it.
+- **Decorators:** don't set `"target": "ESNext"` in `tsconfig.json`. TypeScript then leaves the decorators in the file, and webpack stops at the first `@`.
+- **Relative imports:** write the extension, as in `'./shorten.js'`. With `"type": "module"` in `package.json`, webpack can't find the file otherwise.
 - **Templates, and styles for Shadow DOM:** put them into strings in your code. `import template from './tooltip.html'` breaks the build of an application that uses Vite.
 - **Names:** give every resource one, as in `@customAttribute('tooltip')`. The conventions that take it from the class only work where Aurelia's build plugin compiles the file.

@@ -25,6 +25,68 @@ describe('3-runtime-html/input.spec.ts', function () {
     assert.strictEqual(input.value, 'hello world');
   });
 
+  it('binds a date input to a Date and clears it to null', async function () {
+    const fixture = await createFixture(
+      '<input type="date" value-as-date.bind="dueDate">',
+      { dueDate: new Date(Date.UTC(2024, 1, 29)) },
+    ).started;
+    const { component, ctx } = fixture;
+    const input = fixture.getBy('input');
+    assert.strictEqual(input.value, '2024-02-29');
+
+    fixture.type(input, '2024-03-01');
+    assert.instanceOf(component.dueDate, Date);
+    assert.strictEqual(component.dueDate.getTime(), Date.UTC(2024, 2, 1));
+
+    input.value = '2024-03-02';
+    input.dispatchEvent(new ctx.Event('change'));
+    assert.strictEqual(component.dueDate.getTime(), Date.UTC(2024, 2, 2));
+
+    fixture.type(input, '');
+    assert.strictEqual(component.dueDate, null);
+  });
+
+  it('writes one date to the model when the same edit fires input and change', async function () {
+    let writes = 0;
+    const fixture = await createFixture(
+      '<input type="date" value-as-date.bind="dueDate">',
+      class {
+        private saved = new Date(Date.UTC(2024, 1, 28));
+        public get dueDate() { return this.saved; }
+        public set dueDate(value: Date) {
+          writes++;
+          this.saved = value;
+        }
+      },
+    ).started;
+
+    fixture.type('input', '2024-02-29');
+    const entered = fixture.component.dueDate;
+    assert.strictEqual(entered.getTime(), Date.UTC(2024, 1, 29));
+    fixture.trigger('input', 'change');
+    await tasksSettled();
+    assert.strictEqual(writes, 1);
+    assert.strictEqual(fixture.component.dueDate, entered);
+  });
+
+  for (const empty of [null, undefined]) {
+    it(`starts and resets a date input to empty for ${empty}`, async function () {
+      const fixture = await createFixture(
+        '<input type="date" value-as-date.bind="dueDate">',
+        class { public dueDate: Date | null | undefined = empty; },
+      ).started;
+      fixture.assertValue('input', '');
+      fixture.component.dueDate = new Date(Date.UTC(2025, 0, 1));
+      await tasksSettled();
+      fixture.assertValue('input', '2025-01-01');
+
+      fixture.component.dueDate = empty;
+      await tasksSettled();
+      fixture.assertValue('input', '');
+      assert.strictEqual(fixture.component.dueDate, empty);
+    });
+  }
+
   if (!isTestingInNode) {
     it('works: input[number] + value-as-number.bind', async function () {
       const { appHost, component, ctx } = createFixture(

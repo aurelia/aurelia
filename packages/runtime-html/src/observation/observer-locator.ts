@@ -54,6 +54,16 @@ const nsAttributes = (() => {
 const elementPropertyAccessor = new PropertyAccessor();
 elementPropertyAccessor.type = (atNode | atLayout) as AccessorType;
 
+class ValueAsDateObserver extends ValueAttributeObserver {
+  public override handleEvent(): void {
+    // One edit can fire both input and change, and each read of valueAsDate returns a fresh Date.
+    const previous = this.getValue() as Date | null | undefined;
+    if (previous == null || previous.getTime() !== (this._el.valueAsDate as Date | null)?.getTime()) {
+      super.handleEvent();
+    }
+  }
+}
+
 export interface INodeObserverConfigBase {
   /**
    * Indicates the list of events can be used to observe a particular property
@@ -145,6 +155,7 @@ export class NodeObserverLocator implements INodeObserverLocator {
       INPUT: {
         value: inputEventsConfig,
         valueAsNumber: { events: inputEvents, default: 0 },
+        valueAsDate: { type: ValueAsDateObserver, events: inputEvents, default: null },
         checked: { type: CheckedObserver, events: inputEvents } ,
         files: { events: inputEvents, readonly: true },
       },

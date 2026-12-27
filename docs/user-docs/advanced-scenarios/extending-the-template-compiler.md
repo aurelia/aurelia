@@ -39,6 +39,8 @@ class MyCompilerHook implements ITemplateCompilerHooks {
 }
 ```
 
+The hook gets a `<template>` element, and its markup is in `template.content`. With `enhance()`, the hook gets the enhanced element itself, which has no `content`.
+
 ### Global vs Component-Level Hooks
 
 Hooks can be registered globally or at the component level:
@@ -164,6 +166,8 @@ class FormBindingCommand implements BindingCommandInstance {
   }
 }
 ```
+
+Aurelia doesn't know this instruction, so it needs a renderer with `target = itForm`. See [Register Custom Instruction Renderers](../developer-guides/building-plugins.md#register-custom-instruction-renderers).
 
 ## Template Element Factory Customization
 

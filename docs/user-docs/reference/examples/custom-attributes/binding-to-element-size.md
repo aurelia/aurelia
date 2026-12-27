@@ -56,7 +56,7 @@ export class RectSize {
 
 ## Working with polyfill
 
-As `ResizeObserver` is still new and experimental API, it's not widely supported in all browsers. Fortunately there are a few polyfills available. For example:
+All current browsers support `ResizeObserver`. If you have to support an older browser without it, there are a few polyfills available. For example:
 
 * older spec, with only `contentRect`: [https://github.com/que-etc/resize-observer-polyfill](https://github.com/que-etc/resize-observer-polyfill)
 * newer spec, with supports for box model options: [https://github.com/juggle/resize-observer](https://github.com/juggle/resize-observer)
@@ -111,7 +111,7 @@ or
 
 ## Special note:
 
-For the polyfill at [https://github.com/que-etc/resize-observer-polyfill](https://github.com/que-etc/resize-observer-polyfill) , you cannot use `box-model` for observation option, as it follows an older spec of `ResizeObserver`. Though it is a mature polyfill, and works well so if you want to use it, slightly modify the above implementation:
+For the polyfill at [https://github.com/que-etc/resize-observer-polyfill](https://github.com/que-etc/resize-observer-polyfill) , you cannot use `box-size` for observation option, as it follows an older spec of `ResizeObserver`. Though it is a mature polyfill, and works well so if you want to use it, slightly modify the above implementation:
 
 ```diff
   @bindable({ mode: BindingMode.fromView })

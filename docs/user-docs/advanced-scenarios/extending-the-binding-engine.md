@@ -38,7 +38,7 @@ Define how Aurelia recognizes and interprets attributes:
 **See the complete guide:** [Modifying Template Parsing with AttributePattern](../developer-guides/scenarios/attributepattern.md)
 
 ### 3. Template Syntax Extensions
-Add entirely new syntax features to templates:
+Make `.bind` two-way for the form elements of a component library:
 
 **See the complete guide:** [Extending Templating Syntax](../developer-guides/scenarios/extending-templating-syntax.md)
 
@@ -141,10 +141,10 @@ The complete guides cover:
 
 ### Binding Commands
 1. **Basic structure** - The `BindingCommandInstance` interface
-2. **Instruction building** - Creating PropertyBinding, TriggerBinding, etc.
+2. **Instruction building** - Creating a `ListenerBindingInstruction`
 3. **Expression parsing** - Working with the expression parser
 4. **Registration** - Making commands available globally
-5. **Real-world examples** - Two-way, one-time, delegate, capture commands
+5. **Real-world example** - A command for prefixed custom events
 
 ### Attribute Patterns
 1. **Pattern syntax** - Defining recognition rules
@@ -154,11 +154,11 @@ The complete guides cover:
 5. **Built-in patterns** - Understanding Aurelia's defaults
 
 ### Template Syntax
-1. **Custom template controllers** - if, repeat, switch-like syntax
-2. **Custom elements** - Component-level extensions
-3. **Custom attributes** - Behavior-modifying directives
-4. **Value converters** - Transformation pipelines
-5. **Binding behaviors** - Runtime binding modifications
+1. **[Custom template controllers](../getting-to-know-aurelia/template-controllers.md)** - if, repeat, switch-like syntax
+2. **[Custom elements](../components/components.md)** - Component-level extensions
+3. **[Custom attributes](../templates/custom-attributes.md)** - Behavior-modifying directives
+4. **[Value converters](../templates/value-converters.md)** - Transformation pipelines
+5. **[Binding behaviors](../templates/binding-behaviors.md)** - Runtime binding modifications
 
 ## Common Extension Patterns
 
@@ -255,7 +255,7 @@ Live Bindings
 
 - **Compile-time extensions** (AttributePattern) have zero runtime cost
 - **Binding commands** have minimal per-binding overhead
-- **Custom expressions** should cache computed values
+- **Custom expressions** are shared by all instances of a component, so don't store values in them
 - **Avoid complex wrapping** - Each layer adds overhead
 
 ## Debugging Extensions
@@ -270,6 +270,7 @@ export class MyBindingCommand {
   private logger = resolve(ILogger);
 
   build(info, parser) {
+    // To see this message, register LoggerConfiguration.create({ level: LogLevel.debug, sinks: [ConsoleSink] })
     this.logger.debug('Building binding:', info);
     // ... implementation
   }
@@ -292,7 +293,7 @@ Start with these guides based on your needs:
 
 - **Simple shortcuts?** → [Attribute Patterns](../developer-guides/scenarios/attributepattern.md)
 - **Custom binding modes?** → [Binding Commands](../developer-guides/scenarios/bindingcommand.md)
-- **New syntax features?** → [Extending Templating Syntax](../developer-guides/scenarios/extending-templating-syntax.md)
+- **Third-party form elements?** → [Extending Templating Syntax](../developer-guides/scenarios/extending-templating-syntax.md)
 - **Deep integration?** → [Extending the Template Compiler](extending-the-template-compiler.md)
 
 ## Additional Resources

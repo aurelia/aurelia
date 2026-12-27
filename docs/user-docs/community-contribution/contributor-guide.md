@@ -61,7 +61,7 @@ Before you submit your pull request consider the following guidelines:
 * Create your patch, **including appropriate test cases**.
 * Follow our code rules (see below).
 * Run the full test suite and ensure that all tests pass.
-*   Commit your changes using a descriptive commit message that follows our commit message conventions (see below). Adherence to the commit message conventions is required because release notes are automatically generated from these messages.
+*   Commit your changes using a descriptive commit message that follows our commit message conventions (see below). Adherence to the commit message conventions is required, and a Git hook checks each message.
 
     ```bash
     git commit -a
@@ -148,7 +148,7 @@ To ensure consistency throughout the source code, keep these rules in mind as yo
 
 ## Git Commit Guidelines
 
-We have very precise rules over how our git commit messages can be formatted. This leads to **more readable messages** that are easy to follow when looking through the **project history**. But also, we use the git commit messages to **generate the changelog**.
+We have very precise rules over how our git commit messages can be formatted. This leads to **more readable messages** that are easy to follow when looking through the **project history**. The **changelog** is generated from the changesets.
 
 ### Commit Message Format
 

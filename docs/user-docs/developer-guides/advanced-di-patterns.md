@@ -453,8 +453,8 @@ export class RequestHandler {
   private context = resolve(newInstanceOf(RequestContext));
 
   handle(request: Request) {
-    // Each resolution gets a new RequestContext
-    console.log(this.context.id); // Unique each time
+    // The field is resolved once, so all calls of this handler share one RequestContext
+    console.log(this.context.id); // Unique for each RequestHandler
   }
 }
 ```
@@ -777,7 +777,7 @@ service.getUser('123'); // Logs: "Calling getUser", "Result: ..."
 
 ### Multiple Transformers
 
-Transformers execute in registration order:
+Transformers execute in registration order. For a singleton, register them before its first use:
 
 ```typescript
 container.registerTransformer(UserService, (instance) => {
@@ -1098,7 +1098,7 @@ export class SecureRoute {
 ## Best Practices
 
 1. **Prefer Interfaces**: Use `DI.createInterface` for public contracts
-2. **Use Appropriate Lifecycles**: Singleton for stateless, transient for stateful
+2. **Use Appropriate Lifecycles**: Singleton for shared state and shared services, transient when each consumer needs its own instance
 3. **Leverage Child Containers**: Isolate feature/route dependencies
 4. **Type Your Resolvers**: Use `resolve<IFactoryResolver<T>>` for type safety
 5. **Document Resolvers**: Explain why you're using lazy, optional, etc.
@@ -1131,16 +1131,17 @@ export class ServiceB {
 }
 ```
 
-### Pitfall 2: Forgetting Child Container Disposal
+### Pitfall 2: Services That Outlive a Child Container
 
 ```typescript
-// BAD: Memory leak
+// BAD: ExpensiveService isn't registered in the child, so the root container creates and keeps it
 const childContainer = parent.createChild();
 const service = childContainer.get(ExpensiveService);
-// Container never disposed, service held in memory
+// Disposing the child doesn't release the service
 
-// GOOD: Dispose when done
+// GOOD: Register it in the child, and dispose when done
 const childContainer = parent.createChild();
+childContainer.register(ExpensiveService);
 try {
   const service = childContainer.get(ExpensiveService);
   // Use service
@@ -1151,10 +1152,10 @@ try {
 
 ### Pitfall 3: Over-using Transformers
 
-Transformers run on every resolution. Don't use them for expensive operations that should run once:
+Transformers run for every instance that the container creates. For a transient, that means on every resolution. Don't use them for expensive operations that should run once:
 
 ```typescript
-// BAD: Expensive operation runs every time
+// BAD for a transient: Expensive operation runs every time
 container.registerTransformer(Service, (instance) => {
   performExpensiveSetup(instance); // Runs on every get()
   return instance;

@@ -43,6 +43,8 @@ if (process.env.NODE_ENV !== 'production') {
 au.app(MyApp).start();
 ```
 
+Chrome hides debug messages until you select the level "Verbose" in its console. A production build writes nothing without a sink. To log there too, register `LoggerConfiguration.create({ sinks: [ConsoleSink] })`. `ConsoleSink` comes from `aurelia`.
+
 ### Source Maps Configuration
 
 Ensure proper source map configuration for accurate debugging:
@@ -94,7 +96,7 @@ resolve: {
 
 ### Chrome DevTools Extensions
 
-While there's no official Aurelia 2 extension yet, you can use general debugging techniques:
+The [Aurelia DevTools](https://github.com/aurelia/devtools) for Chrome are still in development and not in the Chrome Web Store. You can build them yourself, or use general debugging techniques:
 
 #### Elements Panel
 - Inspect custom elements and their properties
@@ -284,20 +286,20 @@ export class RouterDebugger {
 
 **Issue:** Template fails to compile
 ```
-Error: Template compilation failed
+Error: AUR0155: Expression error: unexpected end of expression: "save("
 ```
 
 **Solutions:**
-1. Check for unclosed HTML tags
-2. Verify custom element imports
+1. Check for unfinished expressions, such as a missing parenthesis
+2. Check the names of binding commands
 3. Ensure proper binding syntax
 
 ```html
 <!-- ✗ Incorrect -->
-<input value.bind=name>
+<button click.trigger="save(">Save</button>
 
 <!-- ✓ Correct -->
-<input value.bind="name">
+<button click.trigger="save()">Save</button>
 ```
 
 ### Binding Failures
@@ -308,16 +310,16 @@ Error: Template compilation failed
 1. Check property observability:
 
 ```typescript
-// ✗ Non-observable property
+// ✗ Method: ${count()} doesn't update when items changes
 export class MyComponent {
-  value = ''; // Won't trigger updates
+  items = [];
+  count() { return this.items.length; }
 }
 
-// ✓ Observable property
-import { observable } from '@aurelia/runtime-html';
-
+// ✓ Getter: ${count} updates
 export class MyComponent {
-  @observable value = '';
+  items = [];
+  get count() { return this.items.length; }
 }
 ```
 
@@ -350,8 +352,10 @@ export class MyComponent {
 2. Check naming conventions:
 
 ```typescript
+// my-element.ts, next to my-element.html
+
 // ✗ Incorrect naming
-export class MyElementCustomElement {} // Redundant suffix
+export class MyWidget {} // Doesn't match the file name
 
 // ✓ Correct naming
 export class MyElement {}
@@ -419,15 +423,15 @@ import { computed } from '@aurelia/runtime';
 export class MyComponent {
   items = [];
 
-  // ✗ Expensive computation on every check
+  // ✗ Runs again when the array or a property that it reads from an item changes
   get expensiveComputation() {
-    return this.items.filter(item => /* complex logic */);
+    return this.items.filter(item => isMatch(item)); // complex logic
   }
 
-  // ✓ Cached computation
-  @computed('items')
+  // ✓ Runs again only when the array changes
+  @computed('items', 'items.length')
   get optimizedComputation() {
-    return this.items.filter(item => /* complex logic */);
+    return this.items.filter(item => isMatch(item)); // complex logic
   }
 }
 ```
@@ -492,28 +496,31 @@ export default defineConfig({
 2. Verify file extensions in imports:
 
 ```typescript
-// ✗ Missing extension in Vite
+// ✓ Vite finds TypeScript and JavaScript files without an extension
 import { MyService } from './my-service';
 
+// ✗ Missing extension of a style sheet
+import './styles';
+
 // ✓ Include extension
-import { MyService } from './my-service.js';
+import './styles.css';
 ```
 
 ## Runtime Error Patterns
 
 ### Common Error Messages
 
-**"Cannot read property of undefined"**
-- Check for null/undefined values in bindings
+**"Cannot read properties of undefined"**
+- Check the getters and methods of the component. A binding such as `${user.profile.name}` renders nothing if `user` is undefined, and throws AUR0114 only with `strict: true`
 - Use safe navigation: `user?.profile?.name`
 - Add null checks in computed properties
 
-**"Cyclic dependency detected"**
+**"Cyclic dependency found"**
 - Review service dependencies
 - Use factory patterns or lazy injection
 - Break circular references
 
-**"No matching constructor"**
+**"Attempted to jitRegister an interface"**
 - Check dependency injection setup
 - Verify service registration
 - Ensure proper imports

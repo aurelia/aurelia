@@ -70,12 +70,11 @@ non-ASCII characters in the [Latin](https://en.wikipedia.org/wiki/Latin\_script\
 * `'\''` - The literal string `'`
 * `'\\'` - The literal string `\`
 * `'\\n'` - The literal string `\n`
-* `'\u0061'` - The literal string `a`
 
 {% hint style="warning" %}
 **Warning**
 
-Unsupported string literals include `'\x61'` (2-point hex escape), `'\u{61}'` or `'\u{000061}'` (n-point braced unicode escape), and Non-BMP characters and Surrogate Pairs.
+Unsupported string literals include `'\x61'` (2-point hex escape), `'\u0061'` (4-point unicode escape), and `'\u{61}'` or `'\u{000061}'` (n-point braced unicode escape).
 {% endhint %}
 
 ### Template literals
@@ -86,15 +85,14 @@ Unsupported string literals include `'\x61'` (2-point hex escape), `'\u{61}'` or
 #### Numeric literals
 
 * `42` - The literal number `42`
-* `42.` or `42.0` - The literal number `42.0`
+* `42.0` - The literal number `42.0`
 * `.42` or `0.42` - The literal number `0.42`
 * `42.3` - The literal number `42.3`
-* `10e3` or `10E3` - The literal number `1000`
 
 {% hint style="warning" %}
 **Warning**
 
-Unsupported numeric literals include `0b01` (binary integer literal), `0o07` (octal integer literal), and `0x0F` (hex integer literal).
+Unsupported numeric literals include `42.` (trailing decimal point), `10e3` (exponent notation), `0b01` (binary integer literal), `0o07` (octal integer literal), and `0x0F` (hex integer literal).
 {% endhint %}
 
 ### Array literals
@@ -103,12 +101,6 @@ Unsupported numeric literals include `0b01` (binary integer literal), `0o07` (oc
 * `[1,2,3]` - An array containing the literal numbers `1`, `2` and `3`
 * `[foo, bar]` - An array containing the variables `foo` and `bar`
 * `[[]]` - An array containing an empty array
-
-{% hint style="warning" %}
-**Warning**
-
-Unsupported array literals include `[,]` - [Elision](https://tc39.github.io/ecma262/#prod-Elision)
-{% endhint %}
 
 ### Object literals
 
@@ -126,7 +118,7 @@ Unsupported object literals include `{[foo]: bar}` or `{['foo']: bar}` (computed
 
 **`foo` here represents any valid primary expression or unary expression.**
 
-* `+foo` or `+1` - Equivalent to `foo` or `1` (the `+` unary operator is always ignored)
+* `+foo` or `+1` - Converts `foo` or `1` to a number
 * `-foo` or `-1` - Equivalent to `0-foo` or `0-1`
 * `!foo` - Negates `foo`
 * `typeof foo` - Returns the primitive type name of `foo`
@@ -135,13 +127,14 @@ Unsupported object literals include `{[foo]: bar}` or `{['foo']: bar}` (computed
 {% hint style="warning" %}
 **Warning**
 
-Unary increment (`++foo` or `foo++`), decrement (`--foo` or `foo--`), bitwise (`~`), `delete`, `await` and `yield` operators are not supported.
+Bitwise (`~`), `delete`, `await` and `yield` operators are not supported. Increment (`++foo` or `foo++`) and decrement (`--foo` or `foo--`) work only in event handlers, such as `click.trigger="count++"`. On a property of an object, the operator has to come first: `++foo.bar` works, `foo.bar++` does not.
 {% endhint %}
 
 ### Binary Expressions (from highest to lowest precedence)
 
 **`a` and `b` here represent any valid primary, unary or binary expression.**
 
+* `a**b` - Exponentiation
 * `a*b` or `a/b` or `a%b` - Multiplicative
 * `a+b` or `a-b` - Additive
 * `a<b` or `a>b` or `a<=b` or `a>=b` or `a in b` or `a instanceof b` - Relational
@@ -152,7 +145,7 @@ Unary increment (`++foo` or `foo++`), decrement (`--foo` or `foo--`), bitwise (`
 {% hint style="warning" %}
 **Warning**
 
-Exponentiation (`a**b`) and bitwise operators are not supported.
+Bitwise operators are not supported.
 {% endhint %}
 
 ### Conditional Expressions

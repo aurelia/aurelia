@@ -85,7 +85,7 @@ export class IonicFramework implements IRegistry {
 }
 ```
 
-Inside startup of application add IonicFramework before the standard configuration **usually** main.ts
+Register an instance of `IonicFramework` when the application starts, **usually** in `main.ts`:
 
 ```typescript
 import Aurelia from 'aurelia';
@@ -98,4 +98,4 @@ Aurelia
   .start();
 ```
 
-Ordering **matters** when registering conventionally. Please look at the [FAST Integration](ms-fast.md) for a more verbose way where order does not matter.
+The `new` **matters**: `register` is a method of the instance, so `register(IonicFramework)` configures nothing. Please look at the [FAST Integration](ms-fast.md) for a way without a class.

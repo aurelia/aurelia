@@ -404,7 +404,7 @@ export class UserList {
 
   async attaching(): Promise<void> {
     // Load data during the attaching lifecycle
-    // This blocks rendering until data is loaded
+    // The view is already on the page, and attached() waits for the data
     await this.userState.loadUsers();
   }
 
@@ -492,6 +492,8 @@ export class CartSummary {
   </div>
 </div>
 ```
+
+`currency` isn't built in. The template uses the [`currency` value converter of the shopping cart recipe](../templates/recipes/shopping-cart.md#currency-value-converter-currency-value-converter.ts). Put its file into `src/shared/resources/value-converters`.
 
 ### Comparison: When to Use Each
 
@@ -649,7 +651,7 @@ export function configureUserFeature(container: IContainer): void {
     UserPermissionService,
 
     // Feature-specific resources
-    // These are registered locally to the feature
+    // Registered here, they are available in the whole application
   );
 }
 
@@ -941,16 +943,33 @@ au.register({
     );
   }
 });
-
-// Configure module federation
-au.register(ModuleFederationPlugin.configure({
-  name: 'shell',
-  remotes: {
-    userModule: 'userModule@http://localhost:3001/remoteEntry.js',
-    productModule: 'productModule@http://localhost:3002/remoteEntry.js'
-  }
-}));
 ```
+
+Module federation is part of the build. `shell/src/main.ts` contains only `import('./bootstrap');`, so that the shared copy of Aurelia is loaded before the application starts.
+
+```javascript
+// shell/webpack.config.js
+const { ModuleFederationPlugin } = require('@module-federation/enhanced');
+
+module.exports = {
+  // ...
+  plugins: [
+    new ModuleFederationPlugin({
+      name: 'shell',
+      remotes: {
+        userModule: 'userModule@http://localhost:3001/remoteEntry.js',
+        productModule: 'productModule@http://localhost:3002/remoteEntry.js'
+      },
+      shared: {
+        aurelia: { singleton: true },
+        '@aurelia/': { singleton: true }
+      }
+    })
+  ]
+};
+```
+
+A remote module needs the same `shared`, `filename: 'remoteEntry.js'`, and `exposes` for its files. See [Micro-frontends with Module Federation](../tutorials/micro-frontends-with-module-federation.md).
 
 ### Remote Module
 

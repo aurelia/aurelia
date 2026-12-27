@@ -8,7 +8,7 @@ These patterns show you how to handle errors gracefully across different layers 
 
 ## 1. Global error boundary with user feedback
 
-**Goal:** Catch unhandled errors anywhere in your app, log them for debugging, and show users a friendly message instead of a blank screen.
+**Goal:** Catch unhandled errors in your app, log them for debugging, and show users a friendly message instead of a blank screen.
 
 ### Steps
 
@@ -127,7 +127,7 @@ These patterns show you how to handle errors gracefully across different layers 
 
 ### Checklist
 
-- Unhandled errors display in the banner instead of crashing the app
+- Unhandled errors from event handlers, timers, and promises display in the banner instead of crashing the app. An error that a getter or a `@watch` callback throws during an update of the page goes only to the console
 - Console logs include full error details for debugging
 - Users can dismiss transient errors or reload for critical failures
 - Error history is available for support tickets
@@ -341,6 +341,19 @@ These patterns show you how to handle errors gracefully across different layers 
    }
    ```
 
+   Register the guard when the application starts, so that it runs for every page:
+   ```typescript
+   import Aurelia from 'aurelia';
+   import { RouterConfiguration } from '@aurelia/router';
+   import { MyApp } from './my-app';
+   import { NavigationGuard } from './navigation-guard';
+
+   Aurelia
+     .register(RouterConfiguration, NavigationGuard)
+     .app(MyApp)
+     .start();
+   ```
+
 2. Configure router with error handling:
    ```typescript
    import { resolve } from '@aurelia/kernel';
@@ -405,7 +418,7 @@ These patterns show you how to handle errors gracefully across different layers 
    }
    ```
 
-   This works with the default configuration: the router first puts back the page that was shown before the failed navigation, and then loads `/error`. To go to `/error` without putting that page back first, register the router with `restorePreviousRouteTreeOnError: false`:
+   This works with the default configuration: the router first puts back the page that was shown before the failed navigation, and then loads `/error`. To go to `/error` without putting that page back first, leave out `historyStrategy: 'replace'` in the handler, because it would overwrite the history entry of that page, and register the router with `restorePreviousRouteTreeOnError: false`:
    ```typescript
    import Aurelia from 'aurelia';
    import { RouterConfiguration } from '@aurelia/router';
@@ -469,7 +482,7 @@ These patterns show you how to handle errors gracefully across different layers 
 
 ### Steps
 
-1. Create a form with validation rules and error display:
+1. Create a form with validation rules and error display. It needs `ValidationHtmlConfiguration` from `@aurelia/validation-html`, registered as in [Registering the plugin](../aurelia-packages/validation/registering-the-plugin.md):
    ```typescript
    import { IValidationRules } from '@aurelia/validation';
    import { IValidationController } from '@aurelia/validation-html';

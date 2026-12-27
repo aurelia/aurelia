@@ -11,7 +11,7 @@ Aurelia 2 provides several mechanisms for handling errors gracefully and impleme
 
 ### Promise-based Error Handling
 
-Aurelia uses promise-based error handling throughout its lifecycle. Errors in lifecycle hooks are caught and propagated through promise chains:
+Aurelia waits for the promises of hooks such as `binding()` and `attached()`, but it doesn't handle their errors. If one of them fails while the application starts, `start()` fails too. Catch the error in the hook and show it:
 
 ```typescript
 import { resolve } from 'aurelia';

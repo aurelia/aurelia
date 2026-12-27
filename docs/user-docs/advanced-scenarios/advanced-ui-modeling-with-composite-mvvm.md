@@ -371,11 +371,11 @@ The complete dynamic composition guide covers:
 2. **Component Composition** - Using custom element classes
 3. **Template Composition** - Inline HTML templates
 4. **Model Passing** - Data flow to composed components
-5. **Lifecycle Integration** - `activate(model)`, `detaching`, `unbinding`, and `dispose`
+5. **Lifecycle Integration** - `activate(model)` and when it runs
 6. **Scope Management** - Inheritance vs. isolation
 7. **Async Composition** - Promise-based loading
 8. **Performance** - Caching and optimization
-9. **Advanced Patterns** - Inheritance, mixins, decorators
+9. **Advanced Features** - Composition controller, progress, and update timing
 10. **Real-World Examples** - Dashboard, forms, content management
 
 ## Common Pitfalls
@@ -408,9 +408,9 @@ Composed components should be interchangeable.
 Key differences:
 - **`<au-compose>` replaces `<compose>`**
 - **More bindables** - Better control over composition
-- **Better TypeScript** - Full type inference
+- **Better TypeScript** - `IDynamicComponentActivate<T>` describes a component that takes a model of type `T`
 - **Improved performance** - Faster composition and teardown
-- **Simpler lifecycle** - Fewer hooks to manage
+- **Finer-grained lifecycle** - More hooks, such as `attaching` and `detaching`
 
 ---
 

@@ -14,9 +14,9 @@ A quick reference for different aspects of Aurelia with minimal explanation.
 | --- | --- | --- | --- |
 | Bootstrapping | `aurelia.use.standardConfiguration().feature(...).start().then(() => aurelia.setRoot())` | `Aurelia.register(...).app(AppRoot).start()` | The `aurelia` package already registers `StandardConfiguration` plus a `BrowserPlatform`-backed `IPlatform`. Call `app()` with a component type or `{ host, component }`. |
 | Router | `<router-view>` + `configureRouter` | `<au-viewport>` + `static routes`/`@route` + `RouterConfiguration` | Router resources (viewport element, `load`/`href` attributes) live in `@aurelia/router`. Route lifecycle hooks are instance methods (`canLoad`, `loading`, `canUnload`, `unloading`). |
-| Compose | `<compose view-model="'./path'" ...>` | `<au-compose component.bind="ImportedType" template.bind="htmlString">` | String-based module IDs and `PLATFORM.moduleName` are gone. Import classes directly or use `() => import('./module')` factories. |
-| Task queue | `TaskQueue` from `aurelia-task-queue` | `queueTask` + `queueAsyncTask` + `queueRecurringTask` + `runTasks` | `runTasks` also runs recurring tasks, but wont stop it from running in the next interval |
-| Compatibility gap | `aurelia.use.plugin('@aurelia/compat-v1')` | `Aurelia.register(compatRegistration)` | `@aurelia/compat-v1` turns on `delegate`/`call`, `.call` bindings, `BindingEngine`, `inlineView`, and compose aliases so AU1 templates run while you migrate. |
+| Compose | `<compose view-model="'./path'" ...>` | `<au-compose component.bind="ImportedType">` or `<au-compose template.bind="htmlString">` | String-based module IDs and `PLATFORM.moduleName` are gone. Import classes directly or bind a promise such as `import('./module').then(m => m.MyComponent)`. |
+| Task queue | `TaskQueue` from `aurelia-task-queue` | `queueTask` + `queueAsyncTask` + `queueRecurringTask` + `runTasks` | `runTasks` doesn't run a recurring task before its interval has passed, and doesn't stop it from running in the next interval |
+| Compatibility gap | `.delegate`, `.call`, `BindingEngine`, `@computedFrom` | `Aurelia.register(compatRegistration)` | `compatRegistration` turns on `.delegate`, `.call`, and the names `view-model` and `view` for `<au-compose>`. `BindingEngine` and `computedFrom` are imports from `@aurelia/compat-v1`. AU1 templates still need some changes: see [Migrating to Aurelia 2](migrating-to-aurelia-2/README.md). |
 
 ## Bootstrapping
 
@@ -230,7 +230,7 @@ export class LegacyPanel {
 export class LegacyShell {}
 ```
 
-The `compatRegistration` bundle turns on the `.call` binding command, delegate syntax, `BindingEngine`, `inlineView`, and compose aliases so legacy Aurelia 1 templates keep rendering while you port them to native Aurelia 2 patterns.
+The `compatRegistration` bundle turns on the `.call` binding command, delegate syntax, and the names `view-model` and `view` for `<au-compose>`, so you can port these parts of your Aurelia 1 templates to native Aurelia 2 patterns later. `BindingEngine` and `computedFrom` only need the import. [Migrating to Aurelia 2](migrating-to-aurelia-2/README.md) lists what the package doesn't cover, such as `<compose>` and `<router-view>`.
 
 
 ## Custom elements
@@ -526,7 +526,7 @@ export class MyComponent {
 <li background.style="bg">
 <!-- Listen to the 'blur' event using a direct event listener on the element -->
 <input blur.trigger="onBlur()">
-<!-- Listen to the 'click' event using a event listener (only works with bubbling events) -->
+<!-- Listen to the 'click' event using a event listener (also catches clicks on child elements) -->
 <button click.trigger="onClick()">
 <!-- Directly work with the event using the `$event` magic property -->
 <form submit.trigger="$event.preventDefault()">
@@ -551,7 +551,7 @@ export class MyComponent {
 
 <!-- Render the 'message' property (non-reactive) -->
 <div>${message & oneTime}</div>
-<!-- Render the 'message' property (when the 'update' signal is sent manually) -->
+<!-- Render the 'message' property (reactive, and also again when the 'update' signal is sent manually) -->
 <div>${message & signal:'update'}</div>
 <!-- Render the 'timestamp' property formatted by the 'formatDate' ValueConverter -->
 <div>${timestamp | formatDate}</div>
@@ -580,7 +580,7 @@ export class MyComponent {
 <div repeat.for="item of items">${item}</div>
 <!-- Render something on a different location in the DOM -->
 <modal-dialog portal="app-root">
-<!-- Create a slot for content projection -->
+<!-- Project content into the slots (<au-slot>) of a component -->
 <my-component>
   <div au-slot="header">Header content</div>
   <div au-slot="footer">Footer content</div>
@@ -610,7 +610,7 @@ export class MyComponent {
 
 ### The view model interfaces
 
-You can import and implement these in your components as a type-checking aid, but this is optional.
+You can import and implement these in your components as a type-checking aid, but this is optional. All of their methods are optional too.
 
 ```typescript
 interface ICustomElementViewModel {
@@ -680,19 +680,19 @@ interface IRouteViewModel extends ICustomElementViewModel {
 
 Most stuff from v1 will still work as-is, but we do recommend that you consider using `DI.createInterface` liberally to create injection tokens, both within your app as well as when authoring plugins.
 
-Consumers can use these as either parameter decorators or as direct values to `.get(...)` / `static inject = [...]`.
+Consumers can pass these to `resolve(...)`, `.get(...)`, or `static inject = [...]`.
 
-The benefit of parameter decorators is that they also work in Vanilla JS with babel and will work natively in browsers (without any tooling) once they implement them.
+The benefit of `resolve(...)` is that it also works in Vanilla JS and natively in browsers (without any tooling).
 
-They are, therefore, generally the more forward-compatible and consumer-friendly option.
+It is, therefore, generally the more forward-compatible and consumer-friendly option.
 
 ### Creating an interface
 
-Note: this is a multi-purpose "injection token" that can be used as a plain value (also in VanillaJS) or as a parameter decorator (in TypeScript only)
+Note: this is an "injection token" that is used as a plain value (also in VanillaJS)
 
 #### Strongly-typed with default
 
-Useful when you want the parameter decorator and don't need the interface itself.
+Useful when you want the token and don't need to write the interface yourself.
 
 ```typescript
 import { DI } from 'aurelia';
@@ -808,7 +808,7 @@ export interface IReduxDevTools extends Window {
 }
 
 export class MyComponent {
-  // Note that the type itself is not responsible for resolving the proper key but the decorator
+  // Note that the type itself is not responsible for resolving the proper key but `resolve(IWindow)`
   private window: IReduxDevTools = resolve(IWindow);
 }
 ```
@@ -891,6 +891,7 @@ import { tasksSettled } from '@aurelia/runtime';
 import { IPlatform } from '@aurelia/runtime-html';
 
 // Await all pending tasks (useful in unit, integration and e2e tests)
+// This includes `loadDataTask`, but not `loadDataPromise`, which is an ordinary promise
 await tasksSettled();
 ```
 
@@ -985,6 +986,8 @@ A path that starts with `/` starts at the root of your application, wherever you
 
 
 ## Validation
+
+Register `ValidationHtmlConfiguration` from `@aurelia/validation-html` first, as in [Validation](../aurelia-packages/validation/README.md).
 
 ### Basic Validation Rules
 
@@ -1329,6 +1332,8 @@ export class DataTable {
 
 ## UI Virtualization
 
+Register `DefaultVirtualizationConfiguration` from `@aurelia/ui-virtualization` first, as in [UI Virtualization](ui-virtualization.md).
+
 ### Virtual Repeat
 
 ```html
@@ -1422,7 +1427,10 @@ describe('App Integration', () => {
 
 ### Basic Setup
 
+Register `I18nConfiguration` from `@aurelia/i18n` with your translations first, as in [Internationalization](../aurelia-packages/internationalization.md).
+
 ```typescript
+import { resolve } from '@aurelia/kernel';
 import { I18N } from '@aurelia/i18n';
 
 export class MyComponent {
@@ -1551,7 +1559,10 @@ export class UserList {
 
 ### Dialog Setup
 
+Register `DialogConfigurationStandard` from `@aurelia/dialog` first, as in [Dialog](../aurelia-packages/dialog.md#installing-the-plugin).
+
 ```typescript
+import { resolve } from '@aurelia/kernel';
 import { IDialogService } from '@aurelia/dialog';
 
 export class MyComponent {
@@ -1830,7 +1841,7 @@ new Aurelia().register(MyPluginConfiguration.customize({ storageType: 'localStor
 export const IStorageClient = DI.createInterface<IStorageClient>('IStorageClient', x => x.singleton(LocalStorageClient));
 ```
 
-Interfaces and classes do not need to be registered explicitly. They can immediately be injected. The container will "jit register" them the first time they are requested.
+Interfaces with a default implementation, like this one, and classes do not need to be registered explicitly. They can immediately be injected. The container will "jit register" them the first time they are requested.
 
 #### 1.4 A class (typically a resource)
 

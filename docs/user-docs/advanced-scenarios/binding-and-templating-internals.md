@@ -171,7 +171,8 @@ export interface InterpolationInstruction {
 - `IteratorBindingInstruction` - `repeat.for`
 - `HydrateElementInstruction` - Custom elements
 - `HydrateAttributeInstruction` - Custom attributes
-- `Interpolation Instruction` - `${expression}`
+- `InterpolationInstruction` - `${expression}` in an attribute
+- `TextBindingInstruction` - `${expression}` in text
 
 ## Part 2: Expression Parsing
 
@@ -541,27 +542,25 @@ export class ObserverLocator {
 
 ### Observation Strategies
 
-#### Proxy-Based (Default)
+#### Proxy-Based (While a Getter or an Effect Runs)
 
 ```typescript
-// Wrap objects in Proxy for automatic observation
+// Run a getter with a Proxy as `this` to find out what it reads
 const proxy = new Proxy(obj, {
   get(target, key) {
     trackAccess(target, key);  // Record dependency
     return Reflect.get(target, key);
-  },
-  set(target, key, value) {
-    const result = Reflect.set(target, key, value);
-    notifyChange(target, key, value);  // Trigger updates
-    return result;
   }
 });
+getter.call(proxy);
+
+// Each recorded property is then observed with a getter and a setter, as below
 ```
 
-#### Getter/Setter-Based
+#### Getter/Setter-Based (Default)
 
 ```typescript
-// Define getters/setters on first access
+// Define getters/setters when something starts to observe the property
 Object.defineProperty(obj, 'name', {
   get() { return this._name; },
   set(value) {

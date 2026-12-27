@@ -262,7 +262,7 @@ export class LiveSearch {
 
 #### Optimize Virtual Repeat for Large Collections
 
-Configure virtual-repeat inline for optimal performance with large datasets:
+Configure virtual-repeat inline for optimal performance with large datasets. It needs [the UI virtualization plugin](../developer-guides/ui-virtualization.md#installation) and a container with a limited size and `overflow: auto`:
 
 ```html
 <!-- Fixed item height - best performance -->
@@ -963,7 +963,7 @@ export class ImageGallery {
 ```
 
 **Performance Features Used:**
-- `variable-height` handles different aspect ratios
+- A fixed `item-width` with `object-fit: contain` handles different aspect ratios
 - Native lazy loading with `loading="lazy"`
 - Yielding between chunks gives other browser work a chance to run
 - Chunked loading limits work per iteration; it does not guarantee a paint between chunks

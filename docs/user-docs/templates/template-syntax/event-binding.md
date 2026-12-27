@@ -342,6 +342,8 @@ export class MyButton {
 **Parent Component (Parent):**
 
 ```html
+<import from="./my-button"></import>
+
 <my-button label="Action Button" button-clicked.trigger="handleButtonClick($event)"></my-button>
 ```
 

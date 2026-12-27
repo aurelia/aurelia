@@ -744,7 +744,7 @@ Key takeaways:
 
 - Use the appropriate binding mode for your use case
 - Understand the difference between property and attribute targeting
-- Leverage the `attr` binding behavior for custom attributes
+- Leverage the `.attr` binding command for custom attributes
 - Handle null/undefined values gracefully
 - Consider performance implications of complex expressions
 - Follow accessibility best practices

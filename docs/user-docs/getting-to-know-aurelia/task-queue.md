@@ -133,7 +133,7 @@ You should almost exclusively use `tasksSettled()` within your test files (`.spe
 "Idle" means that:
 
 1. The initial queue of tasks is empty.
-2. Any asynchronous operations started by those tasks (like promises returned from a callback) have also finished.
+2. Any asynchronous operations started by those tasks (like promises returned from a callback of `queueAsyncTask()`) have also finished.
 
 This is why it's so effective in tests. It doesn't just wait for one thing to finish; it waits for the *entire chain reaction* of updates and side effects to conclude. It resolves with `true` if any work was done, `false` if the scheduler was already idle, and rejects if any task threw an error.
 

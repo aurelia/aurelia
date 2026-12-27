@@ -613,7 +613,7 @@ Aurelia includes handlers for:
 - **Sets** (`Set`)
 - **Maps** (`Map`)
 - **Numbers** (`5` → creates range 0-4)
-- **Array-like objects** (NodeList, HTMLCollection, etc.), after you register `ArrayLikeHandler` from `aurelia`: `Aurelia.register(ArrayLikeHandler)`
+- **Array-like objects** (NodeList, HTMLCollection, etc.), after you register `ArrayLikeHandler` from `aurelia`: `Aurelia.register(ArrayLikeHandler).app(MyApp).start()`
 - **Null/undefined** (renders nothing)
 
 ### Creating Custom Handlers

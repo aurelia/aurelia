@@ -472,7 +472,7 @@ Then pass an icon to the panel:
 
 ### 3. Add Lazy Loading
 
-Copy `accordion-panel.html` to `lazy-accordion-panel.html`, and add `${content}` below its `<au-slot>`.
+Copy `accordion-panel.html` to `lazy-accordion-panel.html`, and add `${content}` below the `<au-slot>` in `accordion-panel__body`.
 
 ```typescript
 import { bindable } from 'aurelia';

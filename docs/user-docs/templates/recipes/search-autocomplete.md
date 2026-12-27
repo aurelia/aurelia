@@ -576,6 +576,8 @@ attached() {
   if (stored) {
     this.recentSearches = JSON.parse(stored);
   }
+
+  // ... rest of implementation
 }
 
 selectResult(result: SearchResult) {

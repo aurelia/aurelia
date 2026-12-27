@@ -60,7 +60,7 @@ The verbose approach gives you complete control over the DI container and config
 import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
 import { RouterConfiguration } from '@aurelia/router';
 import { LoggerConfiguration, LogLevel } from '@aurelia/kernel';
-import { ShellComponent } from './shell';
+import { ShellComponent } from './shell-component';
 
 // Create Aurelia instance with explicit configuration
 const au = new Aurelia();

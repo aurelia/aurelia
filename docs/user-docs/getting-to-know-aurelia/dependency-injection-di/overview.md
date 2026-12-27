@@ -373,7 +373,7 @@ export class SomeClass {}
 
 ## Customizing Injection
 
-You can customize how dependencies are injected using additional decorators:
+You can customize how dependencies are injected using resolvers such as `all` and `lazy`:
 
 ```typescript
 export class MyComponent {

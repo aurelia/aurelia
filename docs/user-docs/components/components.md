@@ -341,7 +341,7 @@ See [Bindable Properties](bindable-properties.md) for complete configuration opt
 
 ### Shadow DOM
 
-Enable Shadow DOM for complete style and DOM encapsulation:
+Enable Shadow DOM for style and DOM encapsulation:
 
 ```typescript
 import { customElement, useShadowDOM, shadowCSS } from 'aurelia';
@@ -360,7 +360,7 @@ import { customElement, useShadowDOM, shadowCSS } from 'aurelia';
 })
 @useShadowDOM({ mode: 'open' })
 export class IsolatedWidget {
-  // Styles and DOM are fully encapsulated from outside
+  // Styles of this component don't leak out
 }
 ```
 

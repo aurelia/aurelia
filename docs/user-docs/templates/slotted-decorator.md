@@ -426,7 +426,7 @@ Both `@slotted` and `@children` decorators watch for changes in child elements, 
 | Feature | @slotted | @children |
 |---------|----------|-----------|
 | **Purpose** | Watch slotted content projected into `<au-slot>` | Watch direct child elements of the host |
-| **Use with** | Components with `<au-slot>` | Any component |
+| **Use with** | Components with `<au-slot>` | Components with Shadow DOM |
 | **Filters by** | CSS selector + slot name | CSS selector only |
 | **Tracks** | Content from parent component | Direct children only |
 | **Best for** | Content projection scenarios | Observing component's immediate children |
@@ -438,7 +438,7 @@ Both `@slotted` and `@children` decorators watch for changes in child elements, 
 
 **Use `@children` when:**
 - You need to observe the direct children of your component's host element
-- You're not using slots
+- You're using Shadow DOM and not `<au-slot>`
 - You need access to child component view models (via the `filter` and `map` options)
 
 ### Inheriting and overriding observers

@@ -237,8 +237,6 @@ When using `promise.bind` within a `repeat.for` loop, it's crucial to manage sco
 
 ```typescript
 export class MyApp {
-  promiseItems: any[][]; // Defined in HTML using <let>
-
   createPromise(value: any, shouldResolve: boolean): Promise<any> {
     return new Promise((resolve, reject) => {
       setTimeout(() => {

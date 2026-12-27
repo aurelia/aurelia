@@ -242,8 +242,9 @@ export class AutoSave {
   public debounce: number = 500;
 
   public valueChanged(newValue: string): void {
-    if (this.element.value !== newValue) {
-      this.element.value = newValue;
+    const text = newValue ?? '';
+    if (this.element.value !== text) {
+      this.element.value = text;
     }
   }
 
@@ -487,7 +488,7 @@ export class BatchClass {
     const newClasses = new Set<string>();
     
     // Collect classes that should be applied
-    for (const [className, shouldApply] of Object.entries(this.classes)) {
+    for (const [className, shouldApply] of Object.entries(this.classes ?? {})) {
       if (shouldApply) {
         newClasses.add(className);
       }

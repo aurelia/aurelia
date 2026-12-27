@@ -486,7 +486,7 @@ export class UserForm {
 - Validation controllers are scoped to components
 - Each form gets its own controller
 - Child components can inject the same controller
-- Automatic cleanup when component is disposed
+- The service goes away with the component (its own `dispose()` isn't called)
 
 ```typescript
 // Real example from Aurelia's e2e tests
@@ -786,17 +786,20 @@ service.getUser('123'); // Logs: "Calling getUser", "Result: ..."
 Transformers execute in registration order. For a singleton, register them before its first use:
 
 ```typescript
-container.registerTransformer(UserService, (instance) => {
+// A new container, because the one above has already created its UserService
+const newContainer = DI.createContainer();
+
+newContainer.registerTransformer(UserService, (instance) => {
   console.log('Transform 1');
   return instance;
 });
 
-container.registerTransformer(UserService, (instance) => {
+newContainer.registerTransformer(UserService, (instance) => {
   console.log('Transform 2');
   return instance;
 });
 
-container.get(UserService);
+newContainer.get(UserService);
 // Output:
 // Transform 1
 // Transform 2

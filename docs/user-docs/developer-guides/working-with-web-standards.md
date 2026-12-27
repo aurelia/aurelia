@@ -1971,8 +1971,8 @@ import { DI, resolve } from '@aurelia/kernel';
 import { IPlatform } from '@aurelia/runtime-html';
 
 export interface IGeolocationService {
-  getCurrentPosition(): Promise<GeolocationPosition>;
-  watchPosition(callback: PositionCallback): number;
+  getCurrentPosition(options?: PositionOptions): Promise<GeolocationPosition>;
+  watchPosition(callback: PositionCallback, options?: PositionOptions): number;
   clearWatch(id: number): void;
 }
 
@@ -1981,7 +1981,7 @@ export const IGeolocationService = DI.createInterface<IGeolocationService>('IGeo
 export class GeolocationService implements IGeolocationService {
   private platform = resolve(IPlatform);
 
-  getCurrentPosition(): Promise<GeolocationPosition> {
+  getCurrentPosition(options?: PositionOptions): Promise<GeolocationPosition> {
     return new Promise((resolve, reject) => {
       // Access navigator through platform for testability
       const nav = this.platform.globalThis.navigator;
@@ -1991,16 +1991,16 @@ export class GeolocationService implements IGeolocationService {
         return;
       }
 
-      nav.geolocation.getCurrentPosition(resolve, reject);
+      nav.geolocation.getCurrentPosition(resolve, reject, options);
     });
   }
 
-  watchPosition(callback: PositionCallback): number {
+  watchPosition(callback: PositionCallback, options?: PositionOptions): number {
     const nav = this.platform.globalThis.navigator;
     if (!nav.geolocation) {
       throw new Error('Geolocation not supported');
     }
-    return nav.geolocation.watchPosition(callback);
+    return nav.geolocation.watchPosition(callback, null, options);
   }
 
   clearWatch(id: number): void {

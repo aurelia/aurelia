@@ -855,6 +855,7 @@ import { resolve } from '@aurelia/kernel';
 import { IHttpClient } from '@aurelia/fetch-client';
 
 // Credentials stays as it is. IAuthService also gets checkAuth(): Promise<boolean>
+// For role checks, keep `user` and the role methods from above, and set `user` wherever `authenticated` is set
 
 export class AuthService implements IAuthService {
   // No token storage in JavaScript!
@@ -947,6 +948,7 @@ import { resolve } from '@aurelia/kernel';
 import { IHttpClient } from '@aurelia/fetch-client';
 
 // IAuthService and Credentials stay as they are
+// For role checks, keep `user` and the role methods from above, and store, restore, and remove `user` as the first AuthService does
 
 export class AuthService implements IAuthService {
   private readonly TOKEN_KEY = 'auth_token';
@@ -1066,6 +1068,10 @@ export class UserForm {
 
     // Submit to server
     await this.saveUser(this.user);
+  }
+
+  private async saveUser(user: unknown): Promise<void> {
+    // Send the user to your API
   }
 }
 ```

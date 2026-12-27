@@ -386,8 +386,7 @@ Create `src/pages/project-form-page.html`:
       <textarea
         id="description"
         value.bind="project.description & validate"
-        rows="4">
-      </textarea>
+        rows="4"></textarea>
       <span class="validation-errors">
         <span repeat.for="error of descriptionErrors">${error.result.message}</span>
       </span>

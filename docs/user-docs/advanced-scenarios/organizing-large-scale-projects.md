@@ -591,7 +591,8 @@ export class AuthHook implements ILifecycleHooks<IRouteViewModel, 'canLoad'> {
   }
 }
 
-// Register globally
+// Register globally in main.ts
+import { AuthHook } from './shared/auth/auth-hook';
 au.register(AuthHook);
 ```
 

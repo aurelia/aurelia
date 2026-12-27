@@ -237,6 +237,7 @@ START: I need to mock a dependency...
 │         Example:
 │         global.fetch = jest.fn(() =>
 │           Promise.resolve({
+│             ok: true,
 │             json: () => Promise.resolve(mockData)
 │           } as Response)
 │         );

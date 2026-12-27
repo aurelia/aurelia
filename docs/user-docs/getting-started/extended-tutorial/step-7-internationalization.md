@@ -600,8 +600,7 @@ Update `src/pages/project-detail-page.html`:
         value.bind="notes"
         rows="4"
         t="[placeholder]detail.notesPlaceholder"
-        placeholder="Add notes about this project...">
-      </textarea>
+        placeholder="Add notes about this project..."></textarea>
       <button click.trigger="save()" t="detail.save">Save</button>
     </section>
   </template>

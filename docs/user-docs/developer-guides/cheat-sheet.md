@@ -734,7 +734,7 @@ export class MyComponent {
 
 This is more loosely coupled (keys can be declared independently of their implementations) but results in more boilerplate. More typical for plugins that want to allow effective tree-shaking, and less typical in apps.
 
-These can be provided directly to e.g. `au.register(dep1, dep2)` as global dependencies (available in all components) or to the `static dependencies = [dep1, dep1]` of components as local dependencies. The component's child components can `resolve()` these, but the component itself can't, because its fields and constructor run first. It can call `get()` on its container (`resolve(IContainer)`) in a lifecycle hook, such as `binding`.
+These can be provided directly to e.g. `au.register(dep1, dep2)` as global dependencies (available in all components) or to the `static dependencies = [dep1, dep2]` of components as local dependencies. The component's child components can `resolve()` these, but the component itself can't, because its fields and constructor run first. It can call `get()` on its container (`resolve(IContainer)`) in a lifecycle hook, such as `binding`.
 
 ```typescript
 Registration.singleton(key, SomeClass); // Single container-wide instance

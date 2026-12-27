@@ -1121,14 +1121,14 @@ Announce loading states to screen readers:
 ```html
 <!-- Always in the DOM, only its content changes -->
 <div role="status">
-  <span if.bind="loading">Loading data...</span>
-  <span if.bind="!loading && items.length > 0" class="sr-only">
+  <span if.bind="isLoading">Loading data...</span>
+  <span if.bind="!isLoading && items.length > 0" class="sr-only">
     Loaded ${items.length} items
   </span>
-  <span if.bind="!loading && items.length === 0">No items found</span>
+  <span if.bind="!isLoading && items.length === 0">No items found</span>
 </div>
 
-<ul if.bind="!loading && items.length > 0">
+<ul if.bind="!isLoading && items.length > 0">
   <li repeat.for="item of items">${item.name}</li>
 </ul>
 ```

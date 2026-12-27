@@ -118,7 +118,7 @@ interface AppState {
   items: any[];
 }
 
-const validationMiddleware: IStateMiddleware<AppState> = (state, action) => {
+const validationMiddleware: IStateMiddleware<AppState> = (state, action: any) => {
   // Block actions when user is not authenticated
   if (!state.user && action.type !== 'LOGIN') {
     console.warn('Action blocked: User not authenticated');
@@ -136,7 +136,7 @@ store.registerMiddleware(validationMiddleware, 'before');
 import { IStateMiddleware } from '@aurelia/state';
 
 // Add timestamps to state after every action
-const timestampMiddleware: IStateMiddleware<AppState> = (state, action) => {
+const timestampMiddleware: IStateMiddleware<AppState> = (state, action: any) => {
   return {
     ...state,
     lastUpdated: Date.now(),
@@ -176,16 +176,18 @@ interface AnalyticsSettings {
   enabled: boolean;
 }
 
-const analyticsMiddleware: IStateMiddleware<AppState, AnalyticsSettings> = async (state, action, settings) => {
+const analyticsMiddleware: IStateMiddleware<AppState, AnalyticsSettings> = (state, action: any, settings) => {
   if (!settings.enabled) return;
 
-  await fetch(settings.endpoint, {
+  // Don't await the request, or each state change waits for the server
+  fetch(settings.endpoint, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: action.type,
       timestamp: Date.now()
     })
-  });
+  }).catch(error => console.error('Failed to send analytics:', error));
 };
 
 store.registerMiddleware(analyticsMiddleware, 'after', {

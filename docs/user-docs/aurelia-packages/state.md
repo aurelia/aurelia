@@ -60,6 +60,10 @@ An example of an action handler that produces a new state with the updated keywo
 
 ```ts
 export function keywordsHandler(currentState, action) {
+  if (action.type === 'clearKeywords') {
+    return { ...currentState, keywords: '' };
+  }
+
   return action.type === 'newKeywords'
     ? { ...currentState, keywords: action.value }
     : currentState
@@ -78,6 +82,7 @@ import { StateDefaultConfiguration } from '@aurelia/state';
 
 import { initialState } from './initialstate';
 import { keywordsHandler } from './action-handlers';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -95,7 +100,7 @@ The above imports the `StateDefaultConfiguration` object from the plugin and the
 For advanced use cases with middleware, the second parameter can be an options object:
 
 ```typescript
-import { MiddlewarePlacement } from '@aurelia/state';
+import { StateDefaultConfiguration } from '@aurelia/state';
 import { loggingMiddleware } from './middleware';
 
 Aurelia
@@ -104,7 +109,7 @@ Aurelia
       initialState,
       {
         middlewares: [
-          { middleware: loggingMiddleware, placement: MiddlewarePlacement.Before }
+          { middleware: loggingMiddleware, placement: 'before' }
         ]
       },
       keywordsHandler
@@ -123,6 +128,7 @@ If you are familiar with Redux, you'll find this plugin familiar. The most obvio
 Large applications often need more than a single global store. You can register additional stores by providing a `storeName` (string) when calling `StateDefaultConfiguration.init`:
 
 ```ts
+import Aurelia from 'aurelia';
 import { inject, singleton } from '@aurelia/kernel';
 import { IStoreRegistry, StateDefaultConfiguration } from '@aurelia/state';
 
@@ -132,7 +138,7 @@ Aurelia.register(
     .init({ counter: 0 }, counterHandler)
     .withStore('users', { users: [] }, usersHandler)
     .withStore('catalog', { catalog: []}, catalogHandler),
-);
+).app(MyApp).start();
 
 @singleton()
 @inject(IStoreRegistry)
@@ -154,14 +160,14 @@ The first registered store (or any store configured with `isDefault: true`) cont
 The Aurelia State Plugin provides `state` and `dispatch` binding commands that simplify binding with the global state. Example usages:
 
 ```html
-// bind value property of the input to `keywords` property on the global state
+<!-- bind value property of the input to `keywords` property on the global state -->
 <input value.state="keywords">
 
-// dispatch an action object `{ type: 'clearKeywords' }` to request state mutation
+<!-- dispatch an action object `{ type: 'clearKeywords' }` to request state mutation -->
 <button click.dispatch="{ type: 'clearKeywords' }">Clear keywords</button>
 
-// bind value property of the input to `keywords` property on the global state
-// and dispatch an action with type `newKeywords` on input event
+<!-- bind value property of the input to `keywords` property on the global state
+     and dispatch an action with type `newKeywords` on input event -->
 <input value.state="keywords" input.dispatch="{ type: 'newKeywords', value: $event.target.value }">
 ```
 
@@ -170,7 +176,7 @@ The Aurelia State Plugin provides `state` and `dispatch` binding commands that s
 In places where it's not possible to use the `.state` binding command, the global state can be connected via `& state` binding behavior, like the following example:
 
 ```HTML
-<p>Found ${items.length & state} results for keyword: "${keyword & state}"</p>
+<p>Found ${items.length & state} results for keyword: "${keywords & state}"</p>
 <div repeat.for="item of items & state">
   ${item.name}
 </div>
@@ -181,7 +187,7 @@ In places where it's not possible to use the `.state` binding command, the globa
 Note: by default, bindings created from `.state` and `.dispatch` commands will only allow you to access the properties on the global state. If it's desirable to access the property of the view model containing those bindings, use `$parent` like the following example:
 
 ```html
-// access the property `prefix` on the view model, and `keywords` property on the global state
+<!-- access the property `prefix` on the view model, and `keywords` property on the global state -->
 <input value.state="$parent.prefix + keywords">
 ```
 
@@ -219,11 +225,11 @@ The `@fromState` decorator now supports an optional first argument for selecting
 import { fromState } from '@aurelia/state';
 
 class UsersPanel {
-  @fromState('users', state => state.list)
+  @fromState('users', (state: { users: User[] }) => state.users)
   public users!: User[];
 
   // Falls back to the default store
-  @fromState(state => state.counter)
+  @fromState((state: { counter: number }) => state.counter)
   public counter!: number;
 }
 ```
@@ -237,15 +243,15 @@ The `.state` binding command supports asynchronous data through Promises and RxJ
 #### Promise Support
 
 ```typescript
-// State with promise-returning function
+// State with a promise
 const initialState = {
-  loadUserData: () => fetch('/api/user').then(r => r.json())
+  userName: fetch('/api/user').then(r => r.json()).then(user => user.name)
 };
 ```
 
 ```html
 <!-- Promise values are resolved and bound automatically -->
-<input value.state="loadUserData().name">
+<input value.state="userName">
 ```
 
 #### Observable Support
@@ -270,7 +276,7 @@ const initialState = {
 
 ```html
 <!-- Observable values update automatically -->
-<div>Current time: ${realtimeData()}</div>
+<div>Current time: <span textcontent.state="realtimeData()"></span></div>
 ```
 
 **Key Features:**
@@ -286,8 +292,10 @@ const initialState = {
 Sometimes, it's also desirable to connect a view model property to the global state. The Aurelia State Plugin supports this via the `@fromState` decorator. An example usage is as follows:
 
 ```ts
+import { fromState } from '@aurelia/state';
+
 export class AutoSuggest {
-  @fromState(state => state.keywords)
+  @fromState((state: { keywords: string }) => state.keywords)
   keywords: string;
 }
 ```
@@ -323,6 +331,8 @@ When you only need to read a value from state or perform a cheap calculation, pa
 Here is another example using multiple selectors:
 
 ```ts
+import { fromState, createStateMemoizer } from '@aurelia/state';
+
 interface State { items: string[]; search: string; }
 
 const selectFiltered = createStateMemoizer(
@@ -419,11 +429,12 @@ Middleware is registered during state plugin configuration using the `Middleware
 
 ```typescript
 import Aurelia from 'aurelia';
-import { StateDefaultConfiguration, MiddlewarePlacement } from '@aurelia/state';
+import { StateDefaultConfiguration } from '@aurelia/state';
 
 import { initialState } from './initialstate';
 import { keywordsHandler } from './action-handlers';
 import { loggingMiddleware, validationMiddleware } from './middleware';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -431,8 +442,8 @@ Aurelia
       initialState,
       {
         middlewares: [
-          { middleware: loggingMiddleware, placement: MiddlewarePlacement.Before },
-          { middleware: validationMiddleware, placement: MiddlewarePlacement.Before }
+          { middleware: loggingMiddleware, placement: 'before' },
+          { middleware: validationMiddleware, placement: 'before' }
         ]
       },
       keywordsHandler
@@ -444,17 +455,17 @@ Aurelia
 
 ### Middleware placement
 
-Use `MiddlewarePlacement` to control when middleware executes:
+Use `placement` to control when middleware executes:
 
-- **`MiddlewarePlacement.Before`**: Runs before action handlers
-- **`MiddlewarePlacement.After`**: Runs after action handlers
+- **`'before'`**: Runs before action handlers
+- **`'after'`**: Runs after action handlers
 
 ```typescript
 // Before middleware - good for validation, logging incoming actions
-{ middleware: validationMiddleware, placement: MiddlewarePlacement.Before }
+{ middleware: validationMiddleware, placement: 'before' }
 
 // After middleware - good for logging final state, cleanup
-{ middleware: stateLoggerMiddleware, placement: MiddlewarePlacement.After }
+{ middleware: stateLoggerMiddleware, placement: 'after' }
 ```
 
 ### Middleware execution order
@@ -474,8 +485,8 @@ const secondMiddleware = (state, action) => {
 
 // Registration order determines execution order
 middlewares: [
-  { middleware: firstMiddleware, placement: MiddlewarePlacement.Before },
-  { middleware: secondMiddleware, placement: MiddlewarePlacement.Before }
+  { middleware: firstMiddleware, placement: 'before' },
+  { middleware: secondMiddleware, placement: 'before' }
 ]
 
 // Output:
@@ -614,7 +625,7 @@ export const loggingMiddleware = (state, action, settings) => {
 middlewares: [
   {
     middleware: loggingMiddleware,
-    placement: MiddlewarePlacement.Before,
+    placement: 'before',
     settings: { logLevel: 'debug', prefix: '[APP]' }
   }
 ]
@@ -644,7 +655,7 @@ export const createLoggingMiddleware = (actionTypeFilter) => (state, action, set
 middlewares: [
   {
     middleware: createLoggingMiddleware('updateUser'),
-    placement: MiddlewarePlacement.Before,
+    placement: 'before',
     settings: { logLevel: 'debug', prefix: '[APP]' }
   }
 ]
@@ -685,7 +696,7 @@ import { resolve } from '@aurelia/kernel';
 import { IStore } from '@aurelia/state';
 
 export class MyComponent {
-  private store: IStore = resolve(IStore);
+  private store: IStore<object> = resolve(IStore);
   private debugMiddleware: (state: any, action: any) => any;
 
   addDebugMiddleware() {
@@ -717,7 +728,7 @@ import { StateDefaultConfiguration } from '@aurelia/state';
 
 // DevTools will automatically connect if extension is available
 Aurelia
-  .register(StateDefaultConfiguration.init(initialState, actionHandlers))
+  .register(StateDefaultConfiguration.init(initialState, ...actionHandlers))
   .app(MyApp)
   .start();
 ```
@@ -744,7 +755,7 @@ Aurelia
         devToolsOptions,
         middlewares: [/* your middleware */]
       },
-      actionHandlers
+      ...actionHandlers
     )
   )
   .app(MyApp)

@@ -29,6 +29,8 @@ Vite provides lightning-fast development with instant hot module replacement and
 npm install -D @aurelia/vite-plugin vite
 ```
 
+With pnpm, also run `pnpm add @aurelia/kernel @aurelia/metadata @aurelia/runtime-html`. Compiled components import these packages, and pnpm only finds packages that your project lists. The same applies to `@aurelia/webpack-loader`.
+
 ### Configuration
 
 Create `vite.config.js`:
@@ -663,6 +665,8 @@ Vite is a fast, modern bundler (and dev server) that works excellently with Aure
 ```bash
 npm install --save-dev @aurelia/vite-plugin
 ```
+
+With pnpm, also run `pnpm add @aurelia/kernel @aurelia/metadata @aurelia/runtime-html`. Compiled components import these packages, and pnpm only finds packages that your project lists. The same applies to `@aurelia/webpack-loader`.
 
 ### Basic Usage
 

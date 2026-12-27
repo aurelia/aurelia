@@ -72,7 +72,17 @@ validationRules
 
 Specifying the target serves two purposes. Firstly, this initiates an empty collection of rules (ruleset) for the target. Secondly, this helps providing the typing information from the target to the subsequent methods which in turn provides with intellisense for the property names (see next section).
 
-Rules stay on their target. If a form defines them each time it opens, and it opens for the same object again, each message appears once more. Remove the rules when the form closes, with `validationRules.off(this.person)` in `detaching()`. Define the rules of a class only once, not in the constructor of a component.
+Rules stay on their target. If a form defines them each time it opens, and it opens for the same object again, each message appears once more. Remove the rules when the form closes, with `validationRules.off()` in `detaching()`. Define the rules of a class only once, not in the constructor of a component.
+
+A field looks for its rules on a single object:
+
+- For `value.bind="person.address.line1 & validate"`, that's `person`, the first object in the path. Write `.on(this.person).ensure((p) => p.address.line1)`.
+- For `value.bind="name & validate"`, it's the component. Write `.on(this).ensure('name')`.
+
+A rule on any other object, such as `this.person.address`, never runs for the field. The field then counts as valid, and nothing warns you. Watch out for two cases:
+
+- **The object is replaced.** Before you assign another person, for example one from the server, remove the old rules and messages with `validationRules.off(this.person)` and `validationController.reset()`. Then define the rules for the new person. Rules on the class `Person` apply to all of its objects, but not to plain JSON.
+- **A property of the component is bound inside a `repeat`, a `promise`, or a `with`.** The field doesn't find its rules there. For radio buttons or checkboxes from a list, bind `order.color` instead of `color`, and write `.on(this.order).ensure('color')`.
 
 ## Specifying target property for validation using `.ensure`
 

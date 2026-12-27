@@ -686,9 +686,7 @@ The syntax is mostly the same, with some improvements:
 
 ### Browser Support
 
-All binding features work in modern browsers. For older browsers:
-- Shadow DOM requires a polyfill for older browsers
-- CSS Modules work everywhere (they're processed at build time)
+All binding features work in all current browsers. Shadow DOM is built into them, and CSS Modules are processed at build time.
 
 ## Summary
 

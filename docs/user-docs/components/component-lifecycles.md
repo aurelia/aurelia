@@ -35,6 +35,8 @@ Legend
 * **top ➞ down** – parent executes before its children
 * **bottom ➞ up** – children execute before their parent
 
+The router removes the element of a page before `detaching`. Animate a page out in [`unloading`](../router/routing-lifecycle.md#unloading) instead.
+
 ## Detailed walkthrough
 
 ### 1. Constructor

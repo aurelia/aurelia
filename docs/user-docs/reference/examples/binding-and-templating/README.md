@@ -47,7 +47,7 @@ As an overview of various expressions that are possible, the following list is f
 {% hint style="info" %}
 **Info**
 
-non-ASCII characters in the [Latin](https://en.wikipedia.org/wiki/Latin\_script\_in\_Unicode#Table\_of\_characters) script are supported. This script contains 1,350 characters covering the vast majority of languages. Other [Non-BMP characters / Surrogate Pairs](https://en.wikipedia.org/wiki/Plane\_\(Unicode) are not supported.
+non-ASCII characters in the [Latin](https://en.wikipedia.org/wiki/Latin\_script\_in\_Unicode#Table\_of\_characters) script are supported. This script contains 1,350 characters covering the vast majority of languages. Other [Non-BMP characters / Surrogate Pairs](https://en.wikipedia.org/wiki/Plane\_\(Unicode\)) are not supported.
 {% endhint %}
 
 #### Identifiers with special meaning in Aurelia
@@ -69,7 +69,7 @@ non-ASCII characters in the [Latin](https://en.wikipedia.org/wiki/Latin\_script\
 * `'\t'` - The literal string `[TAB]`
 * `'\''` - The literal string `'`
 * `'\\'` - The literal string `\`
-* `'\\n'` - The literal string&#x20;
+* `'\\n'` - The literal string `\n`
 * `'\u0061'` - The literal string `a`
 
 {% hint style="warning" %}
@@ -81,7 +81,7 @@ Unsupported string literals include `'\x61'` (2-point hex escape), `'\u{61}'` or
 ### Template literals
 
 * `` `foo` `` - Equivalent to `'foo'`
-* `` `foo\${bar}baz\${qux}quux` `` - Equivalent to `'foo'+bar+'baz'+qux+'quux'`
+* `` `foo${bar}baz${qux}quux` `` - Equivalent to `'foo'+bar+'baz'+qux+'quux'`
 
 #### Numeric literals
 
@@ -210,9 +210,9 @@ Tagged template literals:
 **`foo` here should be a function that can be called. The string parts of the template are passed as an array to the first argument and the expression parts are passed as consecutive arguments.**
 
 * `` foo`bar` `` - Equivalent to `foo(['bar'])`
-* `` foo`bar\${baz}qux` `` - Equivalent to `foo(['bar','qux'], baz)`
-* `` foo`bar\${baz}qux\${quux}corge` `` - Equivalent to `foo(['bar','qux','corge'],baz,quux)`
-* `` foo`\${bar}\${baz}\${qux}` `` - Equivalent to `foo(['','','',''],bar,baz,qux)`
+* `` foo`bar${baz}qux` `` - Equivalent to `foo(['bar','qux'], baz)`
+* `` foo`bar${baz}qux${quux}corge` `` - Equivalent to `foo(['bar','qux','corge'],baz,quux)`
+* `` foo`${bar}${baz}${qux}` `` - Equivalent to `foo(['','','',''],bar,baz,qux)`
 
 ### Binding Behaviors and Value Converters
 

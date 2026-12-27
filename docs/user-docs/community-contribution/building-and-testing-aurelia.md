@@ -18,11 +18,12 @@ If you're looking to contribute directly to Aurelia or its test suite, you've co
 
 In order to build Aurelia, ensure that you have [Git](https://git-scm.com/downloads), [Node.js](https://nodejs.org/) `22.22.2`, and `npm@10.9.0` installed (these versions match the repository's Volta configuration).
 
-Run the following commands to clone, install:
+Run the following commands to clone, install, and build:
 
 ```bash
 git clone https://github.com/aurelia/aurelia.git && cd aurelia
 npm ci
+npm run build
 ```
 
 ### packages
@@ -49,10 +50,10 @@ When the command succeeds it will:
 | Flag | What it controls | Accepted values (validated in `scripts/dev.ts`) | Example |
 | ---- | ---------------- | ---------------------------------------------- | ------- |
 | `--test`, `-t` | Selects matching specs for the compiler and Karma/Mocha | Substrings or paths with `*`, `?`, and `**`; quote `'*'` for everything | `--test repeater integration` |
-| `--e2e`, `-e` | Starts Playwright watch mode inside selected fixtures | `1-gh-issues`, `2-hmr-vite`, `3-hmr-webpack`, `4-i18n`, `5-router-direct`, `6-router`, `7-select-safari16`, `8-ui-virtualization` | `--e2e 4-i18n --e2e 7-select-safari16` |
+| `--e2e`, `-e` | Starts Playwright watch mode inside selected fixtures | `1-gh-issues`, `2-hmr-vite`, `3-hmr-webpack`, `4-i18n`, `5-router-direct`, `6-router`, `7-select-safari16`, `8-ui-virtualization`, `15-ts6-webpack-smoke`, `16-ts7-webpack-smoke` | `--e2e 4-i18n --e2e 7-select-safari16` |
 | `--dev`, `-d` | Adds more framework packages to the watch list | Any package from `metadata`, `platform`, `router`, `state`, etc. | `--dev router --dev validation` |
-| `--tooling`, `-l` | Runs tooling packages alongside the core harness | `plugin-conventions`, `plugin-gulp`, `ts-jest`, `babel-jest`, `parcel-transformer`, `vite-plugin`, `webpack-loader`, `http-server`, `au` | `--tooling vite-plugin` |
-| `--app`, `-a` | Launches sample apps for manual QA | `ui-virtualization`, `router-animation`, `router-hooks` | `--app router-hooks` |
+| `--tooling`, `-l` | Runs tooling packages alongside the core harness | `plugin-conventions`, `plugin-gulp`, `ts-jest`, `babel-jest`, `parcel-transformer`, `vite-plugin`, `webpack-loader` | `--tooling vite-plugin` |
+| `--app`, `-a` | Launches sample apps for manual QA | `router-direct-animation`, `router-direct-hooks` | `--app router-direct-hooks` |
 | `--node-tests` | Runs the selected compiled specs through Node and Mocha instead of the Chrome debugger | Boolean; combine with `--test` | `--test eventaggregator --node-tests` |
 | `--log-file` | Mirrors prefixed development output to a file | Any writable path | `--log-file .tmp/dev.log` |
 

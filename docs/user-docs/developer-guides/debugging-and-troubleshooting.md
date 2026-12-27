@@ -27,19 +27,20 @@ Always use development builds during development for better debugging experience
 
 ```typescript
 // main.ts
-import { Aurelia, LogLevel } from 'aurelia';
+import { Aurelia, LoggerConfiguration, LogLevel } from 'aurelia';
+import { MyApp } from './my-app';
 
 const au = new Aurelia();
 
 // Configure logging for development
 if (process.env.NODE_ENV !== 'production') {
-  au.register(LoggingConfiguration.customize(options => {
-    options.level = LogLevel.debug;
-    options.colorOptions = ColorOptions.colors;
+  au.register(LoggerConfiguration.create({
+    level: LogLevel.debug,
+    colorOptions: 'colors'
   }));
 }
 
-au.app(component).start();
+au.app(MyApp).start();
 ```
 
 ### Source Maps Configuration
@@ -50,13 +51,15 @@ Ensure proper source map configuration for accurate debugging:
 ```javascript
 module.exports = {
   mode: 'development',
-  devtool: 'eval-cheap-source-map', // Fast rebuild, good debugging
+  devtool: 'eval-cheap-module-source-map', // Fast rebuild, good debugging
   // For production debugging: 'source-map'
 };
 ```
 
 **Vite:**
 ```javascript
+import { defineConfig } from 'vite';
+
 export default defineConfig({
   build: {
     sourcemap: true
@@ -70,6 +73,12 @@ Use development bundles for better debugging:
 
 ```javascript
 // webpack.config.js
+// All Aurelia packages in the bundle, also those that other packages depend on
+const aureliaPackages = [
+  'aurelia', 'expression-parser', 'fetch-client', 'kernel', 'metadata', 'platform', 'platform-browser',
+  'route-recognizer', 'router', 'runtime', 'runtime-html', 'template-compiler'
+];
+
 resolve: {
   alias: {
     ...aureliaPackages.reduce((map, pkg) => {
@@ -89,7 +98,7 @@ While there's no official Aurelia 2 extension yet, you can use general debugging
 
 #### Elements Panel
 - Inspect custom elements and their properties
-- View component instances via `$0.au.controller.viewModel`
+- View component instances via `$0.$au['au:resource:custom-element'].viewModel`
 - Examine binding contexts and scopes
 
 #### Console Debugging
@@ -97,9 +106,10 @@ Access component instances directly:
 
 ```javascript
 // Select an element in Elements panel, then in Console:
-const viewModel = $0.au.controller.viewModel;
-const binding = $0.au.controller.bindings;
-const scope = $0.au.controller.scope;
+const controller = $0.$au['au:resource:custom-element'];
+const viewModel = controller.viewModel;
+const binding = controller.bindings;
+const scope = controller.scope;
 
 // Inspect component state
 console.log('Component data:', viewModel);
@@ -117,10 +127,10 @@ Similar debugging capabilities with excellent source map support:
 
 ```javascript
 // Access Aurelia internals
-const controller = $0.au?.controller;
+const controller = $0.$au?.['au:resource:custom-element'];
 if (controller) {
   console.log('ViewModel:', controller.viewModel);
-  console.log('View:', controller.view);
+  console.log('Nodes:', controller.nodes);
   console.log('Container:', controller.container);
 }
 ```
@@ -171,8 +181,8 @@ Debug binding expressions with logging:
 <!-- Use debug value converter -->
 <div>${value | debug}</div>
 
-<!-- Or use console logging in expressions -->
-<div>${value & console.log}</div>
+<!-- Or pass a label for the message -->
+<div>${value | debug:'My value'}</div>
 ```
 
 Create a debug value converter:
@@ -212,8 +222,8 @@ export class DiagnosticService {
   }
 
   inspectContainer() {
-    // Access container registrations (internal API)
-    const registrations = (this.container as any)._registrations;
+    // Access container registrations (internal API, only in development builds)
+    const registrations = (this.container.root as any)._resolvers;
     this.logger.debug('Container registrations:', registrations);
   }
 }
@@ -224,35 +234,46 @@ export class DiagnosticService {
 Enable router debugging:
 
 ```typescript
+import Aurelia, { LoggerConfiguration, LogLevel } from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
-Aurelia.register(
-  RouterConfiguration.customize(options => {
-    options.logLevel = 'debug'; // Enable router logging
-  })
-);
+Aurelia
+  .register(
+    RouterConfiguration,
+    LoggerConfiguration.create({ level: LogLevel.debug }) // Enable router logging
+  )
+  .app(MyApp)
+  .start();
 ```
 
 Add router event listeners:
 
 ```typescript
-import { IEventAggregator, resolve } from '@aurelia/kernel';
+import { IDisposable, IEventAggregator, resolve } from '@aurelia/kernel';
 
 export class RouterDebugger {
   private ea = resolve(IEventAggregator);
+  private subscriptions: IDisposable[] = [];
 
-  created() {
-    this.ea.subscribe('au:router:navigation-start', (event) => {
-      console.log('Navigation started:', event);
-    });
+  binding() {
+    this.subscriptions = [
+      this.ea.subscribe('au:router:navigation-start', (event) => {
+        console.log('Navigation started:', event);
+      }),
 
-    this.ea.subscribe('au:router:navigation-end', (event) => {
-      console.log('Navigation completed:', event);
-    });
+      this.ea.subscribe('au:router:navigation-end', (event) => {
+        console.log('Navigation completed:', event);
+      }),
 
-    this.ea.subscribe('au:router:navigation-error', (event) => {
-      console.error('Navigation error:', event);
-    });
+      this.ea.subscribe('au:router:navigation-error', (event) => {
+        console.error('Navigation error:', event);
+      })
+    ];
+  }
+
+  unbinding() {
+    this.subscriptions.forEach(sub => sub.dispose());
   }
 }
 ```
@@ -344,13 +365,14 @@ export class MyElement {}
 1. Properly dispose of subscriptions:
 
 ```typescript
-import { IDisposable } from '@aurelia/kernel';
+import { IDisposable, IEventAggregator, resolve } from '@aurelia/kernel';
 
 export class MyComponent {
+  private eventAggregator = resolve(IEventAggregator);
   private subscriptions: IDisposable[] = [];
 
   attached() {
-    const subscription = this.eventAggregator.subscribe('event', handler);
+    const subscription = this.eventAggregator.subscribe('event', () => { /* handler */ });
     this.subscriptions.push(subscription);
   }
 
@@ -392,7 +414,7 @@ Use Chrome DevTools Performance tab:
 Debug slow binding expressions:
 
 ```typescript
-import { computed } from '@aurelia/runtime-html';
+import { computed } from '@aurelia/runtime';
 
 export class MyComponent {
   items = [];
@@ -454,6 +476,7 @@ rules: [
 1. Check Vite configuration:
 
 ```javascript
+import { defineConfig } from 'vite';
 import aurelia from '@aurelia/vite-plugin';
 
 export default defineConfig({
@@ -538,33 +561,28 @@ export class ErrorBoundary {
 Debug unit tests with proper setup:
 
 ```typescript
-import { TestContext } from '@aurelia/testing';
+import { ConsoleSink, CustomElement, LoggerConfiguration, LogLevel } from 'aurelia';
+import { createFixture } from '@aurelia/testing';
+import { MyComponent } from './my-component';
 
 describe('MyComponent', () => {
-  let ctx: TestContext;
-
-  beforeEach(() => {
-    ctx = TestContext.create();
-    // Enable debug logging in tests
-    ctx.container.register(
-      LoggingConfiguration.customize(options => {
-        options.level = LogLevel.debug;
-      })
-    );
-  });
-
   it('should render correctly', async () => {
-    const { component, startPromise, tearDown } = createFixture(
+    const { getBy, startPromise, stop } = createFixture(
       '<my-component></my-component>',
-      MyComponent
+      class {},
+      [
+        MyComponent,
+        // Enable debug logging in tests
+        LoggerConfiguration.create({ level: LogLevel.debug, sinks: [ConsoleSink] })
+      ]
     );
 
     await startPromise;
 
     // Debug component state
-    console.log('Component instance:', component.controller.viewModel);
+    console.log('Component instance:', CustomElement.for(getBy('my-component')).viewModel);
     
-    await tearDown();
+    await stop(true);
   });
 });
 ```
@@ -576,11 +594,11 @@ Use browser debugging for integration tests:
 ```typescript
 // Set debugger breakpoints in tests
 it('should handle user interaction', async () => {
-  const { component } = createFixture(/* ... */);
+  const { getBy } = createFixture(/* ... */);
   
   debugger; // Browser will pause here
   
-  const button = component.querySelector('button');
+  const button = getBy('button');
   button.click();
   
   // Continue debugging...
@@ -595,6 +613,7 @@ Create a development-only debug panel:
 
 ```typescript
 import { IContainer, ILogger, resolve } from '@aurelia/kernel';
+import { CustomElement } from '@aurelia/runtime-html';
 
 export class DebugPanel {
   private container = resolve(IContainer);
@@ -604,7 +623,7 @@ export class DebugPanel {
   selectedComponent: any = null;
 
   inspectComponent(element: HTMLElement) {
-    const controller = (element as any).au?.controller;
+    const controller = CustomElement.for(element, { optional: true });
     if (controller) {
       this.selectedComponent = {
         viewModel: controller.viewModel,
@@ -617,8 +636,8 @@ export class DebugPanel {
   }
 
   logContainerState() {
-    // Log all registered services
-    const registrations = (this.container as any)._registrations;
+    // Log all registered services (internal API, only in development builds)
+    const registrations = (this.container.root as any)._resolvers;
     this.logger.debug('Container state:', registrations);
   }
 }
@@ -650,9 +669,9 @@ export class PerformanceMonitor {
     const originalBound = component.bound;
     const originalAttached = component.attached;
 
-    component.created = () => {
+    component.created = (...args: unknown[]) => {
       this.startTiming(`${component.constructor.name}.created`);
-      const result = originalCreated?.call(component);
+      const result = originalCreated?.apply(component, args);
       this.endTiming(`${component.constructor.name}.created`);
       return result;
     };

@@ -3,11 +3,10 @@
 ## Basic implementation
 
 ```typescript
-import { bindable, BindingMode, customAttribute } from 'aurelia';
+import { bindable, BindingMode, customAttribute, INode } from 'aurelia';
 
 @customAttribute({
-  name: 'rectsize',
-  hasDynamicOptions: true
+  name: 'rectsize'
 })
 export class RectSize {
 
@@ -50,7 +49,7 @@ export class RectSize {
    * @internal
    */
   private handleResize(entry: ResizeObserverEntry): void {
-    this.value = this.boxSize === 'content-box' ? entry.contentBoxSize : entry.borderBoxSize;
+    this.value = (this.boxSize === 'content-box' ? entry.contentBoxSize : entry.borderBoxSize)[0];
   }
 }
 ```
@@ -70,7 +69,7 @@ export class RectSize {
 +  /**
 +   * Allow user to ponyfill Resize observer via this static field
 +   */
-+  public static ResizeObserver: ResizeObserver;
++  public static ResizeObserver: typeof ResizeObserver;
 
 
 +  private createObserver(): ResizeObserver {
@@ -82,7 +81,7 @@ export class RectSize {
 +  }
 
 
-+  private getResizeObserver(): ResizeObserver {
++  private getResizeObserver(): typeof ResizeObserver {
 +    return RectSize.ResizeObserver || window.ResizeObserver;
 +  }
 ```
@@ -105,7 +104,7 @@ For the above implementation, the usage would be:
   ...
 </form>
 or
-<form rectsize="value.bind: formSize; box-model: content-box;">
+<form rectsize="value.bind: formSize; box-size: content-box;">
   ...
 </form>
 ```
@@ -115,8 +114,12 @@ or
 For the polyfill at [https://github.com/que-etc/resize-observer-polyfill](https://github.com/que-etc/resize-observer-polyfill) , you cannot use `box-model` for observation option, as it follows an older spec of `ResizeObserver`. Though it is a mature polyfill, and works well so if you want to use it, slightly modify the above implementation:
 
 ```diff
+  @bindable({ mode: BindingMode.fromView })
+-  public value!: ResizeObserverSize;
++  public value!: DOMRectReadOnly;
+
   private handleResize(entry: ResizeObserverEntry): void {
--    this.value = this.boxSize === 'content-box' ? entry.contentBoxSize : entry.borderBoxSize;
+-    this.value = (this.boxSize === 'content-box' ? entry.contentBoxSize : entry.borderBoxSize)[0];
 +    this.value = entry.contentRect;
   }
 ```

@@ -23,7 +23,7 @@ This guide is for:
          │
          ▼
 ┌─────────────────┐
-│ Template Parser │  (HTMLParser)
+│ Template Parser │  (TemplateElementFactory)
 └────────┬────────┘
          │
          ▼
@@ -41,7 +41,7 @@ This guide is for:
          │
          ▼
 ┌─────────────────┐
-│   Rendering     │  (Renderer)
+│   Rendering     │  (Rendering)
 └────────┬────────┘
          │
          ▼
@@ -55,15 +55,15 @@ This guide is for:
 
 ### Phase 1: HTML Parsing
 
-Aurelia uses the browser's native HTML parser wrapped in `HTMLParser`:
+Aurelia uses the browser's native HTML parser wrapped in `TemplateElementFactory`:
 
 ```typescript
-// packages/template-compiler/src/html-parser.ts
-export class HTMLParser {
-  parse(markup: string): DocumentFragment {
+// packages/template-compiler/src/template-element-factory.ts (simplified)
+export class TemplateElementFactory {
+  createTemplate(markup: string): HTMLTemplateElement {
     const template = document.createElement('template');
     template.innerHTML = markup;
-    return template.content;
+    return template;
   }
 }
 ```
@@ -81,53 +81,55 @@ The `TemplateCompiler` walks the DOM and generates instructions:
 ```typescript
 // Simplified compilation flow
 export class TemplateCompiler {
-  compile(definition: PartialResourceDefinition): ResourceDefinition {
+  compile(definition: IElementComponentDefinition, container: IContainer): ICompiledElementComponentDefinition {
     // 1. Parse template into DOM
-    const fragment = this.parser.parse(definition.template);
+    const template = this.templateFactory.createTemplate(definition.template);
 
     // 2. Walk DOM tree
-    const instructions = this.compileNode(fragment);
+    const instructions = this.compileNode(template.content, container);
 
     // 3. Return compiled definition
     return {
       ...definition,
       instructions,
-      template: fragment
+      template,
+      needsCompile: false
     };
   }
 
-  private compileNode(node: Node): IInstruction[] {
+  // Returns one list of instructions for each node that has any
+  private compileNode(node: Node, container: IContainer): IInstruction[][] {
     const instructions: IInstruction[] = [];
 
     // Check for custom elements
-    const elementDefinition = this.resources.find(CustomElement, node.nodeName);
+    const elementDefinition = CustomElement.find(container, node.nodeName.toLowerCase());
     if (elementDefinition) {
-      instructions.push(new HydrateElementInstruction(elementDefinition));
+      instructions.push({ type: itHydrateElement, res: elementDefinition });
     }
 
-    // Check for custom attributes
-    for (const attr of node.attributes) {
-      const attrDefinition = this.resources.find(CustomAttribute, attr.name);
+    for (const attr of node.attributes ?? []) {
+      // Split a name such as title.bind into target and command
+      const syntax = this.attributeParser.parse(attr.name, attr.value);
+      const command = syntax.command ? BindingCommand.get(container, syntax.command) : null;
+
+      // Check for custom attributes
+      const attrDefinition = CustomAttribute.find(container, syntax.target);
       if (attrDefinition) {
-        instructions.push(new HydrateAttributeInstruction(attrDefinition));
-      }
-    }
-
-    // Process bindings
-    for (const attr of node.attributes) {
-      const command = this.parseCommand(attr);
-      if (command) {
-        const instruction = command.build(attr, this.parser);
-        instructions.push(instruction);
+        instructions.push({ type: itHydrateAttribute, res: attrDefinition });
+      } else if (command) {
+        // Process bindings
+        const info = { node, attr: syntax, bindable: null, def: null };
+        instructions.push(command.build(info, this.parser, this.mapper));
       }
     }
 
     // Recurse to children
+    const rows = instructions.length > 0 ? [instructions] : [];
     for (const child of node.childNodes) {
-      instructions.push(...this.compileNode(child));
+      rows.push(...this.compileNode(child, container));
     }
 
-    return instructions;
+    return rows;
   }
 }
 ```
@@ -138,34 +140,32 @@ Instructions are data structures describing what to create at runtime:
 
 ```typescript
 // Property binding instruction
-export class PropertyBindingInstruction {
-  constructor(
-    public from: IExpression,    // Source expression
-    public to: string,            // Target property
-    public mode: BindingMode      // oneTime, toView, twoWay, etc.
-  ) {}
+export interface PropertyBindingInstruction {
+  type: typeof itPropertyBinding;      // A number
+  from: string | IsBindingBehavior;    // Source expression
+  to: string;                          // Target property
+  mode: BindingMode;                   // oneTime, toView, twoWay, etc.
 }
 
 // Listener binding instruction
-export class ListenerBindingInstruction {
-  constructor(
-    public from: IExpression,    // Handler expression
-    public to: string,            // Event name
-    public strategy: EventStrategy  // None, Capturing, etc.
-  ) {}
+export interface ListenerBindingInstruction {
+  type: typeof itListenerBinding;      // A number
+  from: string | IsBindingBehavior;    // Handler expression
+  to: string;                          // Event name
+  capture: boolean;                    // true for .capture
+  modifier: string | null;             // Event modifier, such as prevent
 }
 
 // Interpolation instruction
-export class InterpolationInstruction {
-  constructor(
-    public expressions: IExpression[],  // Expressions to interpolate
-    public parts: string[]               // Static string parts
-  ) {}
+export interface InterpolationInstruction {
+  type: typeof itInterpolation;        // A number
+  from: string | Interpolation;        // Expressions and static string parts
+  to: string;                          // Target property
 }
 ```
 
 **Instruction Types:**
-- `PropertyBindingInstruction` - `.bind`, `.one-way`, `.two-way`
+- `PropertyBindingInstruction` - `.bind`, `.to-view`, `.two-way`
 - `ListenerBindingInstruction` - `.trigger`, `.capture`
 - `RefBindingInstruction` - `ref` attribute
 - `IteratorBindingInstruction` - `repeat.for`
@@ -185,11 +185,17 @@ const ast = parser.parse("user.name | uppercase", "IsProperty");
 
 // Results in AST:
 {
-  type: 'ValueConverter',
+  $kind: 'ValueConverter',
   expression: {
-    type: 'AccessScope',
-    name: 'user',
-    ancestor: 0
+    $kind: 'AccessMember',
+    accessGlobal: false,
+    object: {
+      $kind: 'AccessScope',
+      name: 'user',
+      ancestor: 0
+    },
+    name: 'name',
+    optional: false
   },
   name: 'uppercase',
   args: []
@@ -199,51 +205,32 @@ const ast = parser.parse("user.name | uppercase", "IsProperty");
 ### Expression Types
 
 ```typescript
-// Access member: obj.prop
-export class AccessMember {
-  constructor(
-    public object: IExpression,
-    public name: string
-  ) {}
-
-  evaluate(scope: IScope) {
-    const obj = this.object.evaluate(scope);
-    return obj?.[this.name];
-  }
-}
-
-// Access scope: variableName
-export class AccessScope {
-  constructor(
-    public name: string,
-    public ancestor: number = 0
-  ) {}
-
-  evaluate(scope: IScope) {
-    let currentScope = scope;
-    for (let i = 0; i < this.ancestor; i++) {
-      currentScope = currentScope.parentScope;
+// Expressions are plain objects. astEvaluate() computes their value (simplified):
+export function astEvaluate(ast: IsBindingBehavior, scope: Scope): unknown {
+  switch (ast.$kind) {
+    // Access member: obj.prop
+    case 'AccessMember': {
+      const obj = astEvaluate(ast.object, scope);
+      return obj?.[ast.name];
     }
-    return currentScope.bindingContext[this.name];
-  }
-}
 
-// Binary operation: a + b
-export class Binary {
-  constructor(
-    public operation: string,
-    public left: IExpression,
-    public right: IExpression
-  ) {}
+    // Access scope: variableName
+    case 'AccessScope': {
+      // Looks in this scope first, then in the parent scopes of the same component
+      const context = Scope.getContext(scope, ast.name, ast.ancestor);
+      return context?.[ast.name];
+    }
 
-  evaluate(scope: IScope) {
-    const left = this.left.evaluate(scope);
-    const right = this.right.evaluate(scope);
-    switch (this.operation) {
-      case '+': return left + right;
-      case '-': return left - right;
-      case '*': return left * right;
-      // ... etc
+    // Binary operation: a + b
+    case 'Binary': {
+      const left = astEvaluate(ast.left, scope);
+      const right = astEvaluate(ast.right, scope);
+      switch (ast.operation) {
+        case '+': return left + right;
+        case '-': return left - right;
+        case '*': return left * right;
+        // ... etc
+      }
     }
   }
 }
@@ -252,13 +239,13 @@ export class Binary {
 ### Binding Modes
 
 ```typescript
-export const enum BindingMode {
-  oneTime = 0,    // Evaluate once, never update
-  toView = 1,     // Source → Target only
-  fromView = 2,   // Target → Source only
-  twoWay = 3,     // Source ↔ Target
-  default = 4     // Let target decide
-}
+export const BindingMode = {
+  default: 0,     // Let target decide
+  oneTime: 1,     // Evaluate once, never update
+  toView: 2,      // Source → Target only
+  fromView: 4,    // Target → Source only
+  twoWay: 6       // Source ↔ Target
+} as const;
 ```
 
 ## Part 3: Rendering & Hydration
@@ -268,45 +255,46 @@ export const enum BindingMode {
 Converts instructions into live bindings:
 
 ```typescript
-export class Renderer {
+export class Rendering {
   render(
-    controller: IController,
+    controller: IHydratableController,
     targets: ArrayLike<INode>,
-    instructions: IInstruction[]
+    definition: CustomElementDefinition
   ): void {
-    for (const instruction of instructions) {
-      this.renderInstruction(controller, targets, instruction);
-    }
+    // The first list of instructions belongs to the first target, and so on
+    definition.instructions.forEach((instructions, i) => {
+      for (const instruction of instructions) {
+        // There is one renderer for each type of instruction
+        this.renderers[instruction.type].render(
+          controller, targets[i], instruction, this.platform, this.exprParser, this.observerLocator
+        );
+      }
+    });
   }
+}
 
-  private renderInstruction(
-    controller: IController,
-    targets: ArrayLike<INode>,
-    instruction: IInstruction
-  ): void {
-    switch (instruction.type) {
-      case 'PropertyBinding':
-        this.renderPropertyBinding(controller, targets, instruction);
-        break;
-      case 'ListenerBinding':
-        this.renderListenerBinding(controller, targets, instruction);
-        break;
-      // ... other types
-    }
-  }
+@renderer
+export class PropertyBindingRenderer implements IRenderer {
+  readonly target = itPropertyBinding;
 
-  private renderPropertyBinding(
-    controller: IController,
-    targets: ArrayLike<INode>,
-    instruction: PropertyBindingInstruction
+  render(
+    controller: IHydratableController,
+    target: INode,
+    instruction: PropertyBindingInstruction,
+    platform: IPlatform,
+    exprParser: IExpressionParser,
+    observerLocator: IObserverLocator
   ): void {
-    const target = targets[instruction.targetNodeIndex];
+    const { from } = instruction;
     const binding = new PropertyBinding(
-      instruction.from,
+      controller,
+      controller.container,
+      observerLocator,
+      typeof from === 'string' ? exprParser.parse(from, 'IsProperty') : from,
       target,
       instruction.to,
       instruction.mode,
-      controller.container.get(IObserverLocator)
+      controller.strict ?? false
     );
     controller.addBinding(binding);
   }
@@ -318,58 +306,61 @@ export class Renderer {
 ```typescript
 export class PropertyBinding {
   constructor(
-    private sourceExpression: IExpression,
-    private target: any,
-    private targetProperty: string,
-    private mode: BindingMode,
-    private observerLocator: IObserverLocator
+    private controller: IBindingController,
+    private locator: IServiceLocator,
+    private observerLocator: IObserverLocator,
+    public ast: IsBindingBehavior,
+    public target: object,
+    public targetProperty: string,
+    public mode: BindingMode,
+    public strict: boolean
   ) {}
 
-  $bind(scope: IScope) {
+  bind(scope: Scope) {
     this.scope = scope;
 
-    // Get source observer
-    if (this.mode & BindingMode.toView) {
-      this.sourceExpression.connect(this, scope);
-    }
-
-    // Get target observer
-    if (this.mode & BindingMode.fromView) {
-      this.targetObserver = this.observerLocator.getObserver(
-        this.target,
-        this.targetProperty
-      );
-      this.targetObserver.subscribe(this);
-    }
+    // Get target observer, or an accessor if changes of the target don't matter
+    this.targetObserver = this.mode & BindingMode.fromView
+      ? this.observerLocator.getObserver(this.target, this.targetProperty)
+      : this.observerLocator.getAccessor(this.target, this.targetProperty);
 
     // Initial update
-    if (this.mode !== BindingMode.fromView) {
-      this.updateTarget(this.sourceExpression.evaluate(scope));
+    if (this.mode & (BindingMode.toView | BindingMode.oneTime)) {
+      this.updateTarget(this.evaluate());
+    }
+
+    if (this.mode & BindingMode.fromView) {
+      // The subscriber calls updateSource()
+      this.targetObserver.subscribe(this.targetSubscriber);
     }
   }
 
-  $unbind() {
-    this.scope = null;
-    this.sourceExpression.disconnect(this);
-    this.targetObserver?.unsubscribe(this);
+  unbind() {
+    if (this.mode & BindingMode.fromView) {
+      this.targetObserver.unsubscribe(this.targetSubscriber);
+    }
+    this.obs.clearAll(); // Unsubscribe from the source
+    this.scope = undefined;
   }
 
   // Called when source changes
-  handleChange(newValue: unknown) {
-    if (this.mode & BindingMode.toView) {
-      this.updateTarget(newValue);
-    }
+  handleChange() {
+    this.updateTarget(this.evaluate());
+  }
+
+  updateTarget(value: unknown) {
+    this.targetObserver.setValue(value, this.target, this.targetProperty);
   }
 
   // Called when target changes
-  handleTargetChange(newValue: unknown) {
-    if (this.mode & BindingMode.fromView) {
-      this.sourceExpression.assign(this.scope, newValue);
-    }
+  updateSource(value: unknown) {
+    astAssign(this.ast, this.scope, this, null, value);
   }
 
-  private updateTarget(value: unknown) {
-    this.target[this.targetProperty] = value;
+  private evaluate() {
+    // With toView, the evaluation also subscribes to everything that it reads
+    const connectable = this.mode & BindingMode.toView ? this : null;
+    return astEvaluate(this.ast, this.scope, this, connectable);
   }
 }
 ```
@@ -378,10 +369,10 @@ export class PropertyBinding {
 
 ### Observer Types
 
-#### PropertyObserver (Plain Objects)
+#### SetterObserver (Plain Objects)
 
 ```typescript
-export class PropertyObserver {
+export class SetterObserver {
   private subscribers: ISubscriber[] = [];
   private currentValue: unknown;
 
@@ -431,37 +422,38 @@ export class PropertyObserver {
 }
 ```
 
-#### SetterObserver (Dirty Checking)
+#### DirtyCheckProperty (Dirty Checking)
 
 ```typescript
 // For properties that can't use getters/setters
-export class SetterObserver {
+export class DirtyCheckProperty {
   private subscribers: ISubscriber[] = [];
   private oldValue: unknown;
 
   constructor(
     private obj: object,
-    private propertyKey: string
+    private key: string
   ) {
-    this.oldValue = obj[propertyKey];
+    this.oldValue = obj[key];
   }
 
   getValue() {
-    return this.obj[this.propertyKey];
+    return this.obj[this.key];
   }
 
-  setValue(newValue: unknown) {
-    this.obj[this.propertyKey] = newValue;
+  setValue() {
+    throw new Error('AUR0219'); // A dirty-checked property can only be read
   }
 
-  // Called by scheduler
-  flushChanges() {
-    const newValue = this.getValue();
-    if (newValue !== this.oldValue) {
-      const oldValue = this.oldValue;
-      this.oldValue = newValue;
-      this.notify(newValue, oldValue);
-    }
+  isDirty() {
+    return this.oldValue !== this.getValue();
+  }
+
+  // Called by the DirtyChecker if isDirty() is true
+  flush() {
+    const oldValue = this.oldValue;
+    this.oldValue = this.getValue();
+    this.notify(this.oldValue, oldValue);
   }
 }
 ```
@@ -469,42 +461,42 @@ export class SetterObserver {
 #### ArrayObserver
 
 ```typescript
+const observers = new WeakMap<unknown[], ArrayObserver>();
+
 export class ArrayObserver {
-  private subscribers: ISubscriber[] = [];
+  private subscribers: ICollectionSubscriber[] = [];
+  indexMap: IndexMap;
 
-  constructor(private array: any[]) {
-    this.wrapMutatorMethods();
+  constructor(public collection: unknown[]) {
+    this.indexMap = createIndexMap(collection.length);
+    observers.set(collection, this);
   }
 
-  private wrapMutatorMethods() {
-    const proto = Array.prototype;
-    const methods = ['push', 'pop', 'shift', 'unshift', 'splice', 'reverse', 'sort'];
-
-    for (const method of methods) {
-      this.array[method] = (...args: any[]) => {
-        const result = proto[method].apply(this.array, args);
-        this.notify({
-          type: 'splice',
-          object: this.array,
-          index: 0,  // Varies by method
-          removed: [],
-          addedCount: args.length
-        });
-        return result;
-      };
-    }
-  }
-
-  subscribe(subscriber: ISubscriber) {
+  subscribe(subscriber: ICollectionSubscriber) {
     this.subscribers.push(subscriber);
   }
 
-  private notify(changeRecord: IArrayChangeRecord) {
+  notify() {
+    // The index map holds the previous index of each item, or -2 for a new item
+    const indexMap = this.indexMap;
+    this.indexMap = createIndexMap(this.collection.length);
     for (const subscriber of this.subscribers) {
-      subscriber.handleChange(changeRecord);
+      subscriber.handleCollectionChange(this.collection, indexMap);
     }
   }
 }
+
+// Array.prototype gets new versions of push, pop, shift, unshift, splice, reverse, and sort
+const nativePush = Array.prototype.push;
+Array.prototype.push = function (...args: unknown[]) {
+  const observer = observers.get(this);
+  const result = nativePush.apply(this, args);
+  if (observer) {
+    nativePush.apply(observer.indexMap, args.map(() => -2));
+    observer.notify();
+  }
+  return result;
+};
 ```
 
 ### ObserverLocator
@@ -514,6 +506,14 @@ Central registry for creating observers:
 ```typescript
 export class ObserverLocator {
   getObserver(obj: any, propertyKey: string): IObserver {
+    // null and undefined throw AUR0199, and other primitive values never change
+    if (obj == null) {
+      throw new Error('AUR0199');
+    }
+    if (typeof obj !== 'object' && typeof obj !== 'function') {
+      return new PrimitiveObserver(obj, propertyKey);
+    }
+
     // Check for existing observer
     let observer = this.getExistingObserver(obj, propertyKey);
     if (observer) {
@@ -523,12 +523,12 @@ export class ObserverLocator {
     // Create new observer based on object type
     if (obj instanceof Node) {
       observer = this.createElementObserver(obj, propertyKey);
-    } else if (Array.isArray(obj)) {
-      observer = this.createArrayObserver(obj);
-    } else if (typeof obj === 'object') {
-      observer = this.createPropertyObserver(obj, propertyKey);
+    } else if (Array.isArray(obj) && propertyKey === 'length') {
+      observer = this.getArrayObserver(obj).getLengthObserver();
+    } else if (hasGetter(obj, propertyKey)) {
+      observer = this.createComputedObserver(obj, propertyKey);
     } else {
-      throw new Error(`Cannot observe ${typeof obj}`);
+      observer = new SetterObserver(obj, propertyKey);
     }
 
     this.cacheObserver(obj, propertyKey, observer);
@@ -598,11 +598,13 @@ Object.defineProperty(obj, 'name', {
 ### Enable Debug Mode
 
 ```typescript
-import { Aurelia } from 'aurelia';
-import { DebugConfiguration } from '@aurelia/debug';
+import { Aurelia, ConsoleSink, LoggerConfiguration, LogLevel } from 'aurelia';
+import { MyApp } from './my-app';
 
+// In development, this logs each step of the component lifecycle.
+// The browser only shows these messages if its console includes the "Verbose" level.
 Aurelia
-  .register(DebugConfiguration)
+  .register(LoggerConfiguration.create({ level: LogLevel.trace, sinks: [ConsoleSink] }))
   .app(MyApp)
   .start();
 ```
@@ -611,16 +613,17 @@ Aurelia
 
 ```typescript
 // In browser console
-const controller = au.controllers.find(MyComponent);
+// Select the element of the component in the Elements panel first, so that it is $0
+const controller = $0.$au['au:resource:custom-element'];
 console.log(controller.bindings);  // List all bindings
 
 // Inspect specific binding
 const binding = controller.bindings[0];
 console.log({
-  source: binding.sourceExpression,
+  source: binding.ast,
   target: binding.target,
   mode: binding.mode,
-  scope: binding.scope
+  scope: controller.scope
 });
 ```
 
@@ -641,7 +644,9 @@ locator.getObserver = function(obj, key) {
 ### Profile Bindings
 
 ```typescript
-// Count binding updates
+import { PropertyBinding } from '@aurelia/runtime-html';
+
+// Count binding updates. Text such as ${name} has its own class, ContentBinding.
 let updateCount = 0;
 const originalUpdateTarget = PropertyBinding.prototype.updateTarget;
 
@@ -657,8 +662,8 @@ PropertyBinding.prototype.updateTarget = function(value) {
 ### Custom Binding Command
 
 ```typescript
-import { bindingCommand } from '@aurelia/template-compiler';
-import { PropertyBindingInstruction } from '@aurelia/runtime-html';
+import { camelCase } from '@aurelia/kernel';
+import { bindingCommand, BindingMode, itPropertyBinding } from '@aurelia/template-compiler';
 
 @bindingCommand('throttle')
 export class ThrottleBindingCommand {
@@ -666,22 +671,18 @@ export class ThrottleBindingCommand {
     return false;
   }
 
-  public build(info, parser) {
-    const expr = parser.parse(info.attr.rawValue, 'IsProperty');
+  public build(info, parser, mapper) {
+    const target = info.attr.target;
 
     // Wrap expression with throttling logic
-    const throttledExpr = {
-      ...expr,
-      evaluate(scope, binding) {
-        return throttle(() => expr.evaluate(scope, binding), 300);
-      }
-    };
+    const throttledExpr = parser.parse(`${info.attr.rawValue} & throttle:300`, 'IsProperty');
 
-    return new PropertyBindingInstruction(
-      throttledExpr,
-      info.attr.target,
-      'toView'
-    );
+    return {
+      type: itPropertyBinding,
+      from: throttledExpr,
+      to: info.bindable?.name ?? mapper.map(info.node, target) ?? camelCase(target),
+      mode: BindingMode.toView
+    };
   }
 }
 ```
@@ -689,6 +690,8 @@ export class ThrottleBindingCommand {
 ### Custom Observer
 
 ```typescript
+import { ISubscriber } from '@aurelia/runtime';
+
 export class LocalStorageObserver {
   private value: string;
   private subscribers: ISubscriber[] = [];
@@ -704,16 +707,18 @@ export class LocalStorageObserver {
 
   setValue(newValue: string) {
     if (newValue !== this.value) {
+      const oldValue = this.value;
       this.value = newValue;
       localStorage.setItem(this.key, newValue);
-      this.notify(newValue);
+      this.notify(newValue, oldValue);
     }
   }
 
   private handleStorageChange = (e: StorageEvent) => {
     if (e.key === this.key && e.newValue !== this.value) {
+      const oldValue = this.value;
       this.value = e.newValue ?? '';
-      this.notify(this.value);
+      this.notify(this.value, oldValue);
     }
   };
 
@@ -721,9 +726,16 @@ export class LocalStorageObserver {
     this.subscribers.push(subscriber);
   }
 
-  private notify(newValue: string) {
+  unsubscribe(subscriber: ISubscriber) {
+    const index = this.subscribers.indexOf(subscriber);
+    if (index !== -1) {
+      this.subscribers.splice(index, 1);
+    }
+  }
+
+  private notify(newValue: string, oldValue: string) {
     for (const subscriber of this.subscribers) {
-      subscriber.handleChange(newValue);
+      subscriber.handleChange(newValue, oldValue);
     }
   }
 

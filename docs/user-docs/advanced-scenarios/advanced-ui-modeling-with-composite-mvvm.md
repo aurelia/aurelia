@@ -50,11 +50,23 @@ import { CustomElement } from '@aurelia/runtime-html';
 const ChartWidget = CustomElement.define({
   name: 'chart-widget',
   template: '<div class="chart">${title}</div>'
+}, class {
+  title = '';
+
+  activate(model: { title: string }) {
+    this.title = model.title;
+  }
 });
 
 const TableWidget = CustomElement.define({
   name: 'table-widget',
   template: '<table><tr><td>${data}</td></tr></table>'
+}, class {
+  data = '';
+
+  activate(model: { data: string }) {
+    this.data = model.data;
+  }
 });
 
 export class Dashboard {
@@ -106,6 +118,8 @@ export class ComponentFactory {
 Map metadata to components:
 
 ```typescript
+import { CustomElementType } from '@aurelia/runtime-html';
+
 export class ComponentRegistry {
   private registry = new Map<string, CustomElementType>();
 
@@ -127,6 +141,11 @@ export class ComponentRegistry {
 Construct complex UIs fluently:
 
 ```typescript
+interface ComponentConfig {
+  type: string;
+  props: Record<string, any>;
+}
+
 export class UIBuilder {
   private components: ComponentConfig[] = [];
 
@@ -192,7 +211,7 @@ export class Renderer {
 Decouple dynamic components:
 
 ```typescript
-import { IEventAggregator, resolve } from '@aurelia/kernel';
+import { type IDisposable, IEventAggregator, resolve } from '@aurelia/kernel';
 
 export class WidgetA {
   private ea = resolve(IEventAggregator);
@@ -204,11 +223,16 @@ export class WidgetA {
 
 export class WidgetB {
   private ea = resolve(IEventAggregator);
+  private subscription: IDisposable;
 
   attached() {
-    this.ea.subscribe('widget:message', msg => {
+    this.subscription = this.ea.subscribe('widget:message', (msg: { data: string }) => {
       console.log('Received:', msg.data);
     });
+  }
+
+  detaching() {
+    this.subscription.dispose();
   }
 }
 ```
@@ -224,7 +248,10 @@ export interface IDashboardState {
   filters: Record<string, any>;
 }
 
-export const IDashboardState = DI.createInterface<IDashboardState>();
+export const IDashboardState = DI.createInterface<IDashboardState>(
+  'IDashboardState',
+  x => x.singleton(DashboardState)
+);
 
 export class DashboardState implements IDashboardState {
   selectedWidget = null;
@@ -233,6 +260,7 @@ export class DashboardState implements IDashboardState {
 
 // Widgets inject shared state
 export class Widget {
+  id = 'sales-chart';
   private state = resolve(IDashboardState);
 
   select() {
@@ -300,7 +328,7 @@ export class OptimizedDashboard {
 ```typescript
 export class LazyDashboard {
   async loadWidget(name: string) {
-    const module = await import(`./widgets/${name}`);
+    const module = await import(`./widgets/${name}.ts`);
     return module.default;
   }
 }
@@ -314,19 +342,22 @@ export class LazyDashboard {
 ## Testing Dynamic UIs
 
 ```typescript
+import { Aurelia } from '@aurelia/runtime-html';
 import { TestContext, assert } from '@aurelia/testing';
+import { Dashboard } from './dashboard';
 
 describe('DynamicDashboard', () => {
   it('renders widgets based on configuration', async () => {
     const ctx = TestContext.create();
-    const au = ctx.container.get(IAurelia);
+    const au = new Aurelia(ctx.container);
+    const host = ctx.doc.createElement('div');
 
     await au.app({
-      host: ctx.doc.createElement('div'),
+      host,
       component: Dashboard
     }).start();
 
-    const composed = ctx.doc.querySelectorAll('au-compose');
+    const composed = host.querySelectorAll('chart-widget, table-widget');
     assert.strictEqual(composed.length, 3);
   });
 });

@@ -48,6 +48,11 @@ Before you submit your issue, search the archive. It may be that it was already 
 Before you submit your pull request consider the following guidelines:
 
 * Search the appropriate GitHub Repository for an open or closed Pull Request that relates to your submission. You don't want to duplicate effort.
+*   Fork [the GitHub Repository](https://github.com/aurelia/aurelia), clone your fork, and add the main repository as `upstream`:
+
+    ```bash
+    git remote add upstream https://github.com/aurelia/aurelia.git
+    ```
 *   Make your changes in a new git branch:
 
     ```bash
@@ -82,7 +87,8 @@ Before you submit your pull request consider the following guidelines:
 *   Build your changes locally and ensure all the tests in `__tests__` pass:
 
     ```bash
-    npm run test-chrome
+    npm run build
+    npm run test
     ```
 *   Push your branch to GitHub:
 

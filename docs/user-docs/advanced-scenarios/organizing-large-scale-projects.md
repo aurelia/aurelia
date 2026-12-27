@@ -138,12 +138,12 @@ enterprise-app/
 ```typescript
 // src/main.ts
 import { Aurelia } from 'aurelia';
-import { MyApp } from './app';
+import { App } from './app';
 
 await new Aurelia()
   .app({
     host: document.querySelector('app-root'),
-    component: MyApp
+    component: App
   })
   .start();
 ```
@@ -152,10 +152,11 @@ await new Aurelia()
 
 ```typescript
 // src/main.ts
-import { Aurelia, LoggerConfiguration, LogLevel } from 'aurelia';
+import { Aurelia, ConsoleSink, LoggerConfiguration, LogLevel } from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
 import * as GlobalResources from './shared';
 import { registerFeatures } from './features';
+import { App } from './app';
 
 const au = new Aurelia();
 
@@ -167,21 +168,19 @@ au.register(LoggerConfiguration.create({
 
 // Configure router
 au.register(RouterConfiguration.customize({
-  useUrlFragmentHash: false,
-  resolutionMode: 'static',
-  navigationSyncStates: ['guardedUnload', 'swapped', 'completed']
+  useUrlFragmentHash: false
 }));
 
 // Register global resources
 au.register(GlobalResources);
 
 // Register feature modules
-au.register(registerFeatures);
+au.register({ register: registerFeatures });
 
 // Start application
 await au.app({
   host: document.querySelector('app-root'),
-  component: () => import('./app')
+  component: App
 }).start();
 ```
 
@@ -229,6 +228,7 @@ Create dedicated state services using dependency injection:
 // src/features/user/services/user-state.ts
 import { DI, resolve } from '@aurelia/kernel';
 import { IApiClient } from '../../../shared/services/api';
+import { User } from '../models/user';
 
 export interface IUserState {
   readonly users: User[];
@@ -244,7 +244,7 @@ export const IUserState = DI.createInterface<IUserState>('IUserState', x =>
   x.singleton(UserState)
 );
 
-class UserState implements IUserState {
+export class UserState implements IUserState {
   private api = resolve(IApiClient);
 
   users: User[] = [];
@@ -308,19 +308,32 @@ class UserState implements IUserState {
 import { Store, fromState, createStateMemoizer } from '@aurelia/state';
 
 // Define the state shape
-interface CartState {
+export interface Product {
+  id: string;
+  name: string;
+  price: number;
+}
+
+export interface CartItem {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+}
+
+export interface CartState {
   items: CartItem[];
   taxRate: number;
 }
 
 // Initial state
-const initialState: CartState = {
+export const initialState: CartState = {
   items: [],
   taxRate: 0.08
 };
 
 // Action handlers
-const cartReducer = (state: CartState, action: any): CartState => {
+export const cartReducer = (state: CartState, action: any): CartState => {
   switch (action.type) {
     case 'ADD_ITEM':
       const existing = state.items.find(item => item.productId === action.product.id);
@@ -336,7 +349,7 @@ const cartReducer = (state: CartState, action: any): CartState => {
       }
       return {
         ...state,
-        items: [...state.items, { ...action.product, quantity: action.quantity }]
+        items: [...state.items, { ...action.product, productId: action.product.id, quantity: action.quantity }]
       };
 
     case 'REMOVE_ITEM':
@@ -351,17 +364,18 @@ const cartReducer = (state: CartState, action: any): CartState => {
 };
 
 // Memoized selectors for computed values
-const selectSubtotal = createStateMemoizer(
+export const selectSubtotal = createStateMemoizer(
   (state: CartState) => state.items,
   (items) => items.reduce((sum, item) => sum + item.price * item.quantity, 0)
 );
 
-const selectTax = createStateMemoizer(
-  (state: CartState) => ({ items: state.items, taxRate: state.taxRate }),
-  ({ items, taxRate }) => items.reduce((sum, item) => sum + item.price * item.quantity, 0) * taxRate
+export const selectTax = createStateMemoizer(
+  (state: CartState) => state.items,
+  (state: CartState) => state.taxRate,
+  (items, taxRate) => items.reduce((sum, item) => sum + item.price * item.quantity, 0) * taxRate
 );
 
-const selectTotal = createStateMemoizer(
+export const selectTotal = createStateMemoizer(
   (state: CartState) => state,
   (state) => {
     const subtotal = selectSubtotal(state);
@@ -372,6 +386,7 @@ const selectTotal = createStateMemoizer(
 
 // Configure in main.ts
 import { StateDefaultConfiguration } from '@aurelia/state';
+import { cartReducer, initialState } from './features/shopping/state/cart-state';
 au.register(StateDefaultConfiguration.init(initialState, cartReducer));
 ```
 
@@ -409,8 +424,9 @@ export class UserList {
 
 ```typescript
 // src/features/shopping/components/cart-summary.ts
-import { fromState, Store, createStateMemoizer } from '@aurelia/state';
-import { CartState } from '../state/cart-state';
+import { resolve } from '@aurelia/kernel';
+import { fromState, IStore } from '@aurelia/state';
+import { CartItem, CartState, Product, selectSubtotal, selectTax, selectTotal } from '../state/cart-state';
 
 export class CartSummary {
   // Use @fromState decorator to bind to state properties
@@ -430,7 +446,7 @@ export class CartSummary {
   @fromState<CartState>(selectTotal)
   total: number;
 
-  constructor(private store: Store<CartState>) {}
+  private store = resolve(IStore) as IStore<CartState>;
 
   addItem(product: Product, quantity = 1) {
     this.store.dispatch({
@@ -453,6 +469,8 @@ export class CartSummary {
 
 ```html
 <!-- src/features/shopping/components/cart-summary.html -->
+<import from="../../../shared/resources/value-converters/currency-value-converter"></import>
+
 <div class="cart-summary">
   <h3>Cart Summary</h3>
 
@@ -461,7 +479,7 @@ export class CartSummary {
       <span>${item.name}</span>
       <span>Qty: ${item.quantity}</span>
       <span>${item.price | currency}</span>
-      <button click.dispatch="{ type: 'REMOVE_ITEM', productId: item.productId }">
+      <button click.dispatch="{ type: 'REMOVE_ITEM', productId: $parent.item.productId }">
         Remove
       </button>
     </div>
@@ -516,7 +534,7 @@ import { IUserState } from './features/user/services/user-state';
     {
       path: 'users',
       component: () => import('./features/user/user-layout'),
-      children: [
+      routes: [
         {
           path: '',
           component: () => import('./features/user/components/user-list'),
@@ -545,7 +563,8 @@ export class App {
 
 ```typescript
 // src/shared/auth/auth-hook.ts
-import { lifecycleHooks, ILifecycleHooks, IRouteViewModel } from '@aurelia/router';
+import { lifecycleHooks, ILifecycleHooks } from '@aurelia/runtime-html';
+import { IRouteViewModel, NavigationInstruction, Params, RouteNode } from '@aurelia/router';
 import { IAuthService } from '../services/auth';
 import { resolve } from '@aurelia/kernel';
 
@@ -555,7 +574,7 @@ export class AuthHook implements ILifecycleHooks<IRouteViewModel, 'canLoad'> {
 
   canLoad(vm: IRouteViewModel, params: Params, next: RouteNode): boolean | NavigationInstruction {
     const requiresAuth = next.data?.requiresAuth;
-    const requiredRoles = next.data?.roles || [];
+    const requiredRoles = (next.data?.roles || []) as string[];
 
     if (requiresAuth && !this.auth.isAuthenticated) {
       return this.auth.returnUrl = next.computeAbsolutePath(), 'login';
@@ -599,7 +618,7 @@ export * from './components/error-list';
 export * from './components/confirm-dialog';
 export * from './resources/value-converters/format-date';
 export * from './resources/value-converters/format-currency';
-export * from './resources/binding-behaviors/debounce';
+export * from './resources/binding-behaviors/log-changes';
 export * from './resources/custom-attributes/tooltip';
 
 // src/main.ts
@@ -667,13 +686,14 @@ import { defineConfig } from 'vite';
 import aurelia from '@aurelia/vite-plugin';
 
 export default defineConfig({
+  esbuild: { target: 'es2022' },
   plugins: [aurelia()],
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'aurelia': ['aurelia', '@aurelia/router'],
-          'vendor': ['date-fns', 'axios']
+        manualChunks(id) {
+          if (/node_modules\/(aurelia|@aurelia)\//.test(id)) return 'aurelia';
+          if (/node_modules\/(date-fns|axios)\//.test(id)) return 'vendor';
         }
       }
     }
@@ -705,6 +725,8 @@ Using DI for environment configuration provides:
 
 ```typescript
 // src/config/environment.ts
+import { DI } from '@aurelia/kernel';
+
 interface IEnvironment {
   production: boolean;
   apiUrl: string;
@@ -765,6 +787,7 @@ Aurelia provides its own testing utilities because:
 
 ```typescript
 // tests/unit/features/user/user-list.spec.ts
+import { Registration } from '@aurelia/kernel';
 import { createFixture } from '@aurelia/testing';
 import { UserList } from '../../../../src/features/user/components/user-list';
 import { IUserState } from '../../../../src/features/user/services/user-state';
@@ -780,17 +803,17 @@ describe('UserList', () => {
       loadUsers: async () => {}
     };
 
-    const { assertText } = await createFixture(
+    const { assertTextContain } = await createFixture(
       '<user-list></user-list>',
       { id: 'app' },
       [
         UserList,
-        { register: IUserState, useValue: mockUserState }
+        Registration.instance(IUserState, mockUserState)
       ]
     ).started;
 
-    assertText('John Doe');
-    assertText('Jane Smith');
+    assertTextContain('John Doe');
+    assertTextContain('Jane Smith');
   });
 });
 ```
@@ -799,7 +822,7 @@ describe('UserList', () => {
 
 ```typescript
 // tests/unit/features/user/user-state.spec.ts
-import { DI } from '@aurelia/kernel';
+import { DI, Registration } from '@aurelia/kernel';
 import { UserState } from '../../../../src/features/user/services/user-state';
 import { IApiClient } from '../../../../src/shared/services/api';
 
@@ -810,7 +833,7 @@ describe('UserState', () => {
       get: jest.fn().mockResolvedValue([{ id: '1', name: 'Test User' }])
     };
 
-    container.register({ register: IApiClient, useValue: mockApi });
+    container.register(Registration.instance(IApiClient, mockApi));
     const userState = container.get(UserState);
 
     // Make concurrent requests
@@ -843,6 +866,8 @@ Code splitting breaks your application into smaller chunks that load on demand:
 
 ```typescript
 // src/features/admin/index.ts
+import { IContainer } from '@aurelia/kernel';
+
 export async function configureAdminFeature(container: IContainer): Promise<void> {
   // Lazy load admin dependencies
   const [
@@ -869,7 +894,6 @@ export async function configureAdminFeature(container: IContainer): Promise<void
 // package.json
 {
   "scripts": {
-    "analyze": "vite build --mode analyze",
     "analyze:stats": "vite-bundle-visualizer"
   }
 }
@@ -903,9 +927,9 @@ Consider micro-frontends when:
 ### Shell Application
 
 ```typescript
-// shell/src/main.ts
-import { Aurelia } from 'aurelia';
-import { ModuleFederationPlugin } from '@module-federation/enhanced';
+// shell/src/bootstrap.ts
+import { Aurelia, IContainer, Registration } from 'aurelia';
+import { IRemoteModuleLoader, RemoteModuleLoader } from './remote-module-loader';
 
 const au = new Aurelia();
 
@@ -932,8 +956,8 @@ au.register(ModuleFederationPlugin.configure({
 
 ```typescript
 // user-module/src/bootstrap.ts
-import { Aurelia } from 'aurelia';
-import { IUserFeature } from './user-feature';
+import { IContainer } from 'aurelia';
+import { IUserFeature, RemoteConfig, UserResources, UserRoutes } from './user-feature';
 
 export async function mount(container: IContainer, config: RemoteConfig): Promise<void> {
   const childContainer = container.createChild();

@@ -1,7 +1,7 @@
 # Cheat Sheet
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 ## Cheat Sheet
@@ -59,11 +59,11 @@ await app.app({
 **src/login-wall.ts**
 
 ```typescript
-import { Aurelia } from 'aurelia';
+import { Aurelia, IAurelia, resolve } from 'aurelia';
 import { AppRoot } from './app-root';
 
 export class LoginWall {
-  constructor(private aurelia: Aurelia) {}
+  private readonly aurelia = resolve(IAurelia);
 
   async login() {
     await this.aurelia.stop();
@@ -83,29 +83,34 @@ When you need more control over the wireup and/or want to override some of the d
 
 ```typescript
 import { DI, Registration } from '@aurelia/kernel';
+import { ExpressionParser } from '@aurelia/expression-parser';
+import { DirtyChecker } from '@aurelia/runtime';
+import {
+  RefAttributePattern,
+  DotSeparatedAttributePattern,
+
+  DefaultBindingCommand,
+  OneTimeBindingCommand,
+  FromViewBindingCommand,
+  ToViewBindingCommand,
+  TwoWayBindingCommand,
+  ForBindingCommand,
+  RefBindingCommand,
+  TriggerBindingCommand,
+} from '@aurelia/template-compiler';
 import {
   Aurelia,
   IPlatform,
 
-  ITemplateCompilerRegistration,
-  INodeObserverLocatorRegistration,
+  RuntimeTemplateCompilerImplementation,
+  NodeObserverLocator,
+  EventModifierRegistration,
 
-  DebounceBindingBehaviorRegistration,
-  OneTimeBindingBehaviorRegistration,
-  IfRegistration,
-  ElseRegistration,
-  RepeatRegistration,
-
-  RefAttributePatternRegistration,
-  DotSeparatedAttributePatternRegistration,
-
-  DefaultBindingCommandRegistration,
-  OneTimeBindingCommandRegistration,
-  FromViewBindingCommandRegistration,
-  ToViewBindingCommandRegistration,
-  TwoWayBindingCommandRegistration,
-  ForBindingCommandRegistration,
-  TriggerBindingCommandRegistration,
+  DebounceBindingBehavior,
+  OneTimeBindingBehavior,
+  If,
+  Else,
+  Repeat,
 
   PropertyBindingRenderer,
   IteratorBindingRenderer,
@@ -123,28 +128,32 @@ container.register(
   Registration.instance(IPlatform, BrowserPlatform.getOrCreate(globalThis)),
 
   // Default framework components
-  ITemplateCompilerRegistration,
-  INodeObserverLocatorRegistration,
+  ExpressionParser,
+  RuntimeTemplateCompilerImplementation,
+  DirtyChecker,
+  NodeObserverLocator,
+  EventModifierRegistration, // used by .trigger
 
   // Commonly used framework resources (only a small selection)
-  DebounceBindingBehaviorRegistration, // &debounce
-  OneTimeBindingBehaviorRegistration, // &oneTime
-  IfRegistration, // if (if.bind)
-  ElseRegistration, // else
-  RepeatRegistration, // repeat (repeat.for)
+  DebounceBindingBehavior, // &debounce
+  OneTimeBindingBehavior, // &oneTime
+  If, // if (if.bind)
+  Else, // else
+  Repeat, // repeat (repeat.for)
 
   // Aurelia binding syntax
-  RefAttributePatternRegistration, // ref
-  DotSeparatedAttributePatternRegistration, // target.command (e.g. value.two-way, if.bind)
+  RefAttributePattern, // ref
+  DotSeparatedAttributePattern, // target.command (e.g. value.two-way, if.bind)
 
   // Commonly used Aurelia binding commands (only a small selection)
-  DefaultBindingCommandRegistration, // .bind
-  OneTimeBindingCommandRegistration, // .one-time
-  FromViewBindingCommandRegistration, // .from-view
-  ToViewBindingCommandRegistration, // .to-view
-  TwoWayBindingCommandRegistration, // .two-way
-  ForBindingCommandRegistration, // .for
-  TriggerBindingCommandRegistration, // .trigger
+  DefaultBindingCommand, // .bind
+  OneTimeBindingCommand, // .one-time
+  FromViewBindingCommand, // .from-view
+  ToViewBindingCommand, // .to-view
+  TwoWayBindingCommand, // .two-way
+  ForBindingCommand, // .for
+  RefBindingCommand, // ref
+  TriggerBindingCommand, // .trigger
 
   // Commonly used Aurelia renderers (only a small selection)
   PropertyBindingRenderer, // .bind, .one-time, .to-view, .from-view, .two-way bindings
@@ -168,6 +177,7 @@ await new Aurelia(container).app({
 import { Aurelia, AppTask, IWindow } from 'aurelia';
 import { tasksSettled } from '@aurelia/runtime';
 import { IRouter, RouterConfiguration } from '@aurelia/router';
+import { AppRoot } from './app-root';
 
 const au = new Aurelia();
 
@@ -175,7 +185,7 @@ await au
   .register(
     RouterConfiguration.customize({ historyStrategy: 'push', useUrlFragmentHash: false, activeClass: 'is-active' }),
     AppTask.creating(IWindow, (win) => {
-      win.console.debug('App booting at', win.location.href);
+      console.debug('App booting at', win.location.href);
     }),
     AppTask.activated(IRouter, (router) => router.load('/home')),
   )
@@ -191,8 +201,9 @@ await au.stop(true);
 ### compat-v1 bridge while migrating
 
 ```typescript
-import { Aurelia } from 'aurelia';
-import { compatRegistration, BindingEngine, computedFrom, inlineView } from '@aurelia/compat-v1';
+import { Aurelia, customElement } from 'aurelia';
+import { compatRegistration, BindingEngine, computedFrom } from '@aurelia/compat-v1';
+import { AppRoot } from './app-root';
 
 Aurelia
   .register(compatRegistration)
@@ -202,6 +213,8 @@ Aurelia
 export class LegacyPanel {
   static inject = [BindingEngine];
 
+  items: unknown[] = [];
+
   constructor(private readonly engine: BindingEngine) {}
 
   @computedFrom('items.length')
@@ -210,7 +223,10 @@ export class LegacyPanel {
   }
 }
 
-@inlineView('<div>\n  <compose view-model.bind="childPath" model.bind="params"></compose>\n</div>')
+@customElement({
+  name: 'legacy-shell',
+  template: '<div>\n  <au-compose view-model.bind="childComponent" model.bind="params"></au-compose>\n</div>',
+})
 export class LegacyShell {}
 ```
 
@@ -620,7 +636,7 @@ interface ICustomAttributeViewModel {
     controller: IHydratableController,
     childController: ICustomAttributeController,
     target: INode,
-    instruction: Instruction): void;
+    instruction: IInstruction): void;
   created(controller: ICustomAttributeController): void;
 
   binding(initiator: IHydratedController, parent: IHydratedController): void | Promise<void>;
@@ -642,6 +658,10 @@ interface IRouteViewModel extends ICustomElementViewModel {
     next: RouteNode,
     current: RouteNode | null): boolean | NavigationInstruction | NavigationInstruction[] | Promise<boolean | NavigationInstruction | NavigationInstruction[]>;
   loading(
+    params: Params,
+    next: RouteNode,
+    current: RouteNode | null): void | Promise<void>;
+  loaded(
     params: Params,
     next: RouteNode,
     current: RouteNode | null): void | Promise<void>;
@@ -675,6 +695,8 @@ Note: this is a multi-purpose "injection token" that can be used as a plain valu
 Useful when you want the parameter decorator and don't need the interface itself.
 
 ```typescript
+import { DI } from 'aurelia';
+
 export class ApiClient {
   async getProducts(filter) { /* ... */ }
 }
@@ -685,6 +707,8 @@ export const IApiClient = DI.createInterface<IApiClient>('IApiClient', x => x.si
 #### No default (more loosely coupled)
 
 ```typescript
+import { DI, Registration } from 'aurelia';
+
 export interface IApiClient {
   getProducts(filter): Promise<Product[]>;
 }
@@ -697,6 +721,8 @@ container.register(Registration.singleton(IApiClient, ApiClient));
 ### Injecting an interface
 
 ```typescript
+import { resolve } from 'aurelia';
+
 // Note: in the future there will be a convention where the decorator is no longer necessary with interfaces
 export class MyComponent {
   private api: IApiClient = resolve(IApiClient);
@@ -727,6 +753,8 @@ Registration.instance(key, someInstance);
 #### Decorating classes
 
 ```typescript
+import { singleton, transient } from 'aurelia';
+
 // Registers in the root container
 @singleton
 export class SomeClass {}
@@ -742,6 +770,8 @@ export class SomeClass {}
 ### Customizing injection
 
 ```typescript
+import { all, IWindow, lazy, newInstanceOf, optional, resolve } from 'aurelia';
+
 export class MyLogger {
   // Resolve all dependencies associated with a key (zero to many)
   private sinks: ISink[] = resolve(all(ISink));
@@ -793,6 +823,8 @@ export class MyComponent {
 
 ```typescript
 export class MyComponent {
+  data: any;
+
   async loading(params) {
     this.data = await loadData(params.id);
   }
@@ -808,9 +840,13 @@ export class MyComponent {
 
 ```typescript
 export class MyComponent {
+  data: any;
+  loadDataPromise: Promise<void> | null = null;
+
   loading(params) {
     this.loadDataPromise = loadData(params.id).then(data => {
       this.data = data;
+    }).finally(() => {
       this.loadDataPromise = null;
     });
   }
@@ -834,6 +870,9 @@ import { IPlatform } from '@aurelia/runtime-html';
 
 export class MyComponent {
   private readonly platform = resolve(IPlatform);
+
+  data: any;
+  loadDataTask: any = null;
 
   loading(params) {
     this.loadDataTask = queueAsyncTask(async () => {
@@ -1000,9 +1039,9 @@ export class UserForm {
 
 ```html
 <form>
-  <input type="text" value.bind="name">
-  <div class="error" repeat.for="error of validationController.errors">
-    <span if.bind="error.propertyName === 'name'">${error.message}</span>
+  <input type="text" value.bind="name & validate">
+  <div class="error" repeat.for="error of validationController.results" if.bind="!error.valid && error.propertyName === 'name'">
+    <span>${error.message}</span>
   </div>
 
   <button type="submit" click.trigger="submit()">Submit</button>
@@ -1014,8 +1053,6 @@ export class UserForm {
 ### CSS Animations
 
 ```typescript
-import { AnimationEvent } from '@aurelia/runtime-html';
-
 export class FadeInOut {
   enter(element: Element): void {
     element.classList.add('fade-in');
@@ -1059,19 +1096,29 @@ export class SlideAnimation {
 ### Router Transition Animations
 
 ```typescript
-@route({
-  routes: [
-    {
-      path: '/page1',
-      component: () => import('./page1'),
-      transitionPlan: {
-        enter: 'slide-in-right',
-        leave: 'slide-out-left'
-      }
-    }
-  ]
-})
-export class AppRoot {}
+import { resolve } from '@aurelia/kernel';
+import { INode } from '@aurelia/runtime-html';
+
+// A component that a route loads. The router waits for both animations
+export class Page1 {
+  private readonly host = resolve(INode) as HTMLElement;
+
+  attaching() {
+    // Transforms have no effect on an inline element
+    this.host.style.display = 'block';
+    return this.host.animate([
+      { transform: 'translateX(100%)' },
+      { transform: 'translateX(0)' }
+    ], { duration: 300, easing: 'ease-out' }).finished;
+  }
+
+  unloading() {
+    return this.host.animate([
+      { transform: 'translateX(0)' },
+      { transform: 'translateX(-100%)' }
+    ], { duration: 300, easing: 'ease-in', fill: 'forwards' }).finished;
+  }
+}
 ```
 
 ### Programmatic Animations
@@ -1097,28 +1144,29 @@ export class MyComponent {
 <au-compose component.bind="MyComponent" model.bind="data"></au-compose>
 
 <!-- Compose with view-model -->
-<au-compose view-model.bind="viewModel" model.bind="data"></au-compose>
+<au-compose component.bind="viewModel" model.bind="data"></au-compose>
 
 <!-- Compose with template -->
-<au-compose template.bind="htmlTemplate" model.bind="data"></au-compose>
+<au-compose template.bind="htmlTemplate" component.bind="data"></au-compose>
 ```
 
 ### Programmatic Composition
 
+```html
+<au-compose component.bind="component" model.bind="model"></au-compose>
+```
+
 ```typescript
-import { ICompositionRoot } from '@aurelia/runtime-html';
+import { MyDynamicComponent } from './my-dynamic-component';
 
 export class MyComponent {
-  constructor(private compositionRoot: ICompositionRoot = resolve(ICompositionRoot)) {}
+  component: typeof MyDynamicComponent | null = null;
+  model: unknown;
 
-  async composeComponent() {
-    const composition = await this.compositionRoot.compose({
-      component: MyDynamicComponent,
-      host: this.containerElement,
-      model: { data: 'example' }
-    });
-
-    return composition;
+  composeComponent() {
+    // Set the model first, so that activate() receives it
+    this.model = { data: 'example' };
+    this.component = MyDynamicComponent;
   }
 }
 ```
@@ -1128,21 +1176,29 @@ export class MyComponent {
 ### Creating Synthetic Views
 
 ```typescript
-import { IViewFactory, IRenderLocation, ISyntheticView } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+import { templateController, IViewFactory, IRenderLocation } from '@aurelia/runtime-html';
+import type { ICustomAttributeController, IHydratedController } from '@aurelia/runtime-html';
 
-export class MyComponent {
-  constructor(
-    private viewFactory: IViewFactory = resolve(IViewFactory),
-    private renderLocation: IRenderLocation = resolve(IRenderLocation)
-  ) {}
+// <p my-view>...</p>
+@templateController('my-view')
+export class MyView {
+  readonly $controller!: ICustomAttributeController<this>;
 
-  createView(): ISyntheticView {
-    const view = this.viewFactory
-      .create()
-      .setLocation(this.renderLocation);
+  private view = resolve(IViewFactory)
+    .create()
+    .setLocation(resolve(IRenderLocation));
 
-    view.activate(this, null);
-    return view;
+  attaching(initiator: IHydratedController) {
+    return this.view.activate(initiator, this.$controller, this.$controller.scope);
+  }
+
+  detaching(initiator: IHydratedController) {
+    return this.view.deactivate(initiator, this.$controller);
+  }
+
+  dispose() {
+    this.view.dispose();
   }
 }
 ```
@@ -1150,23 +1206,50 @@ export class MyComponent {
 ### Template Controllers with Synthetic Views
 
 ```typescript
-import { templateController, IViewFactory, IRenderLocation } from '@aurelia/runtime-html';
+import { onResolveAll, resolve } from '@aurelia/kernel';
+import { Scope } from '@aurelia/runtime';
+import { bindable, templateController, IViewFactory, IRenderLocation } from '@aurelia/runtime-html';
+import type { ICustomAttributeController, IHydratedController, ISyntheticView } from '@aurelia/runtime-html';
 
-@templateController('my-repeat')
+// <p my-repeat.bind="products">${item.name}</p>
+@templateController({ name: 'my-repeat', defaultProperty: 'items' })
 export class MyRepeat {
-  items: any[] = [];
+  @bindable items: any[] = [];
 
-  constructor(
-    private viewFactory: IViewFactory = resolve(IViewFactory),
-    private renderLocation: IRenderLocation = resolve(IRenderLocation)
-  ) {}
+  readonly $controller!: ICustomAttributeController<this>;
 
+  private views: ISyntheticView[] = [];
+  private readonly viewFactory = resolve(IViewFactory);
+  private readonly renderLocation = resolve(IRenderLocation);
+
+  attaching(initiator: IHydratedController) {
+    return this.addViews(initiator);
+  }
+
+  detaching(initiator: IHydratedController) {
+    return this.removeViews(initiator);
+  }
+
+  // Called when another array is assigned, not for push()
   itemsChanged() {
-    // Create views for each item
-    this.items.forEach(item => {
-      const view = this.viewFactory.create().setLocation(this.renderLocation);
-      view.activate(item, null);
-    });
+    if (this.$controller.isActive) {
+      void this.removeViews();
+      void this.addViews();
+    }
+  }
+
+  private addViews(initiator?: IHydratedController) {
+    // Create a view for each item
+    this.views = this.items.map(() => this.viewFactory.create().setLocation(this.renderLocation));
+    return onResolveAll(...this.views.map((view, i) => view.activate(
+      initiator ?? view,
+      this.$controller,
+      Scope.fromParent(this.$controller.scope, { item: this.items[i] }),
+    )));
+  }
+
+  private removeViews(initiator?: IHydratedController) {
+    return onResolveAll(...this.views.map(view => view.deactivate(initiator ?? view, this.$controller)));
   }
 }
 ```
@@ -1176,6 +1259,8 @@ export class MyRepeat {
 ### Shadow DOM Setup
 
 ```typescript
+import { customElement } from '@aurelia/runtime-html';
+
 @customElement({
   name: 'my-card',
   template: `
@@ -1209,6 +1294,8 @@ export class MyCard {}
 ### Replaceable Parts
 
 ```typescript
+import { bindable, customElement } from '@aurelia/runtime-html';
+
 @customElement({
   name: 'data-table',
   template: `
@@ -1246,13 +1333,17 @@ export class DataTable {
 
 ```html
 <!-- Basic virtual repeat -->
-<div virtual-repeat.for="item of items" style="height: 50px;">
-  ${item.name}
+<div style="height: 500px; overflow: auto;">
+  <div virtual-repeat.for="item of items" style="height: 50px;">
+    ${item.name}
+  </div>
 </div>
 
 <!-- Virtual repeat with custom item height -->
-<div virtual-repeat.for="item of items" item-height="75">
-  <div class="item">${item.name}</div>
+<div style="height: 500px; overflow: auto;">
+  <div virtual-repeat.for="item of items; item-height: 75" style="height: 75px;">
+    <div class="item">${item.name}</div>
+  </div>
 </div>
 ```
 
@@ -1261,21 +1352,15 @@ export class DataTable {
 ```typescript
 export class VirtualList {
   items: any[] = [];
-
-  // Configure virtual repeat
-  virtualRepeatConfig = {
-    itemHeight: 60,
-    bufferSize: 10,
-    scrollingEnabled: true
-  };
 }
 ```
 
 ```html
-<div virtual-repeat.for="item of items"
-     item-height.bind="virtualRepeatConfig.itemHeight"
-     buffer-size.bind="virtualRepeatConfig.bufferSize">
-  ${item.name}
+<!-- The options are fixed values. buffer-size is a multiplier with the default 2 -->
+<div style="height: 500px; overflow: auto;">
+  <div virtual-repeat.for="item of items; item-height: 60; buffer-size: 3" style="height: 60px;">
+    ${item.name}
+  </div>
 </div>
 ```
 
@@ -1369,6 +1454,9 @@ export class MyComponent {
 ### Programmatic Usage
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { I18N } from '@aurelia/i18n';
+
 export class MyComponent {
   constructor(private i18n: I18N = resolve(I18N)) {}
 
@@ -1407,11 +1495,15 @@ export class AppState {
 
 ```typescript
 import { resolve, IEventAggregator } from '@aurelia/kernel';
+import { UserService } from './user-service';
 
 export class UserStore {
   private users: User[] = [];
 
-  constructor(private eventAggregator: IEventAggregator = resolve(IEventAggregator)) {}
+  constructor(
+    private eventAggregator: IEventAggregator = resolve(IEventAggregator),
+    private userService: UserService = resolve(UserService)
+  ) {}
 
   async loadUsers() {
     this.users = await this.userService.getUsers();
@@ -1430,10 +1522,12 @@ export class UserStore {
 ```
 
 ```typescript
-import { resolve, IEventAggregator } from '@aurelia/kernel';
+import { resolve, IDisposable, IEventAggregator } from '@aurelia/kernel';
+import { UserStore } from './user-store';
 
 export class UserList {
   users: User[] = [];
+  private subscription: IDisposable;
 
   constructor(
     private userStore: UserStore = resolve(UserStore),
@@ -1442,9 +1536,13 @@ export class UserList {
 
   binding() {
     this.users = this.userStore.getUsers();
-    this.eventAggregator.subscribe('users:loaded', (users: User[]) => {
+    this.subscription = this.eventAggregator.subscribe('users:loaded', (users: User[]) => {
       this.users = users;
     });
+  }
+
+  unbinding() {
+    this.subscription.dispose();
   }
 }
 ```
@@ -1475,6 +1573,8 @@ export class MyComponent {
 ### Dialog Component
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { customElement } from '@aurelia/runtime-html';
 import { IDialogController } from '@aurelia/dialog';
 
 @customElement({
@@ -1489,6 +1589,8 @@ import { IDialogController } from '@aurelia/dialog';
   `
 })
 export class MyDialog {
+  model: any;
+
   constructor(private controller: IDialogController = resolve(IDialogController)) {}
 
   activate(model: any) {
@@ -1535,6 +1637,9 @@ export class ApiService {
 ### Service Usage
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { ApiService } from './api-service';
+
 export class UserManager {
   users: User[] = [];
 
@@ -1564,6 +1669,7 @@ export class UserManager {
 ```typescript
 import { Aurelia, AppTask } from 'aurelia';
 import { IHttpClient } from '@aurelia/fetch-client';
+import { AppRoot } from './app-root';
 
 Aurelia.register(
   AppTask.creating(IHttpClient, http => {
@@ -1625,6 +1731,7 @@ The most literal translation from v1 to v2 of the above, would be as follows:
 **index.ts** (producer)
 
 ```typescript
+import { IContainer } from '@aurelia/kernel';
 import { MyComponent } from './my-component';
 import { MyComponent2 } from './my-component-2';
 export const Producer = {
@@ -1672,7 +1779,7 @@ export const MyPluginConfiguration = {
 ```typescript
 import { Aurelia } from 'aurelia';
 
-new Aurelia().register(MyPluginConfiguration).app(...);
+new Aurelia().register(MyPluginConfiguration).app(...).start();
 ```
 
 #### 1.2 A function that returns an object literal with a register method (to pass in e.g. plugin options)
@@ -1710,9 +1817,9 @@ export const MyPluginConfiguration = {
 ```typescript
 import { Aurelia } from 'aurelia';
 
-new Aurelia().register(MyPluginConfiguration).app(...);
+new Aurelia().register(MyPluginConfiguration).app(...).start();
 // OR
-new Aurelia().register(MyPluginConfiguration.customize({ storageType: 'localStorage' })).app(...)
+new Aurelia().register(MyPluginConfiguration.customize({ storageType: 'localStorage' })).app(...).start();
 ```
 
 #### 1.3 An interface
@@ -1730,8 +1837,12 @@ Interfaces and classes do not need to be registered explicitly. They can immedia
 **index.ts** (producer)
 
 ```typescript
+import { bindable, customElement } from '@aurelia/runtime-html';
+
 @customElement({ name: 'name-tag', template: `<span>\${name}</span>` })
-export class NameTag {}
+export class NameTag {
+  @bindable name = '';
+}
 ```
 
 **main.ts** (consumer)
@@ -1741,7 +1852,7 @@ To register it as a global resource (available in all components)
 ```typescript
 import { Aurelia } from 'aurelia';
 
-new Aurelia().register(NameTag).app(...);
+new Aurelia().register(NameTag).app(...).start();
 ```
 
 OR:
@@ -1775,5 +1886,5 @@ export * from './my-nav';
 import { Aurelia } from 'aurelia';
 import * as GlobalResources from './resources';
 
-new Aurelia().register(GlobalResources).app(...);
+new Aurelia().register(GlobalResources).app(...).start();
 ```

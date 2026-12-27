@@ -57,31 +57,36 @@ Hook into the compilation process:
 Here's a simple custom binding command that logs binding updates:
 
 ```typescript
-import { bindingCommand } from '@aurelia/template-compiler';
-import { PropertyBindingInstruction } from '@aurelia/runtime-html';
+import { camelCase } from '@aurelia/kernel';
+import { astBind, astEvaluate, astUnbind } from '@aurelia/runtime';
+import { bindingCommand, BindingMode, itPropertyBinding } from '@aurelia/template-compiler';
 
 @bindingCommand('debug')
 export class DebugBindingCommand {
   public get ignoreAttr(): boolean { return false; }
 
-  public build(info, parser) {
+  public build(info, parser, mapper) {
+    const target = info.attr.target;
     const expression = parser.parse(info.attr.rawValue, 'IsProperty');
 
     // Wrap the expression with logging
     const wrappedExpr = {
-      ...expression,
-      evaluate: (scope, binding) => {
-        const value = expression.evaluate(scope, binding);
-        console.log(`[DEBUG] ${info.attr.target}:`, value);
+      $kind: 'Custom',
+      evaluate: (scope, binding, connectable) => {
+        const value = astEvaluate(expression, scope, binding, connectable);
+        console.log(`[DEBUG] ${target}:`, value);
         return value;
-      }
+      },
+      bind: (scope, binding) => astBind(expression, scope, binding),
+      unbind: (scope, binding) => astUnbind(expression, scope, binding)
     };
 
-    return new PropertyBindingInstruction(
-      wrappedExpr,
-      info.attr.target,
-      'toView'
-    );
+    return {
+      type: itPropertyBinding,
+      from: wrappedExpr,
+      to: info.bindable?.name ?? mapper.map(info.node, target) ?? camelCase(target),
+      mode: BindingMode.toView
+    };
   }
 }
 ```
@@ -99,12 +104,12 @@ Usage in templates:
 Create a shorthand syntax like `@click` instead of `click.trigger`:
 
 ```typescript
-import { attributePattern } from '@aurelia/template-compiler';
+import { attributePattern, AttrSyntax } from '@aurelia/template-compiler';
 
 @attributePattern({ pattern: '@PART', symbols: '@' })
 export class AtPrefixedTriggerAttributePattern {
-  public ['@PART'](name: string, value: string, parts: string[]): string {
-    return `${parts[0]}.trigger`;
+  public ['@PART'](name: string, value: string, parts: string[]): AttrSyntax {
+    return new AttrSyntax(name, value, parts[0], 'trigger');
   }
 }
 ```
@@ -113,6 +118,7 @@ Register it:
 ```typescript
 import Aurelia from 'aurelia';
 import { AtPrefixedTriggerAttributePattern } from './at-pattern';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(AtPrefixedTriggerAttributePattern)
@@ -162,7 +168,7 @@ The complete guides cover:
 @attributePattern({ pattern: ':PART', symbols: ':' })
 export class ColonPrefixedBindPattern {
   [':PART'](name, value, parts) {
-    return `${parts[0]}.bind`;
+    return new AttrSyntax(name, value, parts[0], 'bind');
   }
 }
 ```
@@ -177,9 +183,14 @@ export class ColonPrefixedBindPattern {
 // Create .once binding that only binds on first render
 @bindingCommand('once')
 export class OnceBindingCommand {
-  build(info, parser) {
-    const expr = parser.parse(info.attr.rawValue, 'IsProperty');
-    return new PropertyBindingInstruction(expr, info.attr.target, 'oneTime');
+  build(info, parser, mapper) {
+    const target = info.attr.target;
+    return {
+      type: itPropertyBinding,
+      from: parser.parse(info.attr.rawValue, 'IsProperty'),
+      to: info.bindable?.name ?? mapper.map(info.node, target) ?? camelCase(target),
+      mode: BindingMode.oneTime
+    };
   }
 }
 ```
@@ -190,7 +201,7 @@ export class OnceBindingCommand {
 @attributePattern({ pattern: 'v-model', symbols: 'v-' })
 export class VueModelPattern {
   ['v-model'](name, value) {
-    return 'value.two-way';
+    return new AttrSyntax(name, value, 'value', 'two-way');
   }
 }
 ```
@@ -252,6 +263,7 @@ Live Bindings
 ```typescript
 import { ILogger } from '@aurelia/kernel';
 import { resolve } from '@aurelia/kernel';
+import { bindingCommand } from '@aurelia/template-compiler';
 
 @bindingCommand('my-bind')
 export class MyBindingCommand {

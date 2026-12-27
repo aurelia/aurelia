@@ -13,13 +13,13 @@ import { templateCompilerHooks, ITemplateCompilerHooks } from 'aurelia';
 
 @templateCompilerHooks
 class MyCompilerHook implements ITemplateCompilerHooks {
-  compiling(template: HTMLElement): void {
+  compiling(template: HTMLTemplateElement): void {
     // Modify template before compilation
-    this.addDefaultAttributes(template);
-    this.injectDevelopmentHelpers(template);
+    this.addDefaultAttributes(template.content);
+    this.injectDevelopmentHelpers(template.content);
   }
 
-  private addDefaultAttributes(template: HTMLElement): void {
+  private addDefaultAttributes(template: DocumentFragment): void {
     // Add default attributes to form elements
     template.querySelectorAll('input[type="text"]').forEach(input => {
       if (!input.hasAttribute('autocomplete')) {
@@ -28,8 +28,8 @@ class MyCompilerHook implements ITemplateCompilerHooks {
     });
   }
 
-  private injectDevelopmentHelpers(template: HTMLElement): void {
-    if (__DEV__) {
+  private injectDevelopmentHelpers(template: DocumentFragment): void {
+    if (import.meta.env.DEV) { // With Vite
       // Add development-only attributes
       template.querySelectorAll('[data-dev-hint]').forEach(el => {
         el.setAttribute('title', el.getAttribute('data-dev-hint')!);
@@ -51,7 +51,7 @@ container.register(MyCompilerHook);
 @customElement({
   name: 'my-component',
   template: '<div>...</div>',
-  hooks: [MyCompilerHook]
+  dependencies: [MyCompilerHook]
 })
 export class MyComponent { }
 ```
@@ -63,13 +63,13 @@ export class MyComponent { }
 The attribute pattern system allows you to create custom binding syntax:
 
 ```typescript
-import { attributePattern, AttrSyntax } from 'aurelia';
+import { attributePattern, AttrSyntax } from '@aurelia/template-compiler';
 
 @attributePattern({ pattern: 'PART.vue:PART', symbols: '.:' })
 class VueStyleAttributePattern {
   'PART.vue:PART'(rawName: string, rawValue: string, parts: string[]): AttrSyntax {
-    const [target, event] = parts;
-    return new AttrSyntax(rawName, rawValue, target, 'trigger', [event]);
+    // The parts are ['click', 'vue', 'prevent']
+    return new AttrSyntax(rawName, rawValue, parts[0], 'trigger', parts);
   }
 }
 
@@ -81,15 +81,17 @@ class VueStyleAttributePattern {
 Support for multi-part patterns with custom symbols:
 
 ```typescript
-@attributePattern({ pattern: 'PART.PART.PART', symbols: '.' })
-class NestedPropertyPattern {
-  'PART.PART.PART'(rawName: string, rawValue: string, parts: string[]): AttrSyntax {
-    const [obj, prop, command] = parts;
-    return new AttrSyntax(rawName, rawValue, `${obj}.${prop}`, command, parts);
+import { attributePattern, AttrSyntax } from '@aurelia/template-compiler';
+
+@attributePattern({ pattern: 'PART:PART.PART', symbols: ':.' })
+class NamespacedAttributePattern {
+  'PART:PART.PART'(rawName: string, rawValue: string, parts: string[]): AttrSyntax {
+    const [prefix, name, command] = parts;
+    return new AttrSyntax(rawName, rawValue, `${prefix}-${name}`, command);
   }
 }
 
-// Usage: <input user.profile.bind="userProfile">
+// Usage: <button aria:label.attr="title"> sets the attribute aria-label
 ```
 
 ## Custom Binding Commands
@@ -99,24 +101,26 @@ class NestedPropertyPattern {
 Binding commands can take full control of attribute processing:
 
 ```typescript
-import { bindingCommand, BindingCommandInstance, IInstruction } from 'aurelia';
+import { bindingCommand, BindingCommandInstance, BindingMode, IExpressionParser } from 'aurelia';
+import { ICommandBuildInfo, itPropertyBinding, PropertyBindingInstruction } from '@aurelia/template-compiler';
 
 @bindingCommand('throttle')
 class ThrottleBindingCommand implements BindingCommandInstance {
   ignoreAttr = true; // Take full control of attribute processing
 
-  build(info: ICommandBuildInfo, parser: IExpressionParser): IInstruction {
-    const [delay = '250', event = 'input'] = info.attr.rawValue.split(':');
-    
-    return new ThrottleInstruction(
-      parser.parse(info.attr.rawValue),
-      parseInt(delay, 10),
-      event
-    );
+  build(info: ICommandBuildInfo, parser: IExpressionParser): PropertyBindingInstruction {
+    const [property, delay = '250', event = 'input'] = info.attr.rawValue.split(':');
+
+    return {
+      type: itPropertyBinding,
+      from: parser.parse(`${property} & updateTrigger:'${event}' & throttle:${delay}`, 'IsProperty'),
+      to: info.attr.target,
+      mode: BindingMode.twoWay
+    };
   }
 }
 
-// Usage: <input value.throttle="500:input">
+// Usage: <input value.throttle="query:500:input">
 ```
 
 ### Multi-Attribute Processing
@@ -124,15 +128,29 @@ class ThrottleBindingCommand implements BindingCommandInstance {
 Commands can process multiple attributes for complex scenarios:
 
 ```typescript
+import { IsBindingBehavior } from '@aurelia/expression-parser';
+import { ICommandBuildInfo, IInstruction } from '@aurelia/template-compiler';
+import { bindingCommand, BindingCommandInstance, IExpressionParser } from 'aurelia';
+
+// The number of the instruction, which has to be unique in the application
+const itForm = 238;
+
+interface FormInstruction extends IInstruction {
+  readonly type: typeof itForm;
+  readonly from: IsBindingBehavior;
+  readonly attributes: Record<string, string>;
+}
+
 @bindingCommand('form')
 class FormBindingCommand implements BindingCommandInstance {
-  build(info: ICommandBuildInfo, parser: IExpressionParser): IInstruction {
-    const formAttributes = this.collectFormAttributes(info.attr.syntax.target);
-    
-    return new FormInstruction(
-      parser.parse(info.attr.rawValue),
-      formAttributes
-    );
+  ignoreAttr = true;
+
+  build(info: ICommandBuildInfo, parser: IExpressionParser): FormInstruction {
+    return {
+      type: itForm,
+      from: parser.parse(info.attr.rawValue, 'IsProperty'),
+      attributes: this.collectFormAttributes(info.node)
+    };
   }
 
   private collectFormAttributes(element: Element): Record<string, string> {
@@ -154,29 +172,52 @@ class FormBindingCommand implements BindingCommandInstance {
 The template element factory supports custom caching strategies:
 
 ```typescript
-import { ITemplateElementFactory, IMarkupCache } from 'aurelia';
+import { ITemplateElementFactory, Registration } from 'aurelia';
 
 class CustomTemplateElementFactory implements ITemplateElementFactory {
   private customCache = new Map<string, HTMLTemplateElement>();
 
-  createTemplate(markup: string): HTMLTemplateElement {
-    // Custom caching logic
-    const cacheKey = this.generateCacheKey(markup);
-    
-    if (this.customCache.has(cacheKey)) {
-      return this.customCache.get(cacheKey)!.cloneNode(true) as HTMLTemplateElement;
+  createTemplate(input: string | Node): HTMLTemplateElement {
+    // Local templates arrive as nodes
+    if (typeof input !== 'string') {
+      return this.createTemplateElement(input);
     }
 
-    const template = this.createTemplateElement(markup);
-    this.customCache.set(cacheKey, template);
-    return template;
+    // Custom caching logic
+    let template = this.customCache.get(input);
+    if (template === undefined) {
+      template = this.createTemplateElement(input);
+      this.customCache.set(input, template);
+    }
+
+    // The compiler changes the template that it gets, so always return a copy
+    return template.cloneNode(true) as HTMLTemplateElement;
   }
 
-  private generateCacheKey(markup: string): string {
-    // Custom cache key generation
-    return `${markup.length}-${this.hashCode(markup)}`;
+  private createTemplateElement(input: string | Node): HTMLTemplateElement {
+    if (input instanceof HTMLTemplateElement) {
+      return input.cloneNode(true) as HTMLTemplateElement;
+    }
+    const template = document.createElement('template');
+    if (typeof input === 'string') {
+      template.innerHTML = input;
+    } else {
+      template.content.append(input);
+    }
+
+    // Markup that consists of one <template> doesn't need another one around it
+    const { firstElementChild, childElementCount, textContent } = template.content;
+    return firstElementChild instanceof HTMLTemplateElement && childElementCount === 1 && !textContent!.trim()
+      ? firstElementChild
+      : template;
   }
 }
+
+// Usage:
+// Aurelia
+//   .register(Registration.singleton(ITemplateElementFactory, CustomTemplateElementFactory))
+//   .app(MyApp)
+//   .start();
 ```
 
 ### Template Wrapping Detection
@@ -210,29 +251,29 @@ class SmartTemplateFactory implements ITemplateElementFactory {
 Implement custom resource resolution for dynamic components:
 
 ```typescript
-import { IResourceResolver, IResourceDescriptions } from 'aurelia';
+import { CustomElement, IContainer } from 'aurelia';
+import { IResourceResolver } from '@aurelia/template-compiler';
 
-class DynamicResourceResolver implements IResourceResolver {
-  resolve(name: string, context: IContainer): IResourceDescriptions | null {
-    // Check if this is a dynamic component request
-    if (name.startsWith('dynamic-')) {
-      return this.resolveDynamicComponent(name, context);
-    }
-    
-    return null; // Let default resolver handle it
-  }
+class DynamicResourceResolver {
+  static register(container: IContainer): void {
+    const resolver = container.get(IResourceResolver);
+    const findElement = resolver.el.bind(resolver);
 
-  private resolveDynamicComponent(name: string, context: IContainer): IResourceDescriptions {
-    const componentType = this.loadDynamicComponent(name);
-    return {
-      [name]: {
-        type: componentType,
-        keyFrom: name,
-        definition: componentType.definition
+    resolver.el = (context: IContainer, name: string) => {
+      const definition = findElement(context, name); // Let default resolver look first
+
+      // Check if this is a dynamic component request
+      if (definition === null && name.startsWith('dynamic-')) {
+        return CustomElement.getDefinition(loadDynamicComponent(name));
       }
+
+      return definition;
     };
   }
 }
+
+// loadDynamicComponent() returns the class of a component. It can't be asynchronous.
+// Usage: Aurelia.register(DynamicResourceResolver).app(MyApp).start();
 ```
 
 ### Bindables Information Caching
@@ -262,12 +303,14 @@ class OptimizedResourceResolver implements IResourceResolver {
 Create complex local element hierarchies:
 
 ```typescript
+import { customElement } from 'aurelia';
+
 @customElement({
   name: 'dashboard',
   template: `
     <template as-custom-element="widget">
-      <bindable property="title"></bindable>
-      <bindable property="data"></bindable>
+      <bindable name="title"></bindable>
+      <bindable name="data"></bindable>
       <div class="widget">
         <h3>\${title}</h3>
         <div class="content" innerhtml.bind="data"></div>
@@ -275,18 +318,22 @@ Create complex local element hierarchies:
     </template>
     
     <template as-custom-element="chart-widget">
-      <bindable property="chart-data"></bindable>
-      <widget title="Chart" data.bind="renderChart(chartData)"></widget>
+      <bindable name="chartData"></bindable>
+      <widget title="Chart" data.bind="chartData"></widget>
     </template>
     
     <div class="dashboard">
-      <chart-widget chart-data.bind="metrics"></chart-widget>
+      <chart-widget chart-data.bind="renderChart(metrics)"></chart-widget>
     </div>
   `
 })
 export class Dashboard {
+  metrics = { visits: 120 };
+
   renderChart(data: any): string {
-    return `<canvas data-chart="${JSON.stringify(data)}"></canvas>`;
+    const canvas = document.createElement('canvas');
+    canvas.dataset.chart = JSON.stringify(data);
+    return canvas.outerHTML;
   }
 }
 ```
@@ -296,27 +343,23 @@ export class Dashboard {
 Create local templates programmatically:
 
 ```typescript
+import { customElement } from 'aurelia';
+
 @customElement({
   name: 'dynamic-layout',
-  template: `<div ref="container"></div>`
+  template: `<au-compose template.bind="template" component.bind="{ item }"></au-compose>`
 })
 export class DynamicLayout {
-  @ViewSlot() container!: ViewSlot;
+  item = { name: 'First item' };
 
-  attached(): void {
-    this.createLocalTemplate();
-  }
+  template = `
+    <template as-custom-element="dynamic-item">
+      <bindable name="item"></bindable>
+      <div class="item">\${item.name}</div>
+    </template>
 
-  private createLocalTemplate(): void {
-    const template = `
-      <template as-custom-element="dynamic-item">
-        <bindable property="item"></bindable>
-        <div class="item">\${item.name}</div>
-      </template>
-    `;
-    
-    this.container.add(this.viewFactory.create(template));
-  }
+    <dynamic-item item.bind="item"></dynamic-item>
+  `;
 }
 ```
 
@@ -324,27 +367,27 @@ export class DynamicLayout {
 
 ### Hierarchical Resource Resolution
 
-Work with compilation contexts for advanced scenarios:
+A container is the context of a compilation. The compiler finds the resources of this container and of the root container:
 
 ```typescript
+import { IContainer, ITemplateCompiler } from 'aurelia';
+
 class CustomCompiler {
-  compileWithContext(template: string, parentContext?: ICompilationContext): ICompiledTemplate {
+  compileWithContext(template: string, parentContext: IContainer) {
     const context = this.createCompilationContext(parentContext);
-    
-    // Add custom resources to context
-    context.addResource('custom-element', MyCustomElement);
-    context.addResource('value-converter', MyConverter);
-    
-    return this.compile(template, context);
+
+    return context.get(ITemplateCompiler).compile(
+      { name: 'my-template', type: 'custom-element', template },
+      context
+    );
   }
 
-  private createCompilationContext(parent?: ICompilationContext): ICompilationContext {
-    const context = new CompilationContext(parent);
-    
-    // Configure context for specific compilation needs
-    context.resolveResources = true;
-    context.debug = __DEV__;
-    
+  private createCompilationContext(parent: IContainer): IContainer {
+    const context = parent.createChild();
+
+    // Add custom resources to context
+    context.register(MyCustomElement, MyConverter);
+
     return context;
   }
 }
@@ -355,16 +398,20 @@ class CustomCompiler {
 Customize DI container behavior during compilation:
 
 ```typescript
+import { IContainer, ITemplateCompiler, Registration } from 'aurelia';
+
 class ScopedCompiler {
-  compileWithScope(template: string, scope: Record<string, any>): ICompiledTemplate {
-    const container = this.createScopedContainer(scope);
-    const context = new CompilationContext(container);
-    
-    return this.compile(template, context);
+  compileWithScope(template: string, scope: Record<string, any>, parent: IContainer) {
+    const container = this.createScopedContainer(scope, parent);
+
+    return container.get(ITemplateCompiler).compile(
+      { name: 'my-template', type: 'custom-element', template },
+      container
+    );
   }
 
-  private createScopedContainer(scope: Record<string, any>): IContainer {
-    const container = DI.createContainer();
+  private createScopedContainer(scope: Record<string, any>, parent: IContainer): IContainer {
+    const container = parent.createChild();
     
     // Register scope variables as services
     Object.entries(scope).forEach(([key, value]) => {
@@ -411,34 +458,18 @@ class CachedTemplateCompiler {
 Configure compilation for different environments:
 
 ```typescript
-interface CompilationOptions {
-  resolveResources?: boolean;
-  debug?: boolean;
-  enhance?: boolean;
-  aot?: boolean;
-}
+import Aurelia, { AppTask, ITemplateCompiler } from 'aurelia';
+import { MyApp } from './my-app';
 
-class OptimizedCompiler {
-  compile(template: string, options: CompilationOptions = {}): ICompiledTemplate {
-    const context = this.createOptimizedContext(options);
-    
-    if (options.aot) {
-      return this.compileAOT(template, context);
-    }
-    
-    return this.compileJIT(template, context);
-  }
-
-  private createOptimizedContext(options: CompilationOptions): ICompilationContext {
-    const context = new CompilationContext();
-    
-    context.resolveResources = options.resolveResources ?? true;
-    context.debug = options.debug ?? __DEV__;
-    context.enhance = options.enhance ?? false;
-    
-    return context;
-  }
-}
+Aurelia
+  .register(
+    AppTask.creating(ITemplateCompiler, compiler => {
+      // Keep attributes such as title.bind in the DOM during development (with Vite)
+      compiler.debug = import.meta.env.DEV;
+    })
+  )
+  .app(MyApp)
+  .start();
 ```
 
 ## Best Practices

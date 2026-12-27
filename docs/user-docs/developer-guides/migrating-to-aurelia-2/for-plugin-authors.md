@@ -376,6 +376,7 @@ The plugin project from `npx makes aurelia` is set up like this. In its `package
 
 If you only compile with TypeScript, check these points:
 
+- **ES modules:** don't publish only CommonJS. `require('aurelia')` loads other files than `import`, so such a plugin brings a second copy of Aurelia into the application, even with `peerDependencies`. As soon as one of its classes injects something from Aurelia, such as `INode`, the application stops with AUR0016.
 - **Decorators:** don't set `"target": "ESNext"` in `tsconfig.json`. TypeScript then leaves the decorators in the file, and webpack stops at the first `@`.
 - **Relative imports:** write the extension, as in `'./shorten.js'`. With `"type": "module"` in `package.json`, webpack can't find the file otherwise.
 - **Templates, and styles for Shadow DOM:** put them into strings in your code. `import template from './tooltip.html'` breaks the build of an application that uses Vite.

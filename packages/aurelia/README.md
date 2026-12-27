@@ -43,7 +43,7 @@ See the [Complete Getting Started Guide](https://docs.aurelia.io/getting-started
 
 ## Other packages
 
-Install these separately. All Aurelia packages in your project must have the same version. If some are older, update them, for example with `npm update`.
+Install these separately. All Aurelia packages in your project must have the same version, so update them together. `npm ls aurelia` shows which one you have. If it isn't the latest, add it to the command, as in `npm i @aurelia/router@2.0.0`.
 
 | For | Package |
 | --- | --- |

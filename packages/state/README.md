@@ -14,7 +14,7 @@ For the latest stable version:
 npm i @aurelia/state
 ```
 
-All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.
+All Aurelia packages in your project must have the same version, so update them together. `npm ls aurelia` shows which one you have. If it isn't the latest, add it to the command, as in `npm i @aurelia/state@2.0.0`.
 
 ## Usage
 

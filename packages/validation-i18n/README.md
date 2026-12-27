@@ -14,7 +14,7 @@ For the latest stable version:
 npm i @aurelia/i18n @aurelia/validation @aurelia/validation-html @aurelia/validation-i18n
 ```
 
-All Aurelia packages in your project must have the same version. If the others are older, update them as well, for example with `npm update`.
+All Aurelia packages in your project must have the same version, so update them together. `npm ls aurelia` shows which one you have. If it isn't the latest, add it to each Aurelia package, as in `@aurelia/validation-i18n@2.0.0`.
 
 ## Usage
 

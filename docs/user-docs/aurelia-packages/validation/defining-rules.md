@@ -97,7 +97,7 @@ After selecting a property with `.ensure` the next step is to associate rules. T
 
 **`required`**
 
-Considers the property to be valid if the value is not `null`, and not `undefined`. In case of string, it must not be empty.
+Considers the property to be valid if the value is not `null`, and not `undefined`. In case of string, it must contain at least one character that isn't white space.
 
 ```typescript
 validationRules
@@ -129,7 +129,7 @@ This instantiates a `RegexRule` for the property.
 
 **`email`**
 
-This also instantiates a `RegexRule` for the property, but with a specific regex for matching emails.
+This also instantiates a `RegexRule` for the property, but with a specific regex for matching emails. The rule is deprecated and writes a warning to the console in development, because the regex doesn't cover all valid email addresses. For full support, use an email parser in a [custom rule](defining-rules.md#associating-validation-rules-with-property).
 
 ```typescript
 validationRules
@@ -288,7 +288,7 @@ There are two ways custom rules can be defined.
 
 *   `satisfiesRule`
 
-    This lets reuse a rule implementation. For this we need to remember two things. Firstly, as mentioned before at the [start of this section](defining-rules.md#associating-validation-rules-with-property) any rule can be applied on a property just by instantiating the rule, and associating with the property. Secondly, every rule needs to be a subtype of `BaseValidationRule`, as discussed earlier in this guide.
+    This lets reuse a rule implementation. For this we need to remember two things. Firstly, as mentioned before at the [start of this section](defining-rules.md#associating-validation-rules-with-property) any rule can be applied on a property just by instantiating the rule, and associating with the property. Secondly, every rule needs to be a subtype of `BaseValidationRule`.
 
     The method `satisfiesRule` accepts such an instance of a rule implementation and associates it with the property. It can be used as follows.
 
@@ -407,7 +407,7 @@ The method takes an array of string property names (or property accessors in the
 To demonstrate the usage, let us consider a `Flight` class with properties `direction`, `departureDate`, and `returnDate` and the following rules:
 - The direction must be either 'one-way' or 'round-trip'.
 - For 'one-way' flights, `returnDate` must not be set.
-- For 'round-trip', `returnDate` must be after `departureDate`.
+- For 'round-trip', `returnDate` must not be before `departureDate`.
 
 You can use `.ensureGroup` as follows:
 
@@ -525,7 +525,7 @@ The above examples shows usage of string literal as custom message. A message te
 * `$displayName`: The display name of the property.
 * `$propertyName`: The name of the property.
 * `$rule`: The associated rule instance. This is useful to access the properties of the rule instance. For example, you have a custom validation rule, and you want to access the value of some of your rule property in the validation message, this property is what you need to use. This is used in the messages of `RangeRule` to access the "min", and "max" values of the rule instance.
-* `$getDisplayName`: It is a function that returns the display name of another given property. This is useful if you want to create a message associating another property.
+* `$getDisplayName`: It is a function that returns the display name of another given property. It computes the name from the property name and doesn't know a name that was set with `.displayName`. This is useful if you want to create a message associating another property.
 
 Let us look at the following example, to understand these better.
 

@@ -10,7 +10,7 @@ When validation errors occur, the `ValidationResultPresenterService` automatical
 - Removes error messages when validation passes
 - Manages the lifecycle of error elements
 
-This service works behind the scenes as a subscriber to the validation controller, responding to validation events automatically.
+This service is a subscriber of the validation controller. Once you add it with `addSubscriber()`, it responds to validation events automatically.
 
 ## How It Works
 
@@ -27,7 +27,7 @@ When a validation error occurs for a form element, the service:
 
 ## Default Behavior
 
-By default, when you use the `& validate` binding behavior, error messages are automatically displayed:
+Add the presenter to the validation controller. The errors of every input with the `& validate` binding behavior are then displayed automatically:
 
 ```html
 <!-- my-form.html -->
@@ -308,7 +308,7 @@ The presenter service works alongside the `validation-errors` custom attribute, 
 
 ### Grouping Errors
 
-Display all errors in a central location instead of next to each input:
+Display all errors in a central location instead of next to each input. The list reads the errors from the controller, so don't add the presenter here:
 
 ```html
 <form>
@@ -370,7 +370,7 @@ export class MyForm {
 
 ## Important Notes
 
-- The presenter service is automatically registered when you use `ValidationHtmlConfiguration`
+- You can inject the presenter service without registering it, but it only displays errors after you add it to the controller with `addSubscriber()`
 - Error containers are created in the parent element of the validated input
 - Each error message has a unique `validation-result-id` based on the ValidationResult's internal ID
 - The service automatically handles adding and removing error messages as validation state changes

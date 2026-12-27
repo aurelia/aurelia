@@ -94,7 +94,7 @@ The out-of-the-box implementation of `IValidationExpressionHydrator` supports pl
 }
 ```
 
-The default implementation also supports defining all the out-of-the-box rules.
+The default implementation also supports defining the following out-of-the-box rules.
 
 | Rule                    | Key         | Rule-specific properties                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

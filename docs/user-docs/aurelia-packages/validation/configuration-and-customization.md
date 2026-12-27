@@ -61,6 +61,9 @@ Aurelia
 
 ## HTML Configuration Options
 
+Most of the examples below only show the call to `customize()`. It registers nothing by itself, so pass its result to `Aurelia.register()` as shown above.
+
+
 ### DefaultTrigger
 
 Controls when validation automatically runs for inputs using the `& validate` binding behavior.
@@ -147,7 +150,7 @@ ValidationHtmlConfiguration.customize((options) => {
 ```
 
 **Template Context:**
-The template needs a `<slot></slot>` for the inputs inside the container, and has access to an `errors` array containing the failed validation results. Each item has the following structure:
+The container uses Shadow DOM, so your global CSS doesn't apply to the elements of this template. Put their styles into a `<style>` element in the template. The template needs a `<slot></slot>` for the inputs inside the container, and has access to an `errors` array containing the failed validation results. Each item has the following structure:
 ```typescript
 {
   result: ValidationResult  // Contains: valid, message, propertyName, object, rule, etc.

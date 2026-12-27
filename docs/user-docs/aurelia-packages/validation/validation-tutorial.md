@@ -10,15 +10,14 @@ description: >-
 
 Aurelia provides a powerful validation library that allows you to add validation to your applications. If you are new to Aurelia, we recommend visiting the [Getting Started](../../getting-started/complete-guide.md) section first to familiarize yourself with the framework.
 
-This tutorial aims to teach you all the basics of validation. Enabling it, validation rules, conditional validation and multiple objects.
+This tutorial aims to teach you all the basics of validation. Enabling it, validation rules, and conditional validation.
 
 While building our form application, we will cover the following:
 
 * How to configure validation
 * Working with built-in validation rules
 * Conditional logic (if this, then that)
-* Highlighting input fields using a custom renderer and displaying errors
-* Working with multiple objects
+* Highlighting input fields using the `validation-errors` attribute and displaying errors
 
 A working demo and code for the following tutorial can also be found [here](https://stackblitz.com/edit/au2-conventions-xk8z3e?file=src/my-app.html).
 
@@ -135,6 +134,8 @@ export class MyApp {
 
 By calling the `validationRules` API, we first must tell the plugin what we are validating. In this instance, its properties on our component class hence the `on(this)` part. If you wanted to validate an object called user, you would write `on(this.user)`.
 
+The `email` rule writes a warning to the console during development, because it doesn't cover every valid email address. For your own application, use `.satisfies()` with a check of your choice.
+
 Running what we have so far will successfully validate our inputs but will provide no visual feedback.
 
 ## Display error messages
@@ -192,7 +193,7 @@ A common UI pattern when adding validation is turning the input fields red to hi
 &#x3C;/form>
 </code></pre>
 
-We place the `validation-errors` attribute on the surrounding DIV element, then use the pattern of `propertyNameErrors` where `propertyName` our property's name is and `Errors` is the suffix that Aurelia sees as an error pointer.
+We place the `validation-errors` attribute on the surrounding DIV element and bind it to a property for the errors of that field. The name is up to you. Here it is the name of the field with `Errors` at the end.
 
 Inside `my-app.css` add a CSS class called `error`
 

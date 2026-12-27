@@ -55,7 +55,7 @@ await validationController.validate(new ValidateInstruction(person, 'name'));
 
 > This method is in essence similar to the `validate` method in validator. However, there are some differences. If the method is called with an instruction, the instruction is executed. Otherwise all the [registered objects](#addobject-and-removeobject), as well as the [registered bindings](validate-binding-behavior.md) are validated. After the validation, all the [registered subscribers](#addsubscriber-and-removesubscriber) are notified of the change. Refer to the workflow diagram in the [architecture overview](architecture.md) to understand it better. To know more about `ValidateInstruction` refer [the dedicated section](defining-rules.md#validator-and-validate-instruction).
 
-The `reset` method on the other hand removes the errors from the validation controller. It also has an optional argument of type `ValidateInstruction` which when provided instructs the controller to remove errors for specific object, and/or properties. Note that other properties of the instruction object has no effect on resetting the errors.
+The `reset` method on the other hand removes the errors from the validation controller. It also has an optional argument of type `ValidateInstruction` which when provided instructs the controller to remove errors for specific object, and/or properties. If the instruction contains rules, only the errors of those rules are removed. The tags have no effect on resetting the errors.
 
 {% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-validate-reset?ctl=1" %}
 
@@ -317,7 +317,7 @@ export class CustomValidationForm {
 
 - **Internal Methods**: `validateBinding` and `resetBinding` are primarily used internally by the validation system. The validate binding behavior handles calling these methods automatically.
 
-- **Binding References**: To use these methods, you need a reference to the actual binding instance. This is not commonly available in typical application code.
+- **Binding References**: To use these methods, you need a reference to the actual binding instance. The keys of the controller's `bindings` map are the registered bindings.
 
 - **Validation Triggers**: For most scenarios, configuring the validation trigger (via `ValidationTrigger` enum) is a better approach than manually calling these methods.
 

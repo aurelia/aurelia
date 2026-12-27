@@ -926,7 +926,8 @@ Create layouts with auxiliary content areas that can show contextual information
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { customElement, observable } from '@aurelia/runtime-html';
+import { observable } from '@aurelia/runtime';
+import { customElement } from '@aurelia/runtime-html';
 import { route, IRouter } from '@aurelia/router';
 
 @route({

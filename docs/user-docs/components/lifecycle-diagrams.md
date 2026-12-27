@@ -100,6 +100,8 @@ export class ToastMessage {
 }
 ```
 
+The router removes the element of a page before `detaching()`. Animate a page out in [`unloading`](../router/routing-lifecycle.md#unloading) instead.
+
 ## Error reporting
 
 Lifecycle failures are terminal for the affected transition. Aurelia preserves the original application error and reports it to the caller.

@@ -85,7 +85,7 @@ Ignore the `i` variable being incremented, this is only there to make Aurelia fi
 export class MyApp {
   fetchAdvice() {
     return fetch("https://api.adviceslip.com/advice")
-      .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch NASA APOD data') }))
+      .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch NASA APOD data') })())
   }
 }
 

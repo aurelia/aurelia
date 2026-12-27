@@ -140,8 +140,9 @@ import { inject, IObservation } from 'aurelia';
 
 @inject(IObservation)
 class PersonalInfo {
+  person = { name: 'bob', address: { code: '1234' } };
+
   constructor(observation) {
-    this.person = { name: 'bob', address: { code: '1234' } };
     const effect = observation.watch(this.person, 'address.code', function nameChanged(newCode, oldCode) {
       // do something with code
     });

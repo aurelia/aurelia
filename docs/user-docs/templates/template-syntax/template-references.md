@@ -72,9 +72,9 @@ In your view model:
 
 ```typescript
 import { customElement } from 'aurelia';
-import { MyCustomElement } from './my-custom-element'; // Assuming MyCustomElement is defined elsewhere
+import { MyCustomElement } from './my-custom-element'; // Assuming MyCustomElement is defined elsewhere with @customElement({ name: 'my-custom-element', template: '...' })
 
-@customElement({ name: 'app', template: `<my-custom-element component.ref="customElementViewModel"></my-custom-element>` })
+@customElement({ name: 'app', dependencies: [MyCustomElement], template: `<my-custom-element component.ref="customElementViewModel"></my-custom-element>` })
 export class App {
   customElementViewModel: MyCustomElement; // Typed reference to the custom element's view model
 
@@ -100,9 +100,9 @@ In your view model:
 
 ```typescript
 import { customElement } from 'aurelia';
-import { MyCustomAttribute } from './my-custom-attribute'; // Assuming MyCustomAttribute is defined elsewhere
+import { MyCustomAttribute } from './my-custom-attribute'; // Assuming MyCustomAttribute is defined elsewhere with @customAttribute('my-custom-attribute')
 
-@customElement({ name: 'app', template: `<div my-custom-attribute my-custom-attribute.ref="customAttributeViewModel"></div>` })
+@customElement({ name: 'app', dependencies: [MyCustomAttribute], template: `<div my-custom-attribute my-custom-attribute.ref="customAttributeViewModel"></div>` })
 export class App {
   customAttributeViewModel: MyCustomAttribute; // Typed reference to the custom attribute's view model
 
@@ -128,8 +128,9 @@ In your view model:
 
 ```typescript
 import { customElement, Controller } from 'aurelia';
+import { MyCustomElement } from './my-custom-element'; // Assuming MyCustomElement is defined elsewhere with @customElement({ name: 'my-custom-element', template: '...' })
 
-@customElement({ name: 'app', template: `<my-custom-element controller.ref="customElementController"></my-custom-element>` })
+@customElement({ name: 'app', dependencies: [MyCustomElement], template: `<my-custom-element controller.ref="customElementController"></my-custom-element>` })
 export class App {
   customElementController: Controller; // Typed reference to the custom element's Controller
 

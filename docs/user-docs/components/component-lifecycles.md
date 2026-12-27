@@ -175,6 +175,7 @@ For **cross-cutting concerns** like logging, analytics, or debugging, implement 
 ```typescript
 import { lifecycleHooks, ILifecycleHooks } from 'aurelia';
 import type { IHydratedController } from '@aurelia/runtime-html';
+import type { MyComponent } from './my-component';
 
 @lifecycleHooks()
 export class ComponentLogger implements ILifecycleHooks {

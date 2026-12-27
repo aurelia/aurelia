@@ -216,10 +216,10 @@ What do you have to write when you move them into `order-items.html`? Answer the
 
 | Written in `OrderItems` | The search begins at | What happens |
 | --- | --- | --- |
-| `load="invoice"` | `OrderItems` | You stay on the items page |
-| `load="../invoice"` | `OrderLayout` | The invoice opens |
-| `load="../reports"` | `OrderLayout` | You stay on the items page |
-| `load="../../reports"` | `MyApp` | The reports open |
+| `invoice` | `OrderItems` | You stay on the items page |
+| `../invoice` | `OrderLayout` | The invoice opens |
+| `../reports` | `OrderLayout` | You stay on the items page |
+| `../../reports` | `MyApp` | The reports open |
 
 On the items page, the links that don't work also show the wrong address, such as `/orders/42/items/invoice`.
 

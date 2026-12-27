@@ -75,7 +75,7 @@ const PLATFORM = BrowserPlatform.getOrCreate(globalThis);
 
 const staticContainer = DI.createContainer();
 staticContainer.register(Registration.instance(IPlatform, PLATFORM));
-staticContainer.register(LoggerConfiguration.create({ sinks: [ConsoleSink], level: LogLevel.fatal }));
+staticContainer.register(LoggerConfiguration.create({ sinks: [ConsoleSink], level: LogLevel.debug }));
 
 export const log = staticContainer.get(ILogger).scopeTo('My App');
 

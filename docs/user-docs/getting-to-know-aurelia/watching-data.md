@@ -28,7 +28,7 @@ Watchers activate after the `binding` lifecycle and deactivate before `unbinding
 
 | Name                         | Type                          | Description                                                                                                                                                                                                                                                                                    |
 | ---------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `expressionOrPropertyAccessFn` | `string` or `IPropertyAccessFn` | Specifies the value to watch. When a string is provided, it is used as an expression (similar to Aurelia templating). When a function is provided, it acts as a computed getter that returns the value to observe.                                                                          |
+| `expressionOrPropertyAccessFn` | `string` or `IDepCollectionFn` | Specifies the value to watch. When a string is provided, it is used as an expression (similar to Aurelia templating). When a function is provided, it acts as a computed getter that returns the value to observe.                                                                          |
 | `changeHandlerOrCallback`      | `string` or `IWatcherCallback`  | Optional. The callback invoked when the watched value changes. If a string is provided, it is used to resolve a method name (resolved only once, so subsequent changes to the method are not tracked). If a function is provided, it is called with three parameters: new value, old value, and the instance. |
 | `options`                      | `IWatchOptions`               | Optional. Configuration options for the watcher, including flush timing control.                                                                                                                                                                                                              |
 
@@ -109,10 +109,12 @@ class TodoList {
 
 ### Symbol Properties
 ```typescript
+const internalState = Symbol.for('internal-state');
+
 class AdvancedComponent {
-  [Symbol.for('internal-state')] = 'hidden';
+  [internalState] = 'hidden';
   
-  @watch(Symbol.for('internal-state'))
+  @watch(internalState)
   internalStateChanged(newValue) {
     console.log('Internal state changed:', newValue);
   }
@@ -205,9 +207,9 @@ class RegistrationForm {
   password = '';
   confirmPassword = '';
   
-  @watch(form => form.password === form.confirmPassword)
-  passwordsMatchChanged(passwordsMatch) {
-    this.showPasswordError = !passwordsMatch && this.confirmPassword.length > 0;
+  @watch(form => form.confirmPassword.length > 0 && form.password !== form.confirmPassword)
+  passwordMismatchChanged(passwordMismatch) {
+    this.showPasswordError = passwordMismatch;
   }
   
   @watch('email')
@@ -222,6 +224,8 @@ class RegistrationForm {
 class ShoppingCart {
   items = [];
   discount = 0;
+  subtotal = 0;
+  total = 0;
   
   @watch(cart => cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0))
   subtotalChanged(subtotal) {
@@ -328,7 +332,7 @@ The decorator syntax is sugar over two exported classes: `ComputedWatcher` (gett
 
 ```typescript
 import { ComputedWatcher } from '@aurelia/runtime-html';
-import { IObserverLocator } from '@aurelia/runtime';
+import { IObserverLocator, type IObservable } from '@aurelia/runtime';
 import { resolve } from '@aurelia/kernel';
 
 export class MetricsPanel {
@@ -337,10 +341,10 @@ export class MetricsPanel {
 
   private readonly observerLocator = resolve(IObserverLocator);
   private readonly totalWatcher = new ComputedWatcher(
-    this, // object whose properties are read
+    this as IObservable, // object whose properties are read
     this.observerLocator,
-    vm => vm.measurements.reduce((sum, m) => sum + m.value, 0),
-    (newTotal) => { this.total = newTotal; },
+    (vm: MetricsPanel) => vm.measurements.reduce((sum, m) => sum + m.value, 0),
+    (newTotal: number) => { this.total = newTotal; },
     'sync' // flush immediately so charts do not lag behind
   );
 
@@ -364,19 +368,22 @@ export class MetricsPanel {
 
 ```typescript
 import { ExpressionWatcher } from '@aurelia/runtime-html';
-import { IExpressionParser, ExpressionType, IObserverLocator, Scope } from '@aurelia/runtime';
+import { IExpressionParser } from '@aurelia/expression-parser';
+import { IObserverLocator, Scope } from '@aurelia/runtime';
 import { IContainer, resolve } from '@aurelia/kernel';
+import { ICurrentRoute } from '@aurelia/router';
 
 export class RouteProbe {
+  private readonly currentRoute = resolve(ICurrentRoute);
   private readonly parser = resolve(IExpressionParser);
   private readonly observerLocator = resolve(IObserverLocator);
   private readonly locator = resolve(IContainer);
   private watcher?: ExpressionWatcher;
 
-  binding(_initiator: unknown, scope: Scope) {
-    const expression = this.parser.parse('currentRoute.path', ExpressionType.IsProperty);
+  binding() {
+    const expression = this.parser.parse('currentRoute.path', 'IsProperty');
     this.watcher = new ExpressionWatcher(
-      scope,
+      Scope.create(this),
       this.locator,
       this.observerLocator,
       expression,
@@ -425,7 +432,9 @@ The watcher re-runs whenever:
 In environments without proxy support, you receive a second parameter to manually register dependencies:
 
 ```typescript
-class LegacyBrowser {
+class ManualDependencies {
+  firstName = 'John';
+  lastName = 'Doe';
   items = [];
   
   @watch((vm, watcher) => {
@@ -620,8 +629,6 @@ class SearchComponent {
 
 ### 1. Choose the Right Flush Mode
 
-### 2. Avoid Mutating Dependencies in Computed Getters
-
 ```typescript
 // Use async flush (default) for most cases
 @watch('data', { flush: 'async' })
@@ -636,6 +643,7 @@ onScrollChange(position) {
   // Immediate DOM update to prevent layout thrashing
   this.updateScrollIndicator(position);
 }
+```
 
 ### 2. Optimize Complex Expressions
 
@@ -651,7 +659,12 @@ onActiveNamesChange(names) { /* ... */ }
 // ✅ Better: Break into smaller watchers
 @watch(vm => vm.items.filter(i => i.active))
 onActiveItemsChange(items) {
-  this.activeNames = items.map(i => i.name).join(', ');
+  this.activeItems = items;
+}
+
+@watch(vm => vm.activeItems?.map(i => i.name).join(', '))
+onActiveItemNamesChange(names) {
+  this.activeNames = names;
 }
 ```
 
@@ -675,7 +688,9 @@ addItem(item) { this.items.push(item); }
 
 ### 4. Avoid Mutating Dependencies in Computed Getters
 
-Do not alter properties or collections when returning a computed value:
+Do not alter properties or collections when returning a computed value.
+
+### Error: AUR0773 - Change Handler Not Found
 ```typescript
 // ❌ This will throw AUR0773
 @watch('counter', 'nonExistentMethod')
@@ -701,7 +716,6 @@ class App {
   @watch('counter')
   static handleChange() { /* ... */ }
 }
-```
 
 // ✅ Fix: Use instance methods only
 class App {
@@ -1046,17 +1060,8 @@ class OptimizationExamples {
     console.log('Selected details:', details);
   }
 
-  // ✅ Good: Use caching for expensive computations
-  private cachedResults = new Map<string, any>();
-
-  @watch((example: OptimizationExamples) => {
-    const key = `${example.selectedId}-${example.items.length}`;
-    if (!example.cachedResults.has(key)) {
-      const result = example.computeExpensiveValue();
-      example.cachedResults.set(key, result);
-    }
-    return example.cachedResults.get(key);
-  })
+  // ✅ Good: Expensive computations run again only when a dependency changes
+  @watch((example: OptimizationExamples) => example.computeExpensiveValue())
   onExpensiveValueChange(value: any) {
     console.log('Expensive value:', value);
   }

@@ -54,11 +54,18 @@ Without a scheduler, you might write a test like this, using `setTimeout` with a
 
 ```ts
 // flaky.spec.ts
+import { createFixture } from '@aurelia/testing';
+import { Counter } from './counter';
+
 it('updates the count after a delay', async () => {
-  const { appHost, component } = createFixture('<counter></counter>', Counter);
+  const { appHost, component } = createFixture(
+    '<counter component.ref="counter"></counter>',
+    class { counter: Counter; },
+    [Counter]
+  );
   const p = appHost.querySelector('p');
 
-  component.increment();
+  component.counter.increment();
 
   // Wait 50ms and HOPE the DOM has updated...
   await new Promise(resolve => setTimeout(resolve, 50));
@@ -78,12 +85,18 @@ TypeScript
 ```ts
 // reliable.spec.ts
 import { tasksSettled } from '@aurelia/runtime';
+import { createFixture } from '@aurelia/testing';
+import { Counter } from './counter';
 
 it('updates the count reliably and instantly', async () => {
-  const { appHost, component } = createFixture('<counter></counter>', Counter);
+  const { appHost, component } = createFixture(
+    '<counter component.ref="counter"></counter>',
+    class { counter: Counter; },
+    [Counter]
+  );
   const p = appHost.querySelector('p');
 
-  component.increment();
+  component.counter.increment();
 
   // Wait for Aurelia to finish all its work.
   await tasksSettled();
@@ -253,7 +266,10 @@ export class EditForm {
       // queueAsyncTask returns a Task that can be awaited directly.
       await queueAsyncTask(async () => {
         // Perform the actual save operation
-        await this.http.fetch('/api/data', { method: 'POST', body: /* ... */ });
+        const response = await this.http.fetch('/api/data', { method: 'POST', body: /* ... */ });
+        if (!response.ok) {
+          throw new Error('Failed to save.');
+        }
       });
 
       // Handle successful save...
@@ -282,9 +298,10 @@ export class EditForm {
 **Solution:** Use `queueAsyncTask` with a `delay`. This is a classic "fire-and-forget" scenario. You schedule a task to hide the notification and don't need to manage it further.
 
 ```ts
-import { queueAsyncTask } from 'aurelia';
+import { Task, queueAsyncTask } from 'aurelia';
 
 export class Notifier {
+  private hideTask: Task | null = null;
   public message = '';
   public isVisible = false;
 
@@ -292,8 +309,11 @@ export class Notifier {
     this.message = newMessage;
     this.isVisible = true;
 
+    // Stop the task of the previous notification, if it is still waiting.
+    this.hideTask?.cancel();
+
     // Schedule a task to hide this notification after 5 seconds.
-    queueAsyncTask(() => {
+    this.hideTask = queueAsyncTask(() => {
       this.isVisible = false;
     }, { delay: 5000 });
   }
@@ -320,6 +340,7 @@ import { HttpClient } from '@aurelia/fetch-client';
 import { resolve, queueAsyncTask } from 'aurelia';
 
 export class UserProfile {
+  private http = resolve(HttpClient);
   public user = null;
   public isLoading = false;
 
@@ -363,21 +384,28 @@ import { HttpClient } from '@aurelia/fetch-client';
 import { resolve, Task, queueAsyncTask, TaskAbortError } from 'aurelia';
 
 export class ProductList {
+  private http = resolve(HttpClient);
   private currentFetch: Task | null = null;
   public products = [];
 
   async onFilterChange(newFilter: string) {
-    // Cancel the previously running fetch to prevent a race condition.
+    // Cancel the previous fetch if it has not started yet.
     this.currentFetch?.cancel();
 
     // Queue the new data fetch with a small delay for better UX.
-    this.currentFetch = queueAsyncTask(async () => {
+    const currentFetch = this.currentFetch = queueAsyncTask(async () => {
       const response = await this.http.fetch(`/api/products?filter=${newFilter}`);
+      if (!response.ok) {
+        throw new Error('Failed to fetch products.');
+      }
       return response.json();
     }, { delay: 200 });
 
     try {
-      this.products = await this.currentFetch;
+      const products = await currentFetch;
+      if (currentFetch === this.currentFetch) {
+        this.products = products;
+      }
     } catch (error) {
       // A cancelled task rejects with TaskAbortError. It's safe to
       // ignore this, as it's an expected part of the workflow.
@@ -403,14 +431,17 @@ import { HttpClient } from '@aurelia/fetch-client';
 import { resolve, RecurringTask, queueRecurringTask } from 'aurelia';
 
 export class LiveScores {
-  private poller: RecurringTask | null = null;
+  private http = resolve(HttpClient);
+  public poller: RecurringTask | null = null;
   public scores = [];
 
   // Start polling when the component is attached to the DOM.
   attached() {
     this.poller = queueRecurringTask(async () => {
       const response = await this.http.fetch('/api/latest-scores');
-      this.scores = await response.json();
+      if (response.ok) {
+        this.scores = await response.json();
+      }
     }, { interval: 5000 }); // Poll every 5 seconds
   }
 
@@ -432,17 +463,20 @@ Here's how you could write a reliable test for the `LiveScores` component, using
 ```ts
 import { HttpClient } from '@aurelia/fetch-client';
 import { tasksSettled } from '@aurelia/runtime';
-import { resolve, Registration, RecurringTask, queueRecurringTask } from 'aurelia';
+import { createFixture } from '@aurelia/testing';
+import { Registration, RecurringTask } from 'aurelia';
+import { LiveScores } from './live-scores';
 
 
 it('polls for new scores and updates the component', async () => {
   let mockScores = [];
   const mockHttpClient = {
     fetch: () => Promise.resolve({
+      ok: true,
       json: () => Promise.resolve(mockScores),
     }),
   };
-  const { component } = createFixture('<live-scores></live-scores>', LiveScores, [Registration.instance(HttpClient, mockHttpClient)]);
+  const { component } = createFixture('${scores.length}', LiveScores, [Registration.instance(HttpClient, mockHttpClient)]);
 
   // The poller is created but hasn't run its first callback yet.
   const poller = component.poller as RecurringTask;
@@ -467,7 +501,7 @@ it('polls for new scores and updates the component', async () => {
 
   // Clean up the task to not leak into other tests.
   poller.cancel();
-});
+}, 15_000); // Two polls take 10 seconds, longer than the default timeout.
 ```
 
 ## Advanced Topics & Best Practices
@@ -482,10 +516,16 @@ This section covers specialized functions and patterns for niche scenarios. The 
 
 ```typescript
 import { runTasks } from 'aurelia';
+import { createFixture } from '@aurelia/testing';
+import { MyElement } from './my-element';
 
 // Note: This test function is NOT async.
 it('updates the DOM synchronously when flushed', () => {
-  const { appHost, component } = createFixture('<my-element></my-element>');
+  const { appHost, component } = createFixture(
+    '<my-element value.bind="value"></my-element>',
+    class { value = 'old value'; },
+    [MyElement]
+  );
 
   // This action queues a render task in the scheduler.
   component.value = 'new value';

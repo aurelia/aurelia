@@ -3,13 +3,13 @@
 Visual explanations of Aurelia 2's dependency injection system.
 
 ## Table of Contents
-1. [Container Hierarchy and Resolution](#1-container-hierarchy-and-resolution)
-2. [Service Lifetimes](#2-service-lifetimes)
-3. [Injection Methods Comparison](#3-injection-methods-comparison)
-4. [Registration Flow](#4-registration-flow)
-5. [Resolver Pipeline](#5-resolver-pipeline)
-6. [Property vs Constructor Injection](#6-property-vs-constructor-injection)
-7. [Interface Token Creation](#7-interface-token-creation)
+1. [Container Hierarchy and Resolution](#id-1.-container-hierarchy-and-resolution)
+2. [Service Lifetimes](#id-2.-service-lifetimes)
+3. [Injection Methods Comparison](#id-3.-injection-methods-comparison)
+4. [Registration Flow](#id-4.-registration-flow)
+5. [Resolver Pipeline](#id-5.-resolver-pipeline)
+6. [Property vs Constructor Injection](#id-6.-property-vs-constructor-injection)
+7. [Interface Token Creation](#id-7.-interface-token-creation)
 
 ---
 
@@ -354,7 +354,7 @@ Use cases:
 - **Transient**: When each consumer needs independent instances
 - **Scoped**: When you need per-component or per-feature instances
 
-[Service lifetimes documentation →](./creating-services.md)
+[Service lifetimes documentation →](./README.md#service-lifetimes)
 
 ---
 
@@ -492,6 +492,7 @@ MIXING METHODS (ALLOWED)
 
 You can mix approaches in the same class:
 
+@inject(IUserService)
 export class MixedComponent {
   // resolve() for simple cases
   private logger = resolve(ILogger);
@@ -499,7 +500,7 @@ export class MixedComponent {
 
   // Constructor injection for required dependencies
   constructor(
-    @inject(IUserService) private userService: IUserService
+    private userService: IUserService
   ) {}
 }
 
@@ -570,7 +571,7 @@ export class Component {
 
 **Recommendation**: Use `resolve()` for new Aurelia 2 code. It's cleaner, more flexible, and works better with modern JavaScript/TypeScript.
 
-[Injection patterns documentation →](./overview.md#constructor-injection--declaring-injectable-dependencies)
+[Injection patterns documentation →](./overview.md#constructor-injection-and-declaring-injectable-dependencies)
 
 ---
 
@@ -586,7 +587,7 @@ Code:
 ────────────────────────────────────────────────────
 export const IUserService = DI.createInterface<IUserService>(
   'IUserService',
-  x => x.singleton(UserService)  ← Auto-register callback
+  x => x.singleton(UserService)  // ← Auto-register callback
 );
 
 Flow:
@@ -605,7 +606,7 @@ Flow:
                    ↓
 ┌─────────────────────────────────────────────────┐
 │ 3. First time token is requested                │
-│    const service = resolve(IUserService)        │
+│    private service = resolve(IUserService)      │
 └──────────────────┬──────────────────────────────┘
                    ↓
 ┌─────────────────────────────────────────────────┐
@@ -748,7 +749,7 @@ Container state:
 
 5. Alias
 ────────────────────────────────────────────────────
-Registration.aliasTo(INewKey, IExistingKey)
+Registration.aliasTo(IExistingKey, INewKey)
 
 Container state:
 {
@@ -822,7 +823,7 @@ BASIC RESOLUTION (No Resolver)
 ══════════════════════════════════════════════════════
 
 Code:
-const service = resolve(IUserService);
+private service = resolve(IUserService);
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -851,7 +852,7 @@ RESOLUTION WITH optional() RESOLVER
 ══════════════════════════════════════════════════════
 
 Code:
-const service = resolve(optional(IAnalyticsService));
+private service = resolve(optional(IAnalyticsService));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -891,7 +892,7 @@ RESOLUTION WITH lazy() RESOLVER
 ══════════════════════════════════════════════════════
 
 Code:
-const getService = resolve(lazy(IHeavyService));
+private getService = resolve(lazy(IHeavyService));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -926,7 +927,7 @@ RESOLUTION WITH all() RESOLVER
 ══════════════════════════════════════════════════════
 
 Code:
-const plugins = resolve(all(IPlugin));
+private plugins = resolve(all(IPlugin));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -963,7 +964,7 @@ RESOLUTION WITH newInstanceOf() RESOLVER
 ══════════════════════════════════════════════════════
 
 Code:
-const processor = resolve(newInstanceOf(DataProcessor));
+private processor = resolve(newInstanceOf(DataProcessor));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -999,7 +1000,7 @@ RESOLVER CHAIN
 Resolvers can be chained (though rare):
 
 Code:
-const getPlugins = resolve(lazy(all(IPlugin)));
+private getPlugins = resolve(lazy(all(IPlugin)));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -1190,7 +1191,7 @@ class UserController extends BaseController {
 
   async loadUsers() {
     this.logger.debug('Loading...');  // ✓ Works!
-    return this.userService.getAll();
+    return this.userService.getUsers();
   }
 }
 
@@ -1267,7 +1268,8 @@ it('loads users', () => {
 
   const container = DI.createContainer();
   container.register(
-    Registration.instance(IUserService, mockService)
+    Registration.instance(IUserService, mockService),
+    Registration.instance(IAppConfig, { apiUrl: '/test' })
   );
 
   const component = container.get(UserComponent);
@@ -1467,7 +1469,7 @@ import { Registration } from '@aurelia/kernel';
 
 Aurelia.register(
   Registration.singleton(IUserService, UserService)
-);
+).app(MyApp).start();
 
 
 First request:
@@ -1489,7 +1491,7 @@ WITH AUTO-REGISTRATION
 
 export const IUserService = DI.createInterface<IUserService>(
   'IUserService',
-  x => x.singleton(UserService)  ← Callback provided
+  x => x.singleton(UserService)  // ← Callback provided
 );
 
 First request:

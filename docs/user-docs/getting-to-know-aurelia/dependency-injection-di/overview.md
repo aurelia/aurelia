@@ -143,6 +143,10 @@ An Aurelia application typically has a single root-level DI container. To create
 import { DefaultResolver, DI } from '@aurelia/kernel';
 
 const container = DI.createContainer({
+  defaultResolver: DefaultResolver.transient
+});
+
+const child = container.createChild({
   inheritParentResources: true,
   defaultResolver: DefaultResolver.transient
 });
@@ -257,7 +261,7 @@ export class MyInput extends FormElementBase {
 `resolve` can also be used in factory functions or other setup logic, and it supports resolving tuples when you pass multiple keys at once:
 
 ```typescript
-import { resolve, all } from '@aurelia/kernel';
+import { resolve, all, ILogger } from '@aurelia/kernel';
 
 export function useFieldListeners(field) {
   const [listeners, logger] = resolve(all(IFieldListeners), ILogger);
@@ -274,8 +278,14 @@ For those migrating from Aurelia 1, most concepts remain the same, but it is rec
 ```typescript
 import { DI } from '@aurelia/kernel';
 
-export interface ApiClient {
-  get<T>(path: string): Promise<T>;
+export class ApiClient {
+  async get<T>(path: string): Promise<T> {
+    const response = await fetch(path);
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
+    return await response.json() as T;
+  }
 }
 
 // `IApiClient` is a token value returned by `DI.createInterface`, not a TS interface.
@@ -416,6 +426,8 @@ export class CartService {
     } else {
       this.items.push({ productId, quantity: 1, price });
     }
+    // push() and quantity++ don't assign items, so they don't trigger itemsChanged()
+    this.itemsChanged();
   }
 
   clear() {
@@ -458,6 +470,9 @@ export class UserService {
     this.logger.debug(`Fetching user ${id} from API`);
     try {
       const response = await this.http.fetch(`/api/users/${id}`);
+      if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+      }
       const user = await response.json() as User;
       this.cache.set(id, user);
       return user;
@@ -480,7 +495,7 @@ export class UserService {
 **Use case**: You need a fresh instance every time (e.g., for isolating state per operation).
 
 ```typescript
-import { transient, resolve } from '@aurelia/kernel';
+import { transient, resolve, lazy } from '@aurelia/kernel';
 import { ILogger } from '@aurelia/kernel';
 
 @transient
@@ -506,11 +521,11 @@ export class FileProcessor {
 
 // Usage in a component:
 export class UploadComponent {
-  private processorFactory = resolve(FileProcessor);
+  private processorFactory = resolve(lazy(FileProcessor));
 
   async handleUpload(files: File[]) {
     // Each upload gets its own processor instance
-    const processor = this.processorFactory;
+    const processor = this.processorFactory();
     await processor.process(files);
   }
 }
@@ -561,11 +576,12 @@ export class NotificationService {
   async showConfirmation(message: string): Promise<boolean> {
     const dialog = this.getDialog();
     const result = await dialog.open({
-      component: () => import('./confirm-dialog'),
+      component: () => import('./confirm-dialog').then(m => m.ConfirmDialog),
       model: { message }
     });
 
-    return result.wasCancelled === false;
+    const { status } = await result.dialog.closed;
+    return status === 'ok';
   }
 }
 ```

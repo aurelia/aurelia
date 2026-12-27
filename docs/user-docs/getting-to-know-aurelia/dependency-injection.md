@@ -50,7 +50,7 @@ Resolve services directly when you need to:
 
 ```typescript
 const api = container.get(ApiClient);
-const loggers = container.getAll(ILogger);
+const clients = container.getAll(ApiClient);
 ```
 
 ## Key concepts at a glance
@@ -58,8 +58,8 @@ const loggers = container.getAll(ILogger);
 | Concept | Summary | Dive deeper |
 | --- | --- | --- |
 | Containers & scopes | Create child containers to override or extend registrations per feature or component. | [Container overview](dependency-injection-di/overview.md) |
-| Registration helpers | `Registration.singleton`, `.transient`, `.instance`, and more control lifetime and creation. | [Creating services](dependency-injection-di/creating-services.md) |
-| Interfaces & tokens | Use symbols or `DI.createInterface()` to inject by contract instead of class. | [What is DI?](dependency-injection-di/what-is-dependency-injection.md) |
+| Registration helpers | `Registration.singleton`, `.transient`, `.instance`, and more control lifetime and creation. | [Registration types](dependency-injection-di/overview.md#registration-types) |
+| Interfaces & tokens | Use symbols or `DI.createInterface()` to inject by contract instead of class. | [Using interfaces](dependency-injection-di/overview.md#using-interfaces) |
 | Resolvers | Fine tune how dependencies are delivered (lazy, optional, all, new instance, etc.). | [Resolvers](dependency-injection-di/resolvers.md) |
 
 ## Usage tips

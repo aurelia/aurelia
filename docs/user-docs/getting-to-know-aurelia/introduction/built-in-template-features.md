@@ -96,7 +96,7 @@ export class MyApp {
 ## Looping over collections with repeat.for
 
 {% hint style="success" %}
-To see live examples of `repeat.for` being used, visit the [`repeat.for` examples](../../reference/examples/binding-and-templating/README.md#looping-with-repeatfor).
+To see live examples of `repeat.for` being used, visit the [`repeat.for` examples](../../reference/examples/binding-and-templating/README.md#looping-with-repeat.for).
 {% endhint %}
 
 You can use the `repeat.for` binding to iterate over collections of data in your templates. Think of `repeat.for` as a for loop, it can iterate arrays, maps and sets.
@@ -129,7 +129,7 @@ In the following example, we generate a range of numbers to 10. We subtract the 
 
 ```html
 <p repeat.for="i of 10">${10-i}</p>
-<p>Blast Off!<p>
+<p>Blast Off!</p>
 ```
 
 ### Getting the index \(and other contextual properties\) inside of repeat.for

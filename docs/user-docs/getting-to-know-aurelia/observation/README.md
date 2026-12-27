@@ -34,7 +34,7 @@ Unlike other forms of observation, HTML observation is when you want to watch fo
 
 ## The observer locator approach
 
-The observer locator API allows you to observe properties for changes manually. In many instances, you will want to use `@observer` or `@watch` however, the observer locator can be useful in situations where you want to watch the properties of objects.
+The observer locator API allows you to observe properties for changes manually. In many instances, you will want to use `@observable` or `@watch` however, the observer locator can be useful in situations where you want to watch the properties of objects.
 
 {% content-ref url="using-observerlocator.md" %}
 [using-observerlocator.md](using-observerlocator.md)
@@ -48,6 +48,8 @@ Aurelia batches `to-view`/`from-view` updates through the `IFlushQueue` service 
 
 ```typescript
 import { IFlushQueue, IFlushable } from '@aurelia/runtime-html';
+import { MyApp } from './my-app';
+import Aurelia from 'aurelia';
 import { Registration } from '@aurelia/kernel';
 
 class IdleFlushQueue implements IFlushQueue {
@@ -76,7 +78,9 @@ class IdleFlushQueue implements IFlushQueue {
 }
 
 Aurelia
-  .register(Registration.singleton(IFlushQueue, IdleFlushQueue));
+  .register(Registration.singleton(IFlushQueue, IdleFlushQueue))
+  .app(MyApp)
+  .start();
 ```
 
 Registering a singleton for `IFlushQueue` causes every `PropertyBinding` to use your implementation when it needs to schedule target-to-source writes. Advanced scenarios include:

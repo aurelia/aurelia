@@ -21,15 +21,20 @@ To use the Event Aggregator in Aurelia, inject the `IEventAggregator` interface 
 ### Injecting and Subscribing
 
 ```typescript
-import { ICustomElementViewModel, IEventAggregator, resolve } from 'aurelia';
+import { ICustomElementViewModel, IDisposable, IEventAggregator, resolve } from 'aurelia';
 
 export class MyComponent implements ICustomElementViewModel {
   readonly ea: IEventAggregator = resolve(IEventAggregator);
+  private subscription: IDisposable;
 
   bound() {
-    this.ea.subscribe('event-name', payload => {
+    this.subscription = this.ea.subscribe('event-name', payload => {
       // Handle the event payload
     });
+  }
+
+  unbinding() {
+    this.subscription.dispose();
   }
 }
 ```
@@ -95,13 +100,22 @@ export class ToastCenter {
 When a listener should run only once, use `subscribeOnce` so it disposes itself automatically after the first payload.
 
 ```typescript
+import { IDisposable, IEventAggregator, resolve } from 'aurelia';
+
 export class DialogHost {
   private readonly ea = resolve(IEventAggregator);
 
+  private subscription: IDisposable;
+
   attached() {
-    this.ea.subscribeOnce('dialog:closed', () => {
+    this.subscription = this.ea.subscribeOnce('dialog:closed', () => {
       this.reset();
     });
+  }
+
+  detaching() {
+    // The event may not have arrived yet.
+    this.subscription.dispose();
   }
 }
 ```
@@ -182,14 +196,14 @@ Sometimes a plugin needs to communicate internally without affecting global even
 #### Plugin Component (Internal Communication)
 
 ```typescript
-import { IEventAggregator, IDisposable, newInstanceOf, resolve } from 'aurelia';
+import { IEventAggregator, IDisposable, newInstanceForScope, resolve } from 'aurelia';
 
 export class MyGridPlugin {
   searchFilter: string = 'something';
   private subscription: IDisposable;
 
   // Create a new instance for isolated internal communication.
-  constructor(private readonly ea: IEventAggregator = resolve(newInstanceOf(IEventAggregator))) {
+  constructor(private readonly ea: IEventAggregator = resolve(newInstanceForScope(IEventAggregator))) {
     this.subscription = this.ea.subscribe('filter:cleared', () => {
       this.searchFilter = '';
     });
@@ -201,12 +215,13 @@ export class MyGridPlugin {
 }
 ```
 
-#### Service (Triggering the Event)
+#### Component Inside the Plugin (Triggering the Event)
 
 ```typescript
 import { IEventAggregator, resolve } from 'aurelia';
 
-export class FilterService {
+// Used in the template of the plugin component.
+export class FilterBar {
   readonly ea: IEventAggregator = resolve(IEventAggregator);
 
   clear(): void {
@@ -220,7 +235,7 @@ export class FilterService {
 A plugin can require both local (plugin-scoped) event handling as well as listening to global events. In this scenario, inject two separate instances of the Event Aggregator.
 
 ```typescript
-import { IEventAggregator, IDisposable, newInstanceOf, resolve } from 'aurelia';
+import { IEventAggregator, IDisposable, newInstanceForScope, resolve } from 'aurelia';
 
 export class MyGridPlugin {
   searchFilter: string = 'something';
@@ -230,7 +245,7 @@ export class MyGridPlugin {
     // Global Event Aggregator for externally triggered events
     private globalEa: IEventAggregator = resolve(IEventAggregator),
     // Plugin-specific Event Aggregator for isolated internal events
-    private pluginEa: IEventAggregator = resolve(newInstanceOf(IEventAggregator))
+    private pluginEa: IEventAggregator = resolve(newInstanceForScope(IEventAggregator))
   ) {
     this.subscriptions.push(
       this.pluginEa.subscribe('filter:cleared', () => {
@@ -261,7 +276,7 @@ You may wish to extend the functionality of the Event Aggregator by wrapping or 
 ```typescript
 import { IEventAggregator, IDisposable, resolve } from 'aurelia';
 
-export class ExtendedEventAggregator implements IEventAggregator {
+export class ExtendedEventAggregator {
   subscriberNames: string[] = [];
   private innerEa: IEventAggregator = resolve(IEventAggregator);
 
@@ -275,6 +290,7 @@ export class ExtendedEventAggregator implements IEventAggregator {
   }
 
   subscribeOnce(event: string, callback: (data?: any) => void): IDisposable {
+    this.subscriberNames.push(event);
     return this.innerEa.subscribeOnce(event, callback);
   }
 

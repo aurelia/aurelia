@@ -43,7 +43,7 @@ And the usage of such element may look like this
 <form-input
   label.bind="label"
   value.bind="message"
-  tooltip.bind="Did you know Aurelia syntax comes from an idea of an Angular community member? We greatly appreciate Angular and its community for this."
+  tooltip="Did you know Aurelia syntax comes from an idea of an Angular community member? We greatly appreciate Angular and its community for this."
   validation.bind="...">
 ```
 
@@ -181,8 +181,8 @@ Spread operators support complex expressions:
 <user-card ...user.addresses[0]>
 
 <!-- Method calls and computed properties -->
-<user-card ...user.getDetails()>
-<user-card ...user.details | processUser>
+<user-card ...$bindables="user.getDetails()">
+<user-card ...$bindables="user.details | processUser">
 
 <!-- For complex expressions, use the full syntax -->
 <user-card ...$bindables="user.addresses.find(addr => addr.primary)">
@@ -327,24 +327,26 @@ const user: User = { name: 'John', email: 'john@example.com', age: 30 };
 Filter which attributes are captured using a function:
 
 ```typescript
+import { customElement } from 'aurelia';
+
 @customElement({
   name: 'secure-input',
   template: '<input ...$attrs>',
   capture: attr => !attr.startsWith('on') // Exclude event handlers
 })
-export class SecureInput {
-  @bindable value: string;
-}
+export class SecureInput {}
 ```
 
 ```typescript
+import { bindable, BindingMode, customElement } from 'aurelia';
+
 @customElement({
   name: 'styled-input',
-  template: '<input ...$attrs>',
+  template: '<input value.bind="value" ...$attrs>',
   capture: attr => ['class', 'style', 'disabled'].includes(attr) // Only style-related
 })
 export class StyledInput {
-  @bindable value: string;
+  @bindable({ mode: BindingMode.twoWay }) value: string;
 }
 ```
 
@@ -352,13 +354,13 @@ export class StyledInput {
 
 ```html
 <!-- Level 1: App uses form-group -->
-<form-group title="User Info" ...validation>
-  <!-- Level 2: form-group uses input-field -->
-  <input-field label="Email" ...validation>
-    <!-- Level 3: input-field uses input -->
-    <input ...$attrs>
-  </input-field>
-</form-group>
+<form-group title="User Info" value.bind="email"></form-group>
+
+<!-- Level 2: the template of form-group uses input-field -->
+<input-field label="Email" ...$attrs></input-field>
+
+<!-- Level 3: the template of input-field uses input -->
+<input ...$attrs>
 ```
 
 {% hint style="warning" %}
@@ -371,7 +373,7 @@ Spread operators work with template controllers:
 
 ```html
 <!-- Template controllers are not captured -->
-<input-field if.bind="showField" ...fieldProps>
+<input-field if.bind="showField" ...$bindables="fieldProps">
 
 <!-- Multiple template controllers -->
 <input-field if.bind="showField" repeat.for="field of fields" ...field>
@@ -382,9 +384,12 @@ Spread operators work with template controllers:
 ### Component Composition
 
 ```typescript
+import { bindable, BindingMode, customElement } from 'aurelia';
+
 // Base input component
 export class BaseInput {
-  @bindable value: string;
+  @bindable({ mode: BindingMode.twoWay }) value: string;
+  @bindable type: string;
   @bindable placeholder: string;
   @bindable disabled: boolean;
 }
@@ -404,9 +409,9 @@ export class EmailInput {}
     <div class="form-field">
       <label if.bind="label">\${label}</label>
       <div class="input-wrapper">
-        <div class="content-replaceable" replaceable part="input">
+        <au-slot name="input">
           <input ...$attrs>
-        </div>
+        </au-slot>
       </div>
       <div class="error" if.bind="error">\${error}</div>
     </div>
@@ -430,20 +435,22 @@ Usage:
 ### Working with Third-party Components
 
 ```typescript
+import { customElement } from 'aurelia';
+
 // Wrapper for third-party component
 @customElement({
   name: 'material-input',
   template: '<mat-input ...$attrs>',
   capture: attr => !attr.startsWith('au-') // Exclude Aurelia-specific attributes
 })
-export class MaterialInput {
-  @bindable value: string;
-}
+export class MaterialInput {}
 ```
 
 ### Dynamic Component Creation
 
 ```typescript
+import { bindable } from 'aurelia';
+
 export class DynamicForm {
   @bindable fieldConfigs: FieldConfig[];
   
@@ -458,10 +465,10 @@ export class DynamicForm {
 
 ```html
 <div repeat.for="config of fieldConfigs">
-  <compose 
-    view-model.bind="config.component"
-    ...$bindables="config.props">
-  </compose>
+  <au-compose
+    component.bind="config.component"
+    model.bind="config.props">
+  </au-compose>
 </div>
 ```
 
@@ -485,7 +492,7 @@ const submitConfig: ButtonConfig = {
 ```
 
 ```html
-<custom-button ...submitConfig>Submit</custom-button>
+<custom-button ...$bindables="submitConfig">Submit</custom-button>
 ```
 
 ### 2. Conditional Properties
@@ -495,13 +502,13 @@ const submitConfig: ButtonConfig = {
 const inputProps = {
   value: userInput,
   ...(isRequired && { required: true }),
-  ...(hasError && { 'aria-invalid': true }),
+  ...(hasError && { ariaInvalid: true }),
   ...(isDisabled && { disabled: true })
 };
 ```
 
 ```html
-<input ...$bindables="inputProps">
+<my-input ...$bindables="inputProps">
 ```
 
 ### 3. Proxy Objects for Transformation
@@ -516,7 +523,7 @@ const transformedUser = {
 ```
 
 ```html
-<user-card ...transformedUser>
+<user-card ...$bindables="transformedUser">
 ```
 
 ### 4. Default Values with Spreading

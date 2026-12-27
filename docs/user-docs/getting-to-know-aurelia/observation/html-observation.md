@@ -33,29 +33,29 @@ export class NodeObserverLocator {
 
 Using the `nodeObserverLocator` API, we can tell Aurelia how to observe properties of HTML elements for changes. Under the hood, Aurelia already observes properties like values on form inputs, but it is good to understand how this functionality works, especially for custom elements and web components.
 
-### How to teach Aurelia to observe the `value` property of a `<textarea />` element:
+### How to teach Aurelia to observe the `open` property of a `<details />` element:
 
 ```typescript
-nodeObserverLocator.useConfig('textarea', 'value', { events: ['input', 'change'] });
+nodeObserverLocator.useConfig('DETAILS', 'open', { events: ['toggle'] });
 ```
 
-In this example, the `eventsConfig` argument has the value `{ events: ['input', 'change']}`.
+In this example, the `eventsConfig` argument has the value `{ events: ['toggle']}`.
 
-### How to teach Aurelia to observe property `length` of an `<input />` element:
+### How to teach Aurelia to observe property `currentTime` of a `<video />` element:
 
 ```typescript
-nodeObserverLocator.useConfig('input', 'length', { events: ['input'] });
+nodeObserverLocator.useConfig('VIDEO', 'currentTime', { events: ['timeupdate'] });
 ```
 
-In this example, `eventsConfig` argument has the value `{ events: ['input']}`.
+In this example, `eventsConfig` argument has the value `{ events: ['timeupdate']}`.
 
-### How to teach Aurelia observe property `scrollTop` of all elements:
+### How to teach Aurelia observe property `volume` of all elements:
 
 ```typescript
-nodeObserverLocator.useConfigGlobal('scrollTop', { events: ['scroll'] });
+nodeObserverLocator.useConfigGlobal('volume', { events: ['volumechange'] });
 ```
 
-In this example, `eventsConfig` argument has the value `{ events: ['scroll']}`.
+In this example, `eventsConfig` argument has the value `{ events: ['volumechange']}`.
 
 ## Observing custom elements in Web Components
 
@@ -64,7 +64,7 @@ It should be the same as observing custom (HTML) elements and normal HTML elemen
 An example of how to teach Aurelia to observe the `value` property of a `<my-input />` element, and `<my-input />` dispatches `valueChanged` event when its value has been changed:
 
 ```typescript
-nodeObserverLocator.useConfig('my-input', 'value', { events: ['valueChanged'] });
+nodeObserverLocator.useConfig('MY-INPUT', 'value', { events: ['valueChanged'] });
 ```
 
 ## Built-in observers and accessors
@@ -83,21 +83,26 @@ The runtime already exposes a rich set of observer implementations under `@aurel
 All of these observers are registered by `StandardConfiguration`, so you get them for free. When you call `nodeObserverLocator.useConfig` you are not replacing these observers—you are simply telling Aurelia which DOM events should drive an existing observer. If you genuinely need a brand-new observer (for example, to wrap a third-party web component that exposes a custom `model` property), create a class that implements `INodeObserver`, register it, and point the locator at it:
 
 ```typescript
+import Aurelia from 'aurelia';
 import { IContainer, Registration } from '@aurelia/kernel';
-import { INodeObserverLocator } from '@aurelia/runtime-html';
+import { AppTask, NodeObserverLocator } from '@aurelia/runtime-html';
+import { MyApp } from './my-app';
 
 class ModelObserver {
   constructor(private element: Element) {}
   // implement getValue, setValue, subscribe, etc.
 }
 
-AppTask.creating(IContainer, container => {
-  container.register(Registration.singleton(ModelObserver, ModelObserver));
-  container.get(INodeObserverLocator).useConfig('fancy-input', 'model', {
-    observer: ModelObserver,
-    events: ['modelchange']
-  });
-});
+Aurelia
+  .register(AppTask.creating(IContainer, container => {
+    container.register(Registration.singleton(ModelObserver, ModelObserver));
+    container.get(NodeObserverLocator).useConfig('FANCY-INPUT', 'model', {
+      type: ModelObserver,
+      events: ['modelchange']
+    });
+  }))
+  .app(MyApp)
+  .start();
 ```
 
 By reusing the existing observer interfaces instead of reinventing the wiring, you get consistent change notifications, flush semantics, and tooling support across the entire component tree.

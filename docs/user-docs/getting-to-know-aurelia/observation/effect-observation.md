@@ -112,6 +112,8 @@ import { inject, IObservation } from 'aurelia';
 
 @inject(IObservation)
 class PersonalInfo {
+  primaryInfo = { name: 'bob' };
+
   constructor(observation) {
     const effect = observation.watch(this.primaryInfo, (primaryInfo) => primaryInfo.name, function nameChanged(newName, oldName) {
       // do something with name
@@ -187,7 +189,7 @@ Now whenever the user moves the mouse around, a log will be added to the console
 import { resolve, IObservation, observable } from 'aurelia'
 
 class PageActivity {
-  @observable active = false
+  @observable active = !document.hidden
 }
 
 class App {
@@ -195,12 +197,12 @@ class App {
     const observation = resolve(IObservation)
     const pageActivity = new PageActivity();
 
-    document.addEventListener(visibilityChange, (e) => {
+    document.addEventListener('visibilitychange', (e) => {
       pageActivity.active = !document.hidden;
     });
 
     observation.run(() => {
-      fetch('my-game/user-activity', { body: JSON.stringify({ active: pageActivity.active }) })
+      fetch('my-game/user-activity', { method: 'POST', body: JSON.stringify({ active: pageActivity.active }) })
     });
   }
 }

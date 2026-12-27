@@ -482,7 +482,7 @@ export class NavigationErrorService {
   }
 
   private async handleNavigationError(event: NavigationErrorEvent): Promise<void> {
-    const url = event.instructions.toUrl(false, pathUrlParser, true);
+    const url = event.instructions.toUrl(event.instructions.isAbsolute, pathUrlParser, true);
     
     // Log error for debugging
     this.errorHistory.push({

@@ -346,7 +346,7 @@ Result: Each component gets its own validator!
 Use cases:
 - Form validation per form
 - State management per feature
-- Cleanup when component disposed
+- State that goes away with the component (the service's dispose() isn't called)
 ```
 
 **Decision Guide**:
@@ -599,7 +599,7 @@ Flow:
                    ↓
 ┌─────────────────────────────────────────────────┐
 │ 2. DI.createInterface() executes                │
-│    • Creates token: Symbol('IUserService')      │
+│    • Creates token named 'IUserService'         │
 │    • Stores callback: x => x.singleton(...)     │
 │    • Returns token                              │
 └──────────────────┬──────────────────────────────┘
@@ -943,8 +943,8 @@ Pipeline:
 ┌─────────────────────────────────────────────────┐
 │ 3. Find all registrations for IPlugin           │
 │    • Check current container                    │
-│    • Check parent containers                    │
-│    • Collect all matches                        │
+│    • None there? Check parent containers        │
+│    • Collect all from the first that has any    │
 └──────────────────┬──────────────────────────────┘
                    ↓
 ┌─────────────────────────────────────────────────┐
@@ -1010,7 +1010,7 @@ Pipeline:
                    ↓
 ┌─────────────────────────────────────────────────┐
 │ 2. Factory function wraps:                      │
-│    () => resolve(all(IPlugin))                  │
+│    () => container.get(all(IPlugin))            │
 └─────────────────────────────────────────────────┘
 
 When called:
@@ -1338,17 +1338,17 @@ What Happens Internally:
 ┌─────────────────────────────────────────────────┐
 │ DI.createInterface() execution:                 │
 │                                                 │
-│ 1. Create unique symbol                         │
-│    const symbol = Symbol.for('IUserService');   │
+│ 1. Create unique token object                   │
+│    const token = { $isInterface: true };        │
 │                                                 │
 │ 2. Store callback                               │
-│    symbol.$callback = x => x.singleton(...);    │
+│    token.register = c => callback(...);         │
 │                                                 │
 │ 3. Store friendly name                          │
-│    symbol.$friendlyName = 'IUserService';       │
+│    token.friendlyName = 'IUserService';         │
 │                                                 │
-│ 4. Return symbol                                │
-│    return symbol;                               │
+│ 4. Return token                                 │
+│    return token;                                │
 └─────────────────────────────────────────────────┘
 
 
@@ -1357,10 +1357,10 @@ What You Get:
 
 IUserService is now:
 ┌──────────────────────────────────────────┐
-│ Symbol {                                 │
-│   description: 'IUserService',           │
-│   $callback: x => x.singleton(...),      │
-│   $friendlyName: 'IUserService'          │
+│ Object {                                 │
+│   $isInterface: true,                    │
+│   friendlyName: 'IUserService',          │
+│   register: c => callback(...)           │
 │ }                                        │
 └──────────────────────────────────────────┘
 
@@ -1376,7 +1376,7 @@ THE THREE PIECES
 ══════════════════════════════════════════════════════
 
 1. Runtime Token (const):
-   export const IUserService = Symbol(...)
+   export const IUserService = DI.createInterface(...)
    ↓
    Used at runtime for DI resolution
    • container.get(IUserService)
@@ -1414,7 +1414,7 @@ Why Three Pieces?
 ┌─────────────────────────────────────────────────┐
 │ JavaScript Runtime (Run-Time)                   │
 │                                                 │
-│  const IUserService = Symbol('IUserService')   │
+│  const IUserService = DI.createInterface(...)  │
 │     ↑                                           │
 │     │                                           │
 │  Token for DI lookup                            │
@@ -1435,12 +1435,12 @@ In your component:
 import { resolve } from '@aurelia/kernel';
 import { IUserService } from './services/user-service';
 //         ↑                         ↑
-//      Symbol token             Module with token
+//      Runtime token            Module with token
 
 export class UserList {
   private userService = resolve(IUserService);
   //                            ↑
-  //                        Runtime: Symbol for DI
+  //                        Runtime: token for DI
   //      ↓
   // Compile: type UserService for TypeScript
 
@@ -1472,7 +1472,7 @@ Aurelia.register(
 ).app(MyApp).start();
 
 
-First request:
+First request without this registration:
 ┌─────────────────────────────────────────────────┐
 │ Component: resolve(IUserService)                │
 │     ↓                                           │
@@ -1566,27 +1566,27 @@ Friendly names help in error messages:
 ────────────────────────────────────────────────────
 
 // Without friendly name:
-❌ Error: Cannot resolve key Symbol()
+❌ AUR0012: Attempted to jitRegister an interface: (anonymous)
 
 // With friendly name:
-✓ Error: Cannot resolve key 'IUserService'
+✓ AUR0012: Attempted to jitRegister an interface: IUserService
 
 
 In debugger:
 ────────────────────────────────────────────────────
 
 // Without friendly name:
-container._registrations:
-  Symbol(): { ... }
+container._resolvers:
+  { friendlyName: '(anonymous)', ... }: { ... }
 
 // With friendly name:
-container._registrations:
-  Symbol('IUserService'): { ... }
+container._resolvers:
+  { friendlyName: 'IUserService', ... }: { ... }
   ↑ Easier to identify!
 ```
 
 **Key Takeaways**:
-- `DI.createInterface()` creates a Symbol token + auto-registration
+- `DI.createInterface()` creates a token + auto-registration
 - Type alias copies the shape of the implementation class
 - Auto-registration is lazy (happens on first request)
 - Friendly names improve debugging experience

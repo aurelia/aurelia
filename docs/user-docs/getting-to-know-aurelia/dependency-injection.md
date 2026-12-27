@@ -72,7 +72,7 @@ const clients = container.getAll(ApiClient);
 ## Next steps
 
 1. Walk through the [DI overview](dependency-injection-di/overview.md) for a conceptual refresher.
-2. Review [creating services](dependency-injection-di/creating-services.md) to choose the right registration helper.
+2. Review [creating services](dependency-injection-di/creating-services.md) to define and register your own services.
 3. Learn how [resolvers](dependency-injection-di/resolvers.md) influence injection behavior for advanced scenarios.
 4. Explore [What is dependency injection?](dependency-injection-di/what-is-dependency-injection.md) if you’re new to DI patterns in general.
 

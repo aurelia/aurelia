@@ -170,7 +170,7 @@ Aurelia.register(DynamicFeatureLoadingTask).app(MyApp).start();
 
 ### Global Error Handling Setup
 
-Set up a global error handler during the `creating` phase to catch any uncaught errors.
+Set up a global error handler during the `creating` phase to catch uncaught errors, such as those from event handlers. `window.onerror` does not receive rejected Promises, for example from an `async` method. Listen for `unhandledrejection` to handle those as well.
 
 ```typescript
 import { AppTask, ILogger } from 'aurelia';
@@ -190,7 +190,7 @@ Aurelia.register(GlobalErrorHandlingTask).app(MyApp).start();
 
 ### Application Telemetry Setup
 
-Initialize and start a telemetry session after the application is hydrated.
+Initialize and start a telemetry session after the root component is hydrated.
 
 ```typescript
 import { AppTask } from 'aurelia';

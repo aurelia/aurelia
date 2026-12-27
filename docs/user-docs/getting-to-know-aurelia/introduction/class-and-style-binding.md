@@ -26,7 +26,7 @@ Here is a working example of a boolean value being toggled using `.class` bindin
 
 ### Binding to multiple classes
 
-Unlike singular class binding, you cannot use the `.class` binding syntax to conditionally bind multiple CSS classes. However, there is a multitude of different ways in which this can be achieved.
+You can also bind several classes to one boolean value: write their names separated by commas, without spaces, as in `<div alert,bold-text.class="hasError">`. There are other ways to set several classes as well.
 
 | Syntax | Input Type | Example |
 | :--- | :--- | :--- |

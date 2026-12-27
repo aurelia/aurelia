@@ -92,7 +92,7 @@ export const IUserService = DI.createInterface<IUserService>(
 export type IUserService = UserService;
 ```
 
-> **Heads up:** default implementations registered inside `DI.createInterface` are only consulted when the container has registered the token itself. Resolvers such as `optional(IUserService)` or `resolve(all(IUserService))` will return `undefined` until you run `container.register(IUserService)`. This matches the runtime behavior in packages/kernel/src/di.ts (`container.register(MyStr);` comment) and avoids surprising allocations when optional dependencies are missing.
+> **Heads up:** `resolve(IUserService)` uses the default implementation from `DI.createInterface` without any registration. Some resolvers don't: `optional(IUserService)` returns `undefined`, and `all(IUserService)` returns an empty array, until something resolves the token or you run `container.register(IUserService)`. This matches the runtime behavior in packages/kernel/src/di.ts (`container.register(MyStr);` comment) and avoids surprising allocations when optional dependencies are missing.
 
 [Creating services →](./creating-services.md)
 
@@ -224,10 +224,10 @@ export class ReportGenerator {
 | `Registration.instance(key, value)` | Always returns the provided object. | App configuration, external SDK singletons. |
 | `Registration.singleton(key, Type)` | Lazily creates one instance per container. | Services with shared state (API clients, stores). |
 | `Registration.transient(key, Type)` | Creates a new instance every time. | Utilities or disposable types. |
-| `Registration.callback(key, fn)` | Runs the callback on every resolution. | Values that depend on runtime arguments or container state. |
+| `Registration.callback(key, fn)` | Runs the callback on every resolution. | Values that depend on the container or on the current state of the application. |
 | `Registration.cachedCallback(key, fn)` | Runs the callback once per container then caches the result. | Expensive factories that still need manual control of construction. |
 | `Registration.aliasTo(original, alias)` | Exposes an existing registration under another key. | Provide the same implementation for multiple tokens (mock vs real). |
-| `Registration.defer(extension, data)` | Defers resource registration until a dedicated registry handles it. | Template preprocessors and conventions (used by the HTML preprocessor for CSS modules). |
+| `Registration.defer(extension, data)` | Defers resource registration until a dedicated registry handles it. | Template preprocessors and conventions (used by the HTML preprocessor for file types other than scripts, HTML, and CSS). |
 
 Combine these helpers with `Aurelia.register(...)` or container-local `register(...)` calls wherever you wire up services.
 
@@ -527,7 +527,7 @@ export function createFeatureScope(parent: IContainer, featureId: string) {
 ```
 
 - Call `registerResolver` with the provider so `resolve(IFeatureContext)` returns the prepared value.
-- The optional third argument (`true`) tells the container to dispose the provider automatically when the scope goes away.
+- The optional third argument (`true`) tells the container to dispose the provider too when you call `child.dispose()`.
 - You can replace the value later via `provider.prepare(newValue)` to update the scoped instance.
 
 ### How do I scope a service to a component?
@@ -630,7 +630,7 @@ If you simply need one-off construction hooks, prefer `Registration.callback`/`R
 
 ### How do I configure a container?
 
-`DI.createContainer()` accepts an optional configuration object that maps directly to the runtime `IContainerConfiguration` (packages/kernel/src/di.ts). Use it to change inheritance and default registration strategy:
+`DI.createContainer()` and `createChild()` accept an optional configuration object that maps directly to the runtime `IContainerConfiguration` (packages/kernel/src/di.ts). Use it to change inheritance and default registration strategy:
 
 ```typescript
 import { DI, DefaultResolver } from '@aurelia/kernel';
@@ -645,10 +645,10 @@ const child = container.createChild({
 });
 ```
 
-- **inheritParentResources** copies the parent container’s resource registrations (custom elements, attributes, value converters, etc.) into the child. Shadow DOM features or micro-frontends can opt in so they see exactly what the parent registered without falling back to the app root.
-- **defaultResolver** controls how plain classes are auto-registered when you first resolve them. `DefaultResolver.singleton` (the default) caches one instance per container; switching to `DefaultResolver.transient` ensures every `resolve(SomeClass)` call returns a fresh instance. If you want to *force* explicit registrations, use `DefaultResolver.none` so the container throws whenever you resolve an unknown class (great for large teams that prefer auditability).
+- **inheritParentResources** copies the parent container’s resource registrations (custom elements, attributes, value converters, etc.) into the child. Shadow DOM features or micro-frontends can opt in so they also see what the parent registered, in addition to the resources of the app root. Pass it to `createChild(...)`. A container from `DI.createContainer()` has no parent, so the option does nothing there.
+- **defaultResolver** controls how plain classes are auto-registered when you first resolve them. `DefaultResolver.singleton` (the default) creates one instance in the root container, and all child containers share it; switching to `DefaultResolver.transient` ensures every `resolve(SomeClass)` call returns a fresh instance. If you want to *force* explicit registrations, use `DefaultResolver.none` so the container throws whenever you resolve an unknown class (great for large teams that prefer auditability).
 
-Child containers can also pass `{ inheritParentResources: true }` to `createChild(...)` for one-off scopes that need the same behavior.
+Options that you pass to `createChild(...)` replace those of the parent, so repeat `defaultResolver` if the child needs it. Without options, the child uses the `defaultResolver` of its parent.
 
 ### How do I create a custom container?
 
@@ -764,7 +764,7 @@ if (resolver) {
 
 - `container.has(key, searchAncestors)` lets you check whether a key exists locally or anywhere up the parent chain.
 - `container.getResolver(key, /*autoRegister*/ false)` gives you the current resolver without triggering auto-registration, so you can inspect or replace it.
-- `registerResolver` accepts any `IResolver` (including `InstanceProvider`) and an optional `isDisposable` flag to clean up automatically.
+- `registerResolver` accepts any `IResolver` (including `InstanceProvider`) and an optional `isDisposable` flag, so that `container.dispose()` also disposes the resolver.
 
 ### How do I deregister a service?
 
@@ -1047,7 +1047,7 @@ export class PluginManager {
 
 ## Troubleshooting
 
-### Error: "Cannot resolve key"
+### Error: "AUR0012: Attempted to jitRegister an interface"
 
 **Problem**: DI container can't find a registration for your service.
 
@@ -1066,13 +1066,7 @@ export const IUserService = DI.createInterface<IUserService>(
 export type IUserService = UserService;
 ```
 
-2. **Interface not imported/registered**:
-```typescript
-// Make sure the service module is imported somewhere
-import './services/user-service';  // Triggers auto-registration
-```
-
-3. **Manual registration missing**:
+2. **Manual registration missing**:
 ```typescript
 // In main.ts
 import { UserService, IUserService } from './services/user-service';
@@ -1116,13 +1110,13 @@ export class ServiceB {
 }
 ```
 
-### resolve() returns undefined
+### resolve() throws AUR0016
 
 **Problem**: Using `resolve()` outside of DI context.
 
 **Solutions**:
 
-1. **In components**: `resolve()` works anywhere
+1. **In components**: `resolve()` works in property initializers and in the constructor, but not in lifecycle hooks or event handlers
 2. **In plain classes**: Must be injected or instantiated by DI
 3. **In static methods**: Can't use `resolve()` - use injection
 

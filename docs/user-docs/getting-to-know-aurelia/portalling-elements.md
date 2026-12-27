@@ -253,13 +253,12 @@ By default, the portal attribute is forgiving - if a target cannot be found, it 
 ```
 {% endcode %}
 
-The runtime surfaces three dedicated error types when strict mode is enabled:
+The runtime surfaces two dedicated error types when strict mode is enabled:
 
 1. `portal_query_empty` when the selector string is empty
 2. `portal_no_target` when a selector or bound element cannot be found
-3. `portal_invalid_insert_position` when you provide a position outside of the valid `InsertPosition` union
 
-Regardless of strict mode, `position: beforebegin` and `position: afterend` throw [AUR0830](../developer-guides/error-messages/runtime-html/aur0830.md) when the target has no parent node. For a target or position change, the content stays where it was.
+Regardless of strict mode, a position outside of the valid `InsertPosition` union throws `portal_invalid_insert_position`, and `position: beforebegin` and `position: afterend` throw [AUR0830](../developer-guides/error-messages/runtime-html/aur0830.md) when the target has no parent node. For a target or position change, the content stays where it was.
 
 ## Dynamic targeting
 

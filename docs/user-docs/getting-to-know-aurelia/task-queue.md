@@ -14,7 +14,7 @@ It answers critical questions like:
 
 * **Bulletproof Testing:** How do you reliably test that a data change has updated the DOM? You stop guessing with `setTimeout` and instead wait for the exact moment all work is complete. This makes your tests fast, deterministic, and free of flaky failures.
 * **Effortless Concurrency Control:** How do you handle a user typing quickly in a search box without sending conflicting API requests? The scheduler gives you first-class tools to cancel outdated operations, effortlessly preventing race conditions.
-* **Synchronized & Predictable Rendering:** How do you perform an action right after Aurelia has painted a change to the screen? Because Aurelia's reactivity system is built on the same task queue, you have a reliable hook into the framework's lifecycle, ensuring your code runs at precisely the right time.
+* **Synchronized & Predictable Rendering:** How do you perform an action right after Aurelia has written a change to the DOM? Because Aurelia's reactivity system is built on the same task queue, you have a reliable hook into the framework's lifecycle, ensuring your code runs at precisely the right time.
 
 To see it in action, let's start with its most immediate and powerful use case: making your component tests 100% reliable.
 
@@ -295,7 +295,7 @@ export class EditForm {
 
 **Problem:** You need to show a "toast" notification that automatically disappears after a few seconds.
 
-**Solution:** Use `queueAsyncTask` with a `delay`. This is a classic "fire-and-forget" scenario. You schedule a task to hide the notification and don't need to manage it further.
+**Solution:** Use `queueAsyncTask` with a `delay`. Keep the task, so that the next notification can cancel it. Otherwise, the task of the first notification hides the second one too early.
 
 ```ts
 import { Task, queueAsyncTask } from 'aurelia';
@@ -377,7 +377,7 @@ export class UserProfile {
 
 **Problem:** A component displays data based on a filter. If the user changes the filter quickly, a slow, old request might finish *after* a newer one, overwriting fresh data with stale data.
 
-**Solution:** Store the handle to the current fetch task. When a new fetch is initiated, `cancel()` the previous one before you begin. This ensures only the results from the very last request will be processed.
+**Solution:** Store the handle to the current fetch task. When a new fetch is initiated, `cancel()` the previous one before you begin. A task that is already running can't be canceled, so also check that the task is still the current one before you use its result.
 
 ```ts
 import { HttpClient } from '@aurelia/fetch-client';
@@ -486,7 +486,8 @@ it('polls for new scores and updates the component', async () => {
   mockScores = [{ id: 1, score: '1-0' }];
   // Wait for the next 5-second interval to pass.
   await poller.next();
-  // Wait for the async fetch callback and subsequent rendering to finish.
+  // Wait for the callback. The mock answers at once, so the component has its data now.
+  // `tasksSettled()` does not wait for the Promise of a recurring callback, or for the rendering after it.
   await tasksSettled();
   expect(component.scores.length).toBe(1);
   expect(component.scores[0].score).toBe('1-0');

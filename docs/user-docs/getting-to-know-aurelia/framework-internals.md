@@ -55,11 +55,13 @@ At runtime, renderers execute these instructions:
 1. **CustomElementRenderer** creates the `my-element` component instance
 2. **PropertyBindingRenderer** creates a binding from `name` to the `value` property
 3. **ListenerBindingRenderer** creates a click event listener
-4. **InterpolationRenderer** creates a text binding for `${message}`
+4. **TextBindingRenderer** creates a text binding for `${message}`
 
 All bindings are added to the component's controller and activated during the binding lifecycle.
 
 ## Instruction Types and What They Do
+
+The `type` of an instruction is a number. `@aurelia/template-compiler` exports a constant for each of them, with the prefix `it`: `itHydrateElement` for `hydrateElement`, and so on.
 
 ### Component Creation
 - **`hydrateElement`** - Creates custom element instances
@@ -68,17 +70,19 @@ All bindings are added to the component's controller and activated during the bi
 
 ### Data Binding
 - **`propertyBinding`** - Property bindings (`.bind`, `.two-way`, etc.)
-- **`interpolation`** - Text interpolation `${...}`
-- **`attributeBinding`** - Attribute bindings (`.attr`)
-- **`stylePropertyBinding`** - Style bindings (`.style`)
+- **`textBinding`** - Text interpolation `${...}`
+- **`interpolation`** - Interpolation in an attribute, as in `title="${...}"`
+- **`attributeBinding`** - Attribute, class, and style bindings (`.attr`, `.class`, `.style`)
 
 ### Event Handling
 - **`listenerBinding`** - Event listeners (`.trigger`, `.capture`)
 
 ### Static Values  
-- **`setProperty`** - Static property values
-- **`setAttribute`** - Static attribute values
-- **`setClassAttribute`** - Static class values
+- **`setProperty`** - Static values for bindable properties
+- **`setAttribute`** - Static attributes on the outer `<template>` of a component
+- **`setClassAttribute`** - Static classes on the outer `<template>` of a component
+
+Other static attributes stay in the template and need no instruction.
 
 ### Advanced Features
 - **`refBinding`** - Reference bindings (`ref` attribute)
@@ -226,9 +230,10 @@ export class UserCard {
 ```
 
 The decorator automatically:
-1. Creates a resource definition with metadata
-2. Registers the resource in the DI container with key: `"au:resource:custom-element:user-card"`
-3. Stores the definition for later compilation use
+1. Creates a resource definition with metadata and the key `"au:resource:custom-element:user-card"`
+2. Stores the definition for later compilation use
+
+It doesn't register the resource. That happens with `Aurelia.register(UserCard)`, with the `dependencies` of another component, or with an `<import>` in a template.
 
 #### Static `$au` Property Registration
 ```typescript
@@ -310,10 +315,12 @@ pageContainer.register(PageSpecificCard);
 const componentContainer = pageContainer.createChild();
 ```
 
-Resource resolution follows the hierarchy:
+Resource resolution skips the containers in between:
 1. Check current container
-2. Check parent containers up to root
+2. Check the root container
 3. Return null if not found
+
+In this example, `componentContainer` finds `GlobalButton` but not `PageSpecificCard`.
 
 ### Debugging Resource Registration
 

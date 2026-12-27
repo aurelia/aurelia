@@ -256,7 +256,7 @@ In addition to the general-purpose resolvers above, the kernel exposes helpers t
 | `allResources(key)` | Every registration for the resource key from the current container followed by the root container | Layered component registries |
 | `own(key)` | Only the registration on the requesting container (no fallback) | Prevent accidentally using a parent registration |
 
-Because documentation now favors the `resolve()` helper, the examples below use it instead of decorators, but everything also works with `@inject`.
+These resolvers also work with `resolve()` and `@inject`. The example below asks the container in a lifecycle hook, so that it also finds the resources from the component's own `dependencies`.
 
 ```typescript
 import { IContainer, resolve, resource, optionalResource, allResources, own } from '@aurelia/kernel';

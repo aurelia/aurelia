@@ -817,7 +817,7 @@ If you're upgrading from Aurelia 1, here are the key changes you need to know:
 </button>
 ```
 
-> Note: `component.ref` is forwarded to a composed custom element. Use `composition.bind` when you need the composition controller, or when the composed value might be a plain object, plain class, or template-only composition.
+> Note: `component.ref` is forwarded to a composed custom element. Use `composition.bind` when you need the composition controller, or when the composed value might be a plain object, plain class, or template-only composition. For a plain object or a plain class, `controller.viewModel` is `null`, and `controller.scope.bindingContext` holds the object or the instance.
 
 ### String Handling Changes
 
@@ -845,7 +845,7 @@ If you're upgrading from Aurelia 1, here are the key changes you need to know:
 
 **Aurelia 1:**
 ```html
-<!-- Default was isolated scope -->
+<!-- A view without a view-model used the surrounding scope -->
 <compose view.bind="template" model.bind="data"></compose>
 ```
 

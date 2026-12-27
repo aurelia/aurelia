@@ -20,7 +20,7 @@ Testing provides several benefits:
 
 ### 1. Install Testing Dependencies
 
-Most Aurelia projects come with testing dependencies already installed. If not, install them:
+This page uses Jest. If the starter has set up Jest for you, skip to [Your First Test](#your-first-test), put the spec files in the `test` folder, and adjust their imports. For a Vite project, the starter offers [Vitest](../developer-guides/testing/overview.md#mocha-vitest-setup) instead. If your project has no tests yet, install Jest:
 
 ```bash
 npm install --save-dev @aurelia/testing @aurelia/ts-jest jest jest-environment-jsdom @types/jest
@@ -175,8 +175,11 @@ const fixture = await createFixture
 The fixture provides assertion helpers:
 
 ```typescript
-// Check text content
+// Check the whole text of the fixture
 assertText('Expected text');
+
+// Check that the text contains something
+assertTextContain('Expected');
 
 // Check HTML structure
 assertHtml('<h1>Expected HTML</h1>');

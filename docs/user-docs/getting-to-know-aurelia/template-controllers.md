@@ -13,11 +13,12 @@ Template controllers are custom attributes that control how Aurelia renders the 
 Because template controllers sit in the compilation pipeline, they obey a few structural rules:
 
 - If you place several template controllers on the same element, Aurelia processes them from **right to left** so that the right-most controller receives the compiled template while the others receive markers that point at the inner instruction stack.
-- They cannot live on a surrogate `<template as-element="...">` and they cannot be applied via spread bindings (`...attrs`); both cases raise the `no_tc_on_surrogate` / `no_spread_template_controller` compiler errors.
+- They cannot live on the root `<template>` of a component, which is called the surrogate. That raises the `compiler_no_tc_on_surrogate` error.
+- They are not passed on by spread attributes (`...$attrs`). When you put `if.bind` on a component that captures its attributes, it controls the component itself.
 
 ## Declaring a Template Controller
 
-A template controller is just a custom attribute whose definition sets `isTemplateController: true`. There is **no implicit naming convention**—you must provide metadata via one of the following:
+A template controller is just a custom attribute whose definition sets `isTemplateController: true`. With the conventions of the bundler plugins, a class whose name ends in `TemplateController` becomes one without any metadata: `UnlessTemplateController` defines `unless`. In all other cases, you must provide metadata via one of the following:
 
 ### 1. `@templateController()` decorator
 
@@ -217,8 +218,8 @@ The structural rule is strict:
 
 ## Restrictions and Gotchas
 
-- **No surrogate usage** – Placing a template controller on `<template as-element="foo">` throws `compiler_no_tc_on_surrogate` because surrogates do not own render locations.
-- **No spread bindings** – `...attrs="bindable"` intentionally skips template controllers since spreading could hide structural markup (`packages/template-compiler/src/errors.ts`, `no_spread_template_controller`). Register them explicitly instead.
+- **No surrogate usage** – Placing a template controller on the root `<template>` of a component throws `compiler_no_tc_on_surrogate` because surrogates do not own render locations.
+- **No spread bindings** – `...$attrs` intentionally skips template controllers since spreading could hide structural markup. Write them explicitly on the inner element instead.
 - **One template per controller** – The compiler only emits one `IViewFactory` per controller. If you need secondary content (like the `else` branch), capture another controller's factory in `link()` or build an additional view manually using `ViewFactory`/`CustomElementDefinition`.
 - **Container strategy matters** – Disposing one synthetic view leaves the factory's registrations intact. With `'new'`, explicitly disposable registrations in the private container are released with the template controller, after its owned views are disposed. With `'reuse'`, the borrowed container stays with its existing owner.
 - **Lifecycle ownership** – A created view remains with its template controller through teardown. Deactivate it during `detaching`, include it in `accept(visitor)`, and release it from `dispose()`.

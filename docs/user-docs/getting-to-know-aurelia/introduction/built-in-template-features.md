@@ -10,7 +10,7 @@ This topic demonstrates how to work with Aurelia's built-in template commands wh
 
 You can add or remove an element by specifying an `if.bind` on an element and passing in a true or false value.
 
-When `if.bind` is passed `false` Aurelia will remove the element all of its children from the view. When an element is removed, if it is a custom element or has any events associated with it, they will be cleaned up, thus freeing up memory and other resources they were using.
+When `if.bind` is passed `false` Aurelia will remove the element all of its children from the view. When an element is removed, if it is a custom element or has any events associated with it, they will be deactivated. The removed view stays in memory for reuse, unless you set `cache: false`.
 
 In the following example, we are passing a value called `isLoading` which is populated whenever something is loading from the server. We will use it to show a loading message in our view.
 
@@ -18,7 +18,7 @@ In the following example, we are passing a value called `isLoading` which is pop
 <div if.bind="isLoading">Loading...</div>
 ```
 
-When `isLoading` is a truthy value, the element will be displayed and added to the DOM. When `isLoading` is falsy, the element will be removed from the DOM, disposing of any events or child components inside of it.
+When `isLoading` is a truthy value, the element will be displayed and added to the DOM. When `isLoading` is falsy, the element will be removed from the DOM, and any events or child components inside of it will be deactivated.
 
 ## Showing or hiding an element using show.bind
 

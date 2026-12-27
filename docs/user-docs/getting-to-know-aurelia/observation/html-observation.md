@@ -73,14 +73,14 @@ The runtime already exposes a rich set of observer implementations under `@aurel
 
 | Class | Applies to | Purpose |
 | --- | --- | --- |
-| `ValueAttributeObserver` | Text inputs & textareas | Synchronizes the element's `value` property, batching DOM writes and only notifying subscribers when the value actually changes. |
+| `ValueAttributeObserver` | Text inputs & textareas | Synchronizes the element's `value` property and only notifies subscribers when the value actually changes. |
 | `CheckedObserver` | Checkboxes & radio buttons | Handles boolean `checked` state as well as radio-group coordination. |
 | `SelectValueObserver` | `<select>` + `<option>` | Keeps the bound value in sync with the currently selected option(s), even when the option list changes dynamically. |
 | `ClassAttributeAccessor` / `StyleAttributeAccessor` / `DataAttributeAccessor` | Any element | Provides low-level read/write access to `class`, inline styles, or `data-*` attributes so bindings can update them efficiently. |
 | `AttributeNSAccessor` | Namespaced attributes (e.g., SVG) | Ensures SVG-specific attributes such as `xlink:href` are set in the proper namespace. |
 | `ISVGAnalyzer` / `SVGAnalyzer` | SVG elements | Detects which SVG attributes map to properties or need namespace-aware setters so the right accessor can be picked automatically. |
 
-All of these observers are registered by `StandardConfiguration`, so you get them for free. When you call `nodeObserverLocator.useConfig` you are not replacing these observers—you are simply telling Aurelia which DOM events should drive an existing observer. If you genuinely need a brand-new observer (for example, to wrap a third-party web component that exposes a custom `model` property), create a class that implements `INodeObserver`, register it, and point the locator at it:
+Except for `SVGAnalyzer`, which you [register yourself](../../templates/svg.md), all of these are part of `StandardConfiguration`, so you get them for free. When you call `nodeObserverLocator.useConfig` you are not replacing these observers—you are simply telling Aurelia which DOM events should drive an existing observer. If you genuinely need a brand-new observer (for example, to wrap a third-party web component that exposes a custom `model` property), create a class that implements `IObserver` from `@aurelia/runtime` and has a `useConfig` method, register it, and point the locator at it:
 
 ```typescript
 import Aurelia from 'aurelia';

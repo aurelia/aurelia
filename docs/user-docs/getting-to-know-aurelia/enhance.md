@@ -86,7 +86,7 @@ const enhanceRoot = await Aurelia.enhance({
 ### Key Enhancement Concepts
 
 1. **Existing DOM is preserved**: Enhancement connects Aurelia behavior to your current HTML.
-2. **Existing event handlers remain**: Any JavaScript event listeners you've already attached stay functional  
+2. **Existing event handlers remain**: Any JavaScript event listeners you've already attached stay functional, except on elements that Aurelia renders from a copy. These are elements with a template controller such as `if.bind` or `repeat.for`, the content of a custom element with `<au-slot>`, and everything inside them  
 3. **Manual lifecycle management**: Deactivate and dispose the enhancement root during permanent cleanup.
 4. **Template compilation**: Aurelia compiles the existing HTML for bindings and directives
 

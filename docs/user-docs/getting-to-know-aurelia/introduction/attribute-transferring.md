@@ -160,9 +160,10 @@ You can combine multiple spread operators and explicit bindings on the same elem
 ```
 
 **Binding Priority (last wins):**
-1. `...$bindables` / `...expression` (first)
-2. `...$attrs` (second) 
-3. Explicit bindings (last, highest priority)
+1. `...$bindables` / `...expression`, and explicit bindings to bindable properties, in the order they are written
+2. `...$attrs`, and all other explicit bindings, in the order they are written
+
+So on a custom element, a transferred binding wins over an explicit binding to the same bindable property. A plain attribute such as `value="text"` is set before all bindings, so a binding to the same property wins.
 
 Note: According to the existing documentation, `...$attrs` will always result in bindings after `...$bindables`/`$bindables.spread`/`...expression`, regardless of their order in the template.
 
@@ -173,7 +174,7 @@ Note: According to the existing documentation, `...$attrs` will always result in
 
 ### Complex Member Access
 
-Spread operators support complex expressions:
+`...$bindables="..."` supports complex expressions. The shorthand `...expression` is part of an attribute name. HTML converts it to lowercase and ends it at a space, so use it only for lowercase expressions without spaces:
 
 ```html
 <!-- Deep property access -->
@@ -229,10 +230,10 @@ Aurelia can automatically infer property names in certain binding scenarios:
 
 ### Inference Rules
 
-- Property name must match the attribute name exactly
+- The property name is the camelCase form of the attribute name
 - Only works with simple property access (no expressions)
-- Works with all binding commands (`.bind`, `.two-way`, `.one-way`, etc.)
-- Case-sensitive: `firstName.bind` infers `firstName`, not `firstname`
+- Works with `.bind`, `.two-way`, `.to-view`, `.from-view`, `.one-time`, and `.attr`, but not with `.class`, `.style`, or `.trigger`
+- HTML converts attribute names to lowercase: `first-name.bind` infers `firstName`, but `firstName.bind` infers `firstname`
 
 ## Performance Considerations
 
@@ -249,7 +250,7 @@ class UserCard {
     // If the same object reference is returned, bindings aren't recreated
     this.user = this.user; // No rebinding
     
-    // New object reference triggers binding recreation
+    // The same bindings now read from the new object
     this.user = { ...this.user, age: 31 }; // Rebinding occurs
   }
 }
@@ -266,8 +267,8 @@ Spread operations are optimized to prevent unnecessary binding updates:
 
 ### Memory Usage Guidelines
 
-- Spread operators create bindings for each property accessed
-- Large objects with many properties create many bindings
+- Spreading an object creates one binding for each bindable property of the component whose name is also a key of the object
+- Other properties of the object create no bindings, so a large object costs no more than a small one
 - Consider using specific bindable properties for frequently changing data
 - Use spreading primarily for configuration and setup data
 
@@ -297,7 +298,7 @@ Spread operators handle null and undefined values gracefully:
 
 ### Type Safety with TypeScript
 
-TypeScript provides compile-time validation for spread operations:
+By default, TypeScript does not check templates. At runtime, only the bindable properties of the component are bound:
 
 ```typescript
 interface User {
@@ -332,7 +333,7 @@ import { customElement } from 'aurelia';
 @customElement({
   name: 'secure-input',
   template: '<input ...$attrs>',
-  capture: attr => !attr.startsWith('on') // Exclude event handlers
+  capture: attr => !attr.startsWith('on') // Exclude inline handlers such as onclick. For click.trigger, attr is 'click'
 })
 export class SecureInput {}
 ```
@@ -472,6 +473,8 @@ export class DynamicForm {
 </div>
 ```
 
+`<au-compose>` passes the model to the `activate(model)` method of the component, not to its bindable properties. To set a bindable property, bind it on `<au-compose>`, as in `label.bind="config.props.label"`.
+
 ## Common Patterns and Best Practices
 
 ### 1. Configuration Objects
@@ -510,6 +513,8 @@ const inputProps = {
 ```html
 <my-input ...$bindables="inputProps">
 ```
+
+If the object can change later, give every key a value, as in `disabled: isDisabled`. If a key is missing in the new object, the component keeps the last value.
 
 ### 3. Proxy Objects for Transformation
 

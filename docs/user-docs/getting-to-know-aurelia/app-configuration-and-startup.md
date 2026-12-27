@@ -80,6 +80,8 @@ au.app({
 await au.start();
 ```
 
+Chrome hides debug messages until you select the level "Verbose" in its console. A production build writes nothing without a sink. To log there too, add `sinks: [ConsoleSink]`. `ConsoleSink` comes from `@aurelia/kernel`.
+
 ## Awaiting startup and shutdown
 
 `start()` performs its work synchronously when it can. It returns `void` for fully synchronous startup and `Promise<void>` when startup includes asynchronous work. `await` handles both forms and reports startup errors at the call site:

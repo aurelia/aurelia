@@ -22,7 +22,7 @@ class UserProfile {
 }
 ```
 
-Watchers activate after the `binding` lifecycle and deactivate before `unbinding`, so changes during component initialization or cleanup won't trigger callbacks.
+Watchers activate after the `binding` lifecycle and deactivate after `unbinding`, so changes in `binding()` won't trigger callbacks, but changes during cleanup can.
 
 ## Two Ways to Use @watch
 
@@ -266,8 +266,8 @@ Watchers follow component lifecycle and only respond to changes when the compone
 | Lifecycle Phase | Watcher Active? | Example |
 |-----------------|-----------------|---------|
 | `binding` | ❌ No | Setup code won't trigger watchers |
-| `bound` → `detaching` | ✅ Yes | All changes trigger callbacks |
-| `unbinding` | ❌ No | Cleanup code won't trigger watchers |
+| `bound` until `detaching` | ✅ Yes | All changes trigger callbacks |
+| `detaching`, `unbinding` | ✅ Yes | Cleanup code triggers watchers with `flush: 'sync'`. Watchers with the default flush only run if the cleanup is asynchronous |
 
 ```typescript
 class DataManager {
@@ -296,7 +296,7 @@ class DataManager {
 }
 ```
 
-This lifecycle integration prevents watchers from firing during component initialization and cleanup, avoiding unwanted side effects.
+This lifecycle integration prevents watchers from firing before `bound`, avoiding unwanted side effects.
 
 ## Flush Modes
 
@@ -320,7 +320,7 @@ class PerformanceMonitor {
 }
 ```
 
-**Async (Default):** Batches multiple changes and executes callbacks asynchronously. Prevents infinite loops and improves performance.
+**Async (Default):** Batches multiple changes and executes callbacks asynchronously, which improves performance.
 
 **Sync:** Executes callbacks immediately. Use only when you need instant feedback or in testing scenarios.
 
@@ -429,7 +429,7 @@ The watcher re-runs whenever:
 
 ### Manual Dependency Registration
 
-In environments without proxy support, you receive a second parameter to manually register dependencies:
+The computed function also receives a second parameter, which lets you manually register dependencies:
 
 ```typescript
 class ManualDependencies {
@@ -493,13 +493,13 @@ class ThemeManager {
   theme = 'light';
   
   handleThemeChange(newTheme, oldTheme, vm) {
-    // Method is resolved once at class definition time
+    // Method is resolved once, when the component is created
     console.log(`Theme changed from ${oldTheme} to ${newTheme}`);
   }
 }
 ```
 
-> **Important**: When using method name strings, the method is resolved only once when the class is defined. Dynamically changing the method later won't affect the watcher.
+> **Important**: When using method name strings, the method is resolved only once, when the component is created. Dynamically changing the method later won't affect the watcher.
 
 ## Watches and Class Inheritance
 
@@ -640,7 +640,7 @@ onDataChange(newData) {
 // Use sync flush for immediate DOM updates
 @watch('scrollPosition', { flush: 'sync' })
 onScrollChange(position) {
-  // Immediate DOM update to prevent layout thrashing
+  // Runs immediately, for every single change
   this.updateScrollIndicator(position);
 }
 ```
@@ -739,7 +739,7 @@ validHandler() { /* ... */ }
 ```
 
 ### Computed Function Errors
-When computed functions throw errors, callbacks won't execute:
+When computed functions throw errors, callbacks won't execute. If one throws when the component starts, the component isn't activated:
 
 ```typescript
 class DataProcessor {
@@ -1012,7 +1012,7 @@ class PerformanceExamples {
   // ✅ Better: Use sync flush for immediate DOM updates
   @watch('scrollPosition', { flush: 'sync' })
   onScrollPositionChange(position: number) {
-    // Update DOM immediately to prevent layout thrashing
+    // Runs immediately, for every single change
     this.updateScrollIndicator(position);
   }
 

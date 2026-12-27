@@ -6,7 +6,7 @@ description: Use Aurelia's Event Aggregator for lightweight pub/sub communicatio
 
 The Event Aggregator provides a lightweight pub/sub mechanism for communication between components in your Aurelia applications. This documentation covers the basics of using the Event Aggregator, along with several advanced use cases for cross-component communication.
 
-Aurelia registers a singleton `EventAggregator` behind the `IEventAggregator` interface. Resolving that token gives you the shared broker, and events are dispatched synchronously within the current tick—if a handler does heavy work, offload it to a task queue to keep the UI responsive.
+Aurelia registers a singleton `EventAggregator` behind the `IEventAggregator` interface. Resolving that token gives you the shared broker, and events are dispatched synchronously within the current tick. If a handler does heavy work, run it in [`queueAsyncTask`](task-queue.md) with a `delay` of about 50 ms, so that the browser can update the page first.
 
 {% hint style="info" %}
 The Event Aggregator is designed solely for handling custom events within your application; it is not intended to replace native DOM events. For native event handling, continue to use standard event listeners.
@@ -191,7 +191,7 @@ export class HelloParent {
 
 ### Use Case #2: Plugin with Internal Communication
 
-Sometimes a plugin needs to communicate internally without affecting global event subscriptions. You can create a new instance of the Event Aggregator to scope these events locally.
+Sometimes a plugin needs to communicate internally without affecting global event subscriptions. You can create a new instance of the Event Aggregator to scope these events locally. With `newInstanceForScope`, the components inside the plugin get the same instance.
 
 #### Plugin Component (Internal Communication)
 

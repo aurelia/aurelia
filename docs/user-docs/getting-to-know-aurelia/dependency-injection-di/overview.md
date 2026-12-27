@@ -27,7 +27,7 @@ Fortunately, there is a battle-tested solution to this problem. We can use a Dep
 Before diving into the mechanics, here's a quick guide to help you choose the right registration type:
 
 {% hint style="info" %}
-**Default behavior**: Dependencies are **singleton by default** when resolved without explicit registration. You only need `@singleton` decorator when you want to be explicit or when registering with the container.
+**Default behavior**: Dependencies are **singleton by default** when resolved without explicit registration. You only need the `@singleton` decorator when you want to be explicit.
 {% endhint %}
 
 ### Use `@singleton` (or rely on the default) when:
@@ -55,7 +55,8 @@ Before diving into the mechanics, here's a quick guide to help you choose the ri
 ### Use `lazy()` when:
 - ✅ You need a factory function rather than an instance
 - ✅ Instantiation should be delayed until actually needed
-- ✅ You need to create multiple instances with different parameters
+
+To create multiple instances with different parameters, use `factory()` instead.
 
 ## Constructor Injection & Declaring Injectable Dependencies
 
@@ -152,10 +153,10 @@ const child = container.createChild({
 });
 ```
 
-- `inheritParentResources` copies resource registrations from the parent container, which is useful for shadow DOM scopes or feature modules that need the same value converters and custom elements.
-- `defaultResolver` changes the implicit registration strategy for unknown classes. The default singleton strategy caches one instance per container; replacing it with `DefaultResolver.transient` forces a fresh instance per resolve call. Use `DefaultResolver.none` if you want the container to throw when something tries to resolve a class that has not been registered explicitly.
+- `inheritParentResources` copies resource registrations from the parent container into the child, which is useful for shadow DOM scopes or feature modules that need the same value converters and custom elements. Pass it to `createChild(...)`. A container from `DI.createContainer()` has no parent, so the option does nothing there.
+- `defaultResolver` changes the implicit registration strategy for unknown classes. The default singleton strategy creates one instance in the root container, and all child containers share it; replacing it with `DefaultResolver.transient` forces a fresh instance per resolve call. Use `DefaultResolver.none` if you want the container to throw when something tries to resolve a class that has not been registered explicitly.
 
-Child containers can pass the same options to `createChild({...})` when they need different behavior than the root.
+Options that you pass to `createChild(...)` replace those of the parent, so repeat `defaultResolver` if the child needs it. Without options, the child uses the `defaultResolver` of its parent.
 
 ### Registering Services
 
@@ -234,7 +235,7 @@ export interface ITaskQueue {
 }
 ```
 
-Keep in mind that default implementations become visible only after the token itself is registered with the container. Resolvers such as `optional(ITaskQueue)` or `resolve(all(ITaskQueue))` do **not** trigger the default callback until you call `container.register(ITaskQueue)` (see packages/kernel/src/di.ts for the rationale). This prevents accidental creation of optional services when nothing registered them on purpose.
+`resolve(ITaskQueue)` uses the default implementation without any registration. Resolvers such as `optional(ITaskQueue)` or `all(ITaskQueue)` do **not** trigger the default callback until you call `container.register(ITaskQueue)` (see packages/kernel/src/di.ts for the rationale). This prevents accidental creation of optional services when nothing registered them on purpose.
 
 ### Property Injection
 
@@ -531,7 +532,7 @@ export class UploadComponent {
 }
 ```
 
-**Why this works**: Each component gets its own instance, preventing state leakage between operations.
+**Why this works**: `lazy()` gives a function, and each call creates a new instance of a transient class, preventing state leakage between operations.
 
 ### Pattern: Optional Dependencies
 
@@ -564,7 +565,7 @@ export class ProductPage {
 
 ### Pattern: Factory Functions
 
-**Use case**: You need to create instances with runtime parameters.
+**Use case**: You want to create a service only when you need it.
 
 ```typescript
 import { resolve, lazy } from '@aurelia/kernel';
@@ -625,6 +626,6 @@ export function createFeatureContainer(parent: IContainer, id: string) {
 ```
 
 - The provider’s `prepare` method updates the instance at runtime.
-- Passing `true` as the third argument to `registerResolver` asks the container to dispose the provider automatically when the child container is destroyed.
+- Passing `true` as the third argument to `registerResolver` asks the container to dispose the provider too when you call `child.dispose()`.
 
 By following these guidelines and utilizing the powerful features of Aurelia's DI system, you can build a well-architected application with cleanly separated concerns and easily manageable dependencies.

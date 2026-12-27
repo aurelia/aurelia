@@ -20,6 +20,8 @@ If you value web standards, performance, and developer experience over framework
 
 **👋 New to Aurelia?** Start with our [Complete Getting Started Guide](getting-started/complete-guide.md) - build a real app in 15 minutes.
 
+**🧩 Already have a website?** [Add Aurelia to an existing page](getting-started/existing-page.md) - one useful behavior, while the rest of the page stays as it is.
+
 **🔧 Want the concepts first?** Begin with [Essentials](essentials/) for focused introduction to core concepts.
 
 **🚀 Migrating from another framework?** 

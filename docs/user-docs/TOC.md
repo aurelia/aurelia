@@ -14,6 +14,7 @@
 ## Getting Started
 
 * [Complete Getting Started Guide](getting-started/complete-guide.md)
+* [Add Aurelia to an existing page](getting-started/existing-page.md)
 * [Quick Install Guide](getting-started/quick-install-guide.md)
 * [Browser without a build step](getting-started/browser-no-build.md)
 * [Aurelia for New Developers](getting-started/aurelia-for-new-developers.md)

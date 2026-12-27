@@ -150,6 +150,8 @@ Use `enhance(...)` when the page already contains the markup you want Aurelia to
 
 Use `.app(...)` when Aurelia owns a component host such as `<app-root>`. Use `.enhance(...)` when Aurelia should bind markup that is already in the document.
 
+Until the script has loaded, visitors see such markup as it is, `${message}` included. If you only want to add something to a page that your server sends, [start a component in an empty element](existing-page.md) instead.
+
 ## Browser-only constraints
 
 No-build examples run as plain browser JavaScript. Keep these constraints in mind:

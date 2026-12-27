@@ -111,18 +111,18 @@ class ThrottleBindingCommand implements BindingCommandInstance {
   ignoreAttr = true; // Take full control of attribute processing
 
   build(info: ICommandBuildInfo, parser: IExpressionParser): PropertyBindingInstruction {
-    const [property, delay = '250', event = 'input'] = info.attr.rawValue.split(':');
+    const [property, delay = '250'] = info.attr.rawValue.split(':');
 
     return {
       type: itPropertyBinding,
-      from: parser.parse(`${property} & updateTrigger:'${event}' & throttle:${delay}`, 'IsProperty'),
+      from: parser.parse(`${property} & throttle:${delay}`, 'IsProperty'),
       to: info.attr.target,
       mode: BindingMode.twoWay
     };
   }
 }
 
-// Usage: <input value.throttle="query:500:input">
+// Usage: <input value.throttle="query:500">
 ```
 
 ### Multi-Attribute Processing

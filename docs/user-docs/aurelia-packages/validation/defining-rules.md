@@ -194,7 +194,7 @@ validationRules
 
 **`min`**
 
-Considers the numeric property to be valid if the value is greater than or equal to the given lower bound. Under the hood, it instantiates a `RangeRule` with `[min,]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is greater than or equal to the given lower bound. Under the hood, it instantiates a `RangeRule` with `[min,]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -207,7 +207,7 @@ validationRules
 
 **`max`**
 
-Considers the numeric property to be valid if the value is less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -220,7 +220,7 @@ validationRules
 
 **`range`**
 
-Considers the numeric property to be valid if the value is greater than or equal to the given lower bound and less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[min,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is greater than or equal to the given lower bound and less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[min,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -233,7 +233,7 @@ validationRules
 
 **`between`**
 
-Considers the numeric property to be valid if the value is strictly greater than the given lower bound and strictly less than the given upper bound. If the value matches any of the boundary value, it is considered invalid. Under the hood, it instantiates a `RangeRule` with `(min,max)` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is strictly greater than the given lower bound and strictly less than the given upper bound. If the value matches any of the boundary value, it is considered invalid. Under the hood, it instantiates a `RangeRule` with `(min,max)` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules

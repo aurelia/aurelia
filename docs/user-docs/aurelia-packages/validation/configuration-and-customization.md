@@ -142,7 +142,7 @@ ValidationHtmlConfiguration.customize((options) => {
   options.SubscriberCustomElementTemplate = `
     <slot></slot>
     <div class="error-message" repeat.for="error of errors">
-      <i class="icon-warning"></i>
+      <i class="icon-warning">⚠</i>
       <span>\${error.result.message}</span>
     </div>
   `;
@@ -386,9 +386,11 @@ Aurelia
       options.DefaultTrigger = ValidationTrigger.changeOrFocusout;
       options.UseSubscriberCustomAttribute = true;
       options.SubscriberCustomElementTemplate = `
+        <style>
+          .alert-danger { color: #b00020; }
+        </style>
         <slot></slot>
         <div class="alert alert-danger" repeat.for="error of errors">
-          <i class="fas fa-exclamation-circle"></i>
           \${error.result.message}
         </div>
       `;

@@ -39,6 +39,8 @@ Note that the `@aurelia/validation-i18n` wraps the `@aurelia/validation` plugin.
 * Validation controller factory ( see the `ValidationControllerFactoryType` customization option): This ensures that the validation controller reacts to locale change.
 * Message provider (see the `MessageProviderType` customization option): This ensures that localized error message templates and property names are used to create the error messages. With this place, the evaluation `expr` in `withMessageKey(expr)` is used as an I18N key, and the value is looked up in the I18N resources. This also happens for the display names of the properties, where the property name is used as the I18N key.
 
+Messages and display names share these keys. For a property called `email` with the rule `.email()`, both use the key `email`, so your translation of the name would also become the error message. Give the rule a key of its own, such as `.email().withMessageKey('invalidEmail')`.
+
 Check the demo to see this in action.
 
 {% embed url="https://stackblitz.com/edit/au2-validation-localization" %}

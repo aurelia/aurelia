@@ -173,13 +173,14 @@ The Aurelia State Plugin provides `state` and `dispatch` binding commands that s
 
 ### With `& state` binding behavior
 
-In places where it's not possible to use the `.state` binding command, the global state can be connected via `& state` binding behavior, like the following example:
+The `.state` command works on the attributes of HTML elements. On a property of your own component, on a custom attribute, and on `if`, it does nothing, and Aurelia doesn't report it. There, and in places where a command can't be used, connect the global state with the `& state` binding behavior:
 
 ```HTML
 <p>Found ${items.length & state} results for keyword: "${keywords & state}"</p>
 <div repeat.for="item of items & state">
   ${item.name}
 </div>
+<user-card user.bind="currentUser & state"></user-card>
 ```
 
 ### Accessing view model

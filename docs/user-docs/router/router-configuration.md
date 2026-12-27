@@ -582,22 +582,19 @@ With the default `true` setting, if navigation fails (a hook throws, a component
 Beyond setting up routes, hash/push mode, or titles, you can optionally observe the active route and track query parameters. One way is to inject `ICurrentRoute` in any of your components. Another is to watch router events:
 
 ```typescript
-import { RouterConfiguration, IRouter, IRouterEvents, NavigationEndEvent, ICurrentRoute } from '@aurelia/router';
-import { DI } from '@aurelia/kernel';
+import { ICurrentRoute, IRouterEvents, NavigationEndEvent, pathUrlParser } from '@aurelia/router';
+import { resolve } from '@aurelia/kernel';
 
-const container = DI.createContainer();
-container.register(
-  RouterConfiguration.customize({ useHref: false }) // for example
-);
+export class MyApp {
+  private readonly currentRoute = resolve(ICurrentRoute);
 
-const routerEvents = container.get(IRouterEvents);
-const currentRoute = container.get(ICurrentRoute);
-const router = container.get(IRouter);
-
-routerEvents.subscribe('au:router:navigation-end', (evt: NavigationEndEvent) => {
-  console.log('Navigation ended on:', evt.finalInstructions.toUrl(true, router.options._urlParser, true));
-  console.log('Active route object:', currentRoute.path);
-});
+  constructor() {
+    resolve(IRouterEvents).subscribe('au:router:navigation-end', (evt: NavigationEndEvent) => {
+      console.log('Navigation ended on:', evt.finalInstructions.toUrl(true, pathUrlParser, true));
+      console.log('Active route object:', this.currentRoute.path);
+    });
+  }
+}
 ```
 
 After a navigation to `/items/42?sort=name` with pushState routing, the first line ends with `items/42?sort=name`, and `currentRoute.path` is `items/42`.

@@ -39,22 +39,22 @@ export class InstructionBuilder {
 - `toUrl(isFinalInstruction, parser, isRooted)` returns a URL string.
 
 ```ts
-import { IRouter, IRouterEvents, fragmentUrlParser, pathUrlParser, type NavigationStartEvent } from '@aurelia/router';
+import { IRouter, IRouterEvents, fragmentUrlParser, pathUrlParser, type NavigationEndEvent } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 export class NavigationLogger {
   private readonly router = resolve(IRouter);
 
   public constructor() {
-    resolve(IRouterEvents).subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
+    resolve(IRouterEvents).subscribe('au:router:navigation-end', (event: NavigationEndEvent) => {
       // Path (example: 'users/42')
-      console.log('toPath:', event.instructions.toPath());
+      console.log('toPath:', event.finalInstructions.toPath());
 
       // URL string (example: 'users/42', or '/#/users/42' with useUrlFragmentHash)
       const parser = this.router.options.useUrlFragmentHash ? fragmentUrlParser : pathUrlParser;
       console.log(
         'toUrl:',
-        event.instructions.toUrl(false, parser, true),
+        event.finalInstructions.toUrl(true, parser, true),
       );
     });
   }
@@ -63,7 +63,7 @@ export class NavigationLogger {
 
 `toUrl` parameters:
 
-- `isFinalInstruction`: pass `true` when the instruction tree starts at the root, as the `finalInstructions` of a `NavigationEndEvent` do; pass `false` to include parent segments when the instruction tree is relative to a routing context.
+- `isFinalInstruction`: pass `true` when the instruction tree starts at the root, as the `finalInstructions` of a `NavigationEndEvent` do; pass `false` to include parent segments when the instruction tree is relative to a routing context. In a `navigation-start` subscriber, use `toPath()` instead: after a failed navigation, `toUrl(false, ...)` can throw there, and then the previous page doesn't come back.
 - `parser`: use `pathUrlParser`, or `fragmentUrlParser` when `useUrlFragmentHash` is on, to match your router configuration (hash vs pushState).
 - `isRooted`: with `fragmentUrlParser`, pass `true` to start the URL with `/#/`. `pathUrlParser` ignores it and writes no leading `/`.
 

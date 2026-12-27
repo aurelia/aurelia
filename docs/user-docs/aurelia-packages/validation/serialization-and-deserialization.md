@@ -1,6 +1,6 @@
 # Serialization and Deserialization
 
-Aurelia's validation system supports serializing and deserializing validation rules to and from JSON. This is particularly useful for scenarios where validation rules are defined on the server and need to be transmitted to the client, or when you need to persist validation rules for later use.
+Aurelia's validation system supports serializing and deserializing validation rules to and from JSON. Use it to store the rules of a form and read them back later. If your server defines the rules, use [model-based validation](model-based-validation.md) instead, which takes plain JSON.
 
 ## Overview
 
@@ -16,7 +16,7 @@ The `ValidationSerializer` class converts validation rules and property rules in
 
 ### Supported Rule Types
 
-The serializer supports all built-in validation rules:
+The serializer supports these built-in validation rules:
 - `RequiredRule`
 - `RegexRule` (including email)
 - `LengthRule` (minLength, maxLength)
@@ -49,12 +49,13 @@ export class Person {
       .email()
       .ensure('age')
       .required()
-      .range({ min: 18, max: 120 });
+      .range(18, 120);
   }
 
   public serializeRules(): string {
-    const rules = this.validationRules.getRules(this);
-    const serialized = rules.map(rule => ValidationSerializer.serialize(rule));
+    // The rules of the object that was last passed to .on()
+    const rules = this.validationRules.rules;
+    const serialized = rules.map(rule => JSON.parse(ValidationSerializer.serialize(rule)));
     return JSON.stringify(serialized, null, 2);
   }
 }
@@ -70,24 +71,29 @@ Here's an example of what serialized rules look like:
     "$TYPE": "PropertyRule",
     "property": {
       "$TYPE": "Property",
-      "name": "name",
+      "name": "\"name\"",
       "expression": {
-        "$TYPE": "AccessScope",
-        "name": "name"
+        "$TYPE": "AccessMemberExpression",
+        "name": "name",
+        "object": {
+          "$TYPE": "AccessScopeExpression",
+          "name": "$root",
+          "ancestor": 0
+        }
       },
-      "displayName": null
+      "displayName": "undefined"
     },
     "$rules": [
       [
         {
           "$TYPE": "RequiredRule",
           "messageKey": "required",
-          "tag": null
+          "tag": "undefined"
         },
         {
           "$TYPE": "LengthRule",
           "messageKey": "minLength",
-          "tag": null,
+          "tag": "undefined",
           "length": 3,
           "isMax": false
         }
@@ -98,26 +104,31 @@ Here's an example of what serialized rules look like:
     "$TYPE": "PropertyRule",
     "property": {
       "$TYPE": "Property",
-      "name": "email",
+      "name": "\"email\"",
       "expression": {
-        "$TYPE": "AccessScope",
-        "name": "email"
+        "$TYPE": "AccessMemberExpression",
+        "name": "email",
+        "object": {
+          "$TYPE": "AccessScopeExpression",
+          "name": "$root",
+          "ancestor": 0
+        }
       },
-      "displayName": null
+      "displayName": "undefined"
     },
     "$rules": [
       [
         {
           "$TYPE": "RequiredRule",
           "messageKey": "required",
-          "tag": null
+          "tag": "undefined"
         },
         {
           "$TYPE": "RegexRule",
           "messageKey": "email",
-          "tag": null,
+          "tag": "undefined",
           "pattern": {
-            "source": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "source": "\"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$\"",
             "flags": ""
           }
         }
@@ -126,6 +137,8 @@ Here's an example of what serialized rules look like:
   }
 ]
 ```
+
+This JSON is meant for the deserializer, so don't write it yourself. Some of its strings have a second pair of quotes, and a missing `tag` or `displayName` is the string `"undefined"`.
 
 ### Serializing Individual Rules
 
@@ -139,13 +152,13 @@ import { RequiredRule, RegexRule, LengthRule } from '@aurelia/validation';
 const requiredRule = new RequiredRule();
 const serialized = ValidationSerializer.serialize(requiredRule);
 console.log(serialized);
-// {"$TYPE":"RequiredRule","messageKey":"required","tag":null}
+// {"$TYPE":"RequiredRule","messageKey":"required","tag":"undefined"}
 
 // Serialize a regex rule
 const emailRule = new RegexRule(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'email');
 const serialized2 = ValidationSerializer.serialize(emailRule);
 console.log(serialized2);
-// {"$TYPE":"RegexRule","messageKey":"email","tag":null,"pattern":{"source":"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$","flags":""}}
+// {"$TYPE":"RegexRule","messageKey":"email","tag":"undefined","pattern":{"source":"\"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$\"","flags":""}}
 ```
 
 ## ValidationDeserializer
@@ -154,19 +167,15 @@ The `ValidationDeserializer` class converts JSON strings back into validation ru
 
 ### Setup
 
-Before using the deserializer, you must register it with your DI container:
+The validation plugin registers the deserializer for you:
 
 ```typescript
 import Aurelia from 'aurelia';
-import { ValidationConfiguration, ValidationDeserializer } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { MyApp } from './my-app';
 
 Aurelia
-  .register(
-    ValidationHtmlConfiguration,
-    ValidationDeserializer  // Register the deserializer
-  )
+  .register(ValidationHtmlConfiguration)
   .app(MyApp)
   .start();
 ```
@@ -175,22 +184,22 @@ Aurelia
 
 ```typescript
 import { ValidationDeserializer } from '@aurelia/validation';
-import { IValidationRules } from '@aurelia/validation';
-import { resolve } from '@aurelia/kernel';
+import { IValidationRules, PropertyRule } from '@aurelia/validation';
+import { IValidationController } from '@aurelia/validation-html';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 
 export class DynamicValidation {
   private validationRules = resolve(IValidationRules);
+  private validationController = resolve(newInstanceForScope(IValidationController));
 
-  public applyServerRules(rulesJson: string): void {
-    // Parse and deserialize rules from server
-    const deserializedRules = ValidationDeserializer.deserialize(
-      rulesJson,
-      this.validationRules
+  public applyStoredRules(rulesJson: string): void {
+    // The JSON comes from ValidationSerializer
+    const rules: PropertyRule[] = JSON.parse(rulesJson).map((rule: unknown) =>
+      ValidationDeserializer.deserialize(JSON.stringify(rule), this.validationRules)
     );
 
-    // Apply the deserialized rules
-    // Note: You'll typically need to apply these to your validation rules registry
-    console.log('Deserialized rules:', deserializedRules);
+    // From now on, the controller validates this object against these rules instead of any it had before
+    this.validationController.addObject(this, rules);
   }
 }
 ```
@@ -221,13 +230,14 @@ export class RuleProvider {
       .maxLength(50)
       .ensure('age')
       .required()
-      .range({ min: 0, max: 120 });
+      .range(0, 120);
   }
 
   public exportRules(): string {
-    const rules = this.validationRules.getRules(this);
+    // The rules of the object that was last passed to .on()
+    const rules = this.validationRules.rules;
     return JSON.stringify(
-      rules.map(rule => ValidationSerializer.serialize(rule))
+      rules.map(rule => JSON.parse(ValidationSerializer.serialize(rule)))
     );
   }
 }
@@ -235,16 +245,19 @@ export class RuleProvider {
 // rule-consumer.ts
 import { ValidationDeserializer } from '@aurelia/validation';
 import { IValidationRules, PropertyRule } from '@aurelia/validation';
-import { resolve } from '@aurelia/kernel';
+import { IValidationController } from '@aurelia/validation-html';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 
 export class RuleConsumer {
   private validationRules = resolve(IValidationRules);
+  private validationController = resolve(newInstanceForScope(IValidationController));
 
   public name: string = '';
   public age: number = 0;
 
   public importRules(rulesJson: string): void {
     const rulesArray = JSON.parse(rulesJson);
+    const rules: PropertyRule[] = [];
 
     for (const ruleJson of rulesArray) {
       const deserializedRule = ValidationDeserializer.deserialize(
@@ -252,45 +265,52 @@ export class RuleConsumer {
         this.validationRules
       ) as PropertyRule;
 
-      // The deserialized rules can now be used
-      // Note: You would typically need additional logic to apply these
-      // to your validation controller or rules registry
+      rules.push(deserializedRule);
     }
+
+    // From now on, the controller validates this object against these rules instead of any it had before
+    this.validationController.addObject(this, rules);
   }
 }
 ```
 
 ## Server-Side Validation Rules
 
-A common use case is receiving validation rules from a server API:
+If your server defines the rules, let it send a ruleset for [model-based validation](model-based-validation.md). It's plain JSON:
+
+```json
+{
+  "email": {
+    "displayName": "E-mail",
+    "rules": [{ "required": {}, "regex": { "pattern": { "source": "^\\S+@\\S+$" } } }]
+  },
+  "age": {
+    "rules": [{ "range": { "min": 18 } }]
+  }
+}
+```
+
+The form applies the ruleset to the object that it validates:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
-import { ValidationDeserializer, IValidationRules, PropertyRule } from '@aurelia/validation';
+import { IHttpClient } from '@aurelia/fetch-client';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
+import { IValidationRules, ModelBasedRule } from '@aurelia/validation';
+import { IValidationController } from '@aurelia/validation-html';
 
 export class ServerDrivenForm {
   private validationRules = resolve(IValidationRules);
+  private validationController = resolve(newInstanceForScope(IValidationController));
   private http = resolve(IHttpClient);
 
+  public customer = { email: '', age: 0 };
+
   public async loadValidationRules(formType: string): Promise<void> {
-    // Fetch rules from server
     const response = await this.http.get(`/api/validation-rules/${formType}`);
-    const rulesJson = await response.json();
+    const ruleset = await response.json();
 
-    // Apply server-provided rules
-    this.applyRules(rulesJson);
-  }
-
-  private applyRules(rulesData: any[]): void {
-    for (const ruleData of rulesData) {
-      const rule = ValidationDeserializer.deserialize(
-        JSON.stringify(ruleData),
-        this.validationRules
-      ) as PropertyRule;
-
-      // Apply the rule to your object
-      // The exact approach depends on your application architecture
-    }
+    this.validationRules.applyModelBasedRules(this.customer, [new ModelBasedRule(ruleset)]);
+    this.validationController.addObject(this.customer);
   }
 }
 ```
@@ -303,16 +323,16 @@ The following rule types **cannot** be serialized:
 
 1. **StateRule** - State-based validation rules use functions that cannot be serialized to JSON
 2. **GroupRule** - Group validation rules also use functions
-3. **Custom rules with function properties** - Any custom validation rule that includes functions
+3. **Custom rules without their own `accept` method** - Rules that extend `BaseValidationRule`, including those added with `.satisfies()`, throw an error. A rule that extends a built-in rule is written as that built-in rule, without a warning
 
-When attempting to serialize these rules in development mode, you'll receive a warning in the console.
+A `StateRule` or a `GroupRule` is left out of the result. If the property has other rules, the result usually isn't valid JSON, and parsing it throws an error. In development mode, you'll also receive a warning in the console.
 
 ### Functions and Closures
 
 Since JSON cannot represent functions, any rule that depends on function execution cannot be fully serialized:
 
 ```typescript
-// This rule CANNOT be serialized
+// This rule is serialized WITHOUT its condition, so it always applies after deserialization
 validationRules
   .on(this)
   .ensure('username')
@@ -341,18 +361,18 @@ validationRules
   .tag('registration');
 
 // Tags are preserved in serialization
-const serialized = ValidationSerializer.serialize(rules);
+const serialized = validationRules.rules.map(rule => ValidationSerializer.serialize(rule));
 // The tag property will be included in the JSON
 ```
 
 ## Advanced: Custom Rule Serialization
 
-If you have custom validation rules that you want to serialize, you'll need to extend both the serializer and deserializer.
+If you have custom validation rules that you want to serialize, you'll need to give each rule an `accept` method that generates its JSON, and extend the deserializer.
 
-### Extending the Serializer
+### Serializing the Rule
 
 ```typescript
-import { ValidationSerializer } from '@aurelia/validation';
+import { BaseValidationRule, serializePrimitive, ValidationSerializer } from '@aurelia/validation';
 import { IValidationVisitor } from '@aurelia/validation';
 
 export class CustomRule extends BaseValidationRule {
@@ -369,7 +389,7 @@ export class CustomRule extends BaseValidationRule {
 
   public accept(visitor: IValidationVisitor): string {
     if (visitor instanceof ValidationSerializer) {
-      return `{"$TYPE":"${CustomRule.$TYPE}","messageKey":"${this.messageKey}","tag":${JSON.stringify(this.tag)},"customProperty":${JSON.stringify(this.customProperty)}}`;
+      return `{"$TYPE":"${CustomRule.$TYPE}","messageKey":"${this.messageKey}","tag":${serializePrimitive(this.tag)},"customProperty":${JSON.stringify(this.customProperty)}}`;
     }
     return '';
   }
@@ -399,20 +419,20 @@ export class CustomValidationDeserializer extends ValidationDeserializer {
 }
 ```
 
-Then register your custom deserializer:
+Then create an instance in a component or service, and call its `hydrate()` method instead of `ValidationDeserializer.deserialize()`:
 
 ```typescript
-import Aurelia from 'aurelia';
-import { ValidationConfiguration } from '@aurelia/validation';
-import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
+import { resolve } from '@aurelia/kernel';
+import { IValidationRules, PropertyRule } from '@aurelia/validation';
 
-Aurelia
-  .register(
-    ValidationHtmlConfiguration,
-    CustomValidationDeserializer
-  )
-  .app(MyApp)
-  .start();
+export class CustomRuleConsumer {
+  private validationRules = resolve(IValidationRules);
+  private deserializer = new CustomValidationDeserializer();
+
+  public readRule(ruleJson: string): PropertyRule {
+    return this.deserializer.hydrate(JSON.parse(ruleJson), this.validationRules);
+  }
+}
 ```
 
 ## Use Cases
@@ -443,50 +463,31 @@ export class ValidationRuleRepository {
 
 ### 2. Sharing Validation Rules
 
-Share validation rules between client and server to ensure consistency:
+To use the same rules on the client and the server, keep them in a file with a ruleset for [model-based validation](model-based-validation.md). The server can read the same file in its own way:
 
-```typescript
-// shared/validation-rules.json
+```json
 {
-  "User": [
-    {
-      "$TYPE": "PropertyRule",
-      "property": {
-        "$TYPE": "Property",
-        "name": "email",
-        "expression": { "$TYPE": "AccessScope", "name": "email" },
-        "displayName": "Email Address"
-      },
-      "$rules": [[
-        { "$TYPE": "RequiredRule", "messageKey": "required", "tag": null },
-        { "$TYPE": "RegexRule", "messageKey": "email", "tag": null, "pattern": { "source": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", "flags": "" }}
-      ]]
-    }
-  ]
+  "email": {
+    "displayName": "Email Address",
+    "rules": [{ "required": {}, "regex": { "pattern": { "source": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" } } }]
+  }
 }
-
-// Both client and server can load and use these rules
 ```
 
 ### 3. API-Driven Validation
 
-Build forms dynamically based on API responses that include validation rules:
+Build forms dynamically from API responses that include a ruleset:
 
 ```typescript
 export class DynamicForm {
+  public model: Record<string, unknown> = {};
+
   public async loadForm(formId: string): Promise<void> {
+    // formConfig includes the field definitions and a ruleset for model-based validation
     const formConfig = await this.api.getFormConfiguration(formId);
 
-    // formConfig includes field definitions and validation rules
-    for (const field of formConfig.fields) {
-      // Deserialize and apply validation rules
-      const rules = field.validationRules.map(r =>
-        ValidationDeserializer.deserialize(JSON.stringify(r), this.validationRules)
-      );
-
-      // Apply to form
-      this.applyFieldRules(field.name, rules);
-    }
+    this.validationRules.applyModelBasedRules(this.model, [new ModelBasedRule(formConfig.ruleset)]);
+    this.validationController.addObject(this.model);
   }
 }
 ```

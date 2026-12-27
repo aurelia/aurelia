@@ -410,11 +410,11 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
          .component(SignupForm)
          .html`<div>
            <div validation-errors.from-view="emailErrors">
-             <input value.bind="user.email & validate:manual">
+             <input value.bind="user.email & validate:'manual'">
              <span repeat.for="error of emailErrors">\${error.result.message}</span>
            </div>
            <div validation-errors.from-view="passwordErrors">
-             <input value.bind="user.password & validate:manual">
+             <input value.bind="user.password & validate:'manual'">
              <span repeat.for="error of passwordErrors">\${error.result.message}</span>
            </div>
          </div>`
@@ -458,8 +458,8 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      const { component, platform } = await createFixture
        .component(SignupForm)
        .html`<div>
-         <input value.bind="user.email & validate:manual">
-         <input value.bind="user.password & validate:manual">
+         <input value.bind="user.email & validate:'manual'">
+         <input value.bind="user.password & validate:'manual'">
        </div>`
        .deps(ValidationHtmlConfiguration)
        .build()
@@ -494,7 +494,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      const { component, type, trigger, getBy, platform } = await createFixture
        .component(FormComponent)
        .html`<div validation-errors.from-view="emailErrors">
-         <input id="email" value.bind="user.email & validate:blur">
+         <input id="email" value.bind="user.email & validate:'blur'">
          <span repeat.for="error of emailErrors">\${error.result.message}</span>
        </div>`
        .deps(ValidationHtmlConfiguration)

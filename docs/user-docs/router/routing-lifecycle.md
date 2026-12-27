@@ -377,6 +377,7 @@ Just like `loading`, returning a promise keeps the navigation paused until the h
 
 The `canUnload` method is called when a user attempts to leave a routed view.
 The first argument (`next`) of this hook is a `RouteNode` which provides information about the next route.
+It is `null` if no other route takes the place of this page, for example when the user leaves its layout. For a page inside a layout, it is also `null` when the user clicks Back, or when the navigation uses a path from the root, such as `/orders/5`, even if the next page is in the same layout.
 
 This hook is like the `canLoad` method but inverse.
 You can return a `boolean false` from this method, to disallow the router to navigate away from the current component.
@@ -394,9 +395,9 @@ export class ChildOne implements IRouteViewModel {
 
   private readonly platform: IPlatform = resolve(IPlatform);
 
-  public canUnload(next: RouteNode, current: RouteNode): boolean {
+  public canUnload(next: RouteNode | null, current: RouteNode): boolean {
     const from = current.computeAbsolutePath();
-    const to = next.computeAbsolutePath();
+    const to = next?.computeAbsolutePath() ?? 'another page';
     return this.platform.window.confirm(
       `Do you want to navigate from '${from}' to '${to}'?`
     );
@@ -412,15 +413,16 @@ You can see this example in action below.
 
 The `unloading` hook is called when the user navigates away from the current component.
 The first argument (`next`) of this hook is a `RouteNode` which provides information about the next route.
+It is `null` if no other route takes the place of this page, for example when the user leaves its layout.
 
 This hook is like the `loading` method but inverse.
 
 The following example shows that a `unloading` hook logs the event of unloading the component.
 
 ```typescript
-public unloading(next: RouteNode): void {
-  this.logger.log(
-    `unloading for the next route: ${next.computeAbsolutePath()}`
+public unloading(next: RouteNode | null): void {
+  console.log(
+    `unloading for the next route: ${next?.computeAbsolutePath() ?? 'another page'}`
   );
 }
 ```

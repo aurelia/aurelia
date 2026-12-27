@@ -456,7 +456,7 @@ Create one instance per requesting container and register it there:
 
 ```typescript
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
-import { IValidationController } from '@aurelia/validation';
+import { IValidationController } from '@aurelia/validation-html';
 
 export class UserForm {
   // Each component gets its own validation controller

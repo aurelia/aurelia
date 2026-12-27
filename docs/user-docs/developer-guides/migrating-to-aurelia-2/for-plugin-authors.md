@@ -224,7 +224,7 @@ Search your plugin for each of these. None of them logs anything, not even in a 
 | `valueChanged()` in an attribute without any `@bindable` | It never runs, not even for later changes. Declare `@bindable value` |
 | `@bindable({ primaryProperty: true })` | `tooltip="Save"` sets a property called `value`, not `text` |
 | `@bindable({ defaultBindingMode, changeHandler, defaultValue })` | All three are ignored. Write `mode` and `callback`, and initialize the property |
-| A resource without its decorator, or one that you forgot to register | An attribute does nothing. An element stays empty. Only a value converter or a binding behavior fails with an error |
+| A resource without its decorator, or one that you forgot to register | An attribute does nothing. An element stays empty. Value converters, binding behaviors, and binding commands fail with an error |
 | `@inject` with the class of another attribute, or of the element that your attribute is on | You get a new object, not the one on the page. In `binding()`, use `CustomAttribute.closest(element, 'name')?.viewModel` or `CustomElement.for(element).viewModel` |
 | `if (element.au)` | It's never true. Use `CustomElement.for(element, { optional: true })`, or `CustomAttribute.for(element, 'name')` for an attribute |
 | `<compose>` in a template | Nothing appears. Write `<au-compose component.bind="...">` |

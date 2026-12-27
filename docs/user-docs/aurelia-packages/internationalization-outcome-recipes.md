@@ -145,7 +145,7 @@ description: Outcome-oriented scenarios for @aurelia/i18n covering locale switch
 ### Checklist
 
 - Switching locale changes phrases like "in 5 seconds" or "5 minutes ago" automatically.
-- Past dates render as "X ago" and future dates render as "in X" automatically based on the date value.
+- Past dates render as "X ago" and future dates render as "in X" automatically based on the date value. A date that is less than a second in the past renders as "in 1 second".
 - Dates in the past or future render correctly without manual math.
 
 ## Reference material

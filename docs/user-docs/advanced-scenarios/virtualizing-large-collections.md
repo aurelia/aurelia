@@ -64,7 +64,7 @@ export class MyComponent {
 - The plugin has to be [installed and registered](../developer-guides/ui-virtualization.md#installation)
 - Container must have a **constrained size** with `overflow: auto` or `overflow: scroll`
   - Can use fixed height (`height: 500px`), percentage (`height: 100%`), flexbox (`flex: 1`), grid, viewport units (`height: 100vh`), or any CSS that creates a bounded scrollable area
-- Items should have consistent height (or use `variable-height: true` for variable sizing)
+- Items should have consistent height (`variable-height: true` allows different heights, but [items can jump while scrolling](../developer-guides/ui-virtualization.md#variable-sizing))
 - Use `virtual-repeat.for` instead of `repeat.for`
 
 **Flexible Container Examples:**

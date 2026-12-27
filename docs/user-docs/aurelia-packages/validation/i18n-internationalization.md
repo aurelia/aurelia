@@ -43,7 +43,7 @@ Check the demo to see this in action.
 
 {% embed url="https://stackblitz.com/edit/au2-validation-localization" %}
 
-All the configuration options of the `@aurelia/validation` plugin are also available from `@aurelia/validation-i18n`. This means it even allows you to provide your implementation of a message provider or validation controller factory! Apart from that, it has two additional configuration options that dictate how the value of the I18N keys is looked up.
+Put your own messages into the I18N resources, with the message key as the I18N key. The `CustomMessages` option has no effect here. All the other configuration options of the `@aurelia/validation` plugin are also available from `@aurelia/validation-i18n`. This means it even allows you to provide your implementation of a message provider or validation controller factory! Apart from that, it has two additional configuration options that dictate how the value of the I18N keys is looked up.
 
 *   `DefaultNamespace`
 

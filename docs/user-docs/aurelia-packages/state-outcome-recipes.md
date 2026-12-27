@@ -147,13 +147,24 @@ Use these guides when you know the behavior you want and need the exact combinat
 
 1. Create the store in a shared module and export the configured instance:
    ```typescript
-   const configured = StoreDefaultConfiguration.init(initialState, actionHandlers);
-   export const SharedStore = configured.register(new Container());
+   import { DI, ILogger } from '@aurelia/kernel';
+   import { Store } from '@aurelia/state';
+
+   export const sharedStore = new Store(initialState, actionHandlers, DI.createContainer().get(ILogger), () => null);
    ```
-2. In each micro-frontend, register the already configured store instead of creating a new one:
+2. In each micro-frontend, add the shared store to the store registry under a name:
    ```typescript
-   Aurelia.register(SharedStore);
+   import Aurelia, { AppTask } from 'aurelia';
+   import { IStoreRegistry, StateDefaultConfiguration } from '@aurelia/state';
+   import { sharedStore } from './shared-store';
+
+   Aurelia.register(
+     StateDefaultConfiguration.init({}),
+     AppTask.creating(IStoreRegistry, stores => stores.registerStore('shared', sharedStore))
+   ).app(MyApp).start();
    ```
+
+   Templates and view models then use it by its name, as in `textcontent.state:shared="user.name"` or `@fromState('shared', ...)`.
 3. Namespaces actions or use tags to avoid collisions when different teams add handlers.
 
 ### Checklist

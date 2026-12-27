@@ -354,7 +354,7 @@ The main settings that are available in the `open` method of the dialog service:
 * `host` allows providing the element which will parent the dialog - if not provided the document body will be used.
 * `renderer` allows providing a custom renderer to be used, instead of the pre-registered one. This allows a single dialog service to be able to use multiple renderers for different purposes: default for modals, and a different one for notifications, alert etc...
 * `container` allows specifying the DI Container instance to be used for the dialog. If not provided a new child container will be created.
-* `rejectOnCancel` is a boolean that must be set to `true` if cancellations should be treated as rejection. The reason will be a `DialogCancelError` - the property `wasCancelled` will be set to `true` and if cancellation data was provided it will be set to the `value` property.
+* `rejectOnCancel` is a boolean that must be set to `true` if cancellations should be treated as rejection. The `closed` promise then rejects after `ok()` as well. The reason will be a `DialogCancelError` - the property `wasCancelled` will be set to `true` and if cancellation data was provided it will be set to the `value` property.
 * `options` options passed to the renderer.
 
 ## Renderer Options Reference
@@ -1321,7 +1321,7 @@ In adition to the lifecycle hooks defined in the core templating, the `dialog` d
 
 #### `.canActivate()`
 
-This hook can be used to cancel the opening of a dialog. It is invoked with one parameter - the value of the `model` setting passed to `.open()`. To cancel the opening of the dialog return `false` - `null` and `undefined` will be coerced to `true`.
+This hook can be used to cancel the opening of a dialog. It is invoked with one parameter - the value of the `model` setting passed to `.open()`. To cancel the opening of the dialog return `false` - `null` and `undefined` will be coerced to `true`. If the hook returns a `Promise`, the dialog only opens when it resolves to `true`.
 
 #### `.activate()`
 
@@ -1329,7 +1329,7 @@ This hook can be used to do any necessary init work. The hook is invoked with on
 
 #### `.canDeactivate(result: DialogCloseResult)`
 
-This hook can be used to cancel the closing of a dialog. To do so return `false` - `null` and `undefined` will be coerced to `true`. The passed in result parameter has a property `status`, indicating if the dialog was closed or cancelled, and an `value` property with the dialog result which can be manipulated before dialog deactivation.
+This hook can be used to cancel the closing of a dialog. To do so return `false` - `null` and `undefined` will be coerced to `true`. If the hook returns a `Promise`, the dialog only closes when it resolves to `true`. The passed in result parameter has a property `status`, indicating if the dialog was closed or cancelled, and an `value` property with the dialog result which can be manipulated before dialog deactivation.
 
 The `DialogCloseResult` has the following interface:
 

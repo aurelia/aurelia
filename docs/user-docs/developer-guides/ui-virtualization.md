@@ -51,8 +51,8 @@ Use `virtual-repeat.for` just like the standard `repeat`, with one important req
 | `layout`          | Sets the scrolling direction. Can be `'vertical'` (default) or `'horizontal'`.                   | `layout: horizontal`                |
 | `item-height`     | Explicit pixel height for each repeated item. Overrides the automatic first‐item measurement.    | `item-height: 40`                   |
 | `item-width`      | Explicit pixel width for each repeated item. Overrides the automatic first‐item measurement.     | `item-width: 120`                   |
-| `variable-height` | Enables variable‐height support for vertical layouts. Each item's height is measured individually.| `variable-height: true`             |
-| `variable-width`  | Enables variable‐width support for horizontal layouts. Each item's width is measured individually.| `variable-width: true`              |
+| `variable-height` | Enables variable‐height support for vertical layouts. The rows that are rendered first are measured individually. Rows that are reached by scrolling count with the height of the first item.| `variable-height: true`             |
+| `variable-width`  | Enables variable‐width support for horizontal layouts. The items that are rendered first are measured individually. Items that are reached by scrolling count with the width of the first item.| `variable-width: true`              |
 | `buffer-size`     | Multiplier for the number of rendered views. With `2`, twice as many views are rendered as fit in the viewport. The extra views are below the visible ones (vertical) or to the right of them (horizontal). Default is `2`. | `buffer-size: 3`                    |
 | `min-views`       | Overrides the auto‐calculated minimum number of views needed to fill the viewport.               | `min-views: 10`                     |
 
@@ -205,6 +205,10 @@ export class HorizontalGallery {
 
 The virtual repeat supports variable item sizes, which is useful when items have different heights (vertical) or widths (horizontal).
 
+{% hint style="warning" %}
+Items that are reached by scrolling aren't measured. They count with the size of the first item, so items can jump, and empty space can appear. The more the sizes differ from the first item, the stronger the effect. If a list has to scroll smoothly, use items of the same size.
+{% endhint %}
+
 ### Variable Height (Vertical Layout)
 
 ```html
@@ -276,11 +280,11 @@ export class VariableHeightList {
 1. Measurement overhead: DOM measurement adds cost  
 2. Use sparingly: enable variable sizing only when needed  
 3. Pre-calculate sizes when possible  
-4. Caching: virtual repeat caches measured sizes  
+4. Caching: sizes are measured when the list appears, its collection changes, or its container is resized, but not while scrolling  
 
 ## Infinite Scroll
 
-The virtual repeat dispatches events to let you load more data when the user scrolls near the top or bottom.
+The virtual repeat dispatches events to let you load more data when the user scrolls near the top or bottom. The first page needs more items than the list keeps rendered, by default about twice the number that fits. With fewer items, the events don't fire.
 
 ### Event Types
 

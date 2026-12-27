@@ -719,14 +719,30 @@ export class MyComponent {
 
 The Aurelia State plugin includes built-in support for Redux DevTools, providing powerful debugging capabilities for state management:
 
-### Automatic DevTools Connection
+### Connecting DevTools
 
-DevTools integration is enabled automatically when the Redux DevTools extension is installed:
+Connect the store with `connectDevTools()`. It takes the options of the extension, and it throws if the extension isn't installed:
+
+```typescript
+import { resolve } from '@aurelia/kernel';
+import { IStore } from '@aurelia/state';
+
+export class MyApp {
+  private readonly store = resolve(IStore);
+
+  attached() {
+    if ('__REDUX_DEVTOOLS_EXTENSION__' in window) {
+      this.store.connectDevTools({ name: 'My Aurelia App', maxAge: 50 });
+    }
+  }
+}
+```
+
+The plugin is registered as usual:
 
 ```typescript
 import { StateDefaultConfiguration } from '@aurelia/state';
 
-// DevTools will automatically connect if extension is available
 Aurelia
   .register(StateDefaultConfiguration.init(initialState, ...actionHandlers))
   .app(MyApp)
@@ -764,11 +780,11 @@ Aurelia
 
 ### DevTools Features Available
 
-- **Time Travel Debugging**: Navigate through state changes
-- **Action Inspection**: View dispatched actions and their payloads
-- **State Inspection**: Deep inspection of state at any point in time
-- **Action Filtering**: Filter actions by type or content
-- **State Export/Import**: Save and load state snapshots
+- **State Inspection**: Inspect the initial state and the state after an action that you send from DevTools
+- **Dispatching**: Send an action from DevTools to the store
+- **Jump, reset, and rollback**: Set the store back to a state that DevTools knows
+
+Actions that the application dispatches don't appear in DevTools.
 
 ## Example of type declaration for application stores
 

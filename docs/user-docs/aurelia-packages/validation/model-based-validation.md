@@ -69,7 +69,7 @@ The out-of-the-box implementation of `IValidationExpressionHydrator` supports pl
           // common properties
           "messageKey": "optional message key",
           "tag": "optional tag",
-          "when": "boolean expression"|function() { return boolean; }, // see later
+          "when": "boolean expression"|function() { return boolean; }, // see later; `regex` ignores it
 
           // rule specific properties, see later
         },

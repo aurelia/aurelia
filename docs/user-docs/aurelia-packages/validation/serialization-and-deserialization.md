@@ -347,6 +347,10 @@ validationRules
   .minLength(3);
 ```
 
+### Messages
+
+A message from `.withMessage()` isn't part of the JSON, so the rule has its default message after deserialization. Use `.withMessageKey()` with a message from [`CustomMessages`](configuration-and-customization.md#custommessages) instead.
+
 ### Tagged Rules
 
 Rules with tags are fully supported in serialization:

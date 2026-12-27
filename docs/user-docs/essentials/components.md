@@ -153,7 +153,7 @@ export class MyComponent {
   }
 
   attaching() {
-    // Before DOM attachment
+    // Own DOM attached, child components not yet attached
   }
 
   attached() {
@@ -187,10 +187,13 @@ export class UserListPage {
   users: User[] = [];
   isLoading = false;
 
-  async binding() {
+  async created() {
     this.isLoading = true;
     try {
       const response = await fetch('/api/users');
+      if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+      }
       this.users = await response.json();
     } finally {
       this.isLoading = false;
@@ -208,6 +211,9 @@ export class UserListPage {
 ```
 
 ```html
+<import from="./loading-spinner"></import>
+<import from="./user-list"></import>
+
 <div class="page">
   <h1>Users</h1>
   <loading-spinner if.bind="isLoading"></loading-spinner>
@@ -250,6 +256,8 @@ export class UserList {
 **Use case**: Create flexible container components that accept custom content.
 
 ```typescript
+import { bindable } from 'aurelia';
+
 export class Card {
   @bindable title: string;
   @bindable actions: boolean = false;
@@ -263,11 +271,11 @@ export class Card {
   </div>
 
   <div class="card-body">
-    <slot></slot> <!-- Main content goes here -->
+    <au-slot></au-slot> <!-- Main content goes here -->
   </div>
 
   <div class="card-footer" if.bind="actions">
-    <slot name="actions"></slot> <!-- Named slot for actions -->
+    <au-slot name="actions"></au-slot> <!-- Named slot for actions -->
   </div>
 </div>
 ```
@@ -281,8 +289,8 @@ export class Card {
   <p>Email: ${user.email}</p>
 
   <!-- Named slot content -->
-  <button slot="actions" click.trigger="edit()">Edit</button>
-  <button slot="actions" click.trigger="delete()">Delete</button>
+  <button au-slot="actions" click.trigger="edit()">Edit</button>
+  <button au-slot="actions" click.trigger="delete()">Delete</button>
 </card>
 ```
 
@@ -337,13 +345,15 @@ export class RegistrationForm {
 ```
 
 ```html
+<import from="./form-input"></import>
+
 <form-input
   label="Email"
   value.bind="email"
   type="email"
   required.bind="true"
   error.bind="emailError"
-  blur.trigger="validateEmail()">
+  focusout.trigger="validateEmail()">
 </form-input>
 
 <form-input
@@ -361,7 +371,7 @@ export class RegistrationForm {
 **Use case**: Components that manage their own internal state.
 
 ```typescript
-import { bindable } from 'aurelia';
+import { bindable, computed } from 'aurelia';
 
 export class Accordion {
   @bindable items: AccordionItem[];
@@ -371,6 +381,7 @@ export class Accordion {
     this.expandedIndex = this.expandedIndex === index ? null : index;
   }
 
+  @computed
   isExpanded(index: number) {
     return this.expandedIndex === index;
   }
@@ -451,13 +462,20 @@ export class SearchBox {
 ```
 
 ```typescript
+import { type IDisposable, IEventAggregator, resolve } from '@aurelia/kernel';
+
 export class ProductCatalog {
   private ea = resolve(IEventAggregator);
+  private subscription: IDisposable;
 
   binding() {
-    this.ea.subscribe('search:query', query => {
+    this.subscription = this.ea.subscribe('search:query', (query: string) => {
       this.performSearch(query);
     });
+  }
+
+  unbinding() {
+    this.subscription.dispose();
   }
 }
 ```

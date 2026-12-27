@@ -45,7 +45,7 @@ When prompted:
 
 ```bash
 cd my-task-app
-npm run dev
+npm start
 ```
 
 Your app opens at `http://localhost:9000` showing "Hello World!"
@@ -59,10 +59,9 @@ my-task-app/
 ├── src/
 │   ├── main.ts          # Application entry point
 │   ├── my-app.html      # Root component template
-│   ├── my-app.ts        # Root component logic
-│   └── my-app.css       # Component styles
+│   └── my-app.ts        # Root component logic
 ├── index.html           # Main HTML file
-├── vite.config.js       # Vite configuration
+├── vite.config.ts       # Vite configuration
 └── package.json         # Dependencies and scripts
 ```
 

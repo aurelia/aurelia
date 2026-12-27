@@ -141,8 +141,7 @@ Use `enhance(...)` when the page already contains the markup you want Aurelia to
         .enhance({
           component: { message: 'Hello from enhanced HTML' },
           host: document.body,
-        })
-        .start();
+        });
     </script>
   </body>
 </html>

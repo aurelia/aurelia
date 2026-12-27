@@ -13,7 +13,7 @@ npx makes aurelia
 # Name: project-pulse
 # Select TypeScript
 cd project-pulse
-npm run dev
+npm start
 ```
 
 ## 2. Enable the router and active link styling

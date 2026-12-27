@@ -44,7 +44,7 @@ cd your-project-name
 npm start
 ```
 
-Your browser will automatically open to `http://localhost:8080` showing your new Aurelia app.
+Your browser will automatically open to `http://localhost:9000` showing your new Aurelia app.
 
 ## Verify Everything Works
 
@@ -53,7 +53,7 @@ You should see "Hello World!" displayed in your browser. The development server 
 ## What's Next?
 
 - **New to Aurelia?** Try our [Hello World Tutorial](quick-start-guide/) for a hands-on introduction
-- **Ready for more?** Explore our [developer guides](../developer-guides/README.md) and [tutorials](../tutorials/README.md)
+- **Ready for more?** Explore our [developer guides](../developer-guides/bundlers/README.md) and [tutorials](../tutorials/building-a-todo-application.md)
 - **Need help?** Check out [troubleshooting](../developer-guides/debugging-and-troubleshooting.md)
 
 ## Recommended Reading

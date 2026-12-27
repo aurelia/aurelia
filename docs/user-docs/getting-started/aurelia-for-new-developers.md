@@ -48,7 +48,7 @@ In this guide, we are going to go with the most straightforward option, option \
 
 ### Step 3. Install the dependencies
 
-You are going to be asked if you want to install the Npm dependencies and the answer is yes. For this guide we are using Npm, so select option \#2.
+You are going to be asked if you want to install the Npm dependencies and the answer is yes. For this guide we are using Npm, so select option \#1.
 
 Depending on your internet connection speed, this can take a while.
 

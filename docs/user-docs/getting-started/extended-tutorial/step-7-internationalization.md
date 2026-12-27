@@ -8,6 +8,12 @@ In this step you will add internationalization to Project Pulse. You will create
 
 ## 1. Register the i18n plugin
 
+Install the plugin:
+
+```bash
+npm install @aurelia/i18n
+```
+
 Update `src/main.ts` to register the i18n configuration:
 
 ```typescript
@@ -78,7 +84,7 @@ export const enGB = {
     openProject: 'Open project',
     remove: 'Remove',
     tasks: '{{count}} task',
-    tasks_plural: '{{count}} tasks',
+    tasks_other: '{{count}} tasks',
     recentActivity: 'Recent activity',
     activitySummary: 'Activity Summary',
     totalProjects: 'Total projects',
@@ -152,7 +158,7 @@ export const enUS = {
     openProject: 'Open project',
     remove: 'Remove',
     tasks: '{{count}} task',
-    tasks_plural: '{{count}} tasks',
+    tasks_other: '{{count}} tasks',
     recentActivity: 'Recent activity',
     activitySummary: 'Activity Summary',
     totalProjects: 'Total projects',
@@ -357,7 +363,7 @@ export const PROJECTS: Project[] = [
       { id: 'alpha-1', title: 'Create welcome pack', done: false },
       { id: 'alpha-2', title: 'Schedule kickoff', done: false }
     ],
-    createdAt: new Date('2024-06-15'),
+    createdAt: new Date('2024-06-15T00:00'),
     budget: 15000
   },
   {
@@ -367,10 +373,19 @@ export const PROJECTS: Project[] = [
       { id: 'beta-1', title: 'Finalize changelog', done: true },
       { id: 'beta-2', title: 'QA smoke test', done: false }
     ],
-    createdAt: new Date('2024-09-01'),
+    createdAt: new Date('2024-09-01T00:00'),
     budget: 42500.50
   }
 ];
+```
+
+`addProject()` in `src/pages/projects-overview-page.ts` has to set the two new fields as well:
+
+```typescript
+    this.projects = [
+      ...this.projects,
+      { id, name, tasks: [], createdAt: new Date(), budget: 0 }
+    ];
 ```
 
 Update `src/components/project-card.html`:
@@ -389,7 +404,7 @@ Update `src/components/project-card.html`:
   <div class="project-card__meta">
     <span t="projects.createdOn">Created on</span>: ${project.createdAt | df}
     <br />
-    <span t="projects.budget">Budget</span>: ${project.budget | nf:'currency'}
+    <span t="projects.budget">Budget</span>: ${project.budget | nf:{ style: 'currency', currency: 'USD' }}
   </div>
 
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
@@ -412,12 +427,23 @@ The `df` value converter formats dates according to the current locale. British 
 Update `src/pages/projects-page.html`:
 
 ```html
-<nav class="sub-nav">
-  <a load="overview" t="projects.overview">Overview</a>
-  <a load="activity" t="projects.activity">Activity</a>
-</nav>
+<import from="../components/app-shell"></import>
 
-<au-viewport></au-viewport>
+<app-shell>
+  <h1 au-slot="title" t="projects.title">Projects</h1>
+  <a au-slot="actions" load="../dashboard" t="admin.backToDashboard">Back to Dashboard</a>
+
+  <nav class="projects-subnav">
+    <a load="overview" t="projects.overview">Overview</a>
+    <a load="activity" t="projects.activity">Activity</a>
+  </nav>
+
+  <p class="nav-meta" if.bind="lastNavigation">
+    Last navigation: ${lastNavigation}
+  </p>
+
+  <au-viewport></au-viewport>
+</app-shell>
 ```
 
 Update `src/pages/projects-overview-page.html`:
@@ -521,6 +547,11 @@ export class ProjectDetailPage implements IRouteViewModel {
   notes = '';
   savedNotes = '';
 
+  canLoad(params: Params): boolean | string {
+    const candidate = PROJECTS.find(item => item.id === params.id);
+    return candidate ? true : 'projects';
+  }
+
   loading(params: Params): void {
     this.project = PROJECTS.find(item => item.id === params.id);
     this.notes = '';
@@ -556,9 +587,9 @@ Update `src/pages/project-detail-page.html`:
 
   <template if.bind="project">
     <div class="project-meta">
-      <span t="projects.createdOn">Created on</span>: ${project.createdAt | df:'long'}
+      <span t="projects.createdOn">Created on</span>: ${project.createdAt | df:{ dateStyle: 'long' }}
       <br />
-      <span t="projects.budget">Budget</span>: ${project.budget | nf:'currency'}
+      <span t="projects.budget">Budget</span>: ${project.budget | nf:{ style: 'currency', currency: 'USD' }}
     </div>
 
     <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>

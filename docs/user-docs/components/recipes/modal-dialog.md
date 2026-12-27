@@ -24,19 +24,19 @@ A modal dialog that supports:
 ### modal-dialog.ts
 
 ```typescript
-import { bindable, IEventAggregator } from 'aurelia';
+import { bindable, BindingMode, IEventAggregator } from 'aurelia';
 import { resolve } from '@aurelia/kernel';
 import { queueTask } from '@aurelia/runtime';
-import { IPlatform } from '@aurelia/runtime-html';
+import { IAuSlotsInfo, IPlatform } from '@aurelia/runtime-html';
 
 export class ModalDialog {
-  @bindable open = false;
+  @bindable({ mode: BindingMode.twoWay }) open = false;
   @bindable closeOnBackdropClick = true;
   @bindable closeOnEscape = true;
   @bindable size: 'small' | 'medium' | 'large' | 'full' = 'medium';
 
   private platform = resolve(IPlatform);
-  private element?: HTMLElement;
+  private slots = resolve(IAuSlotsInfo);
   private modalElement?: HTMLElement;
   private previousActiveElement?: HTMLElement;
   private focusableElements: HTMLElement[] = [];
@@ -47,11 +47,6 @@ export class ModalDialog {
     } else {
       this.onClose();
     }
-  }
-
-  attaching(initiator: HTMLElement) {
-    this.element = initiator;
-    this.modalElement = this.element.querySelector('[data-modal]') as HTMLElement;
   }
 
   detaching() {
@@ -132,14 +127,18 @@ export class ModalDialog {
   }
 
   private focusFirstElement() {
-    const firstFocusable = this.focusableElements[0];
+    const firstFocusable = this.focusableElements[0] ?? this.modalElement;
     if (firstFocusable) {
       firstFocusable.focus();
     }
   }
 
   private handleTabKey(event: KeyboardEvent) {
-    if (this.focusableElements.length === 0) return;
+    this.updateFocusableElements();
+    if (this.focusableElements.length === 0) {
+      event.preventDefault();
+      return;
+    }
 
     const firstElement = this.focusableElements[0];
     const lastElement = this.focusableElements[this.focusableElements.length - 1];
@@ -147,7 +146,7 @@ export class ModalDialog {
 
     if (event.shiftKey) {
       // Shift + Tab: Move backwards
-      if (activeElement === firstElement) {
+      if (activeElement === firstElement || activeElement === this.modalElement) {
         event.preventDefault();
         lastElement.focus();
       }
@@ -167,11 +166,13 @@ export class ModalDialog {
 ```html
 <div
   if.bind="open"
-  class="modal modal--\${size}"
+  class="modal modal--${size}"
   role="dialog"
   aria-modal="true"
+  tabindex="-1"
   keydown.trigger="handleKeyDown($event)"
-  data-modal>
+  data-modal
+  ref="modalElement">
 
   <!-- Backdrop -->
   <div
@@ -182,7 +183,7 @@ export class ModalDialog {
     <div class="modal__content" role="document">
 
       <!-- Header slot -->
-      <div class="modal__header" if.bind="$slots.header">
+      <div class="modal__header" if.bind="slots.projectedSlots.includes('header')">
         <au-slot name="header"></au-slot>
         <button
           type="button"
@@ -201,7 +202,7 @@ export class ModalDialog {
       </div>
 
       <!-- Footer slot -->
-      <div class="modal__footer" if.bind="$slots.footer">
+      <div class="modal__footer" if.bind="slots.projectedSlots.includes('footer')">
         <au-slot name="footer"></au-slot>
       </div>
 
@@ -403,6 +404,8 @@ export class YourComponent {
 
 ```html
 <!-- your-component.html -->
+<import from="./modal-dialog"></import>
+
 <button click.trigger="openModal()">Open Modal</button>
 
 <modal-dialog open.bind="showModal">
@@ -420,9 +423,18 @@ export class YourComponent {
 ### Confirmation Dialog
 
 ```typescript
+import { observable } from 'aurelia';
+
 export class ConfirmDialog {
-  showConfirm = false;
+  @observable showConfirm = false;
   confirmMessage = '';
+
+  // Escape, the backdrop, and the close button count as a "no"
+  showConfirmChanged(open: boolean) {
+    if (!open) {
+      this.resolveConfirm?.(false);
+    }
+  }
 
   confirm(message: string): Promise<boolean> {
     this.confirmMessage = message;
@@ -434,10 +446,10 @@ export class ConfirmDialog {
   }
 
   handleConfirm(result: boolean) {
-    this.showConfirm = false;
     if (this.resolveConfirm) {
       this.resolveConfirm(result);
     }
+    this.showConfirm = false;
   }
 
   async deleteItem() {
@@ -455,7 +467,7 @@ export class ConfirmDialog {
 <modal-dialog open.bind="showConfirm" size="small">
   <h2 au-slot="header">Confirm Action</h2>
 
-  <p>\${confirmMessage}</p>
+  <p>${confirmMessage}</p>
 
   <div au-slot="footer">
     <button class="btn-secondary" click.trigger="handleConfirm(false)">
@@ -584,7 +596,7 @@ describe('ModalDialog', () => {
 
     await new Promise(resolve => setTimeout(resolve, 10));
 
-    trigger.keydown(getBy('[data-modal]'), { key: 'Escape' });
+    trigger.keydown('[data-modal]', { key: 'Escape' });
 
     expect(component.isOpen).toBe(false);
 
@@ -601,7 +613,7 @@ describe('ModalDialog', () => {
 
     await new Promise(resolve => setTimeout(resolve, 10));
 
-    trigger.click(getBy('.modal__backdrop'));
+    trigger.click('.modal__backdrop');
 
     expect(component.isOpen).toBe(false);
 
@@ -618,7 +630,7 @@ describe('ModalDialog', () => {
 
     await new Promise(resolve => setTimeout(resolve, 10));
 
-    trigger.click(getBy('.modal__content'));
+    trigger.click('.modal__content');
 
     expect(component.isOpen).toBe(true);
 
@@ -688,7 +700,8 @@ export class AnimatedModal {
 ### 2. Add Confirmation Before Close
 
 ```typescript
-export class UnsavedChangesModal {
+export class ModalDialog {
+  // The rest of the class stays as it is
   @bindable hasUnsavedChanges = false;
 
   async closeModal() {

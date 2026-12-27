@@ -11,11 +11,11 @@ When creating components, sometimes you will want the ability for data to be pas
 
 The `@bindable` attribute also can be used with custom attributes as well as custom elements. The decorator denotes bindable properties on components on the view model of a component.
 
-{% code title="loader-component.ts" %}
+{% code title="loader.ts" %}
 ```typescript
 import { bindable } from 'aurelia';
 
-export class LoaderComponent {
+export class Loader {
     @bindable loading = false;
 }
 ```
@@ -23,7 +23,7 @@ export class LoaderComponent {
 
 This will allow our component to be passed in values. Our specified bindable property here is called `loading` and can be used like this:
 
-{% code title="loader-component.html" %}
+{% code title="my-app.html" %}
 ```html
 <loader loading.bind="true"></loader>
 ```
@@ -33,7 +33,7 @@ In the example above, we are binding the boolean literal `true` to the `loading`
 
 Instead of literal, you can also bind another property (`loadingVal` in the following example) to the `loading` property.
 
-{% code title="loader-component.html" %}
+{% code title="my-app.html" %}
 ```html
 <loader loading.bind="loadingVal"></loader>
 ```
@@ -70,7 +70,7 @@ export class NameComponent {
 {% endtab %}
 {% endtabs %}
 
-You can then use the component in this way,\``<name-component first-name="John" last-name="Smith"></name-component>`
+You can then use the component in this way, `<name-component first-name="John" last-name="Smith"></name-component>`
 
 ## Inheriting bindable properties
 
@@ -168,10 +168,10 @@ console.log('after assign');
 the console logs will look like the following:
 
 ```
-propChanged
+prop changed
 property "prop" changed
 after assign
-changes are, { prop: { newValue: 1, oldValue: 0 } }
+changes are: { prop: { newValue: 1, oldValue: 0 } }
 ```
 
 **Note**: The individual change callback (`propChanged`) and `propertyChanged` execute immediately when the property is set, while `propertiesChanged` is deferred and executes asynchronously in the next tick.
@@ -400,6 +400,7 @@ With bindable on field, it would be written like this:
 
 ```ts
 import { BindingMode, bindable, customElement, ICustomElementViewModel } from 'aurelia';
+import template from './card-nav.html?raw';
 
 @customElement({ name: 'card-nav', template })
 export class CardNav implements ICustomElementViewModel {
@@ -426,6 +427,7 @@ Note that because `active` value needs to computed from other variables, we have
 For cases like this, we can turn `active` into a getter, and decorate it with bindable, like the following:
 ```ts
 import { BindingMode, bindable, customElement, ICustomElementViewModel } from 'aurelia';
+import template from './card-nav.html?raw';
 
 @customElement({ name: 'card-nav', template })
 export class CardNav implements ICustomElementViewModel {
@@ -449,6 +451,8 @@ The bindable setter section shows how to adapt the value is bound to a `@bindabl
 {% tabs %}
 {% tab title="my-el.ts" %}
 ```typescript
+import { bindable, customElement } from 'aurelia';
+
 @customElement({ name:'my-el', template: 'not important' })
 export class MyEl {
   @bindable public num: number;
@@ -458,7 +462,10 @@ export class MyEl {
 
 {% tab title="my-app.ts" %}
 ```typescript
-@customElement({ name:'my-app', template: '<my-el num="42"></my-el>' })
+import { customElement } from 'aurelia';
+import { MyEl } from './my-el';
+
+@customElement({ name:'my-app', template: '<my-el num="42"></my-el>', dependencies: [MyEl] })
 export class MyApp { }
 ```
 {% endtab %}
@@ -501,7 +508,7 @@ You need to specify the explicit `type` in the `@bindable` definition.
 ```javascript
 @customElement({ name:'my-el', template: 'not important' })
 export class MyEl {
-  @bindable({ type: Number }) num : number;
+  @bindable({ type: Number }) num;
 }
 ```
 
@@ -561,23 +568,28 @@ export class Person {
 
 {% tab title="my-el.ts" %}
 ```typescript
-import { Person } from './person.ts';
+import { bindable, customElement } from 'aurelia';
+import { Person } from './person';
+
 @customElement({ name:'my-el', template: 'not important' })
 export class MyEl {
-  @bindable public person: Person;
+  @bindable({ type: Person }) public person: Person;
 }
 ```
 {% endtab %}
 
-{% tab title="my-app.html" %}
+{% tab title="my-app.ts" %}
 ```typescript
-@customElement({ name:'my-app', template: '<my-el person="john"></my-el>' })
+import { customElement } from 'aurelia';
+import { MyEl } from './my-el';
+
+@customElement({ name:'my-app', template: '<my-el person="john"></my-el>', dependencies: [MyEl] })
 export class MyApp { }
 ```
 {% endtab %}
 {% endtabs %}
 
-According to the `Person#coercer` implementation, for the example above `MyEl#person` will be assigned an instance of `Person` that is equivalent to `new Person('john', null)`.
+According to the `Person.coerce` implementation, for the example above `MyEl#person` will be assigned an instance of `Person` that is equivalent to `new Person('john', null)`.
 
 ### Using the `@coercer` decorator
 
@@ -619,18 +631,22 @@ export class Person {
 
 {% tab title="my-el.ts" %}
 ```typescript
-import { Person } from './person.ts';
+import { bindable, customElement } from 'aurelia';
+import { Person } from './person';
 
 @customElement({ name:'my-el', template: 'not important' })
 export class MyEl {
-  @bindable public person: Person;
+  @bindable({ type: Person }) public person: Person;
 }
 ```
 {% endtab %}
 
-{% tab title="my-app.html" %}
+{% tab title="my-app.ts" %}
 ```typescript
-@customElement({ name:'my-app', template: '<my-el person="john"></my-el>' })
+import { customElement } from 'aurelia';
+import { MyEl } from './my-el';
+
+@customElement({ name:'my-app', template: '<my-el person="john"></my-el>', dependencies: [MyEl] })
 export class MyApp { }
 ```
 {% endtab %}
@@ -647,7 +663,7 @@ However, you can explicitly mark a `@bindable` to be not nullable.
 ```typescript
 @customElement({ name:'my-el', template: 'not important' })
 export class MyEl {
-  @bindable({ nullable: false }) public num: number;
+  @bindable({ type: Number, nullable: false }) public num: number;
 }
 ```
 
@@ -769,8 +785,8 @@ For example `...a + b` will be actually turned into 3 attributes: `...a`, `+` an
 The order of the bindings created will be the same with the order declared in the template. For example, for the `NameTag` component above, if we have a usage
 
 ```html
-<name-tag id="1" first="John" ...$bindables="{ first: 'Jane' }">
-<name-tag id="2" ...$bindables="{ first: 'Jane' }" first="John">
+<name-tag id="1" first.bind="'John'" ...$bindables="{ first: 'Jane' }">
+<name-tag id="2" ...$bindables="{ first: 'Jane' }" first.bind="'John'">
 ```
 Then the value of the `first` property in `NameTag` with `id=1` will be `Jane`, and the value of `first` property in `NameTag` with `id=2` will be `John`.
 
@@ -784,7 +800,7 @@ Bindings will be created based on the keys available in the object evaluated fro
 
 For the `NameTag` component above:
 ```html
-<let item.bind="{ first: 'John' }">
+<let item.bind="{ first: 'John' }"></let>
 <name-tag ...item></name-tag>
 <button click.trigger="item.last = 'Doe'">Change last name</button>
 ```
@@ -799,9 +815,9 @@ as the original object given to `<name-tag>` doesn't contain `last`, hence it wa
 If it's desirable to reset the observation, give a new object to the spread binding, like the following example:
 
 ```html
-<let item.bind="{ first: 'John' }">
+<let item.bind="{ first: 'John' }"></let>
 <name-tag ...item></name-tag>
-<button click.trigger="item = { first: item.name, last: 'Doe' }">Change last name</button>
+<button click.trigger="item = { first: item.first, last: 'Doe' }">Change last name</button>
 ```
 
 {% hint style="success" %}
@@ -858,7 +874,7 @@ And the usage of our component would look like this:
 <form-input
   label.bind="label"
   value.bind="message"
-  tooltip.bind="Did you know Aurelia syntax comes from an idea of an Angular community member? We greatly appreciate Angular and its community for this."
+  tooltip="Did you know Aurelia syntax comes from an idea of an Angular community member? We greatly appreciate Angular and its community for this."
   validation.bind="...">
 ```
 
@@ -898,12 +914,6 @@ Or use the `capture` decorator from `aurelia` package if you don't want to decla
 ```typescript
 import { capture } from 'aurelia';
 
-@capture
-export class MyCustomElement {
-  ...
-}
-
-// either form is valid
 @capture()
 export class MyCustomElement {
   ...
@@ -949,6 +959,7 @@ Sometimes it is desirable to capture only certain attributes on a custom element
 
 ```typescript
 @customElement({
+  ...,
   capture: attr => attr !== 'class'  // Captures all attributes except 'class'
 })
 ```
@@ -1067,7 +1078,7 @@ Spread syntax supports complex expressions and transformations:
 <!-- Object transformation -->
 <user-card ...user.profile>
 <user-card ...user.permissions.admin>
-<user-card ...getCurrentUser().settings>
+<user-card ...$bindables="getCurrentUser().settings">
 
 <!-- With value converters -->
 <user-card ...$bindables="user | formatUser">
@@ -1084,7 +1095,7 @@ Spread syntax supports complex expressions and transformations:
 <input-field ...$bindables="formData | filterEmpty & debounce:500">
 
 <!-- Spread with conditional logic -->
-<user-form ...$bindables="user & if:isEditMode">
+<user-form ...$bindables="isEditMode ? user : {}">
 
 <!-- Mixed binding patterns -->
 <input-field ...user 
@@ -1098,9 +1109,8 @@ Spread syntax supports complex expressions and transformations:
 
 ```typescript
 // Null-safe spreading
-@customElement({ name: 'safe-component' })
-export class SafeComponent {
-  @bindable data: any;
+export class UserPage {
+  data: any;
   
   get safeData() {
     return this.data || {};
@@ -1109,10 +1119,10 @@ export class SafeComponent {
 ```
 
 ```html
-<!-- Template with null safety -->
-<safe-component ...safeData>
+<!-- Template of UserPage, with null safety -->
+<user-card ...$bindables="safeData">
 <!-- or -->
-<safe-component ...$bindables="data || {}">
+<user-card ...$bindables="data || {}">
 ```
 
 ## Best Practices
@@ -1134,13 +1144,13 @@ export class SafeComponent {
 ### Maintainability Guidelines
 
 ```typescript
+import { bindable, capture } from 'aurelia';
+
 // Good: Clear, focused spreading
+@capture() // For input-specific attributes
 export class FormField {
   @bindable label: string;
   @bindable required: boolean;
-  
-  // Spread for input-specific attributes
-  @customElement({ capture: true })
 }
 ```
 
@@ -1166,8 +1176,10 @@ interface UserProfile {
   avatar?: string;
 }
 
-export class UserCard {
-  @bindable profile: UserProfile;
+export class UserCard implements UserProfile {
+  @bindable name: string;
+  @bindable email: string;
+  @bindable avatar?: string;
 }
 ```
 
@@ -1182,7 +1194,7 @@ export class UserCard {
 
 ```typescript
 // Pattern 1: Wrapper Components
-@customElement({ name: 'styled-input', capture: true })
+@capture()
 export class StyledInput {
   @bindable label: string;
   @bindable theme: string;
@@ -1205,7 +1217,7 @@ export class DataTable {
 ```
 
 ```html
-<data-table columns.bind="userColumns" ...tableConfig>
+<data-table columns.bind="userColumns" ...$bindables="tableConfig">
 ```
 
 ### ❌ Anti-Patterns to Avoid
@@ -1253,10 +1265,10 @@ export class BadComponent {
 3. **Binding Mode Conflicts**
    ```html
    <!-- Problem: Spread overrides explicit binding -->
-   <input value.two-way="data.value" ...formConfig>
+   <my-input value.two-way="data.value" ...$bindables="formConfig">
    
    <!-- Solution: Put explicit bindings after spread -->
-   <input ...formConfig value.two-way="data.value">
+   <my-input ...$bindables="formConfig" value.two-way="data.value">
    ```
 
 ### Debugging Tips
@@ -1265,8 +1277,9 @@ export class BadComponent {
 // Enable detailed binding information in development
 @customElement({ 
   name: 'debug-component',
+  template: '<input ...$attrs>',
   capture: (attr: string) => {
-    if (__DEV__) {
+    if (import.meta.env.DEV) {
       console.log('Capturing attribute:', attr);
     }
     return !attr.startsWith('debug-');

@@ -171,10 +171,11 @@ dispose(): void {}
 For **cross-cutting concerns** like logging, analytics, or debugging, implement lifecycle hooks in a separate class using the `@lifecycleHooks` decorator. This keeps your component code focused while adding shared behavior.
 
 ```typescript
-import { lifecycleHooks, ILifecycleHooks, ICustomElementController, IHydratedController } from 'aurelia';
+import { lifecycleHooks, ILifecycleHooks } from 'aurelia';
+import type { IHydratedController } from '@aurelia/runtime-html';
 
 @lifecycleHooks()
-export class ComponentLogger implements ILifecycleHooks<MyComponent> {
+export class ComponentLogger implements ILifecycleHooks {
   bound(vm: MyComponent, initiator: IHydratedController, parent: IHydratedController | null) {
     console.log(`${vm.constructor.name} bound with data:`, vm.someProperty);
   }

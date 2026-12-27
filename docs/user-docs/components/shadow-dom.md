@@ -65,6 +65,7 @@ import { customElement } from 'aurelia';
 
 @customElement({
   name: 'my-element',
+  template: '<p>Hello from Shadow DOM</p>',
   shadowOptions: { mode: 'open' }
 })
 export class MyElement {}
@@ -824,7 +825,11 @@ import { INode } from '@aurelia/runtime-html';
 export class ProgressBar {
   @bindable percentage = 0;
 
-  private host = resolve(INode);
+  private host = resolve(INode) as HTMLElement;
+
+  bound() {
+    this.percentageChanged(this.percentage);
+  }
 
   percentageChanged(newValue: number) {
     // Change color based on progress

@@ -5,19 +5,19 @@ The `CustomElement` resource is a fundamental concept in Aurelia 2, providing th
 ## Table of Contents
 
 - [Core Methods](#core-methods)
-  - [CustomElement.for](#customelement-for)
-  - [CustomElement.define](#customelement-define)
-  - [CustomElement.getDefinition](#customelement-getdefinition)
-  - [CustomElement.find](#customelement-find)
-  - [CustomElement.isType](#customelement-istype)
+  - [CustomElement.for](#customelement.for)
+  - [CustomElement.define](#customelement.define)
+  - [CustomElement.getDefinition](#customelement.getdefinition)
+  - [CustomElement.find](#customelement.find)
+  - [CustomElement.isType](#customelement.istype)
 - [Metadata Methods](#metadata-methods)
-  - [CustomElement.annotate](#customelement-annotate)
-  - [CustomElement.getAnnotation](#customelement-getannotation)
+  - [CustomElement.annotate](#customelement.annotate)
+  - [CustomElement.getAnnotation](#customelement.getannotation)
 - [Utility Methods](#utility-methods)
-  - [CustomElement.generateName](#customelement-generatename)
-  - [CustomElement.generateType](#customelement-generatetype)
-  - [CustomElement.createInjectable](#customelement-createinjectable)
-  - [CustomElement.keyFrom](#customelement-keyfrom)
+  - [CustomElement.generateName](#customelement.generatename)
+  - [CustomElement.generateType](#customelement.generatetype)
+  - [CustomElement.createInjectable](#customelement.createinjectable)
+  - [CustomElement.keyFrom](#customelement.keyfrom)
 - [Decorators](#decorators)
   - [@customElement](#customelement-decorator)
   - [@useShadowDOM](#useshadowdom-decorator)
@@ -64,27 +64,28 @@ CustomElement.for<T>(node: Node, opts: { name: string; searchParents: true }): I
 #### Examples
 
 ```typescript
-import { CustomElement, ILogger } from 'aurelia';
+import { CustomElement } from 'aurelia';
+import type { MyCustomElement } from './my-custom-element';
 
 // Basic usage - get controller for current node
 const myElement = document.querySelector('.my-custom-element');
 try {
   const controller = CustomElement.for(myElement);
   // You can inject ILogger in your classes for proper logging
-  this.logger?.info('View model:', controller.viewModel);
-  this.logger?.info('Element state:', controller.state);
+  console.log('View model:', controller.viewModel);
+  console.log('Element state:', controller.state);
 } catch (error) {
-  this.logger?.error('The provided node does not host a custom element.', error);
+  console.error('The provided node does not host a custom element.', error);
 }
 
 // Safe retrieval without throwing errors
-const optionalController = CustomElement.for(myElement, { optional: true });
+const optionalController = CustomElement.for<MyCustomElement>(myElement, { optional: true });
 if (optionalController) {
   // Controller found and available for use
   optionalController.viewModel.someMethod();
 } else {
   // No controller found, handle gracefully
-  this.logger?.info('Node is not a custom element');
+  console.log('Node is not a custom element');
 }
 
 // Search parent hierarchy for any custom element controller
@@ -107,14 +108,14 @@ const namedParentController = CustomElement.for(someInnerElement, {
 });
 
 // Access view model properties and methods
-const controller = CustomElement.for(myElement);
+const controller = CustomElement.for<MyCustomElement>(myElement);
 const viewModel = controller.viewModel;
 viewModel.myProperty = 'new value';
 viewModel.myMethod();
 
 // Access lifecycle state
-this.logger?.info('Current state:', controller.state);
-this.logger?.info('Is activated:', controller.isActive);
+console.log('Current state:', controller.state);
+console.log('Is activated:', controller.isActive);
 ```
 
 ### CustomElement.define
@@ -142,7 +143,7 @@ CustomElement.define<T>(def: PartialCustomElementDefinition): CustomElementType<
 #### Examples
 
 ```typescript
-import { CustomElement } from 'aurelia';
+import { CustomElement, customElement } from 'aurelia';
 
 // Basic definition with name and class
 class MyCustomElement {
@@ -158,9 +159,9 @@ CustomElement.define('my-custom-element', MyCustomElement);
 // Definition with complete configuration object
 const definition = {
   name: 'advanced-element',
-  template: '<h1>${title}</h1><div class="content"><au-slot></au-slot></div>',
+  template: '<h1>${title}</h1><div class="content"><slot></slot></div>',
   bindables: ['title', 'size'],
-  shadowOptions: { mode: 'open' },
+  shadowOptions: { mode: 'open' as const },
   containerless: false,
   capture: true,
   dependencies: []
@@ -212,7 +213,7 @@ A shallow copy of `CustomElement.getDefinition(AdvancedElement)` for the same `T
 #### Example
 
 ```typescript
-import { CustomElement, ILogger } from 'aurelia';
+import { CustomElement, customElement, ILogger, resolve } from 'aurelia';
 
 @customElement({
   name: 'my-element',
@@ -222,7 +223,7 @@ import { CustomElement, ILogger } from 'aurelia';
 class MyElement {
   public message = '';
 
-  constructor(private logger: ILogger) {}
+  private logger = resolve(ILogger);
 
   public logDefinitionInfo() {
     const definition = CustomElement.getDefinition(MyElement);
@@ -261,11 +262,12 @@ Returns the `CustomElementDefinition` if found, or `null` if no element with the
 #### Example
 
 ```typescript
-import { CustomElement, IContainer, ILogger } from 'aurelia';
+import { CustomElement, IContainer, ILogger, resolve } from 'aurelia';
 
 // In a custom service or component
 class MyService {
-  constructor(private container: IContainer, private logger: ILogger) {}
+  private container = resolve(IContainer);
+  private logger = resolve(ILogger);
 
   public checkElementExists(elementName: string): boolean {
     const definition = CustomElement.find(this.container, elementName);
@@ -280,7 +282,7 @@ class MyService {
 
 // Usage in template compiler or dynamic composition
 class SomeComponent {
-  constructor(private logger: ILogger) {}
+  private logger = resolve(ILogger);
 
   public checkDynamicElement(container: IContainer) {
     const definition = CustomElement.find(container, 'my-dynamic-element');
@@ -316,7 +318,7 @@ Returns `true` if the value is a custom element type, `false` otherwise.
 #### Example
 
 ```typescript
-import { CustomElement, customElement, ILogger } from 'aurelia';
+import { CustomElement, customElement, ILogger, resolve } from 'aurelia';
 
 @customElement('my-element')
 class MyElement {}
@@ -325,7 +327,7 @@ class RegularClass {}
 
 // Service class that performs type checking
 class TypeCheckingService {
-  constructor(private logger: ILogger) {}
+  private logger = resolve(ILogger);
 
   public demonstrateTypeChecking() {
     // Type checking
@@ -360,7 +362,8 @@ Attaches metadata to a custom element class. This is typically used internally b
 CustomElement.annotate<K extends keyof PartialCustomElementDefinition>(
   Type: Constructable,
   prop: K,
-  value: PartialCustomElementDefinition[K]
+  value: PartialCustomElementDefinition[K],
+  context: DecoratorContext
 ): void
 ```
 
@@ -369,6 +372,7 @@ CustomElement.annotate<K extends keyof PartialCustomElementDefinition>(
 - `Type: Constructable` - The custom element class to annotate
 - `prop: string` - The property key for the annotation
 - `value: any` - The value to associate with the property
+- `context: DecoratorContext` - The context of the decorator that makes the call, or `null` outside a decorator
 
 #### Example
 
@@ -378,9 +382,9 @@ import { CustomElement } from 'aurelia';
 class MyElement {}
 
 // Manually annotate the class (decorators do this automatically)
-CustomElement.annotate(MyElement, 'template', '${message}');
-CustomElement.annotate(MyElement, 'bindables', ['message']);
-CustomElement.annotate(MyElement, 'containerless', true);
+CustomElement.annotate(MyElement, 'template', '${message}', null);
+CustomElement.annotate(MyElement, 'bindables', ['message'], null);
+CustomElement.annotate(MyElement, 'containerless', true, null);
 ```
 
 ### CustomElement.getAnnotation
@@ -392,7 +396,8 @@ Retrieves metadata that was previously attached to a custom element class.
 ```typescript
 CustomElement.getAnnotation<K extends keyof PartialCustomElementDefinition>(
   Type: Constructable,
-  prop: K
+  prop: K,
+  context: DecoratorContext | null
 ): PartialCustomElementDefinition[K] | undefined
 ```
 
@@ -400,6 +405,7 @@ CustomElement.getAnnotation<K extends keyof PartialCustomElementDefinition>(
 
 - `Type: Constructable` - The custom element class
 - `prop: string` - The property key to retrieve
+- `context: DecoratorContext | null` - The context of the decorator that makes the call, or `null` outside a decorator
 
 #### Return Value
 
@@ -408,21 +414,23 @@ Returns the annotation value, or `undefined` if not found.
 #### Example
 
 ```typescript
-import { CustomElement, customElement, ILogger } from 'aurelia';
+import { CustomElement, customElement, ILogger, resolve, useShadowDOM } from 'aurelia';
 
 @customElement({
   name: 'annotated-element',
-  template: '${content}'
+  template: '${content}',
+  bindables: ['content']
 })
+@useShadowDOM()
 class AnnotatedElement {
-  constructor(private logger: ILogger) {}
+  private logger = resolve(ILogger);
 
   public logAnnotations() {
     // Retrieve annotations
-    const template = CustomElement.getAnnotation(AnnotatedElement, 'template');
-    const bindables = CustomElement.getAnnotation(AnnotatedElement, 'bindables');
+    const shadowOptions = CustomElement.getAnnotation(AnnotatedElement, 'shadowOptions', null);
+    const bindables = CustomElement.getAnnotation(AnnotatedElement, 'bindables', null);
 
-    this.logger.info('Template:', template);
+    this.logger.info('Shadow options:', shadowOptions);
     this.logger.info('Bindables:', bindables);
   }
 }
@@ -510,12 +518,12 @@ CustomElement.define('dynamic-element', DynamicElement);
 
 ### CustomElement.createInjectable
 
-Creates an `InjectableToken` for dependency injection scenarios.
+Creates an `InterfaceSymbol` for dependency injection scenarios.
 
 #### Method Signature
 
 ```typescript
-CustomElement.createInjectable<T = any>(): InterfaceSymbol<T>
+CustomElement.createInjectable<T extends Key = Key>(): InterfaceSymbol<T>
 ```
 
 #### Return Value
@@ -525,10 +533,15 @@ An `InterfaceSymbol` that can be used as a dependency injection token.
 #### Example
 
 ```typescript
-import { CustomElement, resolve } from 'aurelia';
+import Aurelia, { CustomElement, Registration, resolve } from 'aurelia';
+import { MyApp } from './my-app';
+import { MyService } from './my-service';
 
 // Create injectable tokens for custom scenarios
 const MyServiceToken = CustomElement.createInjectable<MyService>();
+
+// Register something for the token. Without it, the token resolves to null
+Aurelia.register(Registration.singleton(MyServiceToken, MyService)).app(MyApp).start();
 
 // Use in dependency injection
 class MyElement {
@@ -557,17 +570,18 @@ A string representing the internal registry key.
 #### Example
 
 ```typescript
-import { CustomElement, ILogger } from 'aurelia';
+import { CustomElement, IContainer, ILogger, resolve } from 'aurelia';
 
 class KeyGeneratorService {
-  constructor(private logger: ILogger) {}
+  private container = resolve(IContainer);
+  private logger = resolve(ILogger);
 
   public demonstrateKeyGeneration() {
     const key = CustomElement.keyFrom('my-element');
     this.logger.info(key); // 'au:ce:my-element' (internal format)
 
     // Used internally for container registration/lookup
-    const hasElement = container.has(CustomElement.keyFrom('my-element'));
+    const hasElement = this.container.has(CustomElement.keyFrom('my-element'), true);
   }
 }
 ```
@@ -602,7 +616,7 @@ class HelloWorld {
   template: `
     <h1>\${title}</h1>
     <div class="content">
-      <au-slot></au-slot>
+      <slot></slot>
     </div>
   `,
   bindables: ['title', 'theme'],
@@ -658,7 +672,7 @@ Renders the custom element without its element container.
 ```typescript
 import { customElement, containerless } from 'aurelia';
 
-@customElement('invisible-wrapper')
+@customElement({ name: 'invisible-wrapper', template: '<au-slot></au-slot>' })
 @containerless()
 class InvisibleWrapper {
   // This element won't create its own DOM node
@@ -751,7 +765,7 @@ An object that describes a custom element's configuration. All properties are op
 
 ```typescript
 interface PartialCustomElementDefinition {
-  name?: string;                    // Element name (kebab-case)
+  name: string;                     // Element name (kebab-case)
   template?: string | Node | null;  // HTML template
   bindables?: string[] | object;    // Bindable properties
   dependencies?: any[];             // Required dependencies
@@ -774,13 +788,15 @@ interface PartialCustomElementDefinition {
 #### Example
 
 ```typescript
+import type { PartialCustomElementDefinition } from '@aurelia/runtime-html';
+
 const elementDefinition: PartialCustomElementDefinition = {
   name: 'my-component',
   template: `
     <h1>\${title}</h1>
     <p class="description">\${description}</p>
     <div class="actions">
-      <au-slot name="actions"></au-slot>
+      <slot name="actions"></slot>
     </div>
   `,
   bindables: ['title', 'description'],
@@ -833,16 +849,16 @@ Apply the decorator directly to any custom element, custom attribute, value conv
 ```typescript
 import { alias, customElement } from '@aurelia/runtime-html';
 
-@alias('counter-panel', 'stats-card')
 @customElement({
   name: 'au-counter',
   template: `
     <section class="counter">
       <h2>\${title}</h2>
-      <slot></slot>
+      <au-slot></au-slot>
     </section>
   `
 })
+@alias('counter-panel', 'stats-card')
 export class CounterPanel {
   title = 'Visitors';
 }
@@ -857,6 +873,7 @@ When you need to attach aliases to an existing resource (for example, to keep ba
 ```typescript
 import { AppTask, CustomElement, registerAliases } from '@aurelia/runtime-html';
 import { IContainer } from '@aurelia/kernel';
+import { CounterPanel } from './counter-panel';
 
 export const LegacyCounterAliases = AppTask.creating(IContainer, container => {
   const definition = CustomElement.getDefinition(CounterPanel);

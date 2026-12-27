@@ -22,13 +22,13 @@ A dropdown menu that supports:
 ### dropdown-menu.ts
 
 ```typescript
-import { bindable, IEventAggregator } from 'aurelia';
+import { bindable, BindingMode, IEventAggregator } from 'aurelia';
 import { resolve } from '@aurelia/kernel';
 import { queueTask } from '@aurelia/runtime';
 import { IPlatform } from '@aurelia/runtime-html';
 
 export class DropdownMenu {
-  @bindable open = false;
+  @bindable({ mode: BindingMode.twoWay }) open = false;
   @bindable position: 'left' | 'right' = 'left';
   @bindable disabled = false;
 
@@ -42,12 +42,6 @@ export class DropdownMenu {
     this.setupClickOutsideHandler();
   }
 
-  attaching(initiator: HTMLElement) {
-    this.element = initiator;
-    this.triggerButton = this.element.querySelector('[data-dropdown-trigger]') as HTMLButtonElement;
-    this.menuElement = this.element.querySelector('[data-dropdown-menu]') as HTMLElement;
-  }
-
   detaching() {
     this.removeClickOutsideListener();
   }
@@ -56,8 +50,10 @@ export class DropdownMenu {
     if (this.disabled) return;
 
     this.open = !this.open;
+  }
 
-    if (this.open) {
+  openChanged(open: boolean) {
+    if (open) {
       this.addClickOutsideListener();
       this.focusFirstItem();
     } else {
@@ -74,7 +70,8 @@ export class DropdownMenu {
   }
 
   handleKeyDown(event: KeyboardEvent) {
-    if (this.disabled) return;
+    // A submenu has already handled the key when the default is prevented
+    if (this.disabled || event.defaultPrevented) return;
 
     const { key } = event;
 
@@ -138,7 +135,7 @@ export class DropdownMenu {
     this.clickOutsideHandler = (event: MouseEvent) => {
       const target = event.target as Node;
       if (this.element && !this.element.contains(target)) {
-        this.close();
+        this.open = false;
       }
     };
   }
@@ -159,7 +156,9 @@ export class DropdownMenu {
   }
 
   /**
-   * Call this when an item is selected to close the menu
+   * Call this when an item is selected to close the menu.
+   * Items that are passed in reach it through $host:
+   * click.trigger="$host.handleItemClick()" or click.trigger="openSettings($host)"
    */
   handleItemClick() {
     this.close();
@@ -171,9 +170,9 @@ export class DropdownMenu {
 
 ```html
 <div
-  class="dropdown \${open ? 'dropdown--open' : ''} dropdown--\${position}"
+  class="dropdown ${open ? 'dropdown--open' : ''} dropdown--${position}"
   keydown.trigger="handleKeyDown($event)"
-  ref="dropdownElement">
+  ref="element">
 
   <!-- Trigger slot -->
   <button
@@ -183,7 +182,8 @@ export class DropdownMenu {
     aria-haspopup="true"
     aria-expanded.bind="open"
     disabled.bind="disabled"
-    data-dropdown-trigger>
+    data-dropdown-trigger
+    ref="triggerButton">
     <au-slot name="trigger">
       <span>Menu</span>
       <svg class="dropdown__icon" width="12" height="12" viewBox="0 0 12 12">
@@ -198,6 +198,7 @@ export class DropdownMenu {
     role="menu"
     aria-hidden.bind="!open"
     data-dropdown-menu
+    ref="menuElement"
     if.bind="open">
     <au-slot>
       <div role="menuitem" tabindex="0" click.trigger="handleItemClick()">Menu Item 1</div>
@@ -331,9 +332,9 @@ export class DropdownMenu {
 
 ```html
 <dropdown-menu position="right">
-  <button au-slot="trigger" class="icon-button">
+  <span au-slot="trigger" class="icon-button">
     <svg><!-- Settings icon --></svg>
-  </button>
+  </span>
 
   <div role="menuitem" tabindex="0" click.trigger="openSettings()">
     Settings
@@ -368,6 +369,8 @@ export class YourComponent {
 
 ```html
 <!-- your-component.html -->
+<import from="./dropdown-menu"></import>
+
 <dropdown-menu open.bind="dropdownOpen">
   <div role="menuitem" tabindex="0" click.trigger="performAction()">
     Action
@@ -382,7 +385,7 @@ export class YourComponent {
 ```html
 <dropdown-menu disabled.bind="isProcessing">
   <div au-slot="trigger">
-    Actions \${isProcessing ? '(Processing...)' : ''}
+    Actions ${isProcessing ? '(Processing...)' : ''}
   </div>
 
   <div role="menuitem" tabindex="0">Action 1</div>
@@ -401,7 +404,8 @@ import { DropdownMenu } from './dropdown-menu';
 describe('DropdownMenu', () => {
   it('toggles open/close on trigger click', async () => {
     const { component, trigger, queryBy, stop } = await createFixture
-      .html`<dropdown-menu></dropdown-menu>`
+      .html`<dropdown-menu open.bind="open"></dropdown-menu>`
+      .component(class { open = false; })
       .deps(DropdownMenu)
       .build()
       .started;
@@ -424,10 +428,11 @@ describe('DropdownMenu', () => {
     const { component, trigger, stop } = await createFixture
       .html`
         <div>
-          <dropdown-menu></dropdown-menu>
+          <dropdown-menu open.bind="open"></dropdown-menu>
           <button id="outside">Outside</button>
         </div>
       `
+      .component(class { open = false; })
       .deps(DropdownMenu)
       .build()
       .started;
@@ -436,11 +441,11 @@ describe('DropdownMenu', () => {
     trigger.click('[data-dropdown-trigger]');
     expect(component.open).toBe(true);
 
-    // Click outside
-    trigger.click('#outside');
-
     // Wait for click handler
     await new Promise(resolve => setTimeout(resolve, 10));
+
+    // Click outside
+    trigger.click('#outside');
 
     expect(component.open).toBe(false);
 
@@ -449,7 +454,8 @@ describe('DropdownMenu', () => {
 
   it('closes on Escape key', async () => {
     const { component, trigger, getBy, stop } = await createFixture
-      .html`<dropdown-menu></dropdown-menu>`
+      .html`<dropdown-menu open.bind="open"></dropdown-menu>`
+      .component(class { open = false; })
       .deps(DropdownMenu)
       .build()
       .started;
@@ -459,7 +465,7 @@ describe('DropdownMenu', () => {
     expect(component.open).toBe(true);
 
     // Press Escape
-    trigger.keydown(getBy('.dropdown'), { key: 'Escape' });
+    trigger.keydown('.dropdown', { key: 'Escape' });
     expect(component.open).toBe(false);
 
     await stop(true);
@@ -481,7 +487,7 @@ describe('DropdownMenu', () => {
     // Open the dropdown
     trigger.click('[data-dropdown-trigger]');
 
-    const dropdown = getBy('.dropdown');
+    const dropdown = '.dropdown';
     const items = getAllBy('[role="menuitem"]');
 
     // First item should be focused
@@ -501,7 +507,8 @@ describe('DropdownMenu', () => {
 
   it('does not open when disabled', async () => {
     const { component, trigger, stop } = await createFixture
-      .html`<dropdown-menu disabled.bind="true"></dropdown-menu>`
+      .html`<dropdown-menu open.bind="open" disabled.bind="true"></dropdown-menu>`
+      .component(class { open = false; })
       .deps(DropdownMenu)
       .build()
       .started;
@@ -556,6 +563,8 @@ Nest another `dropdown-menu` inside:
 ### 3. Add Search/Filter
 
 ```typescript
+import { bindable } from 'aurelia';
+
 export class SearchableDropdown {
   @bindable items: any[] = [];
   searchTerm = '';

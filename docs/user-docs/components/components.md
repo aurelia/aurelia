@@ -107,7 +107,7 @@ When a component imports an `.html` file, the bundler must deliver that file as 
 
 Configure your bundler using the option that best matches your stack:
 
-- **Vite / esbuild (default Aurelia starter), Parcel 2, Rollup + `@rollup/plugin-string`** – append `?raw` to the import so the bundler treats the file as text:
+- **Vite (default Aurelia starter)** – append `?raw` to the import so the bundler treats the file as text:
   ```ts
   import template from './product-name-search.html?raw';
   ```
@@ -131,12 +131,15 @@ Configure your bundler using the option that best matches your stack:
   ```
   ```ts
   import template from './product-name-search.html';
+  ```
+  Put the matching declaration into a separate `.d.ts` file:
+  ```ts
   declare module '*.html' {
     const content: string;
     export default content;
   }
   ```
-- **Other bundlers** – use the equivalent “treat this file as a string” hook (e.g., SystemJS `text` plugin).
+- **Other bundlers** – use the equivalent “treat this file as a string” hook (e.g., the `text` loader of esbuild, `rollup-plugin-string` for Rollup, or the SystemJS `text` plugin). In Parcel 2, `@aurelia/parcel-transformer` already does this, so import the file without a query parameter.
 
 Once the bundler understands `.html` files as text, both `npm start` and `npm run build` can reuse the same component source without inline templates. Keep the import pattern consistent across the project so contributors immediately know which loader configuration applies.
 
@@ -146,8 +149,10 @@ import { ChildComponent } from './child-component';
 
 @customElement({
   name: 'parent-widget',
+  template: '<child-component></child-component>',
   dependencies: [ChildComponent] // Available without <import>
 })
+export class ParentWidget {}
 ```
 
 ### Alternative Creation Methods
@@ -181,7 +186,7 @@ Create simple components with just HTML:
 <bindable name="status"></bindable>
 <bindable name="message"></bindable>
 
-<span class="badge badge-\${status}">\${message}</span>
+<span class="badge badge-${status}">${message}</span>
 ```
 {% endcode %}
 
@@ -219,6 +224,7 @@ export class ProgressIndicator {
 ```typescript
 import Aurelia from 'aurelia';
 import { UserCard } from './components/user-card';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(UserCard)
@@ -229,10 +235,14 @@ Aurelia
 **Local Import (in templates):**
 ```html
 <import from="./user-card"></import>
-<!-- or with alias -->
-<import from="./user-card" as="profile-card"></import>
 
 <user-card user.bind="currentUser"></user-card>
+```
+
+Or with an alias:
+```html
+<import from="./user-card" as="profile-card"></import>
+
 <profile-card user.bind="selectedUser"></profile-card>
 ```
 
@@ -243,7 +253,7 @@ Render component content without wrapper tags:
 ```typescript
 import { customElement, containerless } from 'aurelia';
 
-@customElement({ name: 'list-wrapper' })
+@customElement('list-wrapper')
 @containerless
 export class ListWrapper {
   // Component logic
@@ -254,6 +264,7 @@ Or configure inline:
 ```typescript
 @customElement({
   name: 'list-wrapper',
+  template: '<li>List item</li>',
   containerless: true
 })
 export class ListWrapper {}
@@ -366,12 +377,12 @@ See the [Shadow DOM guide](shadow-dom.md) for detailed configuration, styling pa
 Transform markup before compilation:
 
 ```typescript
-import { customElement, processContent, INode } from 'aurelia';
+import { customElement, processContent } from 'aurelia';
 
-@customElement({ name: 'card-grid' })
+@customElement('card-grid')
 export class CardGrid {
   @processContent()
-  static processContent(node: INode) {
+  static processContent(node: HTMLElement) {
     // Transform <card> elements into proper markup
     const cards = node.querySelectorAll('card');
     cards.forEach(card => {
@@ -387,10 +398,10 @@ export class CardGrid {
 Apply Aurelia to existing elements:
 
 ```typescript
-import { resolve, Aurelia } from 'aurelia';
+import { resolve, IAurelia } from 'aurelia';
 
 export class DynamicContent {
-  private readonly au = resolve(Aurelia);
+  private readonly au = resolve(IAurelia);
 
   async enhanceContent() {
     const element = document.getElementById('server-rendered');
@@ -415,7 +426,7 @@ export class ChartWidget {
 
   @watch('data')
   @watch('config') 
-  onDataChange(newValue: any, oldValue: any, propertyName: string) {
+  onDataChange(newValue: any, oldValue: any, vm: ChartWidget) {
     this.updateChart();
   }
 }
@@ -428,9 +439,9 @@ import { children, slotted } from 'aurelia';
 
 export class TabContainer {
   @children('tab-item') tabItems: TabItem[];
-  @slotted('tab-panel') panels: TabPanel[];
+  @slotted('tab-panel') panels: HTMLElement[];
 
-  tabItemsChanged(newItems: TabItem[]) {
+  tabItemsChanged() {
     this.syncTabs();
   }
 }
@@ -442,7 +453,7 @@ export class TabContainer {
 ```typescript
 import { capture, customElement } from 'aurelia';
 
-@customElement({ name: 'flex-wrapper' })
+@customElement('flex-wrapper')
 @capture() // Captures all unrecognized attributes
 export class FlexWrapper {}
 ```
@@ -453,6 +464,7 @@ import { customElement } from 'aurelia';
 
 @customElement({
   name: 'primary-button',
+  template: '<button><au-slot></au-slot></button>',
   aliases: ['btn-primary', 'p-btn']
 })
 export class PrimaryButton {}

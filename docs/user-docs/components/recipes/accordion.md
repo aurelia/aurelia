@@ -69,7 +69,7 @@ import { Accordion } from './accordion';
 
 export class AccordionPanel {
   @bindable title = '';
-  @bindable index = 0;
+  @bindable({ set: Number }) index = 0;
 
   private accordion = resolve(Accordion);
 
@@ -93,7 +93,7 @@ export class AccordionPanel {
 ### accordion-panel.html
 
 ```html
-<div class="accordion-panel \${isOpen ? 'accordion-panel--open' : ''}">
+<div class="accordion-panel ${isOpen ? 'accordion-panel--open' : ''}">
   <button
     type="button"
     class="accordion-panel__header"
@@ -101,7 +101,7 @@ export class AccordionPanel {
     keydown.trigger="handleKeyDown($event)"
     aria-expanded.bind="isOpen">
 
-    <span class="accordion-panel__title">\${title}</span>
+    <span class="accordion-panel__title">${title}</span>
 
     <svg class="accordion-panel__icon" width="16" height="16" viewBox="0 0 16 16">
       <path d="M8 12L2 6h12z" fill="currentColor"/>
@@ -131,7 +131,7 @@ export class AccordionPanel {
   border-bottom: 1px solid #e5e7eb;
 }
 
-.accordion-panel:last-child {
+accordion-panel:last-child .accordion-panel {
   border-bottom: none;
 }
 
@@ -177,11 +177,13 @@ export class AccordionPanel {
 .accordion-panel__content {
   max-height: 0;
   overflow: hidden;
-  transition: max-height 0.3s ease-out;
+  visibility: hidden;
+  transition: max-height 0.3s ease-out, visibility 0.3s;
 }
 
 .accordion-panel--open .accordion-panel__content {
   max-height: 1000px; /* Adjust based on your content */
+  visibility: visible;
 }
 
 .accordion-panel__body {
@@ -233,7 +235,7 @@ export class AccordionPanel {
 
 ```typescript
 // your-component.ts
-export class FAQPage {
+export class YourComponent {
   openPanels = [0]; // First panel open by default
 
   openAll() {
@@ -248,6 +250,9 @@ export class FAQPage {
 
 ```html
 <!-- your-component.html -->
+<import from="./accordion"></import>
+<import from="./accordion-panel"></import>
+
 <div>
   <button click.trigger="openAll()">Expand All</button>
   <button click.trigger="closeAll()">Collapse All</button>
@@ -292,6 +297,7 @@ export class FAQPage {
 
 ```typescript
 import { createFixture } from '@aurelia/testing';
+import { tasksSettled } from '@aurelia/runtime';
 import { Accordion } from './accordion';
 import { AccordionPanel } from './accordion-panel';
 
@@ -314,10 +320,12 @@ describe('Accordion', () => {
 
     // Click to open
     trigger.click('.accordion-panel__header');
+    await tasksSettled();
     expect(panel.classList.contains('accordion-panel--open')).toBe(true);
 
     // Click to close
     trigger.click('.accordion-panel__header');
+    await tasksSettled();
     expect(panel.classList.contains('accordion-panel--open')).toBe(false);
 
     await stop(true);
@@ -326,7 +334,7 @@ describe('Accordion', () => {
   it('allows only one panel open when allowMultiple=false', async () => {
     const { component, getAllBy, trigger, stop } = await createFixture
       .html`
-        <accordion allow-multiple.bind="false">
+        <accordion component.ref="accordion" allow-multiple.bind="false">
           <accordion-panel index="0" title="Panel 1">Content 1</accordion-panel>
           <accordion-panel index="1" title="Panel 2">Content 2</accordion-panel>
         </accordion>
@@ -336,12 +344,12 @@ describe('Accordion', () => {
       .started;
 
     // Open first panel
-    trigger.click('.accordion-panel:first-child .accordion-panel__header');
-    expect(component.openPanels).toEqual([0]);
+    trigger.click('accordion-panel:first-child .accordion-panel__header');
+    expect(component.accordion.openPanels).toEqual([0]);
 
     // Open second panel
-    trigger.click('.accordion-panel:nth-child(2) .accordion-panel__header');
-    expect(component.openPanels).toEqual([1]); // First closed, second open
+    trigger.click('accordion-panel:nth-child(2) .accordion-panel__header');
+    expect(component.accordion.openPanels).toEqual([1]); // First closed, second open
 
     await stop(true);
   });
@@ -349,7 +357,7 @@ describe('Accordion', () => {
   it('allows multiple panels open when allowMultiple=true', async () => {
     const { component, getAllBy, trigger, stop } = await createFixture
       .html`
-        <accordion allow-multiple.bind="true">
+        <accordion component.ref="accordion" allow-multiple.bind="true">
           <accordion-panel index="0" title="Panel 1">Content 1</accordion-panel>
           <accordion-panel index="1" title="Panel 2">Content 2</accordion-panel>
         </accordion>
@@ -359,12 +367,12 @@ describe('Accordion', () => {
       .started;
 
     // Open first panel
-    trigger.click('.accordion-panel:first-child .accordion-panel__header');
-    expect(component.openPanels).toEqual([0]);
+    trigger.click('accordion-panel:first-child .accordion-panel__header');
+    expect(component.accordion.openPanels).toEqual([0]);
 
     // Open second panel
-    trigger.click('.accordion-panel:nth-child(2) .accordion-panel__header');
-    expect(component.openPanels).toEqual([0, 1]); // Both open
+    trigger.click('accordion-panel:nth-child(2) .accordion-panel__header');
+    expect(component.accordion.openPanels).toEqual([0, 1]); // Both open
 
     await stop(true);
   });
@@ -380,15 +388,16 @@ describe('Accordion', () => {
       .build()
       .started;
 
-    const button = getAllBy('.accordion-panel__header')[0];
     const panel = getAllBy('.accordion-panel')[0];
 
     // Press Enter to open
-    trigger.keydown(button, { key: 'Enter' });
+    trigger.keydown('.accordion-panel__header', { key: 'Enter' });
+    await tasksSettled();
     expect(panel.classList.contains('accordion-panel--open')).toBe(true);
 
     // Press Space to close
-    trigger.keydown(button, { key: ' ' });
+    trigger.keydown('.accordion-panel__header', { key: ' ' });
+    await tasksSettled();
     expect(panel.classList.contains('accordion-panel--open')).toBe(false);
 
     await stop(true);
@@ -409,10 +418,21 @@ This accordion implements WCAG 2.1 guidelines:
 
 ### 1. Add Animation Callbacks
 
+Copy `accordion.html` to `animated-accordion.html` for the template.
+
 ```typescript
+import { bindable, IContainer, Registration, resolve } from 'aurelia';
+import { Accordion } from './accordion';
+
 export class AnimatedAccordion extends Accordion {
   @bindable onBeforeOpen?: (index: number) => void;
   @bindable onAfterOpen?: (index: number) => void;
+
+  constructor() {
+    super();
+    // The panels look for an Accordion, so they have to find this one
+    resolve(IContainer).register(Registration.instance(Accordion, this));
+  }
 
   togglePanel(index: number) {
     const wasOpen = this.isPanelOpen(index);
@@ -432,6 +452,14 @@ export class AnimatedAccordion extends Accordion {
 
 ### 2. Add Icons
 
+Add a slot to the button in `accordion-panel.html`, before the title:
+
+```html
+<au-slot name="icon"></au-slot>
+```
+
+Then pass an icon to the panel:
+
 ```html
 <accordion-panel index="0" title="Custom Icon">
   <svg au-slot="icon" width="20" height="20">
@@ -444,7 +472,12 @@ export class AnimatedAccordion extends Accordion {
 
 ### 3. Add Lazy Loading
 
+Copy `accordion-panel.html` to `lazy-accordion-panel.html`, and add `${content}` below its `<au-slot>`.
+
 ```typescript
+import { bindable } from 'aurelia';
+import { AccordionPanel } from './accordion-panel';
+
 export class LazyAccordionPanel extends AccordionPanel {
   @bindable loadContent?: () => Promise<any>;
   content: any = null;

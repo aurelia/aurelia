@@ -41,10 +41,10 @@ export class MyComponent {
 {% endhint %}
 
 {% hint style="warning" %}
-**TailwindCSS note**: Tailwind’s content scanner won’t pick up class names that only appear in attribute names. For Tailwind classes that include special characters (for example `width-[360px]`), prefer the object form with `class.bind` so the class token appears in an attribute value:
+**TailwindCSS note**: Tailwind’s content scanner won’t pick up class names that only appear in attribute names. For Tailwind classes that include special characters (for example `w-[360px]`), prefer the object form with `class.bind` so the class token appears in an attribute value:
 
 ```html
-<div class.bind="{ 'width-[360px]': condition }"></div>
+<div class.bind="{ 'w-[360px]': condition }"></div>
 ```
 {% endhint %}
 
@@ -103,11 +103,11 @@ Aurelia supports two equivalent syntaxes for style binding:
 ```html
 <!-- These do exactly the same thing! -->
 <div background-color.style="myColor"></div>
-<div style.background-color="myColor"></div>
+<div style="background-color: ${myColor}"></div>
 
 <!-- Works with any CSS property -->
 <div font-size.style="textSize"></div>
-<div style.font-size="textSize"></div>
+<div style="font-size: ${textSize}"></div>
 ```
 
 Use whichever feels more natural to you. Some developers prefer the first syntax because it reads like "set the background-color style to myColor", while others prefer the second because it's more similar to traditional CSS.
@@ -122,7 +122,7 @@ Aurelia fully supports CSS custom properties (CSS variables), enabling powerful 
 </div>
 
 <!-- Or with the alternative syntax -->
-<div style.--primary-color="brandColor">
+<div style="--primary-color: ${brandColor}">
   <p style="color: var(--primary-color)">Same result!</p>
 </div>
 ```
@@ -143,7 +143,7 @@ Aurelia supports vendor-prefixed CSS properties for cross-browser compatibility:
 
 ```html
 <div -webkit-user-select.style="userSelectValue">Non-selectable content</div>
-<div style.-webkit-user-select="userSelectValue">Alternative syntax</div>
+<div style="-webkit-user-select: ${userSelectValue}">Alternative syntax</div>
 ```
 
 ### The `!important` Declaration
@@ -178,6 +178,7 @@ For scenarios requiring more flexibility than boolean toggling, you can bind cla
 export class FlexibleComponent {
   dynamicClasses = 'btn btn-primary active';
   additionalClasses = 'fade-in hover-effect';
+  isSuccess = true;
 
   updateClasses() {
     this.dynamicClasses = `btn btn-${this.isSuccess ? 'success' : 'danger'}`;
@@ -204,7 +205,7 @@ For complex styling scenarios, bind an entire style object:
 
 ```typescript
 export class StylishComponent {
-  cardStyles = {
+  cardStyles: Record<string, string> = {
     backgroundColor: '#ffffff',
     border: '1px solid #e1e1e1',
     borderRadius: '8px',
@@ -287,7 +288,7 @@ This means you can focus on writing CSS without worrying about imports:
 
 ```css
 /* my-awesome-component.css */
-:host {
+my-awesome-component {
   display: block;
   padding: 16px;
 }
@@ -363,8 +364,9 @@ To share styles across Shadow DOM components, configure shared styles in your ap
 // main.ts
 import Aurelia, { StyleConfiguration } from 'aurelia';
 import { MyApp } from './my-app';
-import bootstrap from 'bootstrap/dist/css/bootstrap.css';
-import customTheme from './theme.css';
+// In Vite, `?inline` imports the CSS as a string
+import bootstrap from 'bootstrap/dist/css/bootstrap.css?inline';
+import customTheme from './theme.css?inline';
 
 Aurelia
   .register(StyleConfiguration.shadowDOM({
@@ -423,8 +425,16 @@ export class ResponsiveComponent {
     };
   }
 
-  @listener('resize', window)
-  updateScreenSize() {
+  binding() {
+    this.updateScreenSize();
+    window.addEventListener('resize', this.updateScreenSize);
+  }
+
+  unbinding() {
+    window.removeEventListener('resize', this.updateScreenSize);
+  }
+
+  updateScreenSize = () => {
     const width = window.innerWidth;
     if (width < 768) {
       this.screenSize = 'mobile';
@@ -433,7 +443,7 @@ export class ResponsiveComponent {
     } else {
       this.screenSize = 'desktop';
     }
-  }
+  };
 }
 ```
 
@@ -511,7 +521,6 @@ export class LoadingComponent {
       transition: 'width 0.1s ease'
     };
   }
-}
 }
 ```
 
@@ -602,21 +611,14 @@ export class ValidationForm {
 
 ```typescript
 export class OptimizedComponent {
-  private _cachedStyles: any = null;
-  private _lastTheme: string = '';
+  currentTheme = 'light';
 
-  // Cache expensive style calculations
+  // Bindings cache the result until currentTheme changes
   get expensiveStyles() {
-    if (this._cachedStyles && this._lastTheme === this.currentTheme) {
-      return this._cachedStyles;
-    }
-
-    this._cachedStyles = this.calculateComplexStyles();
-    this._lastTheme = this.currentTheme;
-    return this._cachedStyles;
+    return this.calculateComplexStyles(this.currentTheme);
   }
 
-  private calculateComplexStyles() {
+  private calculateComplexStyles(theme: string) {
     // Your expensive calculations here
     return { /* styles */ };
   }
@@ -700,4 +702,4 @@ These techniques provide the foundation for building maintainable, dynamic user 
 
 ---
 
-**Additional Resources**: For more information on binding syntax, see the [template syntax guide](../templates/template-syntax/). To understand when styles are applied, refer to the [component lifecycles](./component-lifecycles.md) documentation.
+**Additional Resources**: For more information on binding syntax, see the [template syntax guide](../templates/template-syntax/overview.md). To understand when styles are applied, refer to the [component lifecycles](./component-lifecycles.md) documentation.

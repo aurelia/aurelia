@@ -173,7 +173,7 @@ The Aurelia State Plugin provides `state` and `dispatch` binding commands that s
 
 ### With `& state` binding behavior
 
-The `.state` command works on the attributes of HTML elements. On a property of your own component, on a custom attribute, and on `if`, it does nothing, and Aurelia doesn't report it. There, and in places where a command can't be used, connect the global state with the `& state` binding behavior:
+The `.state` command works on the attributes of HTML elements. It doesn't work on a property of your own component, on a custom attribute, or on `if`. Usually, nothing happens and there's no error. There, and in places where a command can't be used, connect the global state with the `& state` binding behavior:
 
 ```HTML
 <p>Found ${items.length & state} results for keyword: "${keywords & state}"</p>

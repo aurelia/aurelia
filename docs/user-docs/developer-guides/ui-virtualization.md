@@ -40,7 +40,7 @@ Aurelia
 
 ### Simple List
 
-Use `virtual-repeat.for` just like the standard `repeat`, with one important requirement: **your container must have a fixed height and `overflow: scroll` or `overflow: auto`**.
+Use `virtual-repeat.for` just like the standard `repeat`, with one important requirement: **your container must have a limited height and `overflow: scroll` or `overflow: auto`**.
 
 ### Configuration options
 
@@ -53,7 +53,7 @@ Use `virtual-repeat.for` just like the standard `repeat`, with one important req
 | `item-width`      | Explicit pixel width for each repeated item. Overrides the automatic first‐item measurement.     | `item-width: 120`                   |
 | `variable-height` | Enables variable‐height support for vertical layouts. Each item's height is measured individually.| `variable-height: true`             |
 | `variable-width`  | Enables variable‐width support for horizontal layouts. Each item's width is measured individually.| `variable-width: true`              |
-| `buffer-size`     | Multiplier that determines how many extra view sets are kept rendered above/below (vertical) or left/right (horizontal). Default is `2`. | `buffer-size: 3`                    |
+| `buffer-size`     | Multiplier for the number of rendered views. With `2`, twice as many views are rendered as fit in the viewport. The extra views are below the visible ones (vertical) or to the right of them (horizontal). Default is `2`. | `buffer-size: 3`                    |
 | `min-views`       | Overrides the auto‐calculated minimum number of views needed to fill the viewport.               | `min-views: 10`                     |
 
 Examples:
@@ -455,7 +455,7 @@ For tables, virtual repeat works on table rows while preserving the table struct
 
 ## Context Properties
 
-Virtual repeat provides all standard repeat context properties:
+Virtual repeat provides the context properties of the standard repeat, except `$previous`:
 
 ```html
 <template>
@@ -524,7 +524,7 @@ Virtual repeat requires a scrollable ancestor with a defined height and `overflo
 
 ### Item Height Requirements
 
-All items must have equal height (measured from the first item):
+Without `variable-height: true`, all items must have equal height (measured from the first item):
 
 ```html
 <!-- ✅ Equal height -->
@@ -590,12 +590,12 @@ export class LargeDataset {
 
 ## Common Patterns
 
-### Loading States
+### Limitations and Tips
 
 1. `<template/>` is not supported as the root element of a virtual repeat template. Items need calculatable dimensions.  
-2. Other template controllers (`if`, `with`, etc.) cannot sit on the same element as `virtual-repeat`. Nest them inside the repeated element.  
+2. Other template controllers (`if`, `with`, etc.) cannot come after `virtual-repeat` on the same element. Nest them inside the repeated element, or write them before it, as in `else virtual-repeat.for`.  
 3. Avoid CSS pseudo-selectors like `:nth-child`; virtual repeat recycles DOM. Use context properties and classes.  
-4. Views are reused; lifecycle hooks (`attached`, etc.) may not fire each scroll. Use reactive bindings or change handlers.  
+4. Views are reused; lifecycle hooks (`attached`, etc.) do not fire on scroll. Use reactive bindings or change handlers.  
 5. **Horizontal layout tips**: `white-space: nowrap`, `display: inline-block`, explicit widths, `vertical-align: top`.  
 6. **Variable sizing performance**: Measure only when needed, pre-calculate sizes, test with real data.
 
@@ -645,7 +645,7 @@ export class SearchableList {
 
 ### Template Controllers Limitation
 
-Virtual repeat cannot combine with other template controllers on the same element:
+Virtual repeat cannot be followed by another template controller on the same element:
 
 ```html
 <!-- ❌ Won't work -->
@@ -696,13 +696,15 @@ Avoid selectors that rely on DOM order:
 ### Component Lifecycle
 
 - `created` and `attached` fire on initial view creation  
-- Views are reused on scroll; `binding` happens more frequently  
+- Views are reused on scroll; `binding` and the other hooks don't run again. Only the bindings get the new item  
 - Use reactive change handlers instead of relying on lifecycle timing  
 - When the list is removed (an `if` hides it, the route changes, or the app stops), every rendered row runs `detaching` and `unbinding`, and its bindings stop observing the items. Release anything a row sets up in those hooks. When the list is shown again, rows run `attached` again  
 
 ### Integration with Other Features
 
 #### With Binding Behaviors
+
+Rows are reused while scrolling. Don't use `oneTime` or `debounce` to display an item: the row would keep the values of an earlier item, or show them for a moment.
 
 ```html
 <template>
@@ -717,6 +719,8 @@ Avoid selectors that rely on DOM order:
 ```
 
 #### With Value Converters
+
+`truncate` and `dateFormat` aren't built in. The page on [value converters](../templates/value-converters.md) shows both. Import or register them first.
 
 ```html
 <template>

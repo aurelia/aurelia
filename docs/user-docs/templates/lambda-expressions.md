@@ -67,7 +67,7 @@ Lambda expressions work in multiple binding contexts:
 ${items.filter(item => item.active).length}
 
 <!-- Repeat bindings -->
-<div repeat.for="user of users.sort((a, b) => a.name.localeCompare(b.name))">
+<div repeat.for="user of users.slice().sort((a, b) => a.name.localeCompare(b.name))">
   ${user.name}
 </div>
 
@@ -123,7 +123,7 @@ Lambda expressions work with all standard JavaScript array methods:
 </div>
 
 <!-- Sorting numbers -->
-<div repeat.for="num of numbers.sort((a, b) => a - b)">
+<div repeat.for="num of numbers.slice().sort((a, b) => a - b)">
   ${num}
 </div>
 
@@ -142,7 +142,7 @@ ${items.at(-1)} <!-- Last item -->
 
 <!-- Aggregation -->
 ${cartItems.reduce((total, item) => total + item.price, 0)}
-${cartItems.reduceRight((acc, item) => acc + item.value)}
+${cartItems.reduceRight((acc, item) => acc + item.value, 0)}
 
 <!-- Array tests -->
 ${items.every(item => item.valid)}
@@ -272,8 +272,8 @@ Process complex nested data structures with proper scope handling:
 <div repeat.for="item of categories.flatMap(category => 
   category.products
     .filter(p => p.active)
-    .map(product => ({ ...product, categoryName: category.name })))">
-  ${item.name} (${item.categoryName})
+    .map(product => ({ product, categoryName: category.name })))">
+  ${item.product.name} (${item.categoryName})
 </div>
 ```
 

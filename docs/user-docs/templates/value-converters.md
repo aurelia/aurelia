@@ -52,7 +52,7 @@ Use the pipe symbol (`|`) to apply a converter in templates:
 ```html
 <!-- String interpolation -->
 <h1>${userName | capitalize}</h1>
-<p>${price | currency:'USD'}</p>
+<p>${price | currency:'en-US':'USD'}</p>
 
 <!-- Property binding -->
 <input value.bind="searchTerm | normalize">
@@ -88,23 +88,23 @@ Converters accept parameters using colons (`:`) for configuration:
 #### Static Parameters
 ```html
 <!-- Fixed locale -->
-<span>${date | dateFormat:'en-GB'}</span>
+<span>${date | date:'en-GB'}</span>
 
 <!-- Multiple parameters -->
-<span>${price | currency:'EUR':'symbol':'1.2-2'}</span>
+<span>${price | currency:'en-IE':'EUR'}</span>
 ```
 
 #### Bound Parameters
 ```html
-<span>${date | dateFormat:userLocale}</span>
-<span>${text | truncate:maxLength:appendEllipsis}</span>
+<span>${date | date:userLocale}</span>
+<span>${text | truncate:maxLength:suffix}</span>
 ```
 
 ```typescript
 export class MyComponent {
   userLocale = 'fr-FR';
   maxLength = 50;
-  appendEllipsis = true;
+  suffix = '...';
 }
 ```
 
@@ -134,7 +134,7 @@ Chain multiple converters for complex transformations:
 <span>${userInput | sanitize | capitalize | truncate:100}</span>
 
 <!-- With parameters -->
-<span>${rawText | normalize | highlight:searchTerm | capitalize}</span>
+<span innerHTML.bind="rawText | normalize | capitalize | highlight:searchTerm"></span>
 ```
 
 **Chain execution order**: Left to right, where each converter receives the output of the previous one.
@@ -321,12 +321,15 @@ export class CapitalizeConverter {
 For advanced options including aliases:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter({ 
   name: 'currency', 
   aliases: ['money', 'cash'] 
 })
 export class CurrencyConverter {
-  toView(value: number, locale = 'en-US', currency = 'USD'): string {
+  toView(value: number | null | undefined, locale = 'en-US', currency = 'USD'): string {
+    if (value == null) return '';
     return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency
@@ -353,6 +356,8 @@ Usage with aliases:
 Using the static `$au` property (alternative registration approach):
 
 ```typescript
+import { type ValueConverterStaticAuDefinition } from '@aurelia/runtime-html';
+
 export class DateFormatConverter {
   static readonly $au: ValueConverterStaticAuDefinition = {
     type: 'value-converter',
@@ -373,7 +378,8 @@ export class DateFormatConverter {
 For dynamic or runtime registration scenarios:
 
 ```typescript
-import { ValueConverter, IContainer } from 'aurelia';
+import Aurelia, { ValueConverter } from 'aurelia';
+import { MyApp } from './my-app';
 
 // Method 1: ValueConverter.define()
 const DynamicConverter = ValueConverter.define('dynamic', class {
@@ -389,8 +395,11 @@ export class RuntimeConverter {
   }
 }
 
-// Register manually in main.ts or configure function
-container.register(ValueConverter.define('runtime', RuntimeConverter));
+// Register manually in main.ts
+Aurelia
+  .register(DynamicConverter, ValueConverter.define('runtime', RuntimeConverter))
+  .app(MyApp)
+  .start();
 ```
 
 ### 5. Local vs Global Registration
@@ -408,6 +417,7 @@ export class GlobalConverter {
 
 #### Local Registration (Component-specific)
 ```typescript
+import { customElement } from 'aurelia';
 import { LocalConverter } from './local-converter';
 
 @customElement({
@@ -423,13 +433,17 @@ export class MyElement {
 #### Scoped Registration (Feature Module)
 ```typescript
 // feature-module.ts
-import { IContainer } from 'aurelia';
+import { IContainer, ValueConverter } from 'aurelia';
+import { FeatureConverter } from './feature-converter';
 
-export function configure(container: IContainer) {
-  container.register(
-    ValueConverter.define('featureSpecific', FeatureConverter)
-  );
-}
+// List it in the `dependencies` of a component, or register it in main.ts
+export const FeatureModule = {
+  register(container: IContainer) {
+    container.register(
+      ValueConverter.define('featureSpecific', FeatureConverter)
+    );
+  }
+};
 ```
 
 ### 6. Conditional Registration
@@ -438,19 +452,22 @@ Register converters based on environment or feature flags:
 
 ```typescript
 // main.ts
-import { IContainer } from 'aurelia';
+import { Aurelia } from 'aurelia';
+import { MyApp } from './my-app';
 
-export function configure(container: IContainer) {
-  // Production vs Development converters
-  if (process.env.NODE_ENV === 'development') {
-    container.register(DebugConverter);
-  }
-  
-  // Feature flag based registration
-  if (featureFlags.enableAdvancedFormatting) {
-    container.register(AdvancedFormattingConverter);
-  }
+const au = new Aurelia();
+
+// Production vs Development converters
+if (process.env.NODE_ENV === 'development') {
+  au.register(DebugConverter);
 }
+
+// Feature flag based registration
+if (featureFlags.enableAdvancedFormatting) {
+  au.register(AdvancedFormattingConverter);
+}
+
+au.app(MyApp).start();
 ```
 
 ### Best Practices for Registration
@@ -496,6 +513,8 @@ export class ConverterNameValueConverter {
 
 #### Strong Typing
 ```typescript
+import { valueConverter } from 'aurelia';
+
 interface FormattingOptions {
   locale?: string;
   style?: 'decimal' | 'currency' | 'percent';
@@ -531,6 +550,8 @@ export class NumberFormatConverter {
 
 #### Generic Converters
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('arrayJoin')
 export class ArrayJoinConverter<T = unknown> {
   toView(array: T[] | null | undefined, separator = ', ', formatter?: (item: T) => string): string {
@@ -551,6 +572,8 @@ Perfect for form inputs that need both display formatting and input parsing:
 
 #### Phone Number Formatter
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('phoneNumber')
 export class PhoneNumberConverter {
   toView(value: string | null | undefined): string {
@@ -581,6 +604,8 @@ Usage with two-way binding:
 
 #### Credit Card Formatter
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('creditCard')
 export class CreditCardConverter {
   toView(value: string | null | undefined): string {
@@ -601,9 +626,14 @@ export class CreditCardConverter {
 ### Error Handling and Validation
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('safeJson')
 export class SafeJsonConverter {
   toView(value: unknown, pretty = false): string {
+    // Show strings unchanged, also text that fromView could not parse
+    if (typeof value === 'string') return value;
+    
     try {
       return JSON.stringify(value, null, pretty ? 2 : undefined);
     } catch (error) {
@@ -663,6 +693,8 @@ export class ExpensiveTransformConverter {
 
 #### Null-Safe Converter
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('nullSafe')
 export class NullSafeConverter {
   toView(value: unknown, fallback = ''): string {
@@ -674,6 +706,8 @@ export class NullSafeConverter {
 
 #### Debug Converter
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('debug')
 export class DebugConverter {
   toView(value: unknown, label = 'Debug'): unknown {
@@ -754,7 +788,9 @@ Aurelia 2 includes several built-in converters ready for use:
 Aurelia 2 includes a `sanitize` converter, but it requires you to provide your own sanitizer implementation:
 
 ```typescript
-import { ISanitizer } from 'aurelia';
+import Aurelia, { Registration } from 'aurelia';
+import { ISanitizer } from '@aurelia/runtime-html';
+import { MyApp } from './my-app';
 
 // You must register your own sanitizer implementation
 export class MyHtmlSanitizer implements ISanitizer {
@@ -766,7 +802,10 @@ export class MyHtmlSanitizer implements ISanitizer {
 }
 
 // Register it in your main configuration
-container.register(singletonRegistration(ISanitizer, MyHtmlSanitizer));
+Aurelia
+  .register(Registration.singleton(ISanitizer, MyHtmlSanitizer))
+  .app(MyApp)
+  .start();
 ```
 
 Then you can use the sanitize converter:
@@ -791,8 +830,8 @@ Then you can use the sanitize converter:
 <!-- Number formatting -->
 <p>${price | nf:{ style: 'currency', currency: 'USD' }}</p>
 
-<!-- Relative time -->
-<p>${timestamp | rt}</p>
+<!-- Relative time, for a Date object -->
+<p>${date | rt}</p>
 ```
 
 ## Advanced Configuration Options
@@ -843,6 +882,8 @@ View this in action on [StackBlitz](https://stackblitz.com/edit/aurelia-date-val
 Convert bytes to human-readable file sizes:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('fileSize')
 export class FileSizeConverter {
   private units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
@@ -870,6 +911,8 @@ export class FileSizeConverter {
 Display time relative to now (e.g., "2 hours ago"):
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('timeAgo')
 export class TimeAgoConverter {
   readonly signals = ['time-tick'];
@@ -911,6 +954,8 @@ export class TimeAgoConverter {
 Truncate text with full text available on hover:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('truncate')
 export class TruncateConverter {
   readonly withContext = true;
@@ -921,25 +966,28 @@ export class TruncateConverter {
     maxLength = 50, 
     suffix = '...'
   ): string {
-    if (!text || text.length <= maxLength) return text || '';
+    const isTruncated = !!text && text.length > maxLength;
     
-    const truncated = text.substring(0, maxLength - suffix.length) + suffix;
-    
-    // Add full text as tooltip if binding target supports it
-    if (caller.binding?.target && 'title' in caller.binding.target) {
-      caller.binding.target.title = text;
+    // Add full text as tooltip if the binding target is an element
+    // In an interpolation, the binding target is a text node, and its parent gets the tooltip
+    const target = caller.binding.target;
+    const element = target instanceof Text ? target.parentElement : target;
+    if (element instanceof HTMLElement) {
+      element.title = isTruncated ? text : '';
     }
     
-    return truncated;
+    return isTruncated ? text.substring(0, maxLength - suffix.length) + suffix : text || '';
   }
 }
 ```
 
 ### Markdown to HTML Converter
 
-Convert markdown text to HTML (using marked library):
+Convert markdown text to HTML (using the marked and DOMPurify libraries):
 
 ```typescript
+import { valueConverter } from 'aurelia';
+import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
 @valueConverter('markdown')
@@ -947,10 +995,8 @@ export class MarkdownConverter {
   private renderer = new marked.Renderer();
   
   constructor() {
-    // Configure marked for security
     marked.setOptions({
-      breaks: true,
-      sanitize: true
+      breaks: true
     });
   }
   
@@ -958,10 +1004,11 @@ export class MarkdownConverter {
     if (!markdown) return '';
     
     try {
-      return marked(markdown);
+      // marked doesn't sanitize the HTML
+      return DOMPurify.sanitize(marked.parse(markdown, { async: false }));
     } catch (error) {
       console.error('MarkdownConverter error:', error);
-      return markdown; // Fallback to original text
+      return DOMPurify.sanitize(markdown); // Fallback to original text
     }
   }
 }
@@ -972,6 +1019,8 @@ export class MarkdownConverter {
 Highlight search terms in text:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('highlight')
 export class HighlightConverter {
   toView(
@@ -979,10 +1028,20 @@ export class HighlightConverter {
     searchTerm: string | null | undefined, 
     className = 'highlight'
   ): string {
-    if (!text || !searchTerm) return text || '';
+    if (!text) return '';
+    if (!searchTerm) return this.escapeHtml(text);
     
+    // The parentheses make split() keep the matches, at the odd positions
     const regex = new RegExp(`(${this.escapeRegex(searchTerm)})`, 'gi');
-    return text.replace(regex, `<span class="${className}">$1</span>`);
+    return text.split(regex)
+      .map((part, i) => i % 2 === 1
+        ? `<span class="${className}">${this.escapeHtml(part)}</span>`
+        : this.escapeHtml(part))
+      .join('');
+  }
+  
+  private escapeHtml(str: string): string {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
   
   private escapeRegex(str: string): string {
@@ -996,6 +1055,8 @@ export class HighlightConverter {
 Sort arrays by property or custom function:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 interface SortConfig<T = unknown> {
   property?: keyof T;
   direction?: 'asc' | 'desc';
@@ -1044,7 +1105,7 @@ export class SortConverter {
       });
     }
     
-    return direction === 'desc' ? sorted.reverse() : sorted;
+    return compareFunction && direction === 'desc' ? sorted.reverse() : sorted;
   }
 }
 ```
@@ -1054,6 +1115,8 @@ export class SortConverter {
 Convert between color formats:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('color')
 export class ColorConverter {
   toView(
@@ -1184,6 +1247,15 @@ export class LazyTransformConverter {
 }
 ```
 
+The converter returns a promise, so use it with `promise.bind`:
+
+```html
+<div promise.bind="data | lazyTransform">
+  <span pending>Loading...</span>
+  <span then="result">${result}</span>
+</div>
+```
+
 ### Memory Management
 
 Prevent memory leaks in converters:
@@ -1229,7 +1301,7 @@ export class ProfiledConverter {
     
     // Track performance metrics
     const key = `${operation}-${typeof value}`;
-    const existing = this.performanceMetrics.get(key) || 0;
+    const existing = this.performanceMetrics.get(key) ?? duration;
     this.performanceMetrics.set(key, (existing + duration) / 2);
     
     return result;
@@ -1289,6 +1361,8 @@ export class LogAndMultiplyConverter {
 
 **Strong Typing**
 ```typescript
+import { valueConverter } from 'aurelia';
+
 interface DateFormatOptions {
   locale?: string;
   dateStyle?: 'full' | 'long' | 'medium' | 'short';
@@ -1314,6 +1388,8 @@ export class DateFormatConverter {
 
 **Generic Constraints**
 ```typescript
+import { valueConverter } from 'aurelia';
+
 interface Filterable {
   [key: string]: unknown;
 }
@@ -1367,7 +1443,7 @@ describe('CurrencyConverter', () => {
   });
   
   it('should format USD currency correctly', () => {
-    const result = converter.toView(1234.56, { locale: 'en-US', currency: 'USD' });
+    const result = converter.toView(1234.56, 'en-US', 'USD');
     expect(result).toBe('$1,234.56');
   });
   
@@ -1404,6 +1480,8 @@ describe('CurrencyConverter', () => {
 3. **Global registration**:
    ```typescript
    // In main.ts
+   import Aurelia from 'aurelia';
+   import { MyApp } from './my-app';
    import { MyConverter } from './my-converter';
    
    Aurelia.register(MyConverter).app(MyApp).start();
@@ -1495,10 +1573,10 @@ describe('CurrencyConverter', () => {
 
 | Converter | Purpose | Parameters | Example |
 |-----------|---------|-------------|---------|
-| `t` | Translation | `key`, `options` | `${'hello' | t}` |
-| `df` | Date formatting | `options` | `${date | df:{ dateStyle: 'long' }}` |
-| `nf` | Number formatting | `options` | `${price | nf:{ style: 'currency', currency: 'USD' }}` |
-| `rt` | Relative time | None | `${timestamp | rt}` |
+| `t` | Translation | `key`, `options` | `${'hello' \| t}` |
+| `df` | Date formatting | `options` | `${date \| df:{ dateStyle: 'long' }}` |
+| `nf` | Number formatting | `options` | `${price \| nf:{ style: 'currency', currency: 'USD' }}` |
+| `rt` | Relative time | None | `${date \| rt}` |
 
 ### Usage Examples
 

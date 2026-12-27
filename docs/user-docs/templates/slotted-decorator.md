@@ -20,7 +20,7 @@ export class TabContainer {
   // Watch all elements in the default slot
   @slotted() tabs: Element[];
 
-  tabsChanged(newTabs: Element[], oldTabs: Element[]) {
+  tabsChanged(newTabs: Element[]) {
     console.log('Tabs changed:', newTabs);
   }
 }
@@ -54,7 +54,7 @@ export class Accordion {
   // Only watch elements with class 'accordion-item'
   @slotted('.accordion-item') items: Element[];
 
-  itemsChanged(newItems: Element[], oldItems: Element[]) {
+  itemsChanged(newItems: Element[]) {
     console.log(`Accordion now has ${newItems.length} items`);
   }
 }
@@ -141,7 +141,7 @@ export class MultiSlotComponent {
   // Watch all div elements across all slots
   @slotted('div', '*') allDivs: Element[];
 
-  allDivsChanged(newDivs: Element[], oldDivs: Element[]) {
+  allDivsChanged(newDivs: Element[]) {
     console.log(`Total div elements across all slots: ${newDivs.length}`);
   }
 }
@@ -158,8 +158,8 @@ export class CardList {
   @slotted('.card') cards: Element[];
 
   // This method is automatically called when cards change
-  cardsChanged(newCards: Element[], oldCards: Element[]) {
-    console.log(`Cards changed from ${oldCards.length} to ${newCards.length}`);
+  cardsChanged(newCards: Element[]) {
+    console.log(`There are now ${newCards.length} cards`);
     this.updateCardIndexes();
   }
 
@@ -184,7 +184,7 @@ export class Gallery {
     callback: 'handleImageChange'
   }) images: Element[];
 
-  handleImageChange(newImages: Element[], oldImages: Element[]) {
+  handleImageChange(newImages: Element[]) {
     console.log('Images changed:', newImages);
   }
 }
@@ -204,7 +204,7 @@ export class AdvancedComponent {
     callback: 'onItemsChanged'    // Custom callback method name
   }) specialItems: Element[];
 
-  onItemsChanged(newItems: Element[], oldItems: Element[]) {
+  onItemsChanged(newItems: Element[]) {
     console.log('Special items updated');
   }
 }
@@ -229,7 +229,7 @@ export class TextAwareComponent {
   // Track all nodes including text nodes
   @slotted('$all') allNodes: Node[];
 
-  allNodesChanged(newNodes: Node[], oldNodes: Node[]) {
+  allNodesChanged(newNodes: Node[]) {
     const textContent = newNodes
       .filter(node => node.nodeType === Node.TEXT_NODE)
       .map(node => node.textContent?.trim())
@@ -249,8 +249,8 @@ The `query` parameter accepts any valid CSS selector:
 import { slotted } from '@aurelia/runtime-html';
 
 export class ComplexSelectors {
-  // Only direct children with specific class
-  @slotted('> .direct-child') directChildren: Element[];
+  // Elements with a specific class
+  @slotted('.direct-child') directChildren: Element[];
 
   // Elements with specific data attribute
   @slotted('[data-type="widget"]') widgets: Element[];
@@ -319,6 +319,7 @@ export class TabPanel {
     this.tabContents.forEach((content, i) => {
       content.classList.toggle('active', i === index);
       content.setAttribute('aria-hidden', String(i !== index));
+      content.toggleAttribute('hidden', i !== index);
     });
   }
 }
@@ -361,25 +362,23 @@ The property decorated with `@slotted` has a special `getObserver()` method that
 
 ```typescript
 import { slotted } from '@aurelia/runtime-html';
-import { ICustomElementController } from '@aurelia/runtime-html';
+import { IObserverLocator } from '@aurelia/runtime';
 import { resolve } from '@aurelia/kernel';
 
 export class ObservableSlots {
-  private controller = resolve(ICustomElementController);
+  private observerLocator = resolve(IObserverLocator);
 
   @slotted('.item') items: Element[];
 
-  bound() {
+  created() {
     // Get the observer for the slotted property
-    const observer = (this.items as any).getObserver?.();
+    const observer = this.observerLocator.getObserver(this, 'items');
 
-    if (observer) {
-      observer.subscribe({
-        handleSlotChange: (nodes: Node[]) => {
-          console.log('Items changed via subscription:', nodes);
-        }
-      });
-    }
+    observer.subscribe({
+      handleChange: (nodes: Node[]) => {
+        console.log('Items changed via subscription:', nodes);
+      }
+    });
   }
 }
 ```
@@ -404,7 +403,7 @@ export class LifecycleExample {
   }
 
   bound() {
-    console.log('Component bound - initial items:', this.items);
+    console.log('Component bound - items so far:', this.items);
   }
 
   itemsChanged(newItems: Element[]) {
@@ -415,7 +414,7 @@ export class LifecycleExample {
   }
 
   unbinding() {
-    console.log('Component unbinding - watcher will stop');
+    console.log('Component unbinding - watcher has stopped');
   }
 }
 ```

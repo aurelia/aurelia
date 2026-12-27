@@ -202,6 +202,18 @@ When using throttling and debouncing, consider these performance best practices:
 <button click.trigger="signaler.dispatchSignal('immediate')">Search Now</button>
 ```
 
+```typescript
+import { ISignaler, resolve } from 'aurelia';
+
+export class MyViewModel {
+  signaler = resolve(ISignaler);
+
+  search(query: string) {
+    console.log('Searching for', query);
+  }
+}
+```
+
 ### Custom Events
 
 Aurelia 2 fully supports custom events, which are essential when working with custom elements or integrating third-party libraries that dispatch their own events.
@@ -442,7 +454,7 @@ Use `mousedown` to start panning when the user presses the middle mouse button.
 
 You can use character codes as modifiers for keyboard events. For example, `75` is the char code for uppercase 'K'.
 
-**Example: `Ctrl + K` using Char Code Modifier**
+**Example: `Ctrl + Shift + K` using Char Code Modifier**
 
 Execute `openSearchDialog()` when `Ctrl + K` is pressed in the textarea.
 
@@ -456,12 +468,16 @@ While using char codes works, it can be less readable. You can create custom key
 
 ```typescript
 import Aurelia, { AppTask, IKeyMapping } from 'aurelia';
+import { MyApp } from './my-app';
 
-Aurelia.register(
-  AppTask.creating(IKeyMapping, mapping => {
-    mapping.keys.upper_k = 'K'; // Map 'upper_k' to 'K'
-  })
-);
+Aurelia
+  .register(
+    AppTask.creating(IKeyMapping, mapping => {
+      mapping.keys.upper_k = 'K'; // Map 'upper_k' to 'K'
+    })
+  )
+  .app(MyApp)
+  .start();
 ```
 
 Now you can use `:upper_k` as a modifier:

@@ -14,6 +14,7 @@ By default, Aurelia won't work with SVG elements since SVG elements and their at
 ```typescript
 import { SVGAnalyzer } from '@aurelia/runtime-html';
 import { Aurelia } from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(SVGAnalyzer) // <-- add this line
@@ -67,13 +68,13 @@ Create reactive charts with data binding:
   <line x1="50" y1="250" x2="390" y2="250" stroke="#333" />
 
   <!-- Dynamic bars -->
-  <g repeat.for="item of chartData; let i = $index">
-    <rect x.bind="60 + i * 70"
+  <g repeat.for="item of chartData">
+    <rect x.bind="60 + $index * 70"
           y.bind="250 - item.value * 2"
           width="50"
           height.bind="item.value * 2"
           fill.bind="item.color" />
-    <text x.bind="85 + i * 70"
+    <text x.bind="85 + $index * 70"
           y="270"
           text-anchor="middle"
           font-size="12">

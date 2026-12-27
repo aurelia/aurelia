@@ -10,7 +10,7 @@ Visual diagrams to help understand Aurelia's templating system. Every diagram be
 flowchart LR
     VM["View Model<br/>message = 'Hi'"]
     binding[".to-view binding"]
-    view["View<br/><p>${message}</p> → <p>Hi</p>"]
+    view["View<br/>&lt;p&gt;${message}&lt;/p&gt; → &lt;p&gt;Hi&lt;/p&gt;"]
     VM --> binding --> view
 ```
 
@@ -22,7 +22,7 @@ Use one-way bindings for read-only flows or whenever the DOM only needs to refle
 flowchart LR
     VM["View Model<br/>name = 'Bob'"]
     binding[".bind (.two-way)"]
-    view["<input value.bind='name'>"]
+    view["&lt;input value.bind='name'&gt;"]
     VM <-->|"property updates"| binding
     binding <-->|"user typing"| view
 ```
@@ -33,7 +33,7 @@ Two-way bindings keep inputs and view-model properties in sync. Typing "Alice" u
 
 ```mermaid
 flowchart LR
-    view["<input value.from-view='query'>"]
+    view["&lt;input value.from-view='query'&gt;"]
     binding[".from-view binding"]
     VM["View Model<br/>query = ''"]
     view --> binding --> VM
@@ -100,7 +100,7 @@ stateDiagram-v2
 flowchart LR
     items["View Model<br/>items = [{ id: 1, name: 'A' }, ...]"]
     directive["repeat.for='item of items'"]
-    template["<li>${item.name}</li>"]
+    template["&lt;li&gt;${item.name}&lt;/li&gt;"]
     items --> directive --> template
 ```
 
@@ -121,7 +121,7 @@ flowchart TB
         oldC --> reuseC[same object reused]
     end
     subgraph "Keyed identity"
-        keyId["key.bind: id"] --> match[Compare ids when objects are recreated]
+        keyId["key: id"] --> match[Compare ids when objects are recreated]
     end
 ```
 
@@ -143,9 +143,9 @@ flowchart TB
 
 ```mermaid
 flowchart TD
-    btn["<button> (event origin)"]
-    div["<div .trigger>"]
-    body["<body>"]
+    btn["&lt;button&gt; (event origin)"]
+    div["&lt;div .trigger&gt;"]
+    body["&lt;body&gt;"]
     doc[document]
     win[window]
     btn --> div --> body --> doc --> win
@@ -161,9 +161,9 @@ flowchart TD
 flowchart TD
     win[window]
     doc[document]
-    body["<body>"]
-    div["<div .capture>"]
-    btn["<button> (event destination)"]
+    body["&lt;body&gt;"]
+    div["&lt;div .capture&gt;"]
+    btn["&lt;button&gt; (event destination)"]
     win --> doc --> body --> div --> btn
     classDef capture fill:#fff7e6,stroke:#f0a500,stroke-width:2px;
     class win,doc,body,div,btn capture;
@@ -215,7 +215,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    parent["Parent component<br/>user = { name: 'Alice', email: 'alice@ex.com' }"] --> bind["user.bind='user'"] --> child["<user-card> view<br/>@bindable user"]
+    parent["Parent component<br/>user = { name: 'Alice', email: 'alice@ex.com' }"] --> bind["user.bind='user'"] --> child["&lt;user-card&gt; view<br/>@bindable user"]
 ```
 
 ```html
@@ -228,17 +228,18 @@ Use `.bind` to pass a callback reference to the child now that the deprecated `.
 
 ```mermaid
 flowchart LR
-    parent["Parent<br/>handleDelete(user)"] --> callback["on-delete.bind='handleDelete'"] --> child["Child<br/>@bindable onDelete"] --> action["deleteUser() → this.onDelete?.(this.user)"]
+    parent["Parent<br/>handleDelete(user)"] --> callback["on-delete.bind='(user) => handleDelete(user)'"] --> child["Child<br/>@bindable onDelete"] --> action["deleteUser() → this.onDelete?.(this.user)"]
 ```
 
 ```html
 <!-- Parent template -->
-<user-card user.bind="user" on-delete.bind="handleDelete"></user-card>
+<user-card user.bind="user" on-delete.bind="(user) => handleDelete(user)"></user-card>
 
 // Child view-model
 import { bindable } from '@aurelia/runtime-html';
 
 export class UserCard {
+  @bindable() public user: User;
   @bindable() public onDelete: (user: User) => void;
 
   deleteUser(): void {
@@ -251,8 +252,8 @@ export class UserCard {
 
 ```mermaid
 flowchart TD
-    products["products = [{ id:1, name:'Mouse' }, { id:2, name:'Keyboard' }]"] --> repeat["<label repeat.for='p of products'>"]
-    repeat --> checkbox["<input type=checkbox<br/>model.bind='p.id'<br/>checked.bind='selectedIds'>"]
+    products["products = [{ id:1, name:'Mouse' }, { id:2, name:'Keyboard' }]"] --> repeat["&lt;label repeat.for='p of products'&gt;"]
+    repeat --> checkbox["&lt;input type=checkbox<br/>model.bind='p.id'<br/>checked.bind='selectedIds'&gt;"]
     checkbox --> logic{Checked?}
     logic -->|Yes| add[Add model value to selectedIds]
     logic -->|No| remove[Remove model value from selectedIds]
@@ -301,7 +302,7 @@ get total() {
 ```mermaid
 flowchart LR
     items[items array] --> getter[Get total]
-    getter --> view["<p>Total: ${total}</p>"]
+    getter --> view["&lt;p&gt;Total: ${total}&lt;/p&gt;"]
     priceChange["items[0].price = 15"] --> dirtyCheck["Aurelia detects dependency change"] --> getter
 ```
 

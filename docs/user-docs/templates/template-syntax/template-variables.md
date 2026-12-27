@@ -63,10 +63,10 @@ You can bind a `<let>` variable to properties defined in your view model, making
 {% tabs %}
 {% tab title="my-app.html" %}
 ```html
-<let user-name.bind="userName"></let>
+<let display-name.bind="userName"></let>
 
-<h1>Welcome, ${userName}!</h1>
-<p>Your username variable (from &lt;let&gt;) is: ${userName}</p>
+<h1>Welcome, ${displayName}!</h1>
+<p>Your username variable (from &lt;let&gt;) is: ${displayName}</p>
 <p>Your username property (from view model) is: ${userName}</p>
 ```
 {% endtab %}

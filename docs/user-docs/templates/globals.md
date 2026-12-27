@@ -104,7 +104,7 @@ Construct inline regular expressions for quick validation:
 Use Object methods for reflection or retrieval:
 
 ```html
-<p>Property Value: ${Object.getOwnPropertyDescriptor(user, selectedProp)?.value}</p>
+<p>Property Value: ${Object.hasOwn(user, selectedProp) ? user[selectedProp] : ''}</p>
 ```
 
 ### 6. Set Operations with Set
@@ -112,7 +112,7 @@ Use Object methods for reflection or retrieval:
 De-duplicate arrays or combine sets inline:
 
 ```html
-<p>Unique Values: ${[...new Set(numbersArray)]}</p>
+<p>Unique Values: ${Array.from(new Set(numbersArray))}</p>
 ```
 
 ### 7. Encoding & Decoding URLs

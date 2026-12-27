@@ -165,6 +165,7 @@ The `promise.bind` template controller creates its own isolated scope. This is c
 
 ```html
 <div promise.bind="userPromise">
+  <let user-data.bind="null"></let> <let user-error.bind="null"></let>
   <template then="userData">
     <user-profile user-data.bind="userData"></user-profile>
     <p>User ID within promise scope: ${userData.id}</p>
@@ -219,12 +220,12 @@ Aurelia 2 supports nesting `promise.bind` controllers to handle scenarios where 
 When using `promise.bind` within a `repeat.for` loop, it's crucial to manage scope correctly, especially if you need to access data from each promise iteration. Using `let` bindings within the `<template promise.bind="...">` is highly recommended to create proper scoping for each iteration.
 
 ```html
-<let promiseItems.bind="[[42, true], ['error-string', false], ['success-string', true]]"></let>
+<let promise-items.bind="[[42, true], ['error-string', false], ['success-string', true]]"></let>
 <ul>
   <template repeat.for="item of promiseItems">
     <li>
       <template promise.bind="createPromise(item[0], item[1])">
-        <let itemData.bind="null"></let> <let itemError.bind="null"></let>
+        <let item-data.bind="null"></let> <let item-error.bind="null"></let>
         <span pending>Processing item...</span>
         <span then="itemData">Item processed successfully: ${itemData}</span>
         <span catch="itemError">Item processing failed: ${itemError.message}</span>
@@ -254,6 +255,6 @@ export class MyApp {
 
 **Importance of `<let>` Bindings:**
 
-- **Scoped Context**: The lines `<let itemData.bind="null"></let>` and `<let itemError.bind="null"></let>` inside the `promise.bind` template are *essential*. They create `itemData` and `itemError` properties in the *overriding context* of each `promise.bind` iteration.
+- **Scoped Context**: The lines `<let item-data.bind="null"></let>` and `<let item-error.bind="null"></let>` inside the `promise.bind` template are *essential*. They create `itemData` and `itemError` properties in the *overriding context* of each `promise.bind` iteration.
 - **Preventing Overwriting**: Without these `let` bindings, `itemData` and `itemError` would be created in the *binding context*, which is shared across all iterations of the `repeat.for` loop. This would lead to data from later iterations overwriting data from earlier ones, resulting in incorrect or unpredictable behavior.
 - **Correct Output**: With `let` bindings, each iteration of the `repeat.for` loop gets its own isolated scope for `itemData` and `itemError`, ensuring correct rendering for each promise in the list.

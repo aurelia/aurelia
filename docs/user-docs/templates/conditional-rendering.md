@@ -187,14 +187,16 @@ enum OrderStatus {
 
 ```html
 <!-- order-status.html -->
-<template switch.bind="orderStatus">
+<div switch.bind="orderStatus">
   <span case="received">Order received</span>
   <span case="processing">Processing your order</span>
   <span case="dispatched">On the way</span>
   <span case="delivered">Delivered</span>
   <span default-case>Unknown status</span>
-</template>
+</div>
 ```
+
+If a view consists of a single `<template>`, Aurelia takes it as the root of the view, and `switch.bind` or `repeat.for` on it causes [AUR0703](../developer-guides/error-messages/0088-to-0723/aur0703.md). Use another element there, such as the `<div>` above.
 
 ### Grouping Cases
 
@@ -216,7 +218,7 @@ Enable fall-through to show multiple cases:
 
 ```html
 <template switch.bind="orderStatus">
-  <span case="received" fall-through="true">Order received</span>
+  <span case="value: received; fall-through: true">Order received</span>
   <span case="processing">Processing your order</span>
 </template>
 ```

@@ -40,7 +40,7 @@ Quick reference guide for Aurelia 2 templating syntax and common patterns.
 
 <!-- Select -->
 <select value.bind="selectedValue">
-  <option repeat.for="opt of options" value.bind="opt.id">${opt.name}</option>
+  <option repeat.for="opt of options" model.bind="opt.id">${opt.name}</option>
 </select>
 ```
 
@@ -91,8 +91,8 @@ Quick reference guide for Aurelia 2 templating syntax and common patterns.
 
 <!-- Mouse Button Modifiers -->
 <button click.trigger:left="onLeftClick()">
-<button click.trigger:middle="onMiddleClick()">
-<button click.trigger:right="onRightClick()">
+<button mousedown.trigger:middle="onMiddleClick()">
+<button contextmenu.trigger:right="onRightClick()">
 
 <!-- Event Control -->
 <a click.trigger:prevent="navigate()">Link</a>
@@ -123,11 +123,11 @@ Combine with `+`: `keydown.trigger:ctrl+shift+enter="handler()"`
 
 <!-- Update trigger - control when binding updates -->
 <input value.bind="name & updateTrigger:'blur'">
-<input value.bind="name & updateTrigger:'blur':'paste'">
+<input value.bind="name & updateTrigger:'blur':'keyup'">
 
 <!-- Signal - manual update triggering -->
 <span>${expensiveComputation | format & signal:'refresh'}</span>
-<!-- Then in code: signaler.dispatchSignal('refresh') -->
+<!-- Then in code, with signaler = resolve(ISignaler): signaler.dispatchSignal('refresh') -->
 
 <!-- Self - only handle events from the element itself -->
 <div click.trigger="onClick() & self">
@@ -185,7 +185,7 @@ Combine with `+`: `keydown.trigger:ctrl+shift+enter="handler()"`
 
 <!-- Fall-through -->
 <template switch.bind="level">
-  <span case="high" fall-through.bind="true">High priority</span>
+  <span case="value: high; fall-through: true">High priority</span>
   <span case="medium">Medium priority</span>
   <span default-case>Low priority</span>
 </template>
@@ -285,7 +285,7 @@ nested patterns, defaults, rest properties, or other complex access.
 
 <!-- With Parameters -->
 <p>${date | dateFormat:'MM/DD/YYYY'}</p>
-<p>${text | truncate:50:true}</p>
+<p>${text | truncate:50:'...'}</p>
 
 <!-- Chaining -->
 <p>${input | sanitize | capitalize | truncate:100}</p>
@@ -375,8 +375,8 @@ By default, `<let>` creates template-local variables. Add `to-binding-context` t
 
 <!-- Style Binding -->
 <div style.bind="{ color: textColor, 'font-size': fontSize + 'px' }"></div>
-<div style.background-color.bind="bgColor"></div>
-<div style.width.bind="width + 'px'"></div>
+<div background-color.style="bgColor"></div>
+<div width.style="width + 'px'"></div>
 ```
 
 ## Attribute Binding
@@ -445,10 +445,10 @@ Spread binding is always one-way (to-view). Only properties that exist in the ob
 ```html
 <!-- Import -->
 <import from="./my-component"></import>
-<import from="./utils/helpers" as="helpers"></import>
+<import from="./user-card" as="profile-card"></import>
 
 <!-- Usage -->
-<my-component title.bind="pageTitle" on-save.bind="handleSave"></my-component>
+<my-component title.bind="pageTitle" on-save.bind="() => handleSave()"></my-component>
 
 <!-- Inline Component -->
 <template as-custom-element="inline-component">
@@ -466,13 +466,13 @@ Spread binding is always one-way (to-view). Only properties that exist in the ob
 <au-compose component.bind="MyComponent"></au-compose>
 
 <!-- Compose with view model and view -->
-<au-compose view-model.bind="dynamicViewModel" view.bind="dynamicView"></au-compose>
+<au-compose component.bind="dynamicViewModel" template.bind="dynamicView"></au-compose>
 
 <!-- Compose with model data -->
 <au-compose component.bind="CardComponent" model.bind="{ title: 'Hello', content: cardContent }"></au-compose>
 
-<!-- Compose with string path -->
-<au-compose view-model="./components/dynamic-panel"></au-compose>
+<!-- Compose with the name of a registered component -->
+<au-compose component="dynamic-panel"></au-compose>
 ```
 
 ## Focus Management

@@ -36,7 +36,7 @@ export class MyController {
     this.updateView(newValue);
   }
 
-  private updateView(show: boolean): void {
+  private updateView(show: unknown): void {
     if (show && !this.view) {
       this.view = this.factory.create().setLocation(this.location);
       this.view.activate(this.view, this.$controller, this.$controller.scope);
@@ -74,9 +74,11 @@ A practical template controller that shows/hides content based on user permissio
 
 ```typescript
 import { customAttribute, ICustomAttributeController, IViewFactory, IRenderLocation, ISyntheticView } from '@aurelia/runtime-html';
-import { resolve } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 
-interface IPermissionService {
+// Register your implementation, for example with Registration.singleton(IPermissionService, PermissionService)
+export const IPermissionService = DI.createInterface<IPermissionService>('IPermissionService');
+export interface IPermissionService {
   hasPermission(permission: string): boolean;
   hasAnyPermission(permissions: string[]): boolean;
 }
@@ -84,7 +86,8 @@ interface IPermissionService {
 @customAttribute({
   name: 'show-if-permitted',
   isTemplateController: true,
-  bindables: ['permission', 'anyOf']
+  bindables: ['permission', 'anyOf'],
+  defaultProperty: 'permission'
 })
 export class ShowIfPermitted {
   public readonly $controller!: ICustomAttributeController<this>;
@@ -139,7 +142,7 @@ Usage:
   Admin-only content
 </div>
 
-<div show-if-permitted any-of.bind="['user', 'moderator']">
+<div show-if-permitted="any-of.bind: ['user', 'moderator']">
   User or moderator content
 </div>
 ```
@@ -212,7 +215,7 @@ export class LoadingState {
 
 Usage:
 ```html
-<div loading-state.bind="isLoading" cache.bind="true">
+<div loading-state="is-loading.bind: isLoading; cache.bind: true">
   <p>This content is hidden while loading</p>
 </div>
 ```
@@ -224,12 +227,12 @@ Usage:
 Create attributes that can both read and write data:
 
 ```typescript
-import { customAttribute, INode } from '@aurelia/runtime-html';
+import { BindingMode, customAttribute, INode } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
 
 @customAttribute({
   name: 'auto-save',
-  bindables: ['value', 'debounce']
+  bindables: [{ name: 'value', mode: BindingMode.twoWay }, 'debounce']
 })
 export class AutoSave {
   private element = resolve(INode) as HTMLInputElement;
@@ -245,6 +248,7 @@ export class AutoSave {
   }
 
   public attached(): void {
+    this.element.value = this.value ?? '';
     this.element.addEventListener('input', this.handleInput);
     this.element.addEventListener('blur', this.handleBlur);
   }
@@ -285,7 +289,7 @@ export class AutoSave {
 
 Usage:
 ```html
-<input auto-save.bind="document.title" debounce.bind="1000">
+<input auto-save="value.bind: document.title; debounce.bind: 1000">
 ```
 
 ### Multi-Value Binding
@@ -293,12 +297,12 @@ Usage:
 Handle multiple bindable properties with complex interactions:
 
 ```typescript
-import { customAttribute, INode } from '@aurelia/runtime-html';
+import { BindingMode, customAttribute, INode } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
 
 @customAttribute({
   name: 'slider-range',
-  bindables: ['min', 'max', 'step', 'value']
+  bindables: ['min', 'max', 'step', { name: 'value', mode: BindingMode.twoWay }]
 })
 export class SliderRange {
   private element = resolve(INode) as HTMLInputElement;
@@ -371,7 +375,7 @@ export class SliderRange {
 
 Usage:
 ```html
-<input slider-range min.bind="0" max.bind="100" step.bind="5" value.bind="currentValue">
+<input slider-range="min.bind: 0; max.bind: 100; step.bind: 5; value.bind: currentValue">
 ```
 
 ## Performance Optimization Patterns
@@ -394,6 +398,11 @@ export class LazyLoad {
 
   public src: string = '';
   public placeholder: string = '';
+
+  public srcChanged(): void {
+    this.observer?.disconnect();
+    this.setupIntersectionObserver();
+  }
 
   public attached(): void {
     this.element.src = this.placeholder;
@@ -455,6 +464,10 @@ export class BatchClass {
   private appliedClasses = new Set<string>();
 
   public classes: Record<string, boolean> = {};
+
+  public attached(): void {
+    this.scheduleUpdate();
+  }
 
   public classesChanged(): void {
     this.scheduleUpdate();
@@ -525,10 +538,10 @@ export class SafeTransform {
   }
 
   private applyTransform(transform: string): void {
-    try {
+    if (transform === '' || CSS.supports('transform', transform)) {
       this.element.style.transform = transform;
-    } catch (error) {
-      this.logger.warn(`Invalid transform "${transform}":`, error);
+    } else {
+      this.logger.warn(`Invalid transform "${transform}"`);
       this.element.style.transform = this.fallback;
     }
   }
@@ -557,6 +570,10 @@ export class SafeHtml {
   public content: string = '';
   public allowedTags: string[] = ['b', 'i', 'em', 'strong', 'p', 'br'];
 
+  public binding(): void {
+    this.updateContent(this.content);
+  }
+
   public contentChanged(newValue: string): void {
     this.updateContent(newValue);
   }
@@ -568,19 +585,23 @@ export class SafeHtml {
 
   private sanitizeHtml(html: string): string {
     // Simple sanitization - in production, use a proper library like DOMPurify
-    const div = document.createElement('div');
-    div.innerHTML = html;
+    // A document from DOMParser doesn't load images or run event handlers
+    const { body } = new DOMParser().parseFromString(html ?? '', 'text/html');
 
-    // Remove all elements not in allowed tags
-    const elements = div.querySelectorAll('*');
+    // Remove all elements not in allowed tags, and all attributes of the others
+    const elements = body.querySelectorAll('*');
     for (let i = elements.length - 1; i >= 0; i--) {
       const element = elements[i];
       if (!this.allowedTags.includes(element.tagName.toLowerCase())) {
         element.remove();
+      } else {
+        for (const attribute of Array.from(element.attributes)) {
+          element.removeAttribute(attribute.name);
+        }
       }
     }
 
-    return div.innerHTML;
+    return body.innerHTML;
   }
 }
 ```
@@ -590,48 +611,40 @@ export class SafeHtml {
 ### Unit Testing Template Controllers
 
 ```typescript
-import { TestContext } from '@aurelia/testing';
+import { createFixture } from '@aurelia/testing';
 import { MyController } from './my-controller';
 
 describe('MyController', () => {
-  let ctx: TestContext;
-
-  beforeEach(() => {
-    ctx = TestContext.create();
-  });
-
-  afterEach(() => {
-    ctx.dispose();
-  });
-
   it('should show content when value is true', async () => {
-    const { component, startPromise, tearDown } = ctx.createFixture(
+    const { appHost, startPromise, stop } = createFixture(
       `<div my-controller.bind="showContent">Content</div>`,
       class {
         showContent = true;
-      }
+      },
+      [MyController]
     );
 
     await startPromise;
 
-    expect(component.textContent).toContain('Content');
+    expect(appHost.textContent).toContain('Content');
 
-    await tearDown();
+    await stop(true);
   });
 
   it('should hide content when value is false', async () => {
-    const { component, startPromise, tearDown } = ctx.createFixture(
+    const { appHost, startPromise, stop } = createFixture(
       `<div my-controller.bind="showContent">Content</div>`,
       class {
         showContent = false;
-      }
+      },
+      [MyController]
     );
 
     await startPromise;
 
-    expect(component.textContent).not.toContain('Content');
+    expect(appHost.textContent).not.toContain('Content');
 
-    await tearDown();
+    await stop(true);
   });
 });
 ```

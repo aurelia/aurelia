@@ -88,12 +88,12 @@ export class App {
 
 `component.ref` is invaluable when you need to directly interact with the logic and data encapsulated within a custom element's view model from a parent component.
 
-### 2. `custom-attribute.ref`: Referencing Custom Attribute Instances (View Models)
+### 2. `my-custom-attribute.ref`: Referencing Custom Attribute Instances (View Models)
 
 Similarly, to reference the *view model instance* of a custom attribute applied to an element, use `custom-attribute.ref="expression"`.
 
 ```html
-<div my-custom-attribute custom-attribute.ref="customAttributeViewModel"></div>
+<div my-custom-attribute my-custom-attribute.ref="customAttributeViewModel"></div>
 ```
 
 In your view model:
@@ -102,7 +102,7 @@ In your view model:
 import { customElement } from 'aurelia';
 import { MyCustomAttribute } from './my-custom-attribute'; // Assuming MyCustomAttribute is defined elsewhere
 
-@customElement({ name: 'app', template: `<div my-custom-attribute custom-attribute.ref="customAttributeViewModel"></div>` })
+@customElement({ name: 'app', template: `<div my-custom-attribute my-custom-attribute.ref="customAttributeViewModel"></div>` })
 export class App {
   customAttributeViewModel: MyCustomAttribute; // Typed reference to the custom attribute's view model
 
@@ -114,7 +114,7 @@ export class App {
 }
 ```
 
-`custom-attribute.ref` is useful when you need to interact with the behavior or state managed by a custom attribute from the surrounding view model.
+`my-custom-attribute.ref` is useful when you need to interact with the behavior or state managed by a custom attribute from the surrounding view model.
 
 ### 3. `controller.ref`: Referencing Aurelia Controller Instances (Advanced)
 
@@ -153,7 +153,7 @@ Template references significantly enhance Aurelia development by providing a cle
     - Imperative DOM manipulation when integrating with third-party libraries that require direct element access (e.g., initializing jQuery plugins, interacting with canvas elements, etc.).
     - Fine-grained control over element properties and attributes.
 
-- **Component Interaction**: `component.ref` and `custom-attribute.ref` enable seamless communication and interaction between parent components and their children (custom elements and attributes). This allows for:
+- **Component Interaction**: `component.ref` and attribute references such as `my-custom-attribute.ref` enable seamless communication and interaction between parent components and their children (custom elements and attributes). This allows for:
     - Calling methods on child component view models.
     - Accessing data and state within child components.
     - Building more complex and encapsulated component structures.

@@ -97,7 +97,6 @@ import { customElement, bindable } from 'aurelia';
 })
 export class FormInput {
   @bindable label!: string;
-  @bindable value!: string;
 }
 ```
 

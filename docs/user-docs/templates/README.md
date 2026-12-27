@@ -39,10 +39,10 @@ Find what you need quickly with this task-based guide:
 
 ### Conditional Logic
 
-- **Show content based on a condition?** → [Conditional Rendering: if.bind](conditional-rendering.md#using-ifbind)
-- **Toggle visibility frequently?** → [Conditional Rendering: show.bind](conditional-rendering.md#using-showbind)
-- **Handle multiple conditions?** → [Conditional Rendering: switch.bind](conditional-rendering.md#using-switchbind)
-- **Show if/else branches?** → [Conditional Rendering: else](conditional-rendering.md#ifelse-structures) - Use `else` after `if.bind`
+- **Show content based on a condition?** → [Conditional Rendering: if.bind](conditional-rendering.md#using-if.bind)
+- **Toggle visibility frequently?** → [Conditional Rendering: show.bind](conditional-rendering.md#using-show.bind)
+- **Handle multiple conditions?** → [Conditional Rendering: switch.bind](conditional-rendering.md#using-switch.bind)
+- **Show if/else branches?** → [Conditional Rendering: else](conditional-rendering.md#if-else-structures) - Use `else` after `if.bind`
 
 ### Styling
 
@@ -52,8 +52,8 @@ Find what you need quickly with this task-based guide:
 
 ### Components
 
-- **Use a component in my template?** → [Component Basics: Importing](../components/components.md#importing-components) - Use `<import from="./my-component"></import>`
-- **Make a component available globally?** → [Component Basics: Global Registration](../components/components.md#global-registration)
+- **Use a component in my template?** → [Component Basics: Importing](../components/components.md#using-components) - Use `<import from="./my-component"></import>`
+- **Make a component available globally?** → [Component Basics: Global Registration](../components/components.md#using-components)
 - **Pass data to a component?** → [Bindable Properties](../components/bindable-properties.md) - Use `@bindable` and bind in parent
 - **Get a reference to an element?** → [Template References](template-syntax/template-references.md) - Use `ref="elementName"`
 - **Slot content into a component?** → [Slotted Content](../components/shadow-dom-and-slots.md)

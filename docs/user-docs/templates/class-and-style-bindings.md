@@ -42,7 +42,7 @@ Besides the `.class` syntax, there are other ways to achieve dynamic class bindi
 
 | Syntax                    | Input Type | Example                    |
 | ------------------------- | ---------- | -------------------------- |
-| `class.bind="someString"` | `string`   | `'col-md-4 bg-${bgColor}'` |
+| `class.bind="someString"` | `string`   | `` `col-md-4 bg-${bgColor}` `` |
 | `class="${someString}"`   | `string`   | `col-md-4 ${someString}`   |
 
 Once you have your CSS imported and ready to use in your components, there might be instances where you want to dynamically bind to the style attribute on an element (think setting dynamic widths or backgrounds).
@@ -90,14 +90,15 @@ You can also bind a string from your view model to the `style` property instead 
 
 #### Style binding using objects
 
-Styles can be passed into an element by binding to the styles property and using `.bind` to pass in an object of style properties. We can rewrite the above example to use style objects.
+Styles can be passed into an element by binding to the `style` property and using `.bind` to pass in an object of style properties. We can rewrite the above example to use style objects.
 
 {% code title="my-app.ts" %}
 ```typescript
 export class MyApp {
   private styleObject = {
     background: 'black',
-    color: '#FFF'
+    color: '#FFF',
+    fontWeight: 'bold'
   };
 }
 ```

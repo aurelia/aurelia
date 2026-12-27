@@ -130,7 +130,7 @@ If you are used to Vue or other template syntaxes, Aurelia ships with an attribu
 <img :src="profile.avatarUrl" :alt="profile.fullName">
 ```
 
-The shorthand always creates a property binding (the same as `attribute.bind`). If you need a different binding mode, fall back to the explicit syntax (`value.two-way`, `value.one-time`, etc.). Event shorthands that start with `@` are handled separately in the [event binding guide](./event-binding.md#shorthand-syntax-for-events).
+The shorthand always creates a property binding (the same as `attribute.bind`). If you need a different binding mode, fall back to the explicit syntax (`value.two-way`, `value.one-time`, etc.). Event shorthands that start with `@` are handled separately in the [event binding guide](./event-binding.md#shorthand-syntax-for-events-event).
 
 ### 3. Binding to Images
 
@@ -311,7 +311,7 @@ export class MyApp {
 *Result:* All bindings will target their respective HTML attributes directly, ensuring proper DOM attribute manipulation.
 
 {% hint style="warning" %}
-The `attr` binding behavior can only be used with property bindings (`.bind`, `.one-way`, `.two-way`, `.to-view`, `.from-view`). It cannot be used with event bindings (`.trigger`, `.capture`) or reference bindings (`.ref`).
+The `attr` binding behavior can only be used with property bindings (`.bind`, `.one-time`, `.two-way`, `.to-view`, `.from-view`). It cannot be used with event bindings (`.trigger`, `.capture`) or reference bindings (`.ref`).
 {% endhint %}
 
 ### 4. Attribute Mapping and Custom Elements
@@ -327,11 +327,15 @@ You can extend this mapping for custom elements or third-party components:
 
 ```typescript
 // main.ts
-import { Aurelia, AppTask, IAttrMapper } from 'aurelia';
+import { Aurelia, AppTask, IAttrMapper, NodeObserverLocator } from 'aurelia';
 import { MyApp } from './my-app';
 
 Aurelia
   .register(
+    // The events that tell Aurelia that the value has changed
+    AppTask.creating(NodeObserverLocator, (nodeObserverLocator) => {
+      nodeObserverLocator.useConfig('CUSTOM-INPUT', 'value', { events: ['input', 'change'] });
+    }),
     AppTask.creating(IAttrMapper, (attrMapper) => {
       attrMapper.useMapping({
         'CUSTOM-INPUT': {
@@ -364,15 +368,15 @@ Aurelia provides specialized handling for certain attributes:
 <div class.bind="isActive && 'active'"></div>
 
 <!-- Multiple class binding -->
-<div class.bind="getClasses()"></div>
+<div class.bind="classes"></div>
 ```
 
 #### Style Attributes
 
 ```html
 <!-- Style property binding -->
-<div style.background-color.bind="bgColor"></div>
-<div style.font-size.bind="fontSize + 'px'"></div>
+<div background-color.style="bgColor"></div>
+<div font-size.style="fontSize + 'px'"></div>
 
 <!-- Full style object binding -->
 <div style.bind="styleObject"></div>
@@ -380,6 +384,7 @@ Aurelia provides specialized handling for certain attributes:
 
 ```typescript
 export class MyApp {
+  isActive = true;
   bgColor = 'red';
   fontSize = 16;
   styleObject = {
@@ -388,7 +393,7 @@ export class MyApp {
     margin: '10px'
   };
 
-  getClasses() {
+  get classes() {
     return this.isActive ? 'active highlight' : 'inactive';
   }
 }
@@ -426,7 +431,7 @@ export class MyApp {
 
 ```html
 <!-- my-app.html -->
-<div style.backgroundColor.bind="bgColor">Colored Box</div>
+<div background-color.style="bgColor">Colored Box</div>
 ```
 
 ```typescript
@@ -526,6 +531,8 @@ For complex transformations or formatting, consider using Aurelia's value conver
 
 ```html
 <!-- my-app.html -->
+<import from="./currency-value-converter"></import>
+
 <span class="price">${totalPrice | currency}</span>
 ```
 
@@ -563,7 +570,7 @@ This error occurs when the `attr` binding behavior is used with non-property bin
 <button click.trigger="save()">Save</button>
 
 <!-- ✅ Correct: Use attr with property binding -->
-<input value.bind="query & attr">
+<input placeholder.bind="query & attr">
 ```
 
 ### 2. Null and Undefined Values
@@ -614,7 +621,8 @@ SVG attributes may require the `attr` binding behavior for proper functionality:
 <svg>
   <!-- For SVG-specific attributes, use attr binding behavior -->
   <circle cx.bind="x & attr" cy.bind="y & attr" r.bind="radius & attr" />
-  <text text-anchor.bind="anchor & attr">Label</text>
+  <!-- For a name with a hyphen, use the .attr binding command -->
+  <text text-anchor.attr="anchor">Label</text>
 </svg>
 ```
 
@@ -659,7 +667,7 @@ import { computed } from '@aurelia/runtime';
 export class MyApp {
   items = [];
 
-  @computed({ deps: ['items'] })
+  @computed({ deps: ['items.length'] })
   get itemCount() {
     return this.items.length;
   }
@@ -669,7 +677,7 @@ export class MyApp {
 You can also use the shorthand syntax for simple dependencies:
 
 ```typescript
-@computed('items')
+@computed('items.length')
 get itemCount() {
   return this.items.length;
 }

@@ -46,6 +46,7 @@ For comprehensive documentation on Web Components in Aurelia, including:
 // main.ts
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -66,7 +67,7 @@ Aurelia
       });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 ```
 

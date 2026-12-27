@@ -25,6 +25,7 @@ To use web components in your Aurelia application, import the `IWcElementRegistr
 ```typescript
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -35,7 +36,7 @@ Aurelia
       });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 ```
 
@@ -84,6 +85,7 @@ For simplicity, all examples below define elements at application start, but the
 ```typescript
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -93,7 +95,7 @@ Aurelia
       });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 
 // Usage in HTML: <hello-world></hello-world>
@@ -104,6 +106,7 @@ Aurelia
 ```typescript
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -117,7 +120,7 @@ Aurelia
       });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 
 // Usage in HTML:
@@ -133,6 +136,7 @@ Aurelia
 ```typescript
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -148,7 +152,7 @@ Aurelia
       });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 ```
 
@@ -158,6 +162,7 @@ Aurelia
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
 import { INode } from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -186,7 +191,7 @@ Aurelia
       });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 ```
 
@@ -195,6 +200,7 @@ Aurelia
 ```typescript
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -211,7 +217,7 @@ Aurelia
       });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 ```
 
@@ -222,13 +228,14 @@ When extending built-in elements, you use the `{ extends: 'element-name' }` opti
 ```typescript
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
     AppTask.creating(IWcElementRegistry, registry => {
       // Extend a button element
       registry.define('enhanced-button', class EnhancedButton {
-        static template = '<span>🚀</span> <slot></slot>';
+        static template = '<span>🚀</span>';
         static bindables = ['variant'];
 
         variant: string = 'primary';
@@ -244,7 +251,7 @@ Aurelia
       }, { extends: 'p' });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 
 // Usage in HTML:
@@ -258,6 +265,7 @@ Aurelia
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
 import { INode, ILogger } from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -285,12 +293,17 @@ Aurelia
           private logger: ILogger
         ) {}
 
+        binding() {
+          void this.urlChanged(this.url);
+        }
+
         async urlChanged(newUrl: string) {
           if (!newUrl) return;
 
           this.loading = true;
           try {
             const response = await fetch(newUrl);
+            if (!response.ok) throw new Error(`Request failed with status ${response.status}`);
             const data = await response.json();
             this.items = data.items || [];
             this.logger.info(`Loaded ${this.items.length} items`);
@@ -304,7 +317,7 @@ Aurelia
       });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 ```
 
@@ -335,7 +348,7 @@ registry.define('enhanced-span', class MyElement {
   static template = '<span>Content</span>';
 }, { extends: 'span' }); // ✅ Alternative approach
 
-// Usage in HTML: <span is="enhanced-span">Content</span>
+// Usage in HTML: <span is="enhanced-span"></span>
 ```
 
 ## Usage Outside Aurelia Applications
@@ -348,9 +361,10 @@ Web components defined with Aurelia can be used in any context:
 <!DOCTYPE html>
 <html>
 <head>
-  <script src="./aurelia-web-components-bundle.js"></script>
 </head>
 <body>
+  <script src="./aurelia-web-components-bundle.js"></script>
+
   <!-- Use regular web components -->
   <user-greeting name="John" age="25"></user-greeting>
 
@@ -394,20 +408,23 @@ function App() {
 ### Angular Integration
 
 ```typescript
-// app.module.ts
-import { NgModule, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+// app.ts
+import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 
-@NgModule({
+@Component({
+  selector: 'app-root',
+  templateUrl: './app.html',
   schemas: [CUSTOM_ELEMENTS_SCHEMA]
 })
-export class AppModule { }
+export class App {
+  userAge = 25;
+}
 ```
 
 ```html
-<!-- app.component.html -->
+<!-- app.html -->
 <user-greeting name="Angular User" [attr.age]="userAge"></user-greeting>
-<!-- For extended built-in elements: -->
-<button is="enhanced-button" variant="primary">Enhanced Button</button>
+<!-- Extended built-in elements don't work in Angular templates. Angular creates them without `is`, so they stay plain elements -->
 ```
 
 ## Best Practices

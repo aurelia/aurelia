@@ -117,12 +117,13 @@ Register and use it:
 
 ```typescript
 // main.ts
-import { Aurelia } from 'aurelia';
+import { Aurelia, Registration } from 'aurelia';
 import { ApiClient, IApiClient } from './services/api-client';
+import { MyApp } from './my-app';
 
 Aurelia
-  .register(IApiClient.register(ApiClient))
-  .app(component)
+  .register(Registration.singleton(IApiClient, ApiClient))
+  .app(MyApp)
   .start();
 
 // In a component
@@ -162,7 +163,7 @@ export class StepWizard {
   currentStep = 1;
   maxSteps = 5;
 
-  constructor() {
+  attached() {
     // Listen for browser back/forward buttons
     window.addEventListener('popstate', this.handlePopState);
   }
@@ -174,14 +175,14 @@ export class StepWizard {
   goNext() {
     if (this.currentStep < this.maxSteps) {
       this.currentStep++;
-      history.pushState({ step: this.currentStep }, '', `?step=${this.currentStep}`);
+      history.pushState({ step: this.currentStep }, '', `${location.pathname}?step=${this.currentStep}`);
     }
   }
 
   goBack() {
     if (this.currentStep > 1) {
       this.currentStep--;
-      history.pushState({ step: this.currentStep }, '', `?step=${this.currentStep}`);
+      history.pushState({ step: this.currentStep }, '', `${location.pathname}?step=${this.currentStep}`);
     }
   }
 
@@ -199,7 +200,7 @@ Custom events enable component communication without tight coupling. Aurelia's b
 
 ```typescript
 // child-component.ts
-import { customElement } from 'aurelia';
+import { customElement, INode, resolve } from 'aurelia';
 
 @customElement({
   name: 'rating-widget',
@@ -211,6 +212,7 @@ import { customElement } from 'aurelia';
   `
 })
 export class RatingWidget {
+  private element = resolve(INode) as HTMLElement;
   stars = [1, 2, 3, 4, 5];
 
   rate(value: number) {
@@ -229,7 +231,7 @@ export class RatingWidget {
 ### Listening to Custom Events
 
 ```typescript
-// parent-component.ts
+// product-review.ts
 export class ProductReview {
   currentRating = 0;
 
@@ -241,7 +243,9 @@ export class ProductReview {
 ```
 
 ```html
-<!-- parent-component.html -->
+<!-- product-review.html -->
+<import from="./child-component"></import>
+
 <rating-widget rating-changed.trigger="handleRatingChange($event)"></rating-widget>
 <p>Current rating: ${currentRating}</p>
 ```
@@ -258,7 +262,7 @@ export interface INotificationService extends EventTarget {
   notify(message: string, type: 'info' | 'error' | 'success'): void;
 }
 
-export const INotificationService = DI.createInterface<INotificationService>('INotificationService');
+export const INotificationService = DI.createInterface<INotificationService>('INotificationService', x => x.singleton(NotificationService));
 
 export class NotificationService extends EventTarget implements INotificationService {
   notify(message: string, type: 'info' | 'error' | 'success' = 'info') {
@@ -336,9 +340,10 @@ export class ContactForm {
         body: formData // Browser sets correct Content-Type with boundary
       });
 
-      if (response.ok) {
-        console.log('Form submitted successfully');
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
       }
+      console.log('Form submitted successfully');
     } catch (error) {
       console.error('Submission failed:', error);
     }
@@ -363,7 +368,7 @@ export interface IStorageService {
   clear(): void;
 }
 
-export const IStorageService = DI.createInterface<IStorageService>('IStorageService');
+export const IStorageService = DI.createInterface<IStorageService>('IStorageService', x => x.singleton(LocalStorageService));
 
 export class LocalStorageService implements IStorageService {
   get<T>(key: string): T | null {
@@ -378,10 +383,7 @@ export class LocalStorageService implements IStorageService {
   }
 
   set<T>(key: string, value: T): void {
-    const stringValue = typeof value === 'string'
-      ? value
-      : JSON.stringify(value);
-    localStorage.setItem(key, stringValue);
+    localStorage.setItem(key, JSON.stringify(value));
   }
 
   remove(key: string): void {
@@ -407,10 +409,7 @@ export class SessionStorageService implements IStorageService {
   }
 
   set<T>(key: string, value: T): void {
-    const stringValue = typeof value === 'string'
-      ? value
-      : JSON.stringify(value);
-    sessionStorage.setItem(key, stringValue);
+    sessionStorage.setItem(key, JSON.stringify(value));
   }
 
   remove(key: string): void {
@@ -433,8 +432,8 @@ import { IStorageService } from './services/storage-service';
 export class UserSettings {
   private storage = resolve(IStorageService);
 
-  @observable theme: 'light' | 'dark' = 'light';
-  @observable fontSize: number = 16;
+  @observable theme: 'light' | 'dark';
+  @observable fontSize: number;
 
   attached() {
     // Load saved preferences
@@ -534,7 +533,15 @@ export class InfiniteList {
     this.observer = new IntersectionObserver(
       async (entries) => {
         if (entries[0].isIntersecting && !this.loading) {
+          const count = this.items.length;
           await this.loadMore();
+
+          // The observer only reports changes. Observe again, in case the sentinel is still visible.
+          // Without a sentinel, the component was removed in the meantime
+          if (this.sentinel && this.items.length > count) {
+            this.observer.unobserve(this.sentinel);
+            this.observer.observe(this.sentinel);
+          }
         }
       },
       { threshold: 1.0 }
@@ -575,10 +582,11 @@ import { customElement, bindable } from 'aurelia';
 @customElement({
   name: 'responsive-chart',
   template: `
-    <div ref="container" class="chart-container">
+    <!-- The fixed height keeps the canvas from resizing its own container -->
+    <div ref="container" class="chart-container" style="height: 300px">
       <canvas ref="canvas"></canvas>
-      <p>Dimensions: \${width} x \${height}</p>
     </div>
+    <p>Dimensions: \${width} x \${height}</p>
   `
 })
 export class ResponsiveChart {
@@ -643,7 +651,7 @@ export interface IQueryService {
   toString(): string;
 }
 
-export const IQueryService = DI.createInterface<IQueryService>('IQueryService');
+export const IQueryService = DI.createInterface<IQueryService>('IQueryService', x => x.singleton(QueryService));
 
 export class QueryService implements IQueryService {
   private params: URLSearchParams;
@@ -735,12 +743,12 @@ The Geolocation API provides access to the user's location (with permission).
 import { DI } from '@aurelia/kernel';
 
 export interface IGeolocationService {
-  getCurrentPosition(): Promise<GeolocationPosition>;
-  watchPosition(callback: PositionCallback): number;
+  getCurrentPosition(options?: PositionOptions): Promise<GeolocationPosition>;
+  watchPosition(callback: PositionCallback, options?: PositionOptions): number;
   clearWatch(id: number): void;
 }
 
-export const IGeolocationService = DI.createInterface<IGeolocationService>('IGeolocationService');
+export const IGeolocationService = DI.createInterface<IGeolocationService>('IGeolocationService', x => x.singleton(GeolocationService));
 
 export class GeolocationService implements IGeolocationService {
   getCurrentPosition(options?: PositionOptions): Promise<GeolocationPosition> {
@@ -802,16 +810,19 @@ export class StoreLocator {
       const response = await fetch(
         `/api/stores?lat=${this.userLocation.lat}&lng=${this.userLocation.lng}`
       );
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
       this.nearbyStores = await response.json();
     } catch (err) {
-      if (err.code === err.PERMISSION_DENIED) {
+      if (err.code === GeolocationPositionError.PERMISSION_DENIED) {
         this.error = 'Location access denied. Please enable location services.';
-      } else if (err.code === err.POSITION_UNAVAILABLE) {
+      } else if (err.code === GeolocationPositionError.POSITION_UNAVAILABLE) {
         this.error = 'Location information unavailable.';
-      } else if (err.code === err.TIMEOUT) {
+      } else if (err.code === GeolocationPositionError.TIMEOUT) {
         this.error = 'Location request timed out.';
       } else {
-        this.error = 'An error occurred while getting your location.';
+        this.error = 'An error occurred while finding nearby stores.';
       }
     } finally {
       this.loading = false;
@@ -874,7 +885,8 @@ export class SmartVideoPlayer {
 // src/services/analytics-service.ts
 import { DI } from '@aurelia/kernel';
 
-export const IAnalyticsService = DI.createInterface<IAnalyticsService>('IAnalyticsService');
+export type IAnalyticsService = AnalyticsService;
+export const IAnalyticsService = DI.createInterface<IAnalyticsService>('IAnalyticsService', x => x.singleton(AnalyticsService));
 
 export class AnalyticsService {
   private sessionStart = Date.now();
@@ -1018,7 +1030,7 @@ export class FileDropZone {
   isDragging = false;
 
   attached() {
-    this.dropZone.addEventListener('click', () => this.fileInput.click());
+    this.dropZone.onclick = () => this.fileInput.click();
   }
 
   handleDragOver(event: DragEvent) {
@@ -1092,10 +1104,11 @@ export class FileDropZone {
         body: formData
       });
 
-      if (response.ok) {
-        console.log('Upload successful');
-        this.files = [];
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
       }
+      console.log('Upload successful');
+      this.files = [];
     } catch (error) {
       console.error('Upload failed:', error);
     }
@@ -1120,6 +1133,7 @@ import { customElement } from 'aurelia';
               mousedown.trigger="startDrawing($event)"
               mousemove.trigger="draw($event)"
               mouseup.trigger="stopDrawing()"
+              mouseleave.trigger="stopDrawing()"
               touchstart.trigger="startDrawing($event)"
               touchmove.trigger="draw($event)"
               touchend.trigger="stopDrawing()">
@@ -1217,7 +1231,7 @@ export interface INotificationService {
   show(title: string, options?: NotificationOptions): Promise<Notification | null>;
 }
 
-export const INotificationService = DI.createInterface<INotificationService>('INotificationService');
+export const INotificationService = DI.createInterface<INotificationService>('INotificationService', x => x.singleton(BrowserNotificationService));
 
 export class BrowserNotificationService implements INotificationService {
   async requestPermission(): Promise<NotificationPermission> {
@@ -1258,8 +1272,8 @@ import { INotificationService } from './services/notification-service';
 export class MessageList {
   private notifications = resolve(INotificationService);
 
-  async attached() {
-    // Request permission on load
+  // Call this from a button. A lifecycle hook would hold up the page until the user answers
+  async enableNotifications() {
     await this.notifications.requestPermission();
   }
 
@@ -1292,7 +1306,7 @@ import { customElement } from 'aurelia';
   name: 'mutation-tracker',
   template: `
     <div ref="target" class="tracked-content">
-      <slot></slot>
+      <au-slot></au-slot>
     </div>
     <div class="mutation-log">
       <p>Mutations detected: \${mutationCount}</p>
@@ -1361,7 +1375,7 @@ import { customElement, bindable } from 'aurelia';
   name: 'animated-list-item',
   template: `
     <div ref="item" class="list-item">
-      <slot></slot>
+      <au-slot></au-slot>
     </div>
   `
 })
@@ -1436,10 +1450,11 @@ import { customElement } from 'aurelia';
     <nav>
       <a repeat.for="section of sections"
          href="#\${section.id}"
+         click.trigger="scrollToSection(section.id)"
          class="\${section.active ? 'active' : ''}">\${section.title}</a>
     </nav>
     <div ref="content" class="content">
-      <slot></slot>
+      <au-slot></au-slot>
     </div>
   `
 })
@@ -1551,7 +1566,12 @@ import { DI } from '@aurelia/kernel';
 import { IEventAggregator } from '@aurelia/kernel';
 import { resolve } from '@aurelia/kernel';
 
-export const INetworkMonitor = DI.createInterface<INetworkMonitor>('INetworkMonitor');
+export interface INetworkMonitor {
+  start(): void;
+  stop(): void;
+}
+
+export const INetworkMonitor = DI.createInterface<INetworkMonitor>('INetworkMonitor', x => x.singleton(NetworkMonitor));
 
 // Event classes for type safety
 export class NetworkStatusChanged {
@@ -1610,6 +1630,20 @@ export class NetworkMonitor implements INetworkMonitor {
     this.connection?.removeEventListener('change', this.handleConnectionChange);
   }
 }
+```
+
+Start the monitor together with the application:
+
+```typescript
+// src/main.ts
+import { AppTask, Aurelia } from 'aurelia';
+import { MyApp } from './my-app';
+import { INetworkMonitor } from './services/network-monitor';
+
+Aurelia
+  .register(AppTask.activated(INetworkMonitor, monitor => monitor.start()))
+  .app(MyApp)
+  .start();
 ```
 
 Now components can subscribe to network events in a type-safe, decoupled way:
@@ -1690,6 +1724,8 @@ export class BatteryMonitor {
   private observation = resolve(IObservation);
   private battery: any;
   private effect: any;
+  // Aurelia can't observe native objects such as the battery, so the component keeps a copy
+  private readings: any;
 
   level = 100;
   charging = false;
@@ -1699,14 +1735,16 @@ export class BatteryMonitor {
     if ('getBattery' in navigator) {
       this.battery = await (navigator as any).getBattery();
 
-      // Use Aurelia's observation system to watch battery properties
+      this.handleBatteryChange();
+
+      // Use Aurelia's observation system to watch the readings
       this.effect = this.observation.watch(
-        this.battery,
+        this,
         // Getter function - dependencies are tracked automatically
-        (battery) => ({
-          level: Math.floor(battery.level * 100),
-          charging: battery.charging,
-          timeRemaining: battery.chargingTime || battery.dischargingTime
+        ({ readings }) => ({
+          level: Math.round(readings.level * 100),
+          charging: readings.charging,
+          timeRemaining: readings.charging ? readings.chargingTime : readings.dischargingTime
         }),
         // Callback when values change
         (newValue) => {
@@ -1716,17 +1754,18 @@ export class BatteryMonitor {
         }
       );
 
-      // Also listen to native events for real-time updates
+      // Listen to native events for real-time updates
       this.battery.addEventListener('levelchange', this.handleBatteryChange);
       this.battery.addEventListener('chargingchange', this.handleBatteryChange);
+      this.battery.addEventListener('dischargingtimechange', this.handleBatteryChange);
     }
   }
 
   handleBatteryChange = () => {
-    // Trigger observation system to re-evaluate
+    // A new object makes the observation system re-evaluate the getter
     // This ensures Aurelia's reactivity stays in sync with the battery API
-    this.level = Math.floor(this.battery.level * 100);
-    this.charging = this.battery.charging;
+    const { level, charging, chargingTime, dischargingTime } = this.battery;
+    this.readings = { level, charging, chargingTime, dischargingTime };
   };
 
   formatTime(seconds: number): string {
@@ -1740,6 +1779,7 @@ export class BatteryMonitor {
     this.effect?.stop();
     this.battery?.removeEventListener('levelchange', this.handleBatteryChange);
     this.battery?.removeEventListener('chargingchange', this.handleBatteryChange);
+    this.battery?.removeEventListener('dischargingtimechange', this.handleBatteryChange);
   }
 }
 ```
@@ -1752,6 +1792,7 @@ Custom attributes are perfect for encapsulating web API functionality in a reusa
 // src/attributes/auto-save.ts
 import { customAttribute, bindable } from 'aurelia';
 import { resolve } from '@aurelia/kernel';
+import { IObserver, IObserverLocator } from '@aurelia/runtime';
 import { INode } from '@aurelia/runtime-html';
 
 @customAttribute('auto-save')
@@ -1761,7 +1802,8 @@ export class AutoSaveCustomAttribute {
 
   private element: HTMLInputElement = resolve(INode) as HTMLInputElement;
   private timeoutId: number;
-  private mutationObserver: MutationObserver;
+  private observerLocator = resolve(IObserverLocator);
+  private valueObserver: IObserver;
 
   binding() {
     // Load saved value from localStorage
@@ -1777,15 +1819,13 @@ export class AutoSaveCustomAttribute {
     // Listen to input events
     this.element.addEventListener('input', this.handleInput);
 
-    // Watch for programmatic value changes using MutationObserver
-    this.mutationObserver = new MutationObserver(() => {
-      this.handleInput();
-    });
+    // Watch for values that a binding sets, using Aurelia's observation system
+    this.valueObserver = this.observerLocator.getObserver(this.element, 'value');
+    this.valueObserver.subscribe(this);
+  }
 
-    this.mutationObserver.observe(this.element, {
-      attributes: true,
-      attributeFilter: ['value']
-    });
+  handleChange() {
+    this.handleInput();
   }
 
   handleInput = () => {
@@ -1806,8 +1846,10 @@ export class AutoSaveCustomAttribute {
 
   detaching() {
     clearTimeout(this.timeoutId);
+    // Save what is still waiting for the debounce
+    localStorage.setItem(this.key, this.element.value);
     this.element.removeEventListener('input', this.handleInput);
-    this.mutationObserver?.disconnect();
+    this.valueObserver?.unsubscribe(this);
   }
 }
 ```
@@ -1930,7 +1972,7 @@ export interface IGeolocationService {
   clearWatch(id: number): void;
 }
 
-export const IGeolocationService = DI.createInterface<IGeolocationService>('IGeolocationService');
+export const IGeolocationService = DI.createInterface<IGeolocationService>('IGeolocationService', x => x.singleton(GeolocationService));
 
 export class GeolocationService implements IGeolocationService {
   private platform = resolve(IPlatform);
@@ -1999,7 +2041,8 @@ export class PerformanceMetric {
   ) {}
 }
 
-export const IPerformanceMonitor = DI.createInterface<IPerformanceMonitor>('IPerformanceMonitor');
+export type IPerformanceMonitor = PerformanceMonitor;
+export const IPerformanceMonitor = DI.createInterface<IPerformanceMonitor>('IPerformanceMonitor', x => x.singleton(PerformanceMonitor));
 
 export class PerformanceMonitor {
   private platform = resolve(IPlatform);
@@ -2045,7 +2088,7 @@ export class PerformanceMonitor {
     });
   }
 
-  measure(name: string, startMark?: string, endMark?: string) {
+  measure(name: string, startMark = `${name}-start`, endMark = `${name}-end`) {
     const perf = this.platform.globalThis.performance;
 
     if (startMark) {
@@ -2068,6 +2111,16 @@ export class PerformanceMonitor {
     this.observer?.disconnect();
   }
 }
+
+// src/main.ts
+import { AppTask, Aurelia } from 'aurelia';
+import { MyApp } from './my-app';
+import { IPerformanceMonitor } from './services/performance-monitor';
+
+Aurelia
+  .register(AppTask.creating(IPerformanceMonitor, monitor => monitor.start()))
+  .app(MyApp)
+  .start();
 
 // Usage in components
 import { resolve } from '@aurelia/kernel';
@@ -2124,6 +2177,7 @@ export class CanvasEditor {
   container: HTMLDivElement;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
+  resizeObserver: ResizeObserver;
 
   @observable selectedShape = null;
   shapes = [];
@@ -2137,16 +2191,15 @@ export class CanvasEditor {
     this.canvas.addEventListener('mouseup', this.handleMouseUp);
 
     // Use ResizeObserver to handle container size changes
-    const resizeObserver = new ResizeObserver((entries) => {
+    this.resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         // Direct DOM manipulation
         this.canvas.width = entry.contentRect.width;
-        this.canvas.height = entry.contentRect.height;
         this.redraw();
       }
     });
 
-    resizeObserver.observe(this.container);
+    this.resizeObserver.observe(this.container);
 
     this.redraw();
   }
@@ -2232,6 +2285,7 @@ export class CanvasEditor {
   }
 
   detaching() {
+    this.resizeObserver?.disconnect();
     this.canvas.removeEventListener('mousedown', this.handleMouseDown);
     this.canvas.removeEventListener('mousemove', this.handleMouseMove);
     this.canvas.removeEventListener('mouseup', this.handleMouseUp);

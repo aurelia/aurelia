@@ -58,7 +58,7 @@ export class ShoppingCart {
 
   // Update item quantity
   updateQuantity(item: CartItem, newQuantity: number) {
-    if (newQuantity <= 0) {
+    if (!newQuantity || newQuantity <= 0) {
       this.removeItem(item);
     } else if (newQuantity <= item.maxQuantity) {
       item.quantity = newQuantity;
@@ -186,7 +186,7 @@ export class CurrencyValueConverter {
 
             <input
               type="number"
-              value.bind="item.quantity"
+              value-as-number.bind="item.quantity & updateTrigger:'change'"
               min="1"
               max.bind="item.maxQuantity"
               change.trigger="updateQuantity(item, item.quantity)"
@@ -237,11 +237,8 @@ export class CurrencyValueConverter {
 
       <div class="summary-row">
         <span>Shipping:</span>
-        <span>
-          ${cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0) >= 50
-            ? 'FREE'
-            : (5.99 | currency:'USD')}
-        </span>
+        <span if.bind="cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0) >= 50">FREE</span>
+        <span else>${5.99 | currency:'USD'}</span>
       </div>
 
       <div if.bind="cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0) < 50 && cartItems.length" class="shipping-notice">
@@ -579,7 +576,8 @@ ${cartItems.reduce((sum, item) => sum + item.quantity, 0)}
 ${cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0) | currency:'USD'}
 
 <!-- Conditional logic for free shipping -->
-${cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0) >= 50 ? 'FREE' : (5.99 | currency:'USD')}
+<span if.bind="cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0) >= 50">FREE</span>
+<span else>${5.99 | currency:'USD'}</span>
 ```
 
 Aurelia's lambda expressions support complex operations like `reduce`, `filter`, `map`, `every`, and `some` directly in templates. The template automatically tracks dependencies and recalculates when `cartItems` changes.
@@ -626,7 +624,7 @@ Multiple ways to update quantity with validation:
 
 ```typescript
 updateQuantity(item: CartItem, newQuantity: number) {
-  if (newQuantity <= 0) {
+  if (!newQuantity || newQuantity <= 0) {
     this.removeItem(item);
   } else if (newQuantity <= item.maxQuantity) {
     item.quantity = newQuantity;
@@ -710,6 +708,9 @@ export class ShoppingCart {
     // ... existing logic
     this.saveCart();
   }
+
+  // Call saveCart() at the end of updateQuantity(), increaseQuantity(),
+  // decreaseQuantity(), and clearCart() as well
 }
 ```
 
@@ -727,7 +728,7 @@ export class ShoppingCart {
       'FREESHIP': 0 // Handle free shipping separately
     };
 
-    if (codes[this.discountCode.toUpperCase()]) {
+    if (this.discountCode.toUpperCase() in codes) {
       this.discountPercentage = codes[this.discountCode.toUpperCase()];
     } else {
       alert('Invalid discount code');
@@ -766,6 +767,7 @@ Make the cart available throughout the app:
 ```typescript
 // cart.service.ts
 import { DI } from 'aurelia';
+import type { CartItem } from './shopping-cart';
 
 export const ICartService = DI.createInterface<ICartService>(
   'ICartService',

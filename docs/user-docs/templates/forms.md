@@ -29,7 +29,7 @@ This guide assumes familiarity with Aurelia's binding system and template syntax
 4. [Dynamic Forms and Performance](#dynamic-forms-and-performance)
 5. [Event Handling and Binding Behaviors](#event-handling-and-binding-behaviors)
 6. [Validation Integration](#validation-integration)
-7. [File Upload Handling](#file-upload-handling)
+7. [File Upload Handling](#file-inputs-and-upload-handling)
 8. [Form Submission Patterns](#form-submission-patterns)
 9. [Security and Best Practices](#security-and-best-practices)
 10. [Accessibility Considerations](#accessibility-considerations)
@@ -160,7 +160,7 @@ Browser form controls always provide string values unless you bind to their type
   <label for="appointment">Appointment Time:</label>
   <input id="appointment"
          type="datetime-local"
-         value-as-date.bind="appointmentTime" />
+         value.bind="appointmentTime" />
 </div>
 ```
 
@@ -168,7 +168,7 @@ Browser form controls always provide string values unless you bind to their type
 export class ProfileForm {
   age = 25;
   birthDate = new Date('1998-01-01');
-  appointmentTime = new Date();
+  appointmentTime = '2026-01-15T09:30';
   
   // Computed property demonstrating reactive updates
   get isAdult(): boolean {
@@ -331,7 +331,7 @@ export class ProductSelectionForm {
         ${product.name} - $${product.price}
       </li>
     </ul>
-    <strong>Total: $${totalValue | number:'0.00'}</strong>
+    <strong>Total: $${totalValue.toFixed(2)}</strong>
   </div>
 </form>
 ```
@@ -343,11 +343,11 @@ For high-performance scenarios with frequent additions/removals, use Set collect
 ```typescript
 export class TagSelectionForm {
   availableTags = [
-    { id: 'frontend', name: 'Frontend Development', color: '#blue' },
-    { id: 'backend', name: 'Backend Development', color: '#green' },
-    { id: 'database', name: 'Database Design', color: '#orange' },
-    { id: 'devops', name: 'DevOps', color: '#purple' },
-    { id: 'mobile', name: 'Mobile Development', color: '#red' }
+    { id: 'frontend', name: 'Frontend Development', color: 'blue' },
+    { id: 'backend', name: 'Backend Development', color: 'green' },
+    { id: 'database', name: 'Database Design', color: 'orange' },
+    { id: 'devops', name: 'DevOps', color: 'purple' },
+    { id: 'mobile', name: 'Mobile Development', color: 'red' }
   ];
 
   // Set-based selection for O(1) lookups
@@ -399,7 +399,7 @@ export class TagSelectionForm {
 
 ### Per-Resource Permission Sets (Expert Level)
 
-For complex key-value selections (e.g., multiple actions per resource), keep a `Set` per resource so each checkbox can reuse Aurelia's built-in collection handling:
+For complex key-value selections (e.g., multiple actions per resource), keep a `Set` per resource so each checkbox can reuse Aurelia's built-in collection handling. The template uses the `capitalize` converter from [Value Converters](value-converters.md#simple-converter-example), which has to be registered:
 
 ```typescript
 interface Permission {
@@ -506,8 +506,19 @@ Aurelia provides sophisticated event handling and binding behaviors that give yo
 By default, Aurelia uses appropriate events for each input type, but you can customize this behavior:
 
 ```typescript
+import { observable } from '@aurelia/runtime';
+
+// Utility function for debouncing (you would typically import this from a utility library)
+function debounce(func: Function, wait: number) {
+  let timeout: any;
+  return (...args: any[]) => {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => func(...args), wait);
+  };
+}
+
 export class AdvancedForm {
-  searchQuery = '';
+  @observable searchQuery = '';
   username = '';
   description = '';
 
@@ -536,13 +547,13 @@ export class AdvancedForm {
          placeholder="Username (validates on blur)" />
 
   <!-- Multiple events -->
-  <textarea value.bind="description & updateTrigger:['input', 'blur']"
+  <textarea value.bind="description & updateTrigger:'input':'blur'"
             placeholder="Auto-save draft on input and blur"></textarea>
 
   <!-- Custom events -->
   <input type="text" 
-         value.bind="customValue & updateTrigger:'keydown':'focus'"
-         placeholder="Updates on keydown and focus" />
+         value.bind="customValue & updateTrigger:'keyup':'focus'"
+         placeholder="Updates on keyup and focus" />
 </form>
 ```
 
@@ -551,8 +562,10 @@ export class AdvancedForm {
 Control the frequency of updates to improve performance and user experience:
 
 ```typescript
+import { observable } from '@aurelia/runtime';
+
 export class SearchForm {
-  searchTerm = '';
+  @observable searchTerm = '';
   scrollPosition = 0;
   apiCallCount = 0;
 
@@ -580,7 +593,7 @@ export class SearchForm {
   <input type="range" 
          min="0" max="100" 
          value.bind="scrollPosition & throttle:100"
-         input.trigger="onScroll(scrollPosition)" />
+         input.trigger="onScroll($event.target.valueAsNumber) & throttle:100" />
 
   <!-- Signal-based cache invalidation -->
   <input type="text" 
@@ -595,7 +608,7 @@ Signals provide cache invalidation and coordinated updates across components:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { observable, computed } from '@aurelia/runtime';
+import { observable } from '@aurelia/runtime';
 import { ISignaler } from '@aurelia/runtime-html';
 
 export class SignalDrivenForm {
@@ -614,10 +627,9 @@ export class SignalDrivenForm {
     this.signaler.dispatchSignal('searchUpdated');
   }
 
-  // Expensive computed property with signal-based cache
-  @computed('searchCriteria', 'searchUpdated')
-  get searchResults() {
-    // This will only recompute when 'searchUpdated' signal is dispatched
+  // Expensive search, only repeated on a signal
+  getSearchResults() {
+    // The template calls this again when 'searchUpdated' is dispatched
     return this.performExpensiveSearch(this.searchCriteria);
   }
 
@@ -630,7 +642,7 @@ export class SignalDrivenForm {
 ```
 
 ```html
-<form>
+<form submit.trigger="updateSearch({})">
   <!-- Signal-coordinated form fields -->
   <input type="search" 
          value.bind="searchCriteria.term & debounce:300:'searchUpdated'" />
@@ -645,9 +657,11 @@ export class SignalDrivenForm {
          min="0" max="1000"
          value.bind="searchCriteria.priceRange[1] & throttle:200:'searchUpdated'" />
 
+  <button type="submit">Search</button>
+
   <!-- Results update automatically via signal -->
   <div class="results">
-    <p>Found ${searchResults.length} results</p>
+    <p>Found ${getSearchResults().length & signal:'searchUpdated'} results</p>
     <!-- Results rendered here -->
   </div>
 </form>
@@ -685,6 +699,15 @@ export class DynamicFormGenerator {
   formData: Record<string, any> = {};
   formSchema: string = '';
 
+  // For the debug panel
+  get formDataJson() {
+    return JSON.stringify(this.formData, null, 2);
+  }
+
+  get formConfigJson() {
+    return JSON.stringify(this.formConfig, null, 2);
+  }
+
   private readonly validationRules = resolve(IValidationRules);
   private readonly validationController = resolve(newInstanceForScope(IValidationController));
 
@@ -692,8 +715,12 @@ export class DynamicFormGenerator {
   async loadFormConfiguration(schemaId: string) {
     try {
       const response = await fetch(`/api/forms/schema/${schemaId}`);
+      if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+      }
       this.formConfig = await response.json();
       this.initializeFormData();
+      this.setupDynamicValidation();
     } catch (error) {
       console.error('Failed to load form schema:', error);
     }
@@ -717,7 +744,9 @@ export class DynamicFormGenerator {
 
   // Dynamic validation rule setup
   setupDynamicValidation() {
-    
+    // Remove the rules of an earlier call, so that none is added twice
+    this.validationRules.off(this.formData);
+
     this.formConfig.forEach(fieldConfig => {
       let rule = this.validationRules.on(this.formData).ensure(fieldConfig.name);
       
@@ -750,6 +779,11 @@ export class DynamicFormGenerator {
     });
   }
 
+  clearForm() {
+    this.initializeFormData();
+    this.setupDynamicValidation();
+  }
+
   addField(fieldConfig: FieldConfig) {
     this.formConfig.push(fieldConfig);
     // Initialize form data for new field
@@ -766,9 +800,17 @@ export class DynamicFormGenerator {
     const validationResult = await this.validationController.validate();
     
     if (validationResult.valid) {
+      // Number inputs with `value.bind` give strings, so convert them for the API
+      const data = { ...this.formData };
+      this.formConfig.forEach(field => {
+        if (field.type === 'number' && data[field.name] !== '') {
+          data[field.name] = Number(data[field.name]);
+        }
+      });
+
       const payload = {
         schemaId: this.formSchema,
-        data: this.formData,
+        data,
         timestamp: new Date().toISOString()
       };
       
@@ -779,9 +821,10 @@ export class DynamicFormGenerator {
           body: JSON.stringify(payload)
         });
         
-        if (response.ok) {
-          console.log('Form submitted successfully');
+        if (!response.ok) {
+          throw new Error(`Request failed with status ${response.status}`);
         }
+        console.log('Form submitted successfully');
       } catch (error) {
         console.error('Form submission failed:', error);
       }
@@ -877,17 +920,17 @@ export class DynamicFormGenerator {
   <div class="form-actions" if.bind="formConfig.length > 0">
     <button type="submit" class="btn btn-primary">Submit Form</button>
     <button type="button" 
-            click.trigger="formData = {}"
+            click.trigger="clearForm()"
             class="btn btn-secondary">Clear Form</button>
   </div>
 
   <!-- Debug Information -->
   <div class="debug-panel" if.bind="debugMode">
     <h4>Form Data Debug</h4>
-    <pre>${formData | json}</pre>
+    <pre>${formDataJson}</pre>
     
     <h4>Form Configuration Debug</h4>
-    <pre>${formConfig | json}</pre>
+    <pre>${formConfigJson}</pre>
   </div>
 </form>
 ```
@@ -897,7 +940,22 @@ export class DynamicFormGenerator {
 Implement performance optimizations for large, complex forms:
 
 ```typescript
+import { computed } from '@aurelia/runtime';
+
+// Utility function for debouncing (you would typically import this from a utility library)
+function debounce(func: Function, wait: number) {
+  let timeout: any;
+  const debounced = (...args: any[]) => {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => func(...args), wait);
+  };
+  debounced.cancel = () => clearTimeout(timeout);
+  return debounced;
+}
+
 export class PerformantFormComponent {
+  formData = { firstName: '', lastName: '', email: '' };
+
   // Virtual scrolling for large option lists
   largeDataSet: any[] = [];
   virtualScrollOptions = {
@@ -910,7 +968,7 @@ export class PerformantFormComponent {
   private loadedSections: Set<string> = new Set();
   
   // Debounced validation for expensive operations
-  private debouncedValidations = new Map<string, Function>();
+  private debouncedValidations = new Map<string, ReturnType<typeof debounce>>();
 
   // Efficient collection operations
   selectedItems: Set<any> = new Set();
@@ -957,6 +1015,9 @@ export class PerformantFormComponent {
 
     try {
       const sectionData = await fetch(`/api/forms/sections/${sectionName}`);
+      if (!sectionData.ok) {
+        throw new Error(`Request failed with status ${sectionData.status}`);
+      }
       const section = await sectionData.json();
       
       // Load section-specific validation rules
@@ -981,8 +1042,8 @@ export class PerformantFormComponent {
     return debouncedValidator;
   }
 
-  // Cleanup on disposal
-  dispose() {
+  // Cleanup when the component is removed
+  unbinding() {
     // Cancel all pending validations
     this.debouncedValidations.forEach(validator => {
       validator.cancel?.();
@@ -1191,6 +1252,8 @@ export class PaymentSelectionForm {
 Sophisticated select components with search, grouping, and virtual scrolling:
 
 ```typescript
+import { observable } from 'aurelia';
+
 interface SelectOption {
   value: any;
   label: string;
@@ -1203,14 +1266,28 @@ export class AdvancedSelectComponent {
   countries: SelectOption[] = [];
   filteredCountries: SelectOption[] = [];
   selectedCountry: SelectOption | null = null;
-  searchTerm = '';
+  @observable searchTerm = '';
   isLoading = false;
   showDropdown = false;
+  useAdvancedSelect = true;
   
   // Grouping and filtering
   groupBy = 'region';
   sortBy = 'name';
   
+  binding() {
+    void this.loadCountries();
+  }
+
+  // Groups for the traditional select
+  get groupedCountries() {
+    const names = [...new Set(this.countries.map(country => country.group))];
+    return names.map(name => ({
+      name,
+      options: this.countries.filter(country => country.group === name)
+    }));
+  }
+
   async loadCountries() {
     this.isLoading = true;
     try {
@@ -1296,12 +1373,8 @@ export class AdvancedSelectComponent {
     return a?.value === b?.value;
   };
 
-  // Virtual scrolling configuration for large lists
-  virtualScrollConfig = {
-    itemHeight: 48,
-    containerHeight: 300,
-    overscan: 10
-  };
+  // The virtual repeat needs a container with a fixed height
+  listHeight = 300;
 }
 ```
 
@@ -1310,7 +1383,7 @@ export class AdvancedSelectComponent {
   <label for="country-select">Select Country</label>
   
   <!-- Custom Select with Search -->
-  <div class="custom-select" class.bind="{ 'open': showDropdown }">
+  <div if.bind="useAdvancedSelect" class="custom-select" class.bind="{ 'open': showDropdown }">
     <div class="select-trigger" 
          click.trigger="showDropdown = !showDropdown">
       <span class="selected-value">
@@ -1327,7 +1400,7 @@ export class AdvancedSelectComponent {
                value.bind="searchTerm & debounce:200"
                placeholder="Search countries..."
                class="search-input"
-               focus.bind="showDropdown" />
+               focus.to-view="showDropdown" />
         <i class="search-icon"></i>
       </div>
 
@@ -1338,9 +1411,9 @@ export class AdvancedSelectComponent {
       </div>
 
       <!-- Options List with Virtual Scrolling -->
-      <div class="options-container" if.bind="!isLoading">
-        <virtual-repeat.for="option of filteredCountries"
-                          virtual-repeat-strategy="virtual-repeat-strategy-array">
+      <div class="options-container" if.bind="!isLoading" 
+           style="height: ${listHeight}px; overflow: auto">
+        <div virtual-repeat.for="option of filteredCountries">
           <div class="select-option"
                class.bind="{ 
                  'disabled': option.disabled,
@@ -1363,7 +1436,7 @@ export class AdvancedSelectComponent {
               </div>
               <div class="option-details" if.bind="option.metadata">
                 <small class="population">
-                  Pop: ${option.metadata.population | number:'0,000'}
+                  Pop: ${option.metadata.population.toLocaleString()}
                 </small>
                 <small class="currency">
                   ${option.metadata.currency}
@@ -1371,7 +1444,7 @@ export class AdvancedSelectComponent {
               </div>
             </div>
           </div>
-        </virtual-repeat>
+        </div>
       </div>
 
       <!-- No Results State -->
@@ -1412,6 +1485,7 @@ Implement comprehensive submission state management for better user experience:
 
 ```typescript
 import { resolve, newInstanceForScope } from '@aurelia/kernel';
+import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
 interface SubmissionState {
@@ -1443,6 +1517,15 @@ export class ComprehensiveFormSubmission {
   // Rate limiting
   private readonly maxAttempts = 3;
   private readonly submissionCooldown = 30000; // 30 seconds
+
+  constructor() {
+    resolve(IValidationRules)
+      .on(this.formData)
+      .ensure('firstName').required()
+      .ensure('lastName').required()
+      .ensure('email').required().email()
+      .ensure('message').required();
+  }
 
   get canSubmit(): boolean {
     return !this.submissionState.isSubmitting 
@@ -1483,7 +1566,8 @@ export class ComprehensiveFormSubmission {
       const validationResult = await this.validationController.validate();
       
       if (!validationResult.valid) {
-        throw new Error('Please fix validation errors before submitting');
+        this.submissionState.error = 'Please fix validation errors before submitting';
+        return false;
       }
 
       // Submit form data
@@ -1492,6 +1576,11 @@ export class ComprehensiveFormSubmission {
       // Handle success
       this.submissionState.success = true;
       this.submissionState.lastSubmission = new Date();
+
+      // Nothing observes the time, so clear the value when the cooldown ends
+      setTimeout(() => {
+        this.submissionState.lastSubmission = null;
+      }, this.submissionCooldown);
       
       // Optional: Redirect or show success message
       setTimeout(() => {
@@ -1546,19 +1635,20 @@ export class ComprehensiveFormSubmission {
   }
 
   resetForm() {
-    this.formData = {
+    // Keep the object, because the validation rules belong to it
+    Object.assign(this.formData, {
       firstName: '',
       lastName: '',
       email: '',
       message: ''
-    };
+    });
     
     this.submissionState = {
       isSubmitting: false,
       success: false,
       error: null,
       attempts: 0,
-      lastSubmission: null
+      lastSubmission: this.submissionState.lastSubmission
     };
 
     // Clear validation errors
@@ -1643,8 +1733,7 @@ export class ComprehensiveFormSubmission {
 
     <div if.bind="submissionState.attempts >= maxAttempts" class="alert alert-warning">
       <i class="icon-clock"></i>
-      Too many attempts. Please try again in 
-      ${Math.ceil((submissionCooldown - (Date.now() - submissionState.lastSubmission?.getTime())) / 1000)} seconds.
+      Too many attempts. Please try again later.
     </div>
   </div>
 
@@ -1684,6 +1773,9 @@ export class ComprehensiveFormSubmission {
 Handle complex multi-step forms with progress tracking and validation:
 
 ```typescript
+import { resolve, newInstanceForScope } from '@aurelia/kernel';
+import { IValidationController } from '@aurelia/validation-html';
+
 interface FormStep {
   id: string;
   title: string;
@@ -1748,7 +1840,7 @@ export class MultiStepFormSubmission {
   }
 
   get canProceed(): boolean {
-    return this.currentStep.isValid && !this.isSubmitting;
+    return !this.isSubmitting;
   }
 
   get canGoBack(): boolean {
@@ -1785,7 +1877,7 @@ export class MultiStepFormSubmission {
     }
   }
 
-  goToStep(stepIndex: number) {
+  async goToStep(stepIndex: number) {
     if (stepIndex >= 0 && stepIndex < this.steps.length) {
       // Only allow going to completed steps or next step
       const targetStep = this.steps[stepIndex];
@@ -1793,6 +1885,11 @@ export class MultiStepFormSubmission {
                                stepIndex === this.currentStepIndex + 1;
       
       if (canNavigateToStep) {
+        // Going forward needs a valid current step
+        if (stepIndex > this.currentStepIndex) {
+          if (!(await this.validateCurrentStep())) return;
+          this.currentStep.isComplete = true;
+        }
         this.currentStepIndex = stepIndex;
       }
     }
@@ -1915,7 +2012,7 @@ export class MultiStepFormSubmission {
       component.bind="currentStep.component"
       model.bind="{ 
         data: currentStep.data,
-        updateData: updateStepData,
+        updateData: (data) => updateStepData(data),
         isValid: currentStep.isValid
       }">
     </au-compose>
@@ -2099,7 +2196,7 @@ export class UserRegistrationForm {
     email: '',
     password: '',
     confirmPassword: '',
-    age: null as number | null,
+    age: NaN,
     terms: false
   };
 
@@ -2179,7 +2276,7 @@ export class UserRegistrationForm {
     <label for="age">Age</label>
     <input id="age" 
            type="number" 
-           value.bind="user.age & validate" 
+           value-as-number.bind="user.age & validate" 
            class="form-control" />
   </div>
 
@@ -2201,7 +2298,7 @@ Use validation components for sophisticated error display:
 ```typescript
 import { resolve, newInstanceForScope } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
-import { IValidationController, ValidationTrigger } from '@aurelia/validation-html';
+import { IValidationController } from '@aurelia/validation-html';
 
 export class AdvancedValidationForm {
   contact = {
@@ -2252,9 +2349,6 @@ export class AdvancedValidationForm {
         .required()
         .minLength(10)
         .withMessage('Message must be at least 10 characters');
-
-    // Configure validation triggers
-    this.validationController.validateTrigger = ValidationTrigger.changeOrBlur;
   }
 
   async validateSection(sectionName: 'name' | 'contact' | 'message') {
@@ -2272,17 +2366,12 @@ export class AdvancedValidationForm {
         break;
     }
 
-    const result = await this.validationController.validate({
-      object: this.contact,
-      propertyName: properties
-    });
+    // The containers in the template update the section-specific errors
+    const results = await Promise.all(properties.map(propertyName =>
+      this.validationController.validate({ object: this.contact, propertyName })
+    ));
 
-    // Update section-specific errors
-    this[`${sectionName}Errors`] = result.results
-      .filter(r => !r.valid)
-      .map(r => ({ error: r, target: r.target }));
-
-    return result.valid;
+    return results.every(result => result.valid);
   }
 
   async submitForm() {
@@ -2299,11 +2388,11 @@ export class AdvancedValidationForm {
 ```html
 <form class="advanced-form">
   <!-- Name Section with Validation Container -->
-  <validation-container class="form-section">
+  <validation-container class="form-section" errors.bind="nameErrors">
     <h3>Personal Information</h3>
-    <div validation-errors.bind="nameErrors" class="section-errors">
+    <div slot="secondary" class="section-errors">
       <div repeat.for="error of nameErrors" class="alert alert-danger">
-        ${error.error.message}
+        ${error.result.message}
       </div>
     </div>
 
@@ -2311,13 +2400,13 @@ export class AdvancedValidationForm {
       <div class="form-group col-md-6">
         <label for="firstName">First Name</label>
         <input id="firstName" 
-               value.bind="contact.firstName & validate" 
+               value.bind="contact.firstName & validate:'changeOrBlur'" 
                class="form-control" />
       </div>
       <div class="form-group col-md-6">
         <label for="lastName">Last Name</label>
         <input id="lastName" 
-               value.bind="contact.lastName & validate" 
+               value.bind="contact.lastName & validate:'changeOrBlur'" 
                class="form-control" />
       </div>
     </div>
@@ -2330,11 +2419,11 @@ export class AdvancedValidationForm {
   </validation-container>
 
   <!-- Contact Section -->
-  <validation-container class="form-section">
+  <validation-container class="form-section" errors.bind="contactErrors">
     <h3>Contact Information</h3>
-    <div validation-errors.bind="contactErrors" class="section-errors">
+    <div slot="secondary" class="section-errors">
       <div repeat.for="error of contactErrors" class="alert alert-danger">
-        ${error.error.message}
+        ${error.result.message}
       </div>
     </div>
 
@@ -2342,7 +2431,7 @@ export class AdvancedValidationForm {
       <label for="email">Email Address</label>
       <input id="email" 
              type="email"
-             value.bind="contact.email & validate" 
+             value.bind="contact.email & validate:'changeOrBlur'" 
              class="form-control" />
     </div>
 
@@ -2350,24 +2439,24 @@ export class AdvancedValidationForm {
       <label for="phone">Phone Number</label>
       <input id="phone" 
              type="tel"
-             value.bind="contact.phone & validate" 
+             value.bind="contact.phone & validate:'changeOrBlur'" 
              class="form-control" />
     </div>
 
     <div class="form-group">
       <label for="company">Company</label>
       <input id="company" 
-             value.bind="contact.company & validate" 
+             value.bind="contact.company & validate:'changeOrBlur'" 
              class="form-control" />
     </div>
   </validation-container>
 
   <!-- Message Section -->
-  <validation-container class="form-section">
+  <validation-container class="form-section" errors.bind="messageErrors">
     <h3>Message</h3>
-    <div validation-errors.bind="messageErrors" class="section-errors">
+    <div slot="secondary" class="section-errors">
       <div repeat.for="error of messageErrors" class="alert alert-danger">
-        ${error.error.message}
+        ${error.result.message}
       </div>
     </div>
 
@@ -2375,7 +2464,7 @@ export class AdvancedValidationForm {
       <label for="message">Your Message</label>
       <textarea id="message" 
                 rows="5"
-                value.bind="contact.message & validate" 
+                value.bind="contact.message & validate:'changeOrBlur'" 
                 class="form-control"
                 placeholder="Tell us about your needs..."></textarea>
     </div>
@@ -2559,6 +2648,7 @@ Provide immediate feedback with sophisticated validation timing:
 import { resolve, newInstanceForScope } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
+import { watch } from 'aurelia';
 
 // Utility function for debouncing (you would typically import this from a utility library)
 function debounce(func: Function, wait: number) {
@@ -2627,20 +2717,23 @@ export class RealTimeValidationForm {
         .withMessage('Passwords must match');
   }
 
+  @watch('user.username')
   usernameChanged(newUsername: string) {
+    this.validationStates.username = { checking: newUsername.length >= 3, available: false, message: '' };
     if (newUsername.length >= 3) {
-      this.validationStates.username.checking = true;
       this.debounceUsernameCheck(newUsername);
     }
   }
 
+  @watch('user.email')
   emailChanged(newEmail: string) {
+    this.validationStates.email = { checking: newEmail.includes('@'), valid: false, message: '' };
     if (newEmail.includes('@')) {
-      this.validationStates.email.checking = true;
       this.debounceEmailCheck(newEmail);
     }
   }
 
+  @watch('user.password')
   passwordChanged(newPassword: string) {
     const strength = this.calculatePasswordStrength(newPassword);
     this.validationStates.password.strength = strength;
@@ -2652,6 +2745,7 @@ export class RealTimeValidationForm {
     }
   }
 
+  @watch('user.confirmPassword')
   confirmPasswordChanged(confirmPassword: string) {
     const matches = confirmPassword === this.user.password;
     this.validationStates.confirmPassword.matches = matches;
@@ -2663,6 +2757,7 @@ export class RealTimeValidationForm {
   private async checkUsernameAvailability(username: string) {
     try {
       const available = await this.isUsernameAvailable(username);
+      if (username !== this.user.username) return; // The value has changed since
       this.validationStates.username = {
         checking: false,
         available,
@@ -2680,6 +2775,7 @@ export class RealTimeValidationForm {
   private async validateEmail(email: string) {
     try {
       const valid = await this.isEmailValid(email);
+      if (email !== this.user.email) return; // The value has changed since
       this.validationStates.email = {
         checking: false,
         valid,
@@ -2847,8 +2943,9 @@ Security in forms is critical for protecting user data and preventing common web
 Always validate and sanitize user input on both client and server sides:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { resolve, newInstanceForScope } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
+import { IValidationController } from '@aurelia/validation-html';
 
 export class SecureFormComponent {
   private readonly maxFieldLength = 1000;
@@ -2863,9 +2960,11 @@ export class SecureFormComponent {
   };
 
   private readonly validationRules = resolve(IValidationRules);
+  private readonly validationController = resolve(newInstanceForScope(IValidationController));
 
   constructor() {
     this.setupSecureValidation();
+    this.validationController.addObject(this.userData);
   }
 
   private setupSecureValidation() {
@@ -2905,14 +3004,7 @@ export class SecureFormComponent {
     // Limit length
     sanitized = sanitized.substring(0, this.maxFieldLength);
     
-    // HTML encode for display (use a proper HTML sanitizer in production)
-    sanitized = sanitized
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#x27;');
-    
+    // No HTML encoding here: text interpolation shows the value as text, never as HTML
     return sanitized;
   }
 
@@ -2992,6 +3084,9 @@ export class SecureFormComponent {
   }
 
   async handleSecureSubmit() {
+    const { valid } = await this.validationController.validate();
+    if (!valid) return;
+
     try {
       // Sanitize all inputs before submission
       const sanitizedData = {
@@ -3040,8 +3135,11 @@ Implement client-side rate limiting and abuse prevention:
 
 ```typescript
 export class RateLimitedForm {
+  formData = { name: '', email: '' };
+
   private submissionAttempts: number = 0;
   private lastSubmissionTime: number = 0;
+  private resetTimer: any;
   private readonly maxAttempts: number = 5;
   private readonly timeWindow: number = 60000; // 1 minute
   private readonly baseDelay: number = 1000; // 1 second
@@ -3052,24 +3150,21 @@ export class RateLimitedForm {
   }
 
   get canSubmit(): boolean {
-    const now = Date.now();
-    
-    // Reset attempts if time window has passed
-    if (now - this.lastSubmissionTime > this.timeWindow) {
-      this.submissionAttempts = 0;
-    }
-
     return this.submissionAttempts < this.maxAttempts;
   }
 
   async handleRateLimitedSubmit() {
     if (!this.canSubmit) {
-      const waitTime = Math.ceil(this.currentDelay / 1000);
+      const waitTime = Math.ceil((this.lastSubmissionTime + this.timeWindow - Date.now()) / 1000);
       throw new Error(`Too many attempts. Please wait ${waitTime} seconds.`);
     }
 
     this.submissionAttempts++;
     this.lastSubmissionTime = Date.now();
+
+    // Reset attempts when the time window has passed
+    clearTimeout(this.resetTimer);
+    this.resetTimer = setTimeout(() => { this.submissionAttempts = 0; }, this.timeWindow);
 
     try {
       await this.submitWithDelay();
@@ -3113,14 +3208,8 @@ export class CSPFriendlyForm {
   // BAD: <button onclick="handleClick()">
   // GOOD: <button click.trigger="handleClick()">
 
-  // Use nonce for dynamic content if needed
-  private nonce: string = this.generateNonce();
-
-  private generateNonce(): string {
-    const array = new Uint8Array(16);
-    crypto.getRandomValues(array);
-    return Array.from(array, byte => byte.toString(16).padStart(2, '0')).join('');
-  }
+  // Use the nonce that the server sent in the CSP header and in its script tags
+  private nonce: string = document.querySelector<HTMLScriptElement>('script[nonce]')?.nonce ?? '';
 
   // Safe dynamic script injection (if absolutely necessary)
   addScriptSecurely(scriptContent: string) {
@@ -3143,7 +3232,7 @@ Building accessible forms ensures your application works for users with disabili
 Use proper semantic HTML and ARIA attributes:
 
 ```html
-<form class="accessible-form" role="form" aria-labelledby="form-title">
+<form submit.trigger="handleSubmit()" novalidate class="accessible-form" role="form" aria-labelledby="form-title">
   <h2 id="form-title">Contact Information Form</h2>
   <p id="form-description">Please provide your contact details. Required fields are marked with an asterisk (*).</p>
 
@@ -3153,7 +3242,7 @@ Use proper semantic HTML and ARIA attributes:
     
     <div class="form-group">
       <label for="firstName" class="required">
-        First Name *
+        First Name
         <span class="visually-hidden">(required)</span>
       </label>
       <input id="firstName"
@@ -3177,18 +3266,26 @@ Use proper semantic HTML and ARIA attributes:
 
     <div class="form-group">
       <label for="email" class="required">
-        Email Address *
+        Email Address
         <span class="visually-hidden">(required)</span>
       </label>
       <input id="email"
              type="email"
              value.bind="contact.email & validate"
              required
-             aria-describedby="email-help"
+             aria-describedby="email-help email-error"
+             aria-invalid.bind="hasEmailError"
              autocomplete="email"
              class="form-control" />
       <div id="email-help" class="help-text">
         We'll use this to send you important updates
+      </div>
+      <div id="email-error" 
+           class="error-message"
+           role="alert"
+           if.bind="hasEmailError"
+           aria-live="polite">
+        ${emailError}
       </div>
     </div>
 
@@ -3209,7 +3306,7 @@ Use proper semantic HTML and ARIA attributes:
   <!-- Radio group with proper ARIA -->
   <fieldset>
     <legend>Preferred Contact Method</legend>
-    <div class="radio-group" role="radiogroup" aria-required="true">
+    <div class="radio-group" role="radiogroup">
       <div class="form-check">
         <input id="contact-email"
                type="radio"
@@ -3293,6 +3390,7 @@ Implement validation feedback that works with screen readers:
 
 ```typescript
 import { resolve, newInstanceForScope } from '@aurelia/kernel';
+import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
 export class AccessibleFormValidation {
@@ -3308,7 +3406,18 @@ export class AccessibleFormValidation {
   isSubmitting = false;
   submissionMessage = '';
 
+  private readonly validationRules = resolve(IValidationRules);
   private readonly validationController = resolve(newInstanceForScope(IValidationController));
+
+  constructor() {
+    this.validationRules
+      .on(this.contact)
+      .ensure('firstName')
+        .required()
+      .ensure('email')
+        .required()
+        .email();
+  }
 
   get hasFirstNameError(): boolean {
     return this.validationErrors.has('firstName');
@@ -3316,6 +3425,14 @@ export class AccessibleFormValidation {
 
   get firstNameError(): string {
     return this.validationErrors.get('firstName') || '';
+  }
+
+  get hasEmailError(): boolean {
+    return this.validationErrors.has('email');
+  }
+
+  get emailError(): string {
+    return this.validationErrors.get('email') || '';
   }
 
   // Focus management for form errors
@@ -3330,7 +3447,7 @@ export class AccessibleFormValidation {
         // Collect validation errors
         result.results.forEach(error => {
           if (!error.valid) {
-            this.validationErrors.set(error.propertyName, error.message);
+            this.validationErrors.set(String(error.propertyName), error.message);
           }
         });
 
@@ -3419,7 +3536,7 @@ Include essential accessibility styles:
 }
 
 /* High contrast mode support */
-@media (prefers-contrast: high) {
+@media (prefers-contrast: more) {
   .form-control,
   .form-check-input {
     border: 2px solid ButtonText;
@@ -3472,7 +3589,7 @@ export class AccessibilityTester {
     // Check for required labels
     const inputs = document.querySelectorAll('input, textarea, select');
     inputs.forEach((input: HTMLInputElement) => {
-      const label = document.querySelector(`label[for="${input.id}"]`);
+      const label = input.labels?.length;
       const ariaLabel = input.getAttribute('aria-label');
       const ariaLabelledBy = input.getAttribute('aria-labelledby');
       

@@ -99,28 +99,28 @@ export class OnboardingWizard {
       .ensure('email')
         .required()
         .email()
-        .when(() => this.currentStep === 1)
+        .when(() => this.currentStep === 1 || this.isLastStep)
       .ensure('password')
         .required()
         .minLength(8)
         .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/)
         .withMessage('Password must contain uppercase, lowercase, and number')
-        .when(() => this.currentStep === 1)
+        .when(() => this.currentStep === 1 || this.isLastStep)
       .ensure('confirmPassword')
         .required()
         .satisfies((value: string) => value === this.profile.password)
         .withMessage('Passwords must match')
-        .when(() => this.currentStep === 1)
+        .when(() => this.currentStep === 1 || this.isLastStep)
 
       // Step 2 validation rules
       .ensure('firstName')
         .required()
         .minLength(2)
-        .when(() => this.currentStep === 2)
+        .when(() => this.currentStep === 2 || this.isLastStep)
       .ensure('lastName')
         .required()
         .minLength(2)
-        .when(() => this.currentStep === 2)
+        .when(() => this.currentStep === 2 || this.isLastStep)
       .ensure('dateOfBirth')
         .required()
         .satisfies((value: string) => {
@@ -128,12 +128,12 @@ export class OnboardingWizard {
           return age >= 18 && age <= 120;
         })
         .withMessage('You must be at least 18 years old')
-        .when(() => this.currentStep === 2)
+        .when(() => this.currentStep === 2 || this.isLastStep)
       .ensure('phone')
         .required()
         .matches(/^\+?[\d\s\-()]+$/)
         .withMessage('Please enter a valid phone number')
-        .when(() => this.currentStep === 2);
+        .when(() => this.currentStep === 2 || this.isLastStep);
   }
 
   private calculateAge(birthDate: Date): number {
@@ -168,8 +168,8 @@ export class OnboardingWizard {
   }
 
   async submit() {
-    // Validate all steps
-    const result = await this.validation.validate();
+    // Validate all steps, also the ones that aren't rendered
+    const result = await this.validation.validate({ object: this.profile });
 
     if (!result.valid) {
       // Find first step with errors
@@ -404,7 +404,7 @@ Forms where users can add or remove fields at runtime, like adding multiple emai
 
 ```typescript
 // src/components/dynamic-contact-form.ts
-import { newInstanceForScope } from '@aurelia/kernel';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
@@ -423,6 +423,7 @@ interface ContactForm {
 }
 
 export class DynamicContactForm {
+  private nextId = 1;
   private form: ContactForm = {
     name: '',
     company: '',
@@ -431,11 +432,12 @@ export class DynamicContactForm {
   };
 
   private validation = resolve(newInstanceForScope(IValidationController));
-  private nextId = 1;
   private validationRules = resolve(IValidationRules);
 
   constructor() {
     this.setupValidation();
+    // No field is bound to `emails` itself, so add the whole object
+    this.validation.addObject(this.form);
   }
 
   private createEmailEntry(isPrimary = false): EmailEntry {
@@ -577,6 +579,7 @@ export class DynamicContactForm {
               <input
                 type="radio"
                 name="primaryEmail"
+                model.bind="true"
                 checked.bind="email.isPrimary"
                 change.trigger="setPrimary(email.id)">
               Primary
@@ -623,8 +626,8 @@ Validation rules that change based on the values of other fields.
 ### Complete Example: Shipping Form
 
 ```typescript
-// src/components/shipping-form.ts
-import { newInstanceForScope } from '@aurelia/kernel';
+// src/components/shipping-form-component.ts
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
@@ -696,6 +699,7 @@ export class ShippingFormComponent {
         .required()
         .matches(/^\d{5}(-\d{4})?$/)
         .withMessage('Please enter a valid ZIP code')
+        .when(() => this.form.billingCountry === 'US')
       .ensure('billingCountry')
         .required()
 
@@ -712,9 +716,10 @@ export class ShippingFormComponent {
       .ensure('shippingZip')
         .required()
         .when(() => !this.form.sameAsBilling)
+      .ensure('shippingZip')
         .matches(/^\d{5}(-\d{4})?$/)
         .withMessage('Please enter a valid ZIP code')
-        .when(() => !this.form.sameAsBilling)
+        .when(() => !this.form.sameAsBilling && this.form.shippingCountry === 'US')
       .ensure('shippingCountry')
         .required()
         .when(() => !this.form.sameAsBilling)
@@ -776,7 +781,7 @@ export class ShippingFormComponent {
 ```
 
 ```html
-<!-- src/components/shipping-form.html -->
+<!-- src/components/shipping-form-component.html -->
   <form submit.trigger="submit()">
     <h2>Billing Address</h2>
 
@@ -978,10 +983,13 @@ export class ArticleEditor {
   };
 
   private originalArticle: Article;
+  private tagsText = '';
   private isDirty = false;
   private isSaving = false;
   private lastSaved: Date | null = null;
+  private now = Date.now();
   private autosaveTimer: any = null;
+  private dirtyTimer: any = null;
 
   private validation = resolve(newInstanceForScope(IValidationController));
   private router = resolve(IContextRouter);
@@ -1010,9 +1018,12 @@ export class ArticleEditor {
   }
 
   detaching() {
-    // Clean up autosave timer
+    // Clean up the timers
     if (this.autosaveTimer) {
       clearInterval(this.autosaveTimer);
+    }
+    if (this.dirtyTimer) {
+      clearInterval(this.dirtyTimer);
     }
   }
 
@@ -1021,11 +1032,12 @@ export class ArticleEditor {
     // In production, consider using a more robust solution
     const checkDirty = () => {
       this.isDirty = JSON.stringify(this.article) !== JSON.stringify(this.originalArticle);
+      this.now = Date.now(); // Keeps lastSavedText up to date
     };
 
     // Check after each property change
     // You could use @observable or watch the properties more elegantly
-    setInterval(checkDirty, 500);
+    this.dirtyTimer = setInterval(checkDirty, 500);
   }
 
   private setupAutosave() {
@@ -1096,6 +1108,7 @@ export class ArticleEditor {
     try {
       this.article.published = false;
       await this.saveArticle();
+      this.lastSaved = new Date();
 
       // Update original state
       this.originalArticle = JSON.parse(JSON.stringify(this.article));
@@ -1135,12 +1148,16 @@ export class ArticleEditor {
     return confirm('You have unsaved changes. Are you sure you want to leave?');
   }
 
+  updateTags() {
+    this.article.tags = this.tagsText.split(',').map(tag => tag.trim()).filter(tag => tag !== '');
+  }
+
   get lastSavedText(): string {
     if (!this.lastSaved) {
       return 'Never saved';
     }
 
-    const seconds = Math.floor((Date.now() - this.lastSaved.getTime()) / 1000);
+    const seconds = Math.floor((this.now - this.lastSaved.getTime()) / 1000);
 
     if (seconds < 60) {
       return 'Saved just now';
@@ -1191,7 +1208,8 @@ export class ArticleEditor {
       <input
         type="text"
         id="tags"
-        value.bind="article.tags"
+        value.bind="tagsText"
+        input.trigger="updateTags()"
         placeholder="javascript, aurelia, web development">
     </div>
 
@@ -1242,7 +1260,7 @@ Form arrays allow users to add/remove entire groups of fields, like invoice line
 
 ```typescript
 // src/components/invoice-form.ts
-import { newInstanceForScope } from '@aurelia/kernel';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
@@ -1267,6 +1285,7 @@ interface Invoice {
 }
 
 export class InvoiceForm {
+  private nextItemId = 1;
   private invoice: Invoice = {
     invoiceNumber: this.generateInvoiceNumber(),
     customerName: '',
@@ -1280,13 +1299,13 @@ export class InvoiceForm {
   };
 
   private readonly taxRate = 0.08; // 8% tax
-  private nextItemId = 1;
 
   private validation = resolve(newInstanceForScope(IValidationController));
   private validationRules = resolve(IValidationRules);
 
   constructor() {
     this.setupValidation();
+    this.validation.addObject(this.invoice);
   }
 
   private generateInvoiceNumber(): string {
@@ -1507,7 +1526,7 @@ export class InvoiceForm {
           </div>
 
           <div class="col-total">
-            $${item.total | numberFormat:'0.00'}
+            $${item.total.toFixed(2)}
           </div>
 
           <div class="col-actions">
@@ -1538,15 +1557,15 @@ export class InvoiceForm {
     <div class="invoice-totals">
       <div class="total-row">
         <span>Subtotal:</span>
-        <span>$${invoice.subtotal | numberFormat:'0.00'}</span>
+        <span>$${invoice.subtotal.toFixed(2)}</span>
       </div>
       <div class="total-row">
         <span>Tax (${taxRate * 100}%):</span>
-        <span>$${invoice.tax | numberFormat:'0.00'}</span>
+        <span>$${invoice.tax.toFixed(2)}</span>
       </div>
       <div class="total-row total-row-grand">
         <span>Total:</span>
-        <span>$${invoice.total | numberFormat:'0.00'}</span>
+        <span>$${invoice.total.toFixed(2)}</span>
       </div>
     </div>
 
@@ -1578,7 +1597,7 @@ Handle multiple file uploads with image previews, progress tracking, and validat
 
 ```typescript
 // src/components/image-upload.ts
-import { newInstanceForScope } from '@aurelia/kernel';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
@@ -1592,7 +1611,7 @@ interface UploadedFile {
 }
 
 export class ImageUpload {
-  private files: UploadedFile[] = [];
+  files: UploadedFile[] = [];
   private dragOver = false;
   private nextId = 1;
 
@@ -1603,7 +1622,7 @@ export class ImageUpload {
   private validation = resolve(newInstanceForScope(IValidationController));
 
   constructor(
-    @IValidationRules validationRules: IValidationRules = resolve(IValidationRules)
+    validationRules: IValidationRules = resolve(IValidationRules)
   ) {
     validationRules
       .on(this)
@@ -1613,6 +1632,7 @@ export class ImageUpload {
         .withMessage('Please upload at least one image')
         .satisfies((files: UploadedFile[]) => files.length <= this.maxFiles)
         .withMessage(`Maximum ${this.maxFiles} images allowed`);
+    this.validation.addObject(this);
   }
 
   handleFileSelect(event: Event) {
@@ -1756,9 +1776,9 @@ export class ImageUpload {
     await this.uploadAll();
 
     // Check if all uploaded successfully
-    const hasErrors = this.files.some(f => f.status === 'error');
-    if (hasErrors) {
-      alert('Some files failed to upload. Please try again.');
+    const allUploaded = this.files.every(f => f.status === 'complete');
+    if (!allUploaded) {
+      alert('Some files failed to upload or are still uploading. Please try again.');
       return;
     }
 
@@ -1843,7 +1863,7 @@ export class ImageUpload {
               ${file.file.name}
             </div>
             <div class="file-size">
-              ${file.file.size / 1024 | numberFormat:'0.0'} KB
+              ${(file.file.size / 1024).toFixed(1)} KB
             </div>
           </div>
 
@@ -1854,7 +1874,7 @@ export class ImageUpload {
                 class="progress-fill"
                 style="width: ${file.progress}%"></div>
             </div>
-            <div class="progress-text">${file.progress | numberFormat:'0'}%</div>
+            <div class="progress-text">${file.progress.toFixed(0)}%</div>
           </div>
 
           <!-- Status -->
@@ -1933,9 +1953,10 @@ Dropdowns where options depend on previous selections, like country â†’ state â†
 
 ```typescript
 // src/components/location-selector.ts
-import { newInstanceForScope } from '@aurelia/kernel';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
+import { watch } from '@aurelia/runtime-html';
 
 interface Country {
   code: string;
@@ -2005,7 +2026,7 @@ export class LocationSelector {
   private validation = resolve(newInstanceForScope(IValidationController));
 
   constructor(
-    @IValidationRules validationRules: IValidationRules = resolve(IValidationRules)
+    validationRules: IValidationRules = resolve(IValidationRules)
   ) {
     validationRules
       .on(this.form)
@@ -2020,8 +2041,8 @@ export class LocationSelector {
         .minLength(5)
       .ensure('zipCode')
         .required()
-        .matches(/^\d{5}(-\d{4})?$/)
-        .withMessage('Please enter a valid ZIP code');
+        .matches(/^(\d{5}(-\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d)$/i)
+        .withMessage('Please enter a valid ZIP or postal code');
   }
 
   // Computed: Available states based on selected country
@@ -2037,6 +2058,7 @@ export class LocationSelector {
   }
 
   // When country changes, reset dependent fields
+  @watch((x: LocationSelector) => x.form.country)
   async countryChanged(newValue: string, oldValue: string) {
     if (newValue !== oldValue) {
       this.form.state = '';
@@ -2052,6 +2074,7 @@ export class LocationSelector {
   }
 
   // When state changes, reset city
+  @watch((x: LocationSelector) => x.form.state)
   async stateChanged(newValue: string, oldValue: string) {
     if (newValue !== oldValue) {
       this.form.city = '';
@@ -2190,23 +2213,22 @@ Create reusable form field components that encapsulate label, input, validation,
 
 ```typescript
 // src/components/validated-field.ts
-import { bindable, INode } from '@aurelia/runtime-html';
-import { resolve } from '@aurelia/kernel';
+import { bindable, BindingMode } from '@aurelia/runtime-html';
 import { IValidationController } from '@aurelia/validation-html';
 
 export class ValidatedField {
   @bindable label: string;
-  @bindable value: any;
+  @bindable({ mode: BindingMode.twoWay }) value: any;
   @bindable type: string = 'text';
   @bindable placeholder: string = '';
   @bindable required: boolean = false;
   @bindable disabled: boolean = false;
   @bindable hint: string = '';
   @bindable validation: IValidationController;
+  @bindable property: string = '';
 
   private fieldId: string;
   private inputElement: HTMLInputElement;
-  private element = resolve(INode);
 
   constructor() {
     this.fieldId = `field-${Math.random().toString(36).substr(2, 9)}`;
@@ -2217,19 +2239,12 @@ export class ValidatedField {
 
     const results = this.validation.results || [];
     return results
-      .filter(r => !r.valid && r.propertyName === this.getPropertyName())
+      .filter(r => !r.valid && r.propertyName === this.property)
       .map(r => r.message);
   }
 
   get hasError(): boolean {
     return this.errors.length > 0;
-  }
-
-  private getPropertyName(): string {
-    // Extract property name from binding expression
-    // This is a simplified version
-    const binding = this.element.getAttribute('value.bind');
-    return binding?.split('&')[0].trim() || '';
   }
 
   focus() {
@@ -2250,7 +2265,7 @@ export class ValidatedField {
       ref="inputElement"
       type.bind="type"
       id.bind="fieldId"
-      value.bind="value & validate"
+      value.bind="value"
       placeholder.bind="placeholder"
       disabled.bind="disabled"
       aria-invalid.bind="hasError"
@@ -2277,7 +2292,7 @@ export class ValidatedField {
 
 ```typescript
 // src/pages/signup.ts
-import { newInstanceForScope } from '@aurelia/kernel';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
@@ -2292,7 +2307,7 @@ export class Signup {
   private validation = resolve(newInstanceForScope(IValidationController));
 
   constructor(
-    @IValidationRules validationRules: IValidationRules = resolve(IValidationRules)
+    validationRules: IValidationRules = resolve(IValidationRules)
   ) {
     validationRules
       .on(this.user)
@@ -2324,12 +2339,15 @@ export class Signup {
 
 ```html
 <!-- src/pages/signup.html -->
+  <import from="../components/validated-field"></import>
+
   <form submit.trigger="submit()">
     <h2>Sign Up</h2>
 
     <validated-field
       label="Username"
-      value.bind="user.username"
+      property="username"
+      value.bind="user.username & validate"
       validation.bind="validation"
       required.bind="true"
       hint="Letters, numbers, and underscores only">
@@ -2338,7 +2356,8 @@ export class Signup {
     <validated-field
       label="Email"
       type="email"
-      value.bind="user.email"
+      property="email"
+      value.bind="user.email & validate"
       validation.bind="validation"
       required.bind="true">
     </validated-field>
@@ -2346,7 +2365,8 @@ export class Signup {
     <validated-field
       label="Password"
       type="password"
-      value.bind="user.password"
+      property="password"
+      value.bind="user.password & validate"
       validation.bind="validation"
       required.bind="true"
       hint="Minimum 8 characters">
@@ -2355,7 +2375,8 @@ export class Signup {
     <validated-field
       label="Confirm Password"
       type="password"
-      value.bind="user.confirmPassword"
+      property="confirmPassword"
+      value.bind="user.confirmPassword & validate"
       validation.bind="validation"
       required.bind="true">
     </validated-field>

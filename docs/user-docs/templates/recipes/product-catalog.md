@@ -173,7 +173,11 @@ export class ProductCatalog {
 
 ### Template (product-catalog.html)
 
+The template uses the `currency` value converter from the [Shopping Cart recipe](shopping-cart.md#currency-value-converter-currency-value-converter.ts). Put its file next to the component.
+
 ```html
+<import from="./currency-value-converter"></import>
+
 <div class="product-catalog">
   <!-- Header -->
   <header class="catalog-header">
@@ -673,9 +677,12 @@ Use the router to save filter state. A string that starts with `?` names no rout
 ```typescript
 import { resolve } from '@aurelia/kernel';
 import { IRouter } from '@aurelia/router';
+import { observable } from '@aurelia/runtime';
 
 export class ProductCatalog {
   private readonly router = resolve(IRouter);
+
+  @observable searchQuery = '';
 
   searchQueryChanged() {
     this.router.load(`?search=${encodeURIComponent(this.searchQuery)}`);

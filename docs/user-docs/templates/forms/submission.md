@@ -207,19 +207,20 @@ export class OptimisticForm {
 
   async addItem(item: Item) {
     // Add optimistically
-    this.optimisticItem = { ...item, id: 'temp-' + Date.now() };
-    this.items.push(this.optimisticItem);
+    const optimisticItem = { ...item, id: 'temp-' + Date.now() };
+    this.optimisticItem = optimisticItem;
+    this.items.push(optimisticItem);
 
     try {
       const result = await this.saveItem(item);
 
       // Replace optimistic item with real one
-      const index = this.items.indexOf(this.optimisticItem);
-      this.items[index] = result;
+      const index = this.items.indexOf(optimisticItem);
+      this.items.splice(index, 1, result);
       this.optimisticItem = null;
     } catch (error) {
       // Remove optimistic item on error
-      this.items = this.items.filter(i => i !== this.optimisticItem);
+      this.items = this.items.filter(i => i !== optimisticItem);
       this.optimisticItem = null;
       alert('Failed to add item');
     }
@@ -251,13 +252,19 @@ export class AutoSaveForm {
     this.saveStatus = 'saving';
 
     try {
-      await fetch('/api/save', {
+      const response = await fetch('/api/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(this.formData)
       });
 
-      this.saveStatus = 'saved';
+      if (!response.ok) {
+        throw new Error('Save failed');
+      }
+
+      if (this.saveStatus === 'saving') {
+        this.saveStatus = 'saved';
+      }
     } catch (error) {
       this.saveStatus = 'unsaved';
     }
@@ -311,8 +318,8 @@ export class RateLimitedForm {
     }
 
     // Submit form
-    await this.submitData();
     this.lastSubmission = new Date();
+    await this.submitData();
   }
 }
 ```
@@ -337,7 +344,7 @@ See the [Template Recipes collection](../recipes/README.md) for complete example
 
 ```html
 <form submit.trigger="handleSubmit()">
-  <input value.bind="query" keydown.trigger:enter="handleSubmit()" />
+  <input value.bind="query" />
 </form>
 ```
 
@@ -371,6 +378,6 @@ export class FormWithRedirect {
 ## Related
 
 - [Form Basics](README.md)
-- [Validation](validation.md)
+- [Validation](../../aurelia-packages/validation/README.md)
 - [File Uploads](file-uploads.md)
-- [Form Examples](examples.md)
+- [Form Examples](advanced-patterns.md)

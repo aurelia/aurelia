@@ -142,7 +142,7 @@ Browser form controls always provide string values unless you bind to their type
   <label for="appointment">Appointment Time:</label>
   <input id="appointment"
          type="datetime-local"
-         value-as-date.bind="appointmentTime" />
+         value.bind="appointmentTime" />
 </div>
 ```
 
@@ -150,7 +150,7 @@ Browser form controls always provide string values unless you bind to their type
 export class ProfileForm {
   age = 25;
   birthDate = new Date('1998-01-01');
-  appointmentTime = new Date();
+  appointmentTime = '2026-01-15T09:30';
 
   get isAdult(): boolean {
     return this.age >= 18;

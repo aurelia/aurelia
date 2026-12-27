@@ -530,6 +530,8 @@ class CodeEditor extends BaseEditor { // runs valueChanged and reformat
 
 Base class watches are created before the subclass's own watches. The base class does not need to be a custom element itself.
 
+If a subclass overrides a method that has `@watch`, the method of the base class still runs. To let subclasses replace it, put the decorator on the base class and name the method: `@watch('value', 'valueChanged')`.
+
 ## Best Practices
 
 ### ✅ Do's

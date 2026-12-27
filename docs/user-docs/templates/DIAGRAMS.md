@@ -64,10 +64,10 @@ stateDiagram-v2
     [*] --> Hidden
     Hidden --> Visible: isVisible becomes true
     Visible --> Hidden: isVisible becomes false
-    Visible: Element exists in DOM<br/>Events attached<br/>Memory reclaimed when removed
+    Visible: Element exists in DOM<br/>Events attached<br/>View kept for reuse when removed
 ```
 
-`if.bind` creates and disposes the DOM subtree. It frees memory and automatically detaches listeners any time the condition flips back to `false`.
+`if.bind` adds and removes the DOM subtree. It automatically detaches listeners any time the condition flips back to `false`. A removed view stays in memory for reuse, unless `cache: false` is set.
 
 ### show.bind – CSS Display Toggle
 
@@ -85,11 +85,11 @@ stateDiagram-v2
 
 | Capability        | `if.bind`            | `show.bind`                    |
 |-------------------|----------------------|--------------------------------|
-| DOM manipulation  | Create/destroy nodes | Toggle CSS display             |
-| Memory            | Released when hidden | Always allocated               |
+| DOM manipulation  | Add/remove nodes     | Toggle CSS display             |
+| Memory            | Kept for reuse, released with `cache: false` | Always allocated               |
 | Toggle speed      | Slightly slower      | Instant                        |
 | Event cleanup     | Automatic            | Handled manually if needed     |
-| Component init    | Runs every attach    | Runs once                      |
+| Component init    | Runs once. Only the hooks from `binding` to `attached` run every time | Runs once                      |
 | Best for          | Rare toggles         | Frequent toggles               |
 
 ## List Rendering with repeat.for
@@ -108,7 +108,7 @@ flowchart LR
 
 By default, the repeat controller tracks scopes by the actual item reference. When you insert `X` in between existing objects (`[A, B, C] → [A, X, B, C]`), Aurelia reuses the same scopes for `A`, `B`, and `C` because their references are unchanged; only `X` produces a new view. The `_scopeMap` maintained inside `packages/runtime-html/src/resources/template-controllers/repeat.ts` (see `_createScopes` and `_applyIndexMap`) stores either the raw item reference or your explicit key, which is why Aurelia can diff without re-rendering.
 
-Provide a `key` only when you recreate objects between refreshes (for example, mapping API data into new literals) or when the list contains primitives. In those cases a property such as `id` gives Aurelia a stable identity to match.
+Provide a `key` only when you recreate objects between refreshes (for example, mapping API data into new literals). In that case a property such as `id` gives Aurelia a stable identity to match. Primitives are matched by their value and don't need a key.
 
 ```mermaid
 flowchart TB
@@ -224,7 +224,7 @@ flowchart LR
 
 ### Child → Parent (Callback Binding)
 
-Use `.bind` to pass a callback reference to the child now that the deprecated `.call` binding command is gone.
+Use `.bind` with a lambda to pass a callback to the child now that the deprecated `.call` binding command is gone. In a method that is passed without a lambda, `this` is the child.
 
 ```mermaid
 flowchart LR
@@ -272,8 +272,8 @@ flowchart TD
     bound --> attached[Attached lifecycle]
     attached --> active[Component active]
     active --> detaching[Detaching lifecycle]
-    detaching --> unbinding[Unbinding lifecycle]
-    unbinding --> removed[Component removed]
+    detaching --> removed[Component removed from the DOM]
+    removed --> unbinding[Unbinding lifecycle]
 ```
 
 ## Performance: Binding Modes Comparison

@@ -117,7 +117,7 @@ De-duplicate arrays or combine sets inline:
 
 ### 7. Encoding & Decoding URLs
 
-Leverage encodeURI / decodeURI for safe link construction:
+Leverage encodeURI / decodeURI for links with spaces or special characters. They do not make an untrusted link safe, because a `javascript:` URL passes through unchanged.
 
 ```html
 <a href.bind="encodeURI(externalLink)">Visit External Site</a>

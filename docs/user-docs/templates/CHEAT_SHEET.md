@@ -201,7 +201,7 @@ Combine with `+`: `keydown.trigger:ctrl+shift+enter="handler()"`
   <li repeat.for="item of items">${item.name}</li>
 </ul>
 
-<!-- With Keys (recommended for dynamic lists) -->
+<!-- With Keys (when a refresh creates new objects) -->
 <div repeat.for="user of users; key: id">
   ${user.name}
 </div>
@@ -294,7 +294,9 @@ nested patterns, defaults, rest properties, or other complex access.
 <input value.bind="searchTerm | normalize">
 ```
 
-### Common Built-in Patterns
+Of these converters, only `sanitize` is built in, and it needs your own `ISanitizer`. You write the others yourself, such as `currency` below. See [Value Converters](value-converters.md).
+
+### Creating a Value Converter
 
 ```typescript
 // Create a value converter
@@ -498,7 +500,7 @@ Need to toggle visibility?
 ├─ Toggles frequently (e.g., dropdown, tab content)
 │  └─ Use show.bind (faster, preserves state)
 └─ Toggles infrequently (e.g., admin panel, authenticated content)
-   └─ Use if.bind (saves memory, cleans up resources)
+   └─ Use if.bind (removes it from the DOM; frees memory only with cache: false)
 ```
 
 ### Which binding mode?
@@ -518,10 +520,10 @@ Binding to form input?
 
 ```
 Using repeat.for with dynamic list?
-├─ List items can be added/removed/reordered?
-│  └─ YES → Always use keys (key.bind or key:)
-└─ List is static or append-only?
-   └─ Keys optional (but recommended)
+├─ A refresh creates new objects for the same items (e.g., data from a server)?
+│  └─ YES → Use keys (key.bind or key:)
+└─ The objects stay the same, or the items are primitives?
+   └─ Keys not needed, even when items are added/removed/reordered
 ```
 
 ## Common Patterns
@@ -604,9 +606,9 @@ export class MyComponent {
 ## Performance Tips
 
 1. **Use appropriate binding modes**: `.to-view` for display-only data
-2. **Add keys to repeat.for**: Enables efficient DOM reuse
+2. **Add keys to repeat.for when a refresh creates new objects**: The DOM of the rows is reused
 3. **Use show.bind for frequent toggles**: Avoids DOM manipulation overhead
-4. **Use if.bind for infrequent changes**: Saves memory and resources
+4. **Use if.bind for infrequent changes**: Hidden content isn't in the DOM and has no active bindings. It stays in memory unless `cache: false` is set
 5. **Debounce/throttle rapid events**: Prevents excessive handler calls
 6. **Keep expressions simple**: Move complex logic to view model
 7. **Use value converters**: Separate formatting from view model logic
@@ -615,11 +617,11 @@ export class MyComponent {
 
 | Issue | Problem | Solution |
 |-------|---------|----------|
-| Binding not updating | Object/array mutation | Use `splice()`, reassign, or use observable |
+| Binding not updating | Array changed by index or `length` | Use `splice()` or assign a new array |
 | Event not firing | Wrong event name | Check: `click.trigger` not `onclick.trigger` |
 | Style not applied | CSS property name | Use kebab-case: `background-color` not `backgroundColor` |
 | Async data undefined | Template renders before data | Use `promise.bind` or `if.bind="data"` |
-| `$parent` undefined | Not in a repeat | Only available inside `repeat.for` |
+| `$parent` undefined | No parent scope | Available inside `repeat.for`, `with.bind`, and `promise.bind`, and in child components, except in routed ones |
 
 ## Accessibility Reminders
 

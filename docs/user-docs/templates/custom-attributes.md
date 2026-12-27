@@ -407,7 +407,7 @@ export class ValidatedInputCustomAttribute {
   // Explicit coercion with nullable handling
   @bindable({ 
     type: Number, 
-    nullable: false  // Won't coerce null/undefined to 0
+    nullable: false  // Also coerces null to 0 and undefined to NaN
   }) public price: number;
 
   // Custom coercer function
@@ -424,7 +424,7 @@ export class ValidatedInputCustomAttribute {
 - `String`: Converts values to strings (`123` → `"123"`)  
 - `Boolean`: Converts values to booleans (`"true"` → `true`, `""` → `false`)
 - `BigInt`: Converts to BigInt values
-- Custom functions: Any function that accepts a value and returns a transformed value
+- Custom functions: Any function that accepts a value and returns a transformed value, passed as `set` instead of `type`
 
 **Advanced Coercion Example:**
 ```typescript
@@ -528,11 +528,11 @@ When you have more than one bindable property, you can use options binding synta
 
 ### Escaping Special Characters
 
-Use backslashes to escape colons in URLs or other values:
+In each option, only the first colon separates the name from the value. The other colons need no backslash, and a backslash would stay in the value:
 
 ```html
-<!-- Escape colons in URLs -->
-<div url-handler="baseUrl: http\://example.com\:8080/api;"></div>
+<!-- Colons in URLs -->
+<div url-handler="base-url: http://example.com:8080/api;"></div>
 
 <!-- Alternative: use binding for complex values -->
 <div url-handler="base-url.bind: apiBaseUrl;"></div>
@@ -662,8 +662,8 @@ export class LifecycleDemoCustomAttribute {
   }
 
   attaching(initiator: IHydratedController, parent: IHydratedController) {
-    // Called before DOM attachment
-    console.log('About to attach to DOM');
+    // Called after the element has entered the DOM
+    console.log('Element is in the DOM');
   }
 
   attached(initiator: IHydratedController) {
@@ -906,7 +906,7 @@ export class FormFieldCustomAttribute {
 
 ### Important Notes
 
-- **DOM Traversal**: `closest()` walks up the DOM tree, checking each ancestor element
+- **DOM Traversal**: `closest()` checks the element that you pass, then walks up the DOM tree and checks each ancestor element
 - **Multiple Matches**: Returns the **first** (closest) matching attribute found
 - **Error Handling**: Throws an error if searching by constructor for a class without an attribute definition
 - **Performance**: Efficient DOM traversal, but cache results if called frequently
@@ -1043,7 +1043,8 @@ import { SomeService } from './some-service';
   dependencies: [SomeService]
 })
 export class DependentAttributeCustomAttribute {
-  // SomeService will be registered when this attribute is used
+  // SomeService is registered in the attribute's own container after the class has been constructed.
+  // A field such as `service = resolve(SomeService)` doesn't use this registration
 }
 ```
 
@@ -1069,8 +1070,8 @@ export class IsolatedScopeTemplateController {
   private readonly location = resolve(IRenderLocation);
   
   bound() {
-    // Views created by this template controller will have their own container
-    // allowing for isolated service instances
+    // Views created by this template controller share one container of their own.
+    // Services registered in `this.factory.container` won't interfere with the parent
     this.view = this.factory.create().setLocation(this.location);
     return this.view.activate(this.view, this.$controller, this.$controller.scope);
   }
@@ -1098,7 +1099,7 @@ export class SharedScopeTemplateController {
 
 - **`'new'`**: Creates a new container for child views
   - Provides service isolation
-  - Each child view gets its own service instances  
+  - All child views of one template controller share it, with the services that you register in it
   - Useful for plugin systems or complex nested scenarios
 
 **When to Use Container Isolation:**
@@ -1128,14 +1129,14 @@ Decorators and conventions eventually funnel into a `PartialCustomAttributeDefin
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | The canonical attribute name. When omitted, Aurelia infers it from the class name. |
+| `name` | `string` | The canonical attribute name. Required, except with the convention-based approach, which infers it from the class name. |
 | `aliases` | `string[]` | Additional attribute names that should map to the same implementation. Use when you need both `awesome-slider` and `slider`. |
 | `bindables` | `Record<string, PartialBindableDefinition>` or array | Declares bindable inputs. You can mix shorthand strings with full objects `{ name, mode, callback, attribute }`. |
 | `defaultProperty` | `string` | The name of the property that receives the value when using shorthand syntax (e.g., `my-attr="value"`). Defaults to `'value'`. |
 | `isTemplateController` | `boolean` | Marks the attribute as a template controller so Aurelia replaces the host element with the controller's view. |
 | `noMultiBindings` | `boolean` | Treats the attribute value as a single literal string instead of `prop: value` pairs. Useful for URLs and DSL-like syntaxes. |
 | `watches` | `IWatchDefinition[]` | Registers `@watch` entries without decorators—great for framework-level attributes or generated code. |
-| `dependencies` | `Key[]` | Additional registrations to install when the attribute definition is added to a container (for example, helper services). |
+| `dependencies` | `Key[]` | Additional registrations to install in the attribute's own container when an instance is created (for example, helper services). |
 | `containerStrategy` | `'reuse' \| 'new'` | Controls whether template controllers reuse the parent container or spin up an isolated child container. |
 
 ### Inspecting definitions at runtime

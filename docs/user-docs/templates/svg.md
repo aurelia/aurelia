@@ -182,7 +182,7 @@ Create dynamic gradients:
 
 ## Supported SVG Elements
 
-The `SVGAnalyzer` supports all standard SVG elements including:
+The `SVGAnalyzer` supports the elements of SVG 1.1, including:
 
 - Basic shapes: `circle`, `rect`, `ellipse`, `line`, `polyline`, `polygon`, `path`
 - Text: `text`, `tspan`, `textPath`
@@ -194,7 +194,7 @@ The `SVGAnalyzer` supports all standard SVG elements including:
 ## Important Notes
 
 - **Always register `SVGAnalyzer`** before using SVG bindings
-- SVG attributes are case-sensitive (e.g., `viewBox`, not `viewbox`)
+- SVG attributes are case-sensitive (e.g., `viewBox`, not `viewbox`). With a binding command, write them in kebab-case (`view-box.bind`): the browser changes `viewBox.bind` to lowercase, and the binding has no effect
 - Use `xlink:href` for older SVG references, or just `href` for modern browsers
 - For better performance with many SVG elements, consider using `one-time` bindings for static values
 

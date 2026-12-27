@@ -24,7 +24,7 @@ The general syntax for event binding in Aurelia 2 follows this pattern:
 
 Aurelia 2 primarily offers two commands for event binding, each controlling the event listening phase:
 
-1.  **`.trigger`**: This command attaches an event listener that reacts to events during the **bubbling phase**. This is the most frequently used and generally recommended command for event binding as it aligns with typical event handling patterns in web applications. Events are first captured by the deepest element and then propagate upwards through the DOM tree.
+1.  **`.trigger`**: This command attaches an event listener that reacts to events during the **bubbling phase**. This is the most frequently used and generally recommended command for event binding as it aligns with typical event handling patterns in web applications. In this phase, events are first handled by the deepest element and then propagate upwards through the DOM tree.
 
 2.  **`.capture`**: This command listens for events during the **capturing phase**.  Capturing is the less common phase where events propagate downwards from the window to the target element.  `.capture` is typically used in specific scenarios, such as when you need to intercept an event before it reaches child elements, potentially preventing default behaviors or further propagation.
 
@@ -133,7 +133,7 @@ The `input` event fires when the value of an `<input>`, `<textarea>`, or `<selec
 
 ### `change`
 
-The `change` event is fired when the value of an element has been changed *and* the element loses focus. This is often used for `<input>`, `<select>`, and `<textarea>` elements when you want to react after the user has finished making changes.
+The `change` event is fired when the user has finished a change: for a text field usually when it loses focus, and for a `<select>`, a checkbox, or a radio button as soon as the choice changes. This is often used for `<input>`, `<select>`, and `<textarea>` elements when you want to react after the user has finished making changes.
 
 ```html
 <select change.trigger="selectTheme($event.target.value)">
@@ -152,7 +152,7 @@ The `mouseover` event occurs when the mouse pointer is moved onto an element, an
 
 ### `keydown`, `keyup`, and `keypress`
 
-These keyboard events are triggered when a key is pressed down, released, or pressed and released, respectively.  `keydown` and `keyup` are generally preferred for capturing special keys like arrows, `Ctrl`, `Shift`, etc., while `keypress` is more suited for character input.
+`keydown` is triggered when a key is pressed down, and `keyup` when it is released. `keypress` is triggered right after `keydown`, while the key is still down. It isn't triggered for keys such as the arrows.  `keydown` and `keyup` are generally preferred for capturing special keys like arrows, `Ctrl`, `Shift`, etc., while `keypress` is more suited for character input.
 
 ```html
 <input type="text" keydown.trigger="handleKeyDown($event)" />
@@ -400,6 +400,8 @@ Write the modifiers on the listener they apply to. Use a colon after `.trigger` 
 | Named keys (`enter`, `escape`, `space`, `tab`, `a`-`z`) | Keyboard events | Only invokes your handler when `event.key` matches. Letters are case-sensitive: `:a` matches only lowercase `a`. |
 | `left`, `middle`, `right` | Mouse events | Filters mouse buttons. |
 
+The key and button filters only apply to `keydown`, `keyup`, `click`, `dblclick`, `mousedown`, `mouseup`, `mousemove`, and `contextmenu`. For any other event, such as `keypress`, `wheel`, or `pointerdown`, Aurelia ignores them and always runs the handler, unless you [extend the modifier handling](#extending-modifier-handling). The browser only fires `click` for the left button, so use `mousedown` or `mouseup` for the other two.
+
 #### Mouse and Keyboard Event Modifiers
 
 You can check whether a modifier key such as Ctrl is down for both mouse and keyboard events.
@@ -456,13 +458,13 @@ You can use character codes as modifiers for keyboard events. For example, `75` 
 
 **Example: `Ctrl + Shift + K` using Char Code Modifier**
 
-Execute `openSearchDialog()` when `Ctrl + K` is pressed in the textarea.
+Execute `openSearchDialog()` when `Ctrl + Shift + K` is pressed in the textarea. Without Shift, the key is the lowercase `k`, which `:ctrl+k` matches.
 
 ```html
 <textarea keydown.trigger:ctrl+75="openSearchDialog()"></textarea>
 ```
 
-While using char codes works, it can be less readable. You can create custom key mappings to use more descriptive modifier names. For example, map `upper_k` to the key code for 'K'.
+While using char codes works, it can be less readable. You can create custom key mappings to use more descriptive modifier names. For example, map `upper_k` to the key `'K'`.
 
 **Custom Key Mapping Setup (in your main application file, e.g., `main.ts`):**
 
@@ -548,7 +550,7 @@ For `wheel` events, your creator replaces the generic modifier handler. `getHand
 ### Binding Behavior Conflicts
 
 1. **Multiple rate limiters**: You cannot apply both `throttle` and `debounce` to the same binding (Error AUR9996).
-2. **Duplicate behaviors**: Avoid applying the same binding behavior multiple times (Error AUR0102).
+2. **Duplicate behaviors**: Avoid applying the same binding behavior multiple times. A second `throttle` or `debounce` on the same binding throws AUR9996.
 3. **Behavior order**: When chaining behaviors, order matters: `event.trigger="handler() & behavior1 & behavior2"`.
 
 ### Event Modifier Issues

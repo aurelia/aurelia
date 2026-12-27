@@ -252,7 +252,7 @@ Aurelia exposes four mode behaviors in `@aurelia/runtime-html` (`oneTime`, `toVi
 <!-- Force read-only values on a child component that defaults to two-way -->
 <order-line line.bind="line & toView"></order-line>
 
-<!-- Keep track of pending edits but stop pushing DOM mutations back up -->
+<!-- Keep track of pending edits, but don't push view-model changes back to the textarea -->
 <textarea value.bind="draft.summary & fromView"></textarea>
 
 <!-- Kick off an expensive computation once, never re-run -->
@@ -314,7 +314,7 @@ Forces one-way data flow from view-model to view only.
 
 ### fromView
 
-Forces one-way data flow from view to view-model only. The view-model property will be updated when the view changes, but view-model changes won't update the view.
+Forces one-way data flow from view to view-model only. The view-model property will be updated when the view changes, but view-model changes won't update the view. When the binding starts, the property also gets the current value of the element, so an empty input overwrites a value that the property already has.
 
 ```html
 <!-- Input updates view-model, but view-model changes don't update input -->
@@ -342,7 +342,7 @@ Forces bidirectional data synchronization between view and view-model.
 
 | Behavior | Direction | Use Case | Command Equivalent |
 |----------|-----------|----------|-------------------|
-| `oneTime` | None (static) | Static content, performance | N/A |
+| `oneTime` | None (static) | Static content, performance | `.one-time` |
 | `toView` | VM → View | Display-only data | `.to-view` |
 | `fromView` | View → VM | Input-only scenarios | `.from-view` |
 | `twoWay` | VM ↔ View | Interactive forms | `.two-way` |
@@ -418,7 +418,7 @@ By adding `& self` to the event binding, Aurelia ensures that `onMouseDown` is o
 
 ## Attr
 
-The `attr` binding behavior forces a binding to use attribute accessor instead of property accessor. This is particularly useful when working with custom attributes or when you need to ensure the HTML attribute is set rather than just the property.
+The `attr` binding behavior forces a binding to use attribute accessor instead of property accessor. This is particularly useful when other code reads an attribute of the element or when you need to ensure the HTML attribute is set rather than just the property.
 
 **Forcing attribute binding:**
 
@@ -434,7 +434,7 @@ The `attr` binding behavior forces a binding to use attribute accessor instead o
 ```
 
 **When to use `attr`:**
-- Custom attributes that require actual HTML attributes to be set
+- Custom attributes that read another HTML attribute of their element
 - Interoperability with third-party libraries that read HTML attributes
 - SEO considerations where attributes need to be present in the DOM
 - Cases where you need the attribute to be visible in browser dev tools
@@ -471,7 +471,7 @@ You can create your own custom binding behaviors to encapsulate reusable binding
 
 Custom binding behaviors implement `bind(scope, binding, [...args])` and `unbind(scope, binding)` methods:
 
--   **`bind(scope, binding, [...args])`**: Called when the binding is created and attached to the DOM. This is where you implement the behavior modification.
+-   **`bind(scope, binding, [...args])`**: Called when the binding starts, before its element is attached to the DOM. This is where you implement the behavior modification.
     -   `scope`: The binding's scope, providing access to the view model (`scope.bindingContext`) and override context (`scope.overrideContext`)
     -   `binding`: The binding instance whose behavior you want to alter (implements `IBinding` interface)
     -   `[...args]`: Any arguments passed to the binding behavior in the template (e.g., `& myBehavior:arg1:arg2`)
@@ -529,7 +529,7 @@ Now, whenever the `userName` binding updates the input element, you'll see the c
 
 ### Inspect Value Binding Behavior (Tooltip)
 
-This behavior adds a temporary tooltip to the element displaying the binding's current value whenever it updates. This offers a quick way to inspect binding values directly in the UI without resorting to console logs.
+This behavior adds a tooltip to the element that displays the binding's current value. This offers a quick way to inspect binding values directly in the UI without resorting to console logs.
 
 ```typescript
 import { bindingBehavior, type PropertyBinding } from '@aurelia/runtime-html';
@@ -575,7 +575,7 @@ export class InspectBindingBehavior {
 <input value.bind="itemName & inspect">
 ```
 
-As the `itemName` binding updates, the input element will temporarily display a tooltip showing the current value, providing immediate visual feedback for debugging.
+As the `itemName` binding updates, the tooltip of the input element changes as well. Hover over the input to see the current value.
 
 ### Highlight Updates Binding Behavior
 
@@ -677,9 +677,9 @@ Whenever the `message` binding updates the `textContent` of the `div`, the div's
 
 | Behavior | Purpose | Use Case |
 |----------|---------|----------|
-| `self` | Filter event source | Prevent event bubbling |
+| `self` | Filter event source | Ignore events from child elements |
 | `updateTrigger` | Custom DOM events | Control when updates occur |
-| `attr` | Force attribute access | Custom attributes, SEO |
+| `attr` | Force attribute access | Attributes that other code reads, SEO |
 
 ### Utility
 

@@ -167,7 +167,7 @@ Not sure where to start? Follow this path:
 ## Performance Tips
 
 - Use `.to-view` binding for display-only data
-- Add `key` to `repeat.for` for dynamic lists
+- Add `key` to `repeat.for` when a refresh creates new objects
 - Use `show.bind` for frequent visibility toggles
 - Use `if.bind` for infrequent changes
 - Debounce rapid input events
@@ -178,7 +178,7 @@ Not sure where to start? Follow this path:
 - **Components not appearing?** → Don't forget `<import from="./component"></import>` (or register globally)
 - **Array changes not detected?** → Use array methods like `push()`, `splice()`, not direct index assignment
 - **Form input not updating?** → Use `.bind` or `.two-way`, not `.to-view`
-- **Performance issues with large lists?** → Add `key.bind` or `key:` to `repeat.for`
+- **Performance issues with large lists?** → Add `key.bind` or `key:` to `repeat.for` if a refresh creates new objects. Otherwise, use virtual scrolling or pagination
 - **Bindings not working?** → Check for typos in property names and binding commands
 
 ## Need Help?

@@ -90,7 +90,7 @@ export class App {
 
 ### 2. `my-custom-attribute.ref`: Referencing Custom Attribute Instances (View Models)
 
-Similarly, to reference the *view model instance* of a custom attribute applied to an element, use `custom-attribute.ref="expression"`.
+Similarly, to reference the *view model instance* of a custom attribute applied to an element, use the name of the attribute, followed by `.ref`: `my-custom-attribute.ref="expression"`.
 
 ```html
 <div my-custom-attribute my-custom-attribute.ref="customAttributeViewModel"></div>

@@ -344,12 +344,12 @@ export class MyApp {
 
 ### Error-Prone Expressions
 
-Some expressions can throw runtime errors. Use defensive patterns:
+Some expressions can throw runtime errors or render nothing. Use defensive patterns:
 
-{% code title="❌ Can throw errors" %}
+{% code title="❌ Can throw errors or render nothing" %}
 ```html
-<p>${user.profile.name}</p>           <!-- Error if user or profile is null -->
-<p>${items[selectedIndex].title}</p>  <!-- Error if index out of bounds -->
+<p>${user.profile.name}</p>           <!-- Renders empty if user or profile is null -->
+<p>${items[selectedIndex].title}</p>  <!-- Renders empty if index out of bounds -->
 <p>${calculateTotal()}</p>            <!-- Error if method throws -->
 ```
 {% endcode %}

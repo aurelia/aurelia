@@ -137,7 +137,7 @@ Chain multiple converters for complex transformations:
 <span innerHTML.bind="rawText | normalize | capitalize | highlight:searchTerm"></span>
 ```
 
-**Chain execution order**: Left to right, where each converter receives the output of the previous one.
+**Chain execution order**: Left to right, where each converter receives the output of the previous one. From the view to the model, the order is reversed: the `fromView` of the last converter runs first.
 
 ### Advanced Template Patterns
 
@@ -162,7 +162,7 @@ Chain multiple converters for complex transformations:
 
 By default, value converters receive only the value to transform and any configuration parameters. In some advanced scenarios, you may need to know more about the *binding* or *calling context* that invoked the converter—for example, to adjust the transformation based on the host element, attributes, or other binding-specific state.
 
-Aurelia 2 provides an **opt-in** mechanism to receive the binding instance itself as an additional parameter. To enable this feature:
+Aurelia 2 provides an **opt-in** mechanism to receive an object with the view model and the binding instance as an additional parameter. To enable this feature:
 
 1.  Add `withContext: true` to your value converter class:
     ```typescript
@@ -197,11 +197,11 @@ Then use your converter in templates as usual:
 <p>${ someValue | myConverter }</p>
 ```
 
-At runtime, Aurelia will detect `withContext: true` in the value converter and pass the binding instance as the second parameter. Depending on how the converter is used:
+At runtime, Aurelia will detect `withContext: true` in the value converter and pass an object with `source` and `binding` as the second parameter. Depending on how the converter is used:
 
-- **Property Binding** (`foo.bind` or `attr.bind`): the caller is a `PropertyBinding` instance
-- **Interpolation** (`${ }` with converters): the caller is an `InterpolationPartBinding` instance
-- **Other Bindings**: the caller corresponds to the specific binding type in use
+- **Property Binding** (`foo.bind` or `attr.bind`): `caller.binding` is a `PropertyBinding` instance
+- **Interpolation** (`${ }` with converters): `caller.binding` is a `ContentBinding` instance in text, and an `InterpolationPartBinding` instance in an attribute
+- **Other Bindings**: `caller.binding` corresponds to the specific binding type in use
 
 ### Common Use Cases
 
@@ -296,6 +296,8 @@ Usage in template:
 </button>
 ```
 
+The converter runs again when its value or a parameter changes. Changes to properties that it reads from `caller.source` don't make it run again. If `currentUser` can change while the page is shown, pass it as an additional parameter: `'edit' | userPermission:'edit-posts':currentUser`.
+
 ## Registration Patterns
 
 Aurelia 2 provides flexible registration patterns for different use cases and architectural preferences.
@@ -337,7 +339,8 @@ export class CurrencyConverter {
   }
   
   fromView(value: string): number {
-    // Parse currency string back to number for two-way binding
+    // Parse currency string back to number for two-way binding.
+    // This only works for locales that use a period as the decimal separator.
     const numericValue = parseFloat(value.replace(/[^\d.-]/g, ''));
     return isNaN(numericValue) ? 0 : numericValue;
   }
@@ -406,7 +409,8 @@ Aurelia
 
 #### Global Registration (Application-wide)
 ```typescript
-// Available throughout the entire application
+// Available throughout the entire application once it is registered in main.ts:
+// Aurelia.register(GlobalConverter).app(MyApp).start();
 @valueConverter('global')
 export class GlobalConverter {
   toView(value: string): string {
@@ -423,7 +427,7 @@ import { LocalConverter } from './local-converter';
 @customElement({
   name: 'my-element',
   template: '<span>${data | localConverter}</span>',
-  dependencies: [LocalConverter] // Only available in this component tree
+  dependencies: [LocalConverter] // Only available in the template of this component
 })
 export class MyElement {
   data = 'hello world';
@@ -541,6 +545,7 @@ export class NumberFormatConverter {
     }).format(value);
   }
 
+  // This only works for the styles `decimal` and `currency`, and for locales that use a period as the decimal separator
   fromView(value: string, options: FormattingOptions = {}): number {
     const numericValue = parseFloat(value.replace(/[^\d.-]/g, ''));
     return isNaN(numericValue) ? 0 : numericValue;
@@ -769,7 +774,7 @@ Now all `localeDate` converters automatically update when the locale changes, wi
 
 ### Built-in Signal-Aware Converters
 
-Aurelia 2 includes several built-in converters that leverage signals:
+The `@aurelia/i18n` plugin includes several converters that leverage signals:
 
 ```html
 <!-- Automatically updates when locale changes -->
@@ -781,7 +786,7 @@ Aurelia 2 includes several built-in converters that leverage signals:
 
 ## Built-in Value Converters
 
-Aurelia 2 includes several built-in converters ready for use:
+Aurelia 2 includes the `sanitize` converter. The `@aurelia/i18n` plugin adds more:
 
 ### Sanitize Converter
 
@@ -1014,6 +1019,12 @@ export class MarkdownConverter {
 }
 ```
 
+The result is HTML, so bind it to `innerHTML`:
+
+```html
+<div innerHTML.bind="text | markdown"></div>
+```
+
 ### Search Highlight Converter
 
 Highlight search terms in text:
@@ -1048,6 +1059,12 @@ export class HighlightConverter {
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 }
+```
+
+The result is HTML, so bind it to `innerHTML`:
+
+```html
+<p innerHTML.bind="text | highlight:searchTerm"></p>
 ```
 
 ### Sort Array Converter
@@ -1204,7 +1221,7 @@ export class ExpensiveFormatConverter {
     
     const result = this.performExpensiveTransformation(value, config);
     
-    // Implement LRU cache behavior
+    // Remove the oldest entry when the cache is full
     if (this.cache.size >= this.maxCacheSize) {
       const firstKey = this.cache.keys().next().value;
       this.cache.delete(firstKey);
@@ -1463,7 +1480,7 @@ describe('CurrencyConverter', () => {
 
 ### Issue: Converter Not Found
 
-**Problem**: Template shows error "No ValueConverter named 'myConverter' was found"
+**Problem**: The application throws `AUR0009` for `au:resource:value-converter:myConverter`
 
 **Solutions**:
 1. **Import the converter**:
@@ -1504,7 +1521,7 @@ describe('CurrencyConverter', () => {
 2. **Use signals for global updates**:
    ```typescript
    readonly signals = ['data-changed'];
-   // Update only when signal is dispatched
+   // Runs when the value or a parameter changes, and when the signal is dispatched
    ```
 
 3. **Optimize template usage**:
@@ -1576,7 +1593,7 @@ describe('CurrencyConverter', () => {
 | `t` | Translation | `key`, `options` | `${'hello' \| t}` |
 | `df` | Date formatting | `options` | `${date \| df:{ dateStyle: 'long' }}` |
 | `nf` | Number formatting | `options` | `${price \| nf:{ style: 'currency', currency: 'USD' }}` |
-| `rt` | Relative time | None | `${date \| rt}` |
+| `rt` | Relative time | `options` | `${date \| rt}` |
 
 ### Usage Examples
 
@@ -1601,7 +1618,7 @@ Value converters in Aurelia 2 provide a powerful, flexible system for data trans
 - **Bidirectional support** - Handle both display formatting and input parsing
 - **Signal-based reactivity** - Automatic updates on global state changes  
 - **Context awareness** - Access binding context when needed
-- **Performance optimization** - Built-in caching and lazy evaluation support
+- **Performance optimization** - Supports your own caching and lazy evaluation
 - **Type safety** - Full TypeScript support with strong typing
 - **Flexible registration** - Multiple registration patterns for different needs
 - **Extensibility** - Easy to create custom converters for specific requirements

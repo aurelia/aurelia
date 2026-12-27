@@ -161,7 +161,7 @@ export class MyApp {
 
 ## Isolated Promise Binding Scope
 
-The `promise.bind` template controller creates its own isolated scope. This is crucial to prevent naming conflicts and unintended modification of the parent view model or scope.
+The `promise.bind` template controller creates its own scope. Declare the variables of `then` and `catch` in it with `<let>` to prevent naming conflicts and unintended modification of the parent view model or scope.
 
 ```html
 <div promise.bind="userPromise">
@@ -180,7 +180,7 @@ The `promise.bind` template controller creates its own isolated scope. This is c
 
 In this example:
 
-- **`userData` and `userError`**: These variables are scoped *only* within the `promise.bind` context. They do not pollute the parent view model scope.
+- **`userData` and `userError`**: The `<let>` elements keep these variables within the `promise.bind` context, so they do not pollute the parent view model scope. Without them, Aurelia creates the variables on the view model, and two promises that use the same name overwrite each other.
 - **Component Communication**: To pass data to child components (like `<user-profile>`), use property binding (e.g., `user-data.bind="userData"`).
 - **Parent Scope Access (Discouraged)**: While you *can* access the parent scope using `$parent`, it's generally better to manage data flow through explicit bindings and avoid relying on parent scope access for maintainability.
 

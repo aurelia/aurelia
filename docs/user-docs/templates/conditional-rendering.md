@@ -109,7 +109,7 @@ In practice:
 
 - the current branch begins leaving first
 - the replacement branch starts only after the previous branch has finished its async leave work
-- a branch superseded during async attachment begins leaving immediately, with later branch work queued behind its teardown
+- a branch superseded during async attachment stays in the DOM until its running `attaching()` or `attached()` promise has settled and its teardown is done. Later branch work is queued behind that teardown
 - once the replacement branch starts attaching, its DOM may already be present before the async `attaching()` promise resolves
 
 If you assert intermediate DOM state in tests, account for those lifecycle phases rather than assuming the entire swap happens in a single microtask.
@@ -125,7 +125,7 @@ By default, `if.bind` caches views and view models for performance. Disable cach
 With caching disabled, Aurelia deactivates and disposes a branch when a conditional change removes it. Returning to that branch creates a new view and view model.
 
 {% hint style="warning" %}
-**When to Use:** Use `if.bind` when elements change infrequently and you want to completely remove them from the DOM to save memory and improve performance.
+**When to Use:** Use `if.bind` when elements change infrequently and you want to completely remove them from the DOM to improve performance. A removed view stays in memory for reuse, unless you set `cache: false`.
 {% endhint %}
 
 ## Using `show.bind`
@@ -224,7 +224,7 @@ Enable fall-through to show multiple cases:
 ```
 
 {% hint style="info" %}
-Fall-through is `false` by default. Set `fall-through="true"` or `fall-through.bind="true"` to enable it.
+Fall-through is `false` by default. Set `fall-through: true` or `fall-through.bind: true` inside the `case` attribute to enable it, next to `value`.
 {% endhint %}
 
 ## Advanced Techniques
@@ -285,7 +285,7 @@ Handle complex conditional logic with nested switches:
 ### Choosing the Right Directive
 
 - **Frequent toggles**: Use `show.bind` to avoid DOM manipulation overhead
-- **Infrequent changes**: Use `if.bind` to remove elements and save memory
+- **Infrequent changes**: Use `if.bind` to remove elements from the DOM
 - **Multiple conditions**: Use `switch.bind` for cleaner, more maintainable code
 
 ### Optimization Tips

@@ -119,7 +119,7 @@ export class MyApp {
 
 ### 3. Vue-style shorthand for `.bind`
 
-If you are used to Vue or other template syntaxes, Aurelia ships with an attribute pattern that treats a leading colon as an alias for `.bind`. This allows you to write more compact markup without giving up any functionality.
+If you are used to Vue or other template syntaxes, Aurelia ships with an attribute pattern that treats a leading colon as an alias for `.bind`. This allows you to write more compact markup without giving up any functionality. The shorthand is **opt-in**: register `ShortHandBindingSyntax` in your application startup before using it, as shown in the [event binding guide](./event-binding.md#shorthand-syntax-for-events-event).
 
 ```html
 <!-- These two lines are equivalent -->
@@ -287,6 +287,8 @@ The `attr` binding behavior is a powerful feature that forces any property bindi
 - SVG attributes
 - Cases where you need to ensure attribute-specific behavior
 
+For a hyphenated name other than `data-*` or `aria-*`, such as `my-custom-attr` or `text-anchor`, use the `.attr` binding command instead. The name in front of `.bind` is converted to camelCase, so `& attr` would set an attribute with the wrong name.
+
 **Example: Using the `attr` Binding Behavior**
 
 ```html
@@ -311,7 +313,7 @@ export class MyApp {
 *Result:* All bindings will target their respective HTML attributes directly, ensuring proper DOM attribute manipulation.
 
 {% hint style="warning" %}
-The `attr` binding behavior can only be used with property bindings (`.bind`, `.one-time`, `.two-way`, `.to-view`, `.from-view`). It cannot be used with event bindings (`.trigger`, `.capture`) or reference bindings (`.ref`).
+The `attr` binding behavior can only be used with property bindings (`.bind`, `.one-time`, `.two-way`, `.to-view`, `.from-view`). It cannot be used with event bindings (`.trigger`, `.capture`) or reference bindings (`.ref`). With `& attr`, user input doesn't reach the view model, so leave it off where you need two-way binding.
 {% endhint %}
 
 ### 4. Attribute Mapping and Custom Elements
@@ -477,12 +479,7 @@ While attribute binding in Aurelia is versatile and robust, there are certain sy
 
    - **No Chaining with `;` or `,`**: Expressions within `${}` cannot be chained using semicolons `;` or commas `,`. Each interpolation expression should represent a single, complete expression.
 
-   - **Restricted Primitives and Operators**: Certain JavaScript primitives and operators cannot be used within interpolation expressions. These include:
-     - `Boolean`
-     - `String`
-     - `instanceof`
-     - `typeof`
-     - Bitwise operators (except for the pipe `|` used with value converters)
+   - **Restricted Operators**: Bitwise operators such as `^`, `~`, and `<<` cannot be used within interpolation expressions. `|` applies a value converter, and `&` a binding behavior.
 
    - **Usage of Pipe `|`**: The pipe character `|` is reserved exclusively for Aurelia's value converters within bindings and cannot be used as a bitwise operator.
 
@@ -517,7 +514,7 @@ While attribute binding in Aurelia is versatile and robust, there are certain sy
 
    Both interpolation and keyword binding can achieve similar outcomes. The choice between them often comes down to preference and specific use case requirements.
 
-   - **Performance and Features**: There is no significant performance difference between the two. Both are equally efficient and offer similar capabilities.
+   - **Performance and Features**: There is no significant performance difference between the two. Interpolation always produces a string and only updates the view, so use a keyword binding for booleans, objects, and two-way binding. For example, `disabled="${isDisabled}"` disables the element even when `isDisabled` is `false`.
 
    - **Readability and Maintainability**: Interpolation can be more readable for simple string concatenations, while keyword bindings offer more explicit control for complex bindings.
 
@@ -590,6 +587,8 @@ export class MyApp {
 <button disabled.bind="isDisabled">Click me</button>
 ```
 
+This doesn't apply to every attribute. For example, `alt.bind` and `id.bind` set the DOM property, so the attribute gets the text "null" or "undefined". To remove the attribute instead, use `alt.attr="imageAlt"`.
+
 ### 3. Custom Attribute Conflicts
 
 When using `.attr` binding command, Aurelia bypasses custom attribute detection:
@@ -607,7 +606,7 @@ When using `.attr` binding command, Aurelia bypasses custom attribute detection:
 HTML boolean attributes (like `disabled`, `checked`, `readonly`) have special handling:
 
 ```html
-<!-- These all result in disabled="disabled" or no attribute -->
+<!-- These all result in disabled="" or no attribute -->
 <button disabled.bind="true">Always Disabled</button>
 <button disabled.bind="false">Never Disabled</button>
 <button disabled.bind="isDisabled">Conditionally Disabled</button>

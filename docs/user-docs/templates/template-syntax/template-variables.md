@@ -80,7 +80,7 @@ export class MyApp {
 {% endtab %}
 {% endtabs %}
 
-In this example, both `${userName}` interpolations will display "John Doe". If you update the `userName` property in your view model, both interpolations will dynamically reflect the change.
+In this example, all three interpolations will display "John Doe". If you update the `userName` property in your view model, all of them will dynamically reflect the change. Give the variable a different name than the property. With the same name, it hides the property and keeps the first value.
 
 **Example: Using Template Expressions**
 

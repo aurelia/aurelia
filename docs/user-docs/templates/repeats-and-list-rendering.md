@@ -261,7 +261,7 @@ In a keyed repeat, `$previous` refers to the preceding row, not an earlier value
 
 #### Conditional Contextual Properties
 
-Use `contextual.bind` to choose whether `$previous` is available. Aurelia evaluates the expression once when the repeat binds:
+Use `contextual.bind` to choose whether `$index`, `$previous`, and the other properties of the row are set. Without them, `$previous` is `undefined`, and every row has `$index` 0 and `$length` 1, so `$first` and `$last` are always `true`. Aurelia evaluates the expression once when the repeat binds:
 
 ```typescript
 export class ConfigurableList {
@@ -613,7 +613,7 @@ Aurelia includes handlers for:
 - **Sets** (`Set`)
 - **Maps** (`Map`)
 - **Numbers** (`5` → creates range 0-4)
-- **Array-like objects** (NodeList, HTMLCollection, etc.)
+- **Array-like objects** (NodeList, HTMLCollection, etc.), after you register `ArrayLikeHandler` from `aurelia`: `Aurelia.register(ArrayLikeHandler)`
 - **Null/undefined** (renders nothing)
 
 ### Creating Custom Handlers
@@ -849,10 +849,10 @@ export class UserList {
 ```
 
 ```html
-<!-- TypeScript provides intellisense and type checking -->
+<!-- By default, TypeScript checks the class, but not the expressions in the template -->
 <div repeat.for="user of activeUsers; key.bind: user.id">
-  <span>${user.name}</span> <!-- ✓ TypeScript knows user.name exists -->
-  <span>${user.email}</span> <!-- ✓ Type safe -->
+  <span>${user.name}</span>
+  <span>${user.email}</span>
   <button click.trigger="toggleUserStatus(user)">
     ${user.isActive ? 'Deactivate' : 'Activate'}
   </button>

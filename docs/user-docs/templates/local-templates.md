@@ -60,7 +60,7 @@ Local templates are similar to HTML-Only Custom Elements, with the major differe
 
 - One-off Components: When you need a snippet repeated multiple times in a single view but have no intention of reusing it elsewhere.
 - Reducing Boilerplate: You don’t have to create a new .html and .ts file for every small piece of UI logic.
-- Maintain High Cohesion: Local templates can be optimized for a specific context without worrying about external usage. They can contain deeply nested markup or references to local data without polluting your global component space.
+- Maintain High Cohesion: Local templates can be optimized for a specific context without worrying about external usage. They can contain deeply nested markup without polluting your global component space. Pass data from the surrounding view in through bindables.
 
 That said, if you find your local template would be useful across multiple views or components, consider extracting it into a shared component.
 

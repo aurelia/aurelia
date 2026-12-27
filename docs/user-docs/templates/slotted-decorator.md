@@ -358,7 +358,7 @@ export class TabPanel {
 
 ## Subscribing to Changes Programmatically
 
-The property decorated with `@slotted` has a special `getObserver()` method that returns a subscriber collection:
+Use `IObserverLocator` to get the observer of a property decorated with `@slotted`, and subscribe to it:
 
 ```typescript
 import { slotted } from '@aurelia/runtime-html';
@@ -387,8 +387,8 @@ export class ObservableSlots {
 
 The `@slotted` decorator integrates with Aurelia's lifecycle:
 
-- **Activation**: The watcher starts observing during the `binding` lifecycle
-- **Deactivation**: The watcher stops observing during the `unbinding` lifecycle
+- **Activation**: The watcher starts observing between `attaching` and `attached`. When `bound` first runs, the property is still an empty array
+- **Deactivation**: The watcher stops observing just before the `detaching` lifecycle
 - **Initial Callback**: The change callback is invoked after `bound` with the initial slotted elements
 - **Updates**: The callback is invoked whenever slotted content changes (elements added, removed, or reordered)
 
@@ -426,7 +426,7 @@ Both `@slotted` and `@children` decorators watch for changes in child elements, 
 | Feature | @slotted | @children |
 |---------|----------|-----------|
 | **Purpose** | Watch slotted content projected into `<au-slot>` | Watch direct child elements of the host |
-| **Use with** | Shadow DOM or `<au-slot>` components | Any component |
+| **Use with** | Components with `<au-slot>` | Any component |
 | **Filters by** | CSS selector + slot name | CSS selector only |
 | **Tracks** | Content from parent component | Direct children only |
 | **Best for** | Content projection scenarios | Observing component's immediate children |

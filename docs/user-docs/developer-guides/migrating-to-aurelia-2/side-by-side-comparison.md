@@ -201,19 +201,25 @@ Aurelia
 
 // Method 3: Plugin-style with configuration
 // shared/shared-plugin.ts
-export const SharedPlugin = {
-  register(container: IContainer) {
-    container.register(
-      DateFormatValueConverter,
-      LoadingSpinnerComponent,
-      TooltipCustomAttribute
-    );
-  },
-  customize(callback: (options: SharedOptions) => void) {
-    // Custom configuration logic
-    return this;
-  }
-};
+export class SharedOptions {
+  dateFormat = 'yyyy-MM-dd';
+}
+
+function createPlugin(callback?: (options: SharedOptions) => void) {
+  return {
+    register(container: IContainer) {
+      callback?.(container.get(SharedOptions));
+      return container.register(
+        DateFormatValueConverter,
+        LoadingSpinnerComponent,
+        TooltipCustomAttribute
+      );
+    },
+    customize: createPlugin
+  };
+}
+
+export const SharedPlugin = createPlugin();
 ```
 {% endtab %}
 {% endtabs %}

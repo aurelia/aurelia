@@ -284,7 +284,7 @@ Update `src/pages/dashboard-page.html`:
 </app-shell>
 ```
 
-The `t` attribute replaces the element's text content with the translated string. The original text serves as a fallback if the translation is missing.
+The `t` attribute replaces the element's text content with the translated string. If neither the current locale nor `fallbackLng` has the key, the element shows the key itself.
 
 ## 6. Update the auth status component
 
@@ -420,7 +420,7 @@ Update `src/components/project-card.html`:
 </section>
 ```
 
-The `df` value converter formats dates according to the current locale. British English displays "15/06/2024" while American English displays "6/15/2024". The `nf` value converter with the `'currency'` option formats numbers as currency, using the locale's default currency symbol and formatting.
+The `df` value converter formats dates according to the current locale. British English displays "15/06/2024" while American English displays "6/15/2024". The `nf` value converter with the options `{ style: 'currency', currency: 'USD' }` formats numbers as US dollars. British English displays "US$15,000.00" while American English displays "$15,000.00".
 
 ## 8. Update remaining pages
 
@@ -610,7 +610,7 @@ Update `src/pages/project-detail-page.html`:
 </app-shell>
 ```
 
-The `df:'long'` option uses the long date format. In British English this displays "15 June 2024", while American English shows "June 15, 2024".
+The `{ dateStyle: 'long' }` option uses the long date format. In British English this displays "15 June 2024", while American English shows "June 15, 2024".
 
 ## Recap
 
@@ -618,7 +618,7 @@ The `df:'long'` option uses the long date format. In British English this displa
 - Translation resources use a nested object structure with keys like `dashboard.title`.
 - The `t` attribute translates text content; `t="[attr]key"` translates attributes.
 - The `df` and `nf` value converters format dates and numbers according to locale.
-- `I18N.setLocale()` changes the locale at runtime; all translations update automatically.
+- `I18N.setLocale()` changes the locale at runtime; the `t` attribute and the value converters update automatically. A string from `tr()` does not.
 - `I18N.tr()` translates strings programmatically with interpolation support.
 
 Next step: [Step 8: Form validation with i18n](step-8-form-validation.md)

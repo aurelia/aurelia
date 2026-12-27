@@ -20,7 +20,7 @@ Build a polished task management app while experiencing Aurelia's key advantages
 ## Prerequisites
 
 You'll need:
-- **Node.js 18+ (recommended latest LTS)** ([Download here](https://nodejs.org/))
+- **Node.js, the latest LTS version** ([Download here](https://nodejs.org/))
 - **A code editor** ([VS Code](https://code.visualstudio.com/) recommended)
 - **Basic knowledge** of HTML, CSS, and JavaScript
 
@@ -48,7 +48,7 @@ cd my-task-app
 npm start
 ```
 
-Your app opens at `http://localhost:9000` showing "Hello World!"
+Your app opens at `http://localhost:9000` and shows a short text such as "Delete me".
 
 ### Step 2: Project Structure
 
@@ -185,8 +185,7 @@ export class MyApp {
   }
 
   updateTaskCount(): void {
-    // This method triggers reactivity update for computed properties
-    // In most cases, Aurelia handles this automatically
+    // Nothing to do here: Aurelia updates completedTaskCount by itself
   }
 }
 
@@ -199,7 +198,7 @@ interface Task {
 
 ### Step 5: Add Styles
 
-Replace contents of **`src/my-app.css`**:
+Create **`src/my-app.css`**, or replace its contents if your project already has one:
 
 ```css
 /* Reset and base styles */
@@ -348,7 +347,7 @@ h1 {
 
 ### Step 6: See It Work!
 
-Save your files and check your browser. You now have a fully functional task manager! Try:
+Save your files. Stop the development server with `Ctrl+C` and start it again with `npm start`, so that it finds the new CSS file. Then check your browser. You now have a fully functional task manager! Try:
 
 - **Adding tasks** by typing and clicking "Add Task" or pressing Enter
 - **Completing tasks** by checking the checkboxes

@@ -77,7 +77,7 @@ export class UserSearch {
 ```
 
 ```html
-<!-- Aurelia template: Clean HTML, no special directives -->
+<!-- Aurelia template: Clean HTML -->
 <import from="./user-card"></import>
 
 <div>
@@ -90,7 +90,7 @@ export class UserSearch {
 </div>
 ```
 
-**Result:** Same clean code style, but with direct DOM updates and no proxy overhead.
+**Result:** Same clean code style, but with direct DOM updates and no virtual DOM.
 
 ### **✨ Better TypeScript Integration**
 ```vue
@@ -157,7 +157,7 @@ export class UserCard {
 ### **Template Syntax Comparison**
 | Vue | Aurelia | Benefit |
 |-----|---------|---------|
-| `v-model="value"` | `value.bind="value"` | Two-way binding works the same |
+| `v-model="value"` | `value.bind="value"` | Same two-way binding for text fields |
 | `v-if="condition"` | `if.bind="condition"` | Same conditional logic |
 | `v-for="item in items"` | `repeat.for="item of items"` | Same iteration, better performance |
 | `@click="handler"` | `click.trigger="handler"` | Same event handling |
@@ -211,7 +211,7 @@ export class MyComponent {
 ```
 
 ```css
-/* my-component.css - automatically loaded! */
+/* my-component.css - automatically loaded! Not scoped: it applies to the whole page */
 .my-component {
   padding: 20px;
   border: 1px solid #ccc;
@@ -414,14 +414,14 @@ interface Todo {
 
 ### **📈 Performance Improvements**
 - **Direct DOM updates** instead of virtual DOM reconciliation
-- **Smaller runtime** - no proxy reactivity overhead
+- **Smaller runtime** - no virtual DOM
 - **Better tree shaking** - more efficient bundling
 - **Faster startup** - less framework initialization code
 
 ### **🧹 Cleaner Development Experience**
 - **No composition API complexity** - just class properties and methods
 - **Better TypeScript support** - built for TypeScript from day one
-- **Simpler testing** - no special test utilities needed
+- **Simpler testing** - `createFixture` from `@aurelia/testing` renders a component in a test
 - **Standards-based** - closer to web platform APIs
 
 ### **🚀 Enhanced Capabilities**

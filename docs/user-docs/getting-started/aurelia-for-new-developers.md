@@ -38,11 +38,11 @@ You will be asked to enter a name for your project, this can be anything you wan
 
 ### Step 2. Choose your options
 
-In step 2 you will be presented with three options. 
+In step 2 you will be presented with a list of options. These are the important ones for a new app:
 
-* Option one: "Default ESNext Aurelia 2 App" this is a basic Aurelia 2 Javascript application using Babel for transpiling and Webpack for the bundler. 
-* Option two: "Default Typescript Aurelia 2 App" this is a basic Aurelia 2 TypeScript application with Webpack for the bundler.
-* Option three: "Custom Aurelia 2 App" no defaults, you choose everything.
+* "Default ESNext Aurelia 2 App" this is a basic Aurelia 2 Javascript application with Vite for the bundler.
+* "Default TypeScript Aurelia 2 App" this is a basic Aurelia 2 TypeScript application with Vite for the bundler.
+* "Custom Aurelia 2 Project" no defaults, you choose everything.
 
 In this guide, we are going to go with the most straightforward option, option \#1.
 

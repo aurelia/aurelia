@@ -123,7 +123,7 @@ Create `src/pages/project-detail-page.html`:
 ```
 
 **Guard recap:**
-- `canLoad` prevents invalid IDs and redirects to `projects`. A string returned from a guard is a path from the root of the application, so `'projects'` means `/projects` whichever page returns it.
+- `canLoad` prevents invalid IDs and redirects to `projects`. A string returned from a guard is a path from the root of the application, so `'projects'` means `/projects` whichever page returns it. A project that you add on the Overview page is not in `PROJECTS`, so its Open project link leads back to `/projects` too.
 - `canUnload` prompts when there is unsaved user input.
 
 Next step: [Step 5: Router events + polish](step-5-router-events-and-polish.md)

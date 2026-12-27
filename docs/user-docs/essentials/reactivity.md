@@ -339,7 +339,7 @@ export class TaskList {
   }
 
   removeTasks(indices: number[]) {
-    // Multiple array changes batched into single UI update
+    // Each splice updates the list right away
     indices.sort((a, b) => b - a).forEach(index => {
       this.tasks.splice(index, 1);
     });
@@ -442,7 +442,7 @@ export class AdvancedComponent {
 
 Aurelia's observation is highly optimized:
 
-- **Batched Updates**: Multiple changes are batched into single DOM updates
+- **Batched Updates**: Multiple property changes are batched into single DOM updates
 - **Surgical Updates**: Only changed elements are updated, not entire component trees
 - **Smart Detection**: Observes only bound properties, not entire objects
 - **No Virtual DOM**: Direct DOM manipulation eliminates virtual DOM overhead

@@ -48,7 +48,7 @@ Your browser will automatically open to `http://localhost:9000` showing your new
 
 ## Verify Everything Works
 
-You should see "Hello World!" displayed in your browser. The development server watches for changes and auto-reloads.
+You should see a short text such as "Delete me" in your browser. The development server watches for changes and auto-reloads.
 
 ## What's Next?
 

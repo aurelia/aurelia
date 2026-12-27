@@ -448,7 +448,7 @@ Update `src/my-app.html`:
 
 ## Step 8: Styling
 
-Update `src/my-app.css`:
+Create `src/my-app.css`, then restart the development server so that it finds the new file:
 
 ```css
 * {

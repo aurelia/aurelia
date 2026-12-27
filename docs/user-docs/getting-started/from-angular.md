@@ -229,7 +229,7 @@ export class UserDetail {
 ```
 
 ```html
-<!-- Aurelia template with automatic type checking -->
+<!-- Aurelia template: by default, TypeScript does not check it -->
 <div if.bind="user">
   <h2>${user.name}</h2>
   <p>${user.email}</p>
@@ -521,9 +521,9 @@ export class UserProfile {
 
 ### **3. Experience the Improvements**
 - **No change detection cycles** - updates happen directly
-- **No modules to configure** - components work immediately
+- **No modules to configure** - an `<import>` in the template makes a component available
 - **Better TypeScript support** - everything is typed by default
-- **Cleaner templates** - HTML without framework-specific syntax
+- **Cleaner templates** - ordinary HTML plus bindings, such as `if.bind` and `${user.name}`
 
 ## Angular vs Aurelia: Feature Comparison
 
@@ -547,7 +547,7 @@ export class UserProfile {
 ✅ **Services** - Same patterns, less boilerplate  
 ✅ **Routing** - More powerful, type-safe navigation  
 ✅ **Testing** - Simpler setup, same testing patterns  
-✅ **CLI Tools** - Full-featured CLI for scaffolding and building  
+✅ **CLI Tools** - `npx makes aurelia` creates the project, and Vite builds it  
 
 ## Ready for a Better Angular Experience?
 

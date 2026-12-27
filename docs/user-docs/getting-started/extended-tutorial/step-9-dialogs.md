@@ -364,7 +364,7 @@ export class ProjectDialogService {
 }
 ```
 
-The helper service simplifies dialog usage throughout the app. `dialogService.open()` returns immediately with a reference to the dialog. Awaiting `dialog.closed` waits for the user to close the dialog and returns the result.
+The helper service simplifies dialog usage throughout the app. Awaiting `dialogService.open()` waits for the dialog to open and returns a reference to it. Awaiting `dialog.closed` waits for the user to close the dialog and returns the result.
 
 ## 6. Register the dialog service
 

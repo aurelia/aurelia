@@ -39,7 +39,7 @@ Before creating a component, consider these guidelines:
 ### Use a value converter when:
 - ✅ You're just formatting data for display
 - ✅ The transformation is pure (same input → same output)
-- ✅ Examples: `${date | dateFormat}`, `${price | currency}`
+- ✅ Examples: `${date | dateFormat}`, `${price | currency}` (not built in, see [value converters](../templates/value-converters.md))
 
 ## Custom Elements
 

@@ -184,7 +184,7 @@ export class ApiService {
 
 ## Resolver toolbox
 
-The DI container ships a set of resolver helpers in `@aurelia/kernel`. Resolvers change *how* a dependency is located at runtime—perfect for optional services, per-scope instances, or discovering every implementation of an interface. Every resolver works both as a decorator (`@all(IMetricSink)`) and inside `resolve(...)`.
+The DI container ships a set of resolver helpers in `@aurelia/kernel`. Resolvers change *how* a dependency is located at runtime—perfect for optional services, per-scope instances, or discovering every implementation of an interface. Every resolver works both with `@inject` on a class (`@inject(all(IMetricSink))`, for a constructor parameter) and inside `resolve(...)`.
 
 | Resolver | Example | What it does |
 | --- | --- | --- |
@@ -231,7 +231,7 @@ export class AuditTrail {
 }
 ```
 
-Because resolvers are plain DI registrations, you can package them inside libraries or register them globally via `Aurelia.register(...)`, keeping consumption ergonomic in templates and services alike.
+A resolver is a plain value that you pass to `resolve(...)`. You can export it from a library and use it in components and services alike, without registering it.
 
 ## Testing with DI
 

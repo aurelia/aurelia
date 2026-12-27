@@ -148,7 +148,8 @@ export class UserCard {
   @bindable onEdit?: (user: User) => void;
   @bindable onDelete?: (user: User) => void;
   
-  // Automatic type checking, no prop interfaces needed
+  // Type checking inside the class, no prop interfaces needed
+  // By default, TypeScript does not check the templates that use it
 }
 ```
 
@@ -159,7 +160,7 @@ export class UserCard {
 | **Side Effects** | useEffect with dependencies | @watch decorator or lifecycle hooks |
 | **Performance** | memo, useMemo, useCallback | Automatic optimization |
 | **Styling** | CSS-in-JS or external files | Automatic CSS loading + Shadow DOM |
-| **Forms** | Controlled components + validation libs | Two-way binding + built-in validation |
+| **Forms** | Controlled components + validation libs | Two-way binding + official validation plugin |
 
 ## Your React Knowledge Transfers
 
@@ -309,7 +310,7 @@ export class TodoList {
 ```
 
 ### **3. Experience the Differences (5 minutes)**
-- **No build step complexity** - just works with any bundler
+- **No build step complexity** - official plugins for Vite, Webpack, and Parcel
 - **No prop drilling** - dependency injection handles state
 - **No re-render debugging** - direct DOM updates
 - **No hooks confusion** - simple class properties and methods

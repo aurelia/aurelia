@@ -250,7 +250,7 @@ export const enUS = {
 };
 ```
 
-The `{{$displayName}}` and `{{$config.*}}` placeholders are automatically filled by the validation plugin. The `displayNames` object provides translated names for each validated property.
+The `${$displayName}` and `${$rule.*}` placeholders are automatically filled by the validation plugin. The `displayNames` object provides translated names for each validated property.
 
 ## 3. Create a project form component
 
@@ -415,7 +415,7 @@ Create `src/pages/project-form-page.html`:
 </app-shell>
 ```
 
-The `& validate` binding behavior connects the input to the validation controller. When the user changes the input, validation runs automatically. The `validation-errors` custom attribute displays error messages for a specific property.
+The `& validate` binding behavior connects the input to the validation controller. When the user leaves the input, validation runs automatically. The `validation-errors` custom attribute collects the errors of the inputs inside its element in the bound property, such as `nameErrors`.
 
 ## 4. Add the form route
 
@@ -645,7 +645,7 @@ Update `src/components/project-card.html`:
 - The `DefaultKeyPrefix` option specifies where validation messages are located in translation files.
 - Use the fluent API `rules.on(object).ensure('property').required()` to define validation rules.
 - The `& validate` binding behavior connects inputs to the validation controller.
-- The `validation-errors` custom attribute displays errors for a specific property.
+- The `validation-errors` custom attribute collects the errors of the inputs inside its element.
 - Call `controller.validate()` to run validation and check `result.valid` before proceeding.
 - Validation messages automatically re-translate when the locale changes.
 

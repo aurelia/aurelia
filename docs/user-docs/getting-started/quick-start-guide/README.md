@@ -39,7 +39,7 @@ cd hello-world
 npm start
 ```
 
-A browser window opens showing "Hello World". Congratulations! You just ran your first Aurelia app.
+A browser window opens with a short text such as "Delete me". Congratulations! You just ran your first Aurelia app.
 
 ## Step 2: Understand the Basics
 
@@ -47,7 +47,7 @@ Aurelia apps are built with **components** that have two parts:
 - **View-model** (`.ts`/`.js`): Your logic and data
 - **View** (`.html`): Your template
 
-Open `src/my-app.ts` to see your first view-model:
+Open `src/my-app.ts` and replace its contents with your first view-model:
 
 ```typescript
 export class MyApp {
@@ -55,7 +55,7 @@ export class MyApp {
 }
 ```
 
-And `src/my-app.html` for the view:
+And replace the contents of `src/my-app.html` with the view:
 
 ```html
 <div class="message">${message}</div>

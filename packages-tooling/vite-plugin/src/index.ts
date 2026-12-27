@@ -150,13 +150,15 @@ export default function au(options: AureliaPluginOptions = {}) {
         return (await this.resolve(`${id}/development`, importer, { ...options, skipSelf: true }))?.id ?? `${id}/development`;
       }
 
-      // Vite's build-html plugin treats .html IDs as page entries. Let Vite resolve
-      // the import first, then use the same virtual module as template imports.
-      if (id.endsWith('.html') && !/[?#]/.test(id) && $config.command === 'build' && enableConventions
-        && !options.isEntry && importer != null && jsExtensions.includes(extname(importer)) && isProjectFile(importer)) {
+      // Vite's build-html treats .html as a page, so reuse the virtual .$au.ts module.
+      // Leave that mapping to plugins that supply transformHtmlImportSpecifier:
+      // their resolvers may need Vite to return the real .html path to read the file.
+      if (id.endsWith('.html') && !/[?#]/.test(id) && !options.isEntry
+        && $config.command === 'build' && enableConventions && additionalOptions.transformHtmlImportSpecifier == null
+        && importer != null && jsExtensions.includes(extname(importer)) && isProjectFile(importer)) {
         const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
         if (resolved?.external === false && resolved.id.endsWith('.html') && isProjectFile(resolved.id)) {
-          return resolved.id.replace(/\.html$/, '.$au.ts');
+          return { ...resolved, id: resolved.id.replace(/\.html$/, '.$au.ts') };
         }
         return resolved;
       }
@@ -184,6 +186,8 @@ export default function au(options: AureliaPluginOptions = {}) {
         return null;
       }
       const htmlId = id.replace('.$au.ts', '.html');
+      // The virtual module has no file of its own to watch.
+      this.addWatchFile(htmlId);
       const code = await promises.readFile(htmlId, { encoding: 'utf-8' });
       const result = preprocess({
         path: htmlId,

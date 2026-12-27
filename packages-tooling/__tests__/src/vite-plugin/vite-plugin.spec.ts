@@ -74,6 +74,10 @@ describe('vite-plugin', function () {
     const warnings: string[] = [];
     return {
       warnings,
+      watched: [] as string[],
+      addWatchFile(id: string) {
+        this.watched.push(id);
+      },
       meta: { watchMode: false },
       warn(message: string) {
         warnings.push(message);
@@ -128,8 +132,11 @@ describe('vite-plugin', function () {
     const [, plugin] = au({ include: /^\/src\//, exclude: /\/ignored\// });
     getHook(plugin.configResolved)?.call({}, createResolvedConfig('production'));
     const resolve = getHook(plugin.resolveId)!;
-    const context = { resolve: async () => ({ id: '/src/pages/home.html', external: false }) };
-    assert.equal(await resolve.call(context, '@pages/home.html', '/src/app.js', {}), '/src/pages/home.$au.ts');
+    const file = { id: '/src/pages/home.html', external: false, moduleSideEffects: false, meta: { page: 'home' } };
+    const context = { resolve: async () => file };
+    assert.deepEqual(await resolve.call(context, '@pages/home.html', '/src/app.js', {}), {
+      ...file, id: '/src/pages/home.$au.ts',
+    });
 
     await Promise.all([
       { id: '/other/home.html', external: false },
@@ -238,6 +245,7 @@ describe('vite-plugin', function () {
       const result = await getHook(resourcePlugin.load)?.call(context, fixture.htmlFile.replace(/\.html$/, '.$au.ts'));
       const code = typeof result === 'string' ? result : result?.code;
 
+      assert.ok(context.watched.includes(fixture.htmlFile));
       assert.match(String(code), /import __auViteAsset0 from "\.\/logo\.png\?url";/);
       assert.match(String(code), /import __auViteAsset1 from "\.\.\/shared\/shared-logo\.png\?url";/);
       assert.match(String(code), /import __auViteAsset2 from "\.\/nested\/nested-logo\.png\?url";/);

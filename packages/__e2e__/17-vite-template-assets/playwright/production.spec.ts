@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import aurelia from '@aurelia/vite-plugin';
+import aurelia, { type AureliaPluginOptions } from '@aurelia/vite-plugin';
+import type { Plugin } from 'vite';
 
 test.use({ deviceScaleFactor: 2 });
 
@@ -73,6 +74,52 @@ async function expectHtmlOnlyRoutes(page: Page) {
   await page.getByRole('link', { name: 'Details' }).click();
   await expect(page.locator('au-viewport h2')).toHaveText('Details');
 }
+
+async function buildWithTemplatePlugin(plugin: Plugin, options?: AureliaPluginOptions) {
+  const { build } = await import(process.env.VITE_PACKAGE ?? 'vite') as typeof import('vite');
+  await build({
+    configFile: false,
+    logLevel: 'silent',
+    build: { write: false, rollupOptions: { input: 'src/app.ts' } },
+    plugins: [aurelia(options), plugin],
+  });
+}
+
+test('lets a template compiler resolve the original HTML behind its own query', async function () {
+  const query = '?compile';
+  let source: string | undefined;
+  await buildWithTemplatePlugin({
+    name: 'template-compiler',
+    enforce: 'pre',
+    async resolveId(id, importer, options) {
+      if (!id.endsWith(query)) return;
+      const file = await this.resolve(id.slice(0, -query.length), importer, { ...options, skipSelf: true });
+      source = file?.id;
+      return '\0compiled-view';
+    },
+    load(id) {
+      if (id === '\0compiled-view') return 'export const template = "<p>Compiled</p>";';
+    },
+  }, { transformHtmlImportSpecifier: id => id + query });
+  expect(source).toMatch(/\/src\/app\.html$/);
+});
+
+test('preserves metadata from a second plugin resolving an HTML-only route', async function () {
+  let template = '';
+  await buildWithTemplatePlugin({
+    name: 'route-metadata',
+    enforce: 'pre',
+    async resolveId(id, importer, options) {
+      if (id !== './overview.html') return;
+      const file = await this.resolve(id, importer, { ...options, skipSelf: true });
+      if (file) return { ...file, meta: { page: 'overview' } };
+    },
+    transform(code, id) {
+      if (this.getModuleInfo(id)?.meta.page === 'overview') template = code;
+    },
+  });
+  expect(template).toContain('<h2>Overview</h2>');
+});
 
 test('fails a production build when missing template assets are errors', async function () {
   const { build } = await import(process.env.VITE_PACKAGE ?? 'vite') as typeof import('vite');

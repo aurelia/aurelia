@@ -1870,7 +1870,7 @@ const byRoute = routeContext.getRouteParameters({ mergeStrategy: 'by-route' });
 // byRoute.id -> { 'company-route': 'parent', 'details-route': 'child' }
 ```
 
-The returned object holds the values at the time of the call and is not updated later. By default, the router creates a component again when a parameter of its route or of a route above it changes, so you can cache the route parameters on the instance (as above). The component stays when only the query changes, or when the [transition plan](./transition-plans.md) is `invoke-lifecycles`. In these cases, call `getRouteParameters()` again to get the new values.
+The returned object holds the values at the time of the call and is not updated later. By default, the router creates a component again when a parameter of its route or of a route above it changes, so you can cache the route parameters on the instance (as above). The component stays when only the query changes, or when the [transition plan](./transition-plans.md) is `invoke-lifecycles`. In these cases, call `getRouteParameters()` again to get the new values, but not in `canUnload` or `unloading`: there it can already [return values of the next page](./route-parameters.md#id-2.-access-parent-and-child-parameters-together).
 
 ## Best Practices and Common Patterns
 

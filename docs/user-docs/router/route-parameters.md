@@ -73,6 +73,22 @@ export class ProjectDetail {
 }
 ```
 
+Don't call it while the page is left. In `canUnload` and `unloading`, `getRouteParameters()` can already return values of the next page: when the user goes from `/companies/10/projects/17` to `/companies/20/projects/18`, it returns company 20. To save a draft for company 10, for example, read the ID in `loading()` and keep it in a field:
+
+```typescript
+private companyId = '';
+
+loading() {
+  this.companyId = this.routeContext.getRouteParameters().companyId ?? '';
+}
+
+unloading() {
+  localStorage.setItem(`draft-${this.companyId}`, this.draft);
+}
+```
+
+If a [transition plan](./transition-plans.md) keeps the page while only the company changes, `loading()` of the page doesn't run again. [`ICurrentRoute`](./current-route.md) is right in both hooks even then.
+
 Callers can opt in to query parameters too:
 
 ```typescript

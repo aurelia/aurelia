@@ -417,6 +417,8 @@ It is `null` if no other route takes the place of this page, for example when th
 
 This hook is like the `loading` method but inverse.
 
+If you save data of the page here, take its ID from `current.params`. The ID of a layout above it isn't in there. Read that one in `loading()` and keep it in a field, because [`getRouteParameters()`](./route-parameters.md#id-2.-access-parent-and-child-parameters-together) can already return the ID of the next page at this point.
+
 The following example shows that a `unloading` hook logs the event of unloading the component.
 
 ```typescript
@@ -546,4 +548,4 @@ export class Product implements IRouteViewModel {
 }
 ```
 
-You can also inject `ICurrentRoute` for a global view of the route, query, and title. It is updated when the navigation ends, so inside these hooks it still describes the previous page. Use the `RouteNode` there.
+You can also inject `ICurrentRoute` for a global view of the route, query, and title. It is updated when the navigation ends, so in `canLoad`, `loading`, and `loaded` it still describes the previous page. Use the `RouteNode` there. In `canUnload` and `unloading`, the previous page is the one that the user leaves, so `ICurrentRoute` is right.

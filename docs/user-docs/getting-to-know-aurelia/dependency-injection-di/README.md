@@ -489,7 +489,8 @@ export class UserController extends BaseController {
 import { resolve, factory } from '@aurelia/kernel';
 
 export class DocumentProcessor {
-  // Get a factory function instead of instance
+  // Get a factory function instead of instance.
+  // An interface token has to be registered first, even if it has a default implementation
   private createParser = resolve(factory(IDocumentParser));
 
   processDocuments(documents: Document[]) {

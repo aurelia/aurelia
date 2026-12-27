@@ -197,7 +197,7 @@ Advanced style binding techniques enable sophisticated styling patterns and bett
 
 ### Object-Based Style Binding
 
-For complex styling scenarios, bind an entire style object:
+For complex styling scenarios, bind an entire style object. It ignores vendor-prefixed properties, so set those with `.style`.
 
 ```html
 <div style.bind="cardStyles">Beautifully styled card</div>

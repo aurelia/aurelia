@@ -487,6 +487,7 @@ export class PermissionForm {
 - **Arrays**: General purpose, good for small to medium collections
 - **Sets**: High-performance for frequent additions/removals, O(1) lookups
 - **Record/Map of Sets**: Model resource → actions (or similar hierarchies) cleanly
+- **Maps**: Add every key with `true` or `false` before you bind a Map to checkboxes. A key that is missing can't be checked
 - **Custom Matchers**: When object identity comparison isn't sufficient
 
 **Performance Tips:**

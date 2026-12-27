@@ -117,7 +117,7 @@ If you already use the `@customAttribute` decorator, add the `isTemplateControll
 
 ### 3. Static `$au` definition / `CustomAttribute.define`
 
-For generated code or library helpers, provide a static `$au` definition or call `CustomAttribute.define({ name: 'x', isTemplateController: true }, Type)`. Every built-in template controller uses this approach so the compiler can tree-shake unused controllers while still providing strongly typed metadata.
+For generated code or library helpers, provide a static `$au` definition or call `CustomAttribute.define({ name: 'x', isTemplateController: true }, Type)`. Every built-in template controller uses this approach so the compiler can tree-shake unused controllers while still providing strongly typed metadata. With the conventions of the bundler plugins, the name of a class with `$au` must not end in `TemplateController`, or the plugin replaces the definition.
 
 ## Managing the Hosted View
 

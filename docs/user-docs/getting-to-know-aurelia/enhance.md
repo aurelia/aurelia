@@ -88,7 +88,8 @@ const enhanceRoot = await Aurelia.enhance({
 1. **Existing DOM is preserved**: Enhancement connects Aurelia behavior to your current HTML.
 2. **Existing event handlers remain**: Any JavaScript event listeners you've already attached stay functional, except on elements that Aurelia renders from a copy. These are elements with a template controller such as `if.bind` or `repeat.for`, the content of a custom element with `<au-slot>`, and everything inside them  
 3. **Manual lifecycle management**: Deactivate and dispose the enhancement root during permanent cleanup.
-4. **Template compilation**: Aurelia compiles the existing HTML for bindings and directives
+4. **Forms without an `action`**: Submitting one inside the enhanced element no longer sends it to the server. Give each form that the server handles an `action` attribute
+5. **Template compilation**: Aurelia compiles the existing HTML for bindings and directives. This includes text from users that the server wrote into the page. Even when it is escaped for HTML, `${...}` in it runs as an expression. Keep such text out of the enhanced element, or load it as data and bind it
 
 ### Proper Cleanup
 

@@ -759,6 +759,62 @@ export class ModalService {
 }
 ```
 
+The service only publishes an event. Add a component to your root view that listens for it and shows the dialog:
+
+```typescript
+// modal-host.ts
+import { type IDisposable, IEventAggregator } from 'aurelia';
+import { resolve } from '@aurelia/kernel';
+import type { ModalConfig } from './modal-service';
+
+export class ModalHost {
+  open = false;
+  config?: ModalConfig;
+
+  private ea = resolve(IEventAggregator);
+  private subscription?: IDisposable;
+
+  binding() {
+    this.subscription = this.ea.subscribe('modal:open', (config: ModalConfig) => {
+      this.config = config;
+      this.open = true;
+    });
+  }
+
+  unbinding() {
+    this.subscription?.dispose();
+  }
+
+  choose(action: () => void) {
+    this.open = false;
+    action();
+  }
+}
+```
+
+```html
+<!-- modal-host.html -->
+<import from="./modal-dialog"></import>
+
+<modal-dialog
+  open.bind="open"
+  size="small"
+  close-on-escape.bind="false"
+  close-on-backdrop-click.bind="false">
+  <h2>${config.title}</h2>
+  <p>${config.message}</p>
+
+  <div au-slot="footer">
+    <button
+      repeat.for="button of config.buttons"
+      class="${button.primary ? 'btn-primary' : 'btn-secondary'}"
+      click.trigger="choose(button.action)">
+      ${button.label}
+    </button>
+  </div>
+</modal-dialog>
+```
+
 ## Best Practices
 
 1. **Focus Management**: Always return focus to the trigger element

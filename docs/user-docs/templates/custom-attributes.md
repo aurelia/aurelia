@@ -1135,7 +1135,7 @@ Decorators and conventions eventually funnel into a `PartialCustomAttributeDefin
 | `defaultProperty` | `string` | The name of the property that receives the value when using shorthand syntax (e.g., `my-attr="value"`). Defaults to `'value'`. |
 | `isTemplateController` | `boolean` | Marks the attribute as a template controller so Aurelia replaces the host element with the controller's view. |
 | `noMultiBindings` | `boolean` | Treats the attribute value as a single literal string instead of `prop: value` pairs. Useful for URLs and DSL-like syntaxes. |
-| `watches` | `IWatchDefinition[]` | Registers `@watch` entries without decorators—great for framework-level attributes or generated code. |
+| `watches` | `IWatchDefinition[]` | Registers `@watch` entries without decorators—great for framework-level attributes or generated code. Set them as a static `watches` property on the class; in the definition object, they are ignored. |
 | `dependencies` | `Key[]` | Additional registrations to install in the attribute's own container when an instance is created (for example, helper services). |
 | `containerStrategy` | `'reuse' \| 'new'` | Controls whether template controllers reuse the parent container or spin up an isolated child container. |
 

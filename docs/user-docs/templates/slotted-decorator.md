@@ -451,7 +451,7 @@ To keep both observers, give the slotted buttons a different field, such as `pro
 
 - The `@slotted` decorator only works with `<au-slot>`, not native `<slot>` elements
 - The decorated property becomes read-only; attempting to set it manually has no effect
-- Changes to the slotted content are detected via `MutationObserver`, so deep changes within slotted elements aren't automatically detected
+- Changes to the slotted content are detected via `MutationObserver`, so deep changes within slotted elements aren't automatically detected. In a component with Shadow DOM, put the `<au-slot>` inside another element. Directly in the shadow root, its later changes aren't detected
 - The query selector is evaluated against each slotted node; complex selectors may impact performance with many slotted elements
 
 ## See Also

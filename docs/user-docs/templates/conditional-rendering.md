@@ -244,6 +244,8 @@ Use computed expressions with `switch.bind`:
 </template>
 ```
 
+Use this form only if the result of a case doesn't change while it is shown, as here, where each row keeps its number. If the active case becomes `false`, the switch doesn't look for another case that is already `true`, and it doesn't show the `default-case`. For conditions that change, use `if.bind` with `else if.bind`.
+
 ### Conditional Slot Projection
 
 Combine `switch.bind` with slots for dynamic content projection:

@@ -21,7 +21,7 @@ You can request a new feature by submitting an issue. If you would like to imple
 
 ## Developing
 
-Check out [building and testing Aurelia](user-docs/community-contributions/building-and-testing-aurelia.md) to get started with setting up the repo, building, testing and debugging.
+Check out [building and testing Aurelia](user-docs/community-contribution/building-and-testing-aurelia.md) to get started with setting up the repo, building, testing and debugging.
 
 ## Submission Guidelines
 
@@ -70,7 +70,7 @@ Before you submit your pull request consider the following guidelines:
 * Build your changes locally and ensure all the tests in `__tests__` pass:
 
   ```shell
-  npm run test-chrome
+  npm run test
   ```
 
 * Push your branch to GitHub:

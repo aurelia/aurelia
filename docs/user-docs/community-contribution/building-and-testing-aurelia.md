@@ -83,7 +83,7 @@ Key behaviors:
 
 ### Targeted unit-test commands
 
-Every spec lives under `packages/__tests__`, and that workspace exposes fine-grained npm scripts so you can validate exactly what changed. Run these from the repo root:
+The specs for the framework packages live under `packages/__tests__`, and those for the build tools under `packages-tooling/__tests__`. The first workspace exposes fine-grained npm scripts so you can validate exactly what changed. Run these from the repo root:
 
 | Scenario | Command | Notes |
 | --- | --- | --- |

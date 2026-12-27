@@ -512,7 +512,7 @@ All interactive elements must be operable via keyboard alone (no mouse required)
 
 ### Tab Order and tabindex
 
-**Default Tab Order**: Interactive elements (`<a>`, `<button>`, `<input>`, etc.) are focusable by default in document order.
+**Default Tab Order**: Interactive elements (`<a href="...">`, `<button>`, `<input>`, etc.) are focusable by default in document order.
 
 ```html
 <!-- Natural tab order (1 → 2 → 3) -->
@@ -1087,7 +1087,7 @@ export class LoginForm {
 - `role="alert"` on error to announce to screen readers
 - Visual error styling
 
-**See**: [Validation documentation](../aurelia-packages/validation/README.md)
+The example needs `ValidationHtmlConfiguration` from `@aurelia/validation-html`, registered as in the [Validation documentation](../aurelia-packages/validation/README.md).
 
 ### Fieldsets and Legends
 
@@ -1290,7 +1290,7 @@ Automated tools catch only ~30-40% of accessibility issues. Manual testing is es
 3. Verify all interactive elements are reachable
 4. Verify visible focus indicators
 5. Test custom components (modals, dropdowns, etc.)
-6. Verify Enter/Space activate buttons and links
+6. Verify Enter and Space activate buttons, and Enter activates links
 
 **Screen Reader Testing**:
 
@@ -1390,7 +1390,7 @@ Use this checklist to ensure WCAG 2.1 Level AA compliance.
 - [Forms](../templates/forms/README.md) - Form creation and validation
 - [Validation Plugin](../aurelia-packages/validation/README.md) - Input validation
 - [Router Hooks](../router/router-hooks.md) - Focus management on route changes
-- [Component Lifecycles](../components/component-lifecycles.md) - Managing focus in lifecycle hooks
+- [Component Lifecycles](../components/component-lifecycles.md) - When each lifecycle hook runs
 
 ---
 

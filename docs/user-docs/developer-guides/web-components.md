@@ -64,7 +64,7 @@ interface IWcElementRegistry {
 * Each bindable property on the backing Aurelia view model is converted to a reactive attribute (via `observedAttributes`) and reactive property on the custom element.
 * The web component uses standard Web Components lifecycle callbacks (`connectedCallback`, `disconnectedCallback`, `attributeChangedCallback`, `adoptedCallback`).
 * **Regular custom elements**: Used as `<my-element></my-element>` in HTML.
-* **Extended built-in elements**: Used as `<button is="my-button"></button>` in HTML with the `is` attribute.
+* **Extended built-in elements**: Used as `<button is="my-button"></button>` in HTML with the `is` attribute. Safari doesn't support them and shows the plain built-in element.
 
 ### Important Notes
 
@@ -72,7 +72,7 @@ interface IWcElementRegistry {
 * `containerless` mode is not supported. Use extend-built-in functionality instead if you want to avoid wrapper elements.
 * Defined web components continue working even after the owning Aurelia application has stopped.
 * `template` and `bindables` information is retrieved and compiled only once per `define` call. Changes after this call have no effect.
-* Slot: `[au-slot]` is not supported when upgrading existing elements. Standard `<slot>` elements work as normal web components.
+* Slot: `[au-slot]` is not supported when upgrading existing elements. Standard `<slot>` elements work as in normal web components when `shadowOptions` is set.
 
 ## Examples
 

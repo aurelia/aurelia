@@ -691,6 +691,10 @@ export class QueryService implements IQueryService {
 
 ### Filtering with URL Parameters
 
+{% hint style="info" %}
+This example is for an application without the router. With the router, `attached()` runs before the address changes, and the service doesn't notice later navigations. There, bind to the `query` of [`ICurrentRoute`](../router/current-route.md), which is updated at the end of each navigation, and change it with `router.load('?category=hats')`.
+{% endhint %}
+
 ```typescript
 import { resolve } from '@aurelia/kernel';
 import { observable } from 'aurelia';
@@ -1218,7 +1222,7 @@ export class SignaturePad {
 
 ## Notification API
 
-The Notification API displays system notifications to users (with permission).
+The Notification API displays system notifications to users (with permission). The examples are for desktop browsers. In most mobile browsers, `new Notification()` throws, and a service worker has to show the notification with `registration.showNotification()`.
 
 ### Notification Service
 
@@ -1430,7 +1434,7 @@ One of Aurelia's most powerful advantages is **direct DOM manipulation**. Unlike
 - **Direct access** to elements without special refs or hooks
 - **Performance benefits** from eliminating the virtual DOM layer
 
-You can freely mix Aurelia's reactive system with direct DOM manipulation, web APIs, and third-party DOM libraries without worrying about conflicts or "fighting the framework." The DOM you see in DevTools is the DOM Aurelia uses—what you see is what you get.
+You can freely mix Aurelia's reactive system with direct DOM manipulation, web APIs, and third-party DOM libraries without worrying about conflicts or "fighting the framework." The DOM you see in DevTools is the DOM Aurelia uses—what you see is what you get. Just don't remove or replace what Aurelia renders itself, such as the items of a `repeat.for` or the text of an interpolation.
 
 ## Advanced Integration with Aurelia Features
 
@@ -1509,8 +1513,8 @@ export class ScrollSpy {
     // Wait for all pending Aurelia updates to complete
     await tasksSettled();
 
-    // Then perform post-scroll operations
-    console.log('Scroll complete, DOM fully updated');
+    // The bindings are up to date. The smooth scrolling still continues
+    console.log('DOM fully updated');
   }
 
   detaching() {
@@ -2148,7 +2152,7 @@ export class DataLoader {
 
 ### Direct DOM Manipulation with Aurelia's Observation
 
-Because Aurelia has no virtual DOM, you can freely manipulate the DOM and Aurelia's observation system will track your changes:
+Because Aurelia has no virtual DOM, you can freely manipulate the DOM, while Aurelia's observation system tracks the changes to your properties:
 
 ```typescript
 import { customElement, observable } from 'aurelia';

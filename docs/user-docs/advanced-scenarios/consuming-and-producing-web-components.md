@@ -115,8 +115,8 @@ Aurelia
 
 ### Property Binding
 - Bindables become reactive properties
-- Attributes automatically sync with properties
-- Use `observedAttributes` for change detection
+- Attribute changes automatically update the properties, but not the other way around
+- Use callbacks such as `nameChanged()` for change detection. `observedAttributes` is generated from the bindables
 - Handle complex object and array binding
 
 ## What You'll Learn
@@ -169,9 +169,9 @@ registry.define('product-list', ProductList);
 Web Components are supported in all modern browsers:
 - **Chrome/Edge**: Full native support
 - **Firefox**: Full native support
-- **Safari**: Full native support
+- **Safari**: Native support, except for extended built-in elements such as `<button is="enhanced-button">`
 
-For legacy browsers, polyfills are available via `@webcomponents/webcomponentsjs`.
+Aurelia doesn't run in legacy browsers without native Web Components, even with a polyfill such as `@webcomponents/webcomponentsjs`.
 
 ## Performance Considerations
 

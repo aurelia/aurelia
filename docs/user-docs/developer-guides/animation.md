@@ -196,6 +196,15 @@ export class StaggeredList {
 
 The Web Animations API provides programmatic control over animations with excellent performance.
 
+Some of the examples animate the element of the component itself. It is `display: inline` by default, and a `transform` has no effect on an inline element, so give it another `display` in your CSS:
+
+```css
+web-animation-example,
+coordinated-animations {
+  display: block;
+}
+```
+
 ### Basic Web Animations
 
 ```typescript
@@ -360,6 +369,17 @@ export class CoordinatedAnimations {
 
 Animate components during their attachment and detachment using lifecycle hooks.
 
+The examples also move or scale the element of the component. This needs a `display` other than the default `inline`:
+
+```css
+fade-card,
+my-component,
+info-panel,
+list-item {
+  display: block;
+}
+```
+
 ### Fade In/Out Animation
 
 ```typescript
@@ -439,21 +459,11 @@ export class FadeAnimationHooks {
 }
 ```
 
-Register globally in your app configuration:
+Add them to each component that should animate:
 
 ```typescript
-import Aurelia from 'aurelia';
 import { FadeAnimationHooks } from './fade-animation-hooks';
 
-await Aurelia
-  .register(FadeAnimationHooks)
-  .app(MyApp)
-  .start();
-```
-
-Or use per-component:
-
-```typescript
 export class MyComponent {
   static dependencies = [FadeAnimationHooks];
 }
@@ -461,9 +471,11 @@ export class MyComponent {
 
 ### Animating Conditional Content
 
-Animate elements controlled by `if.bind`:
+Animate components controlled by `if.bind`:
 
 ```typescript
+import { lifecycleHooks } from '@aurelia/runtime-html';
+
 @lifecycleHooks()
 export class ConditionalAnimationHooks {
   private element: HTMLElement;
@@ -554,7 +566,7 @@ export class ListItem {
 
 ## Router Transition Animations
 
-Animate page transitions using router lifecycle hooks.
+Animate page transitions using router lifecycle hooks. Give the elements of your pages `display: block` in your CSS, because a `transform` has no effect on an inline element.
 
 ### Quick Router Animation Example
 
@@ -872,7 +884,13 @@ export class AnimationComposer {
 }
 ```
 
-Usage in components:
+Usage in components. The slide needs a `display` other than the default `inline`:
+
+```css
+my-component {
+  display: block;
+}
+```
 
 ```typescript
 import { AnimationComposer } from './animation-composer';
@@ -1169,9 +1187,9 @@ Understanding lifecycle hooks is crucial for timing animations correctly:
 | `bound` | After bindings connect | Data-dependent setup | Yes |
 | `attaching` | After DOM insertion | **Enter animations** | **Yes** |
 | `attached` | After the component subtree is mounted | Animations needing measurements | Yes |
-| `detaching` | Before DOM removal | **Exit animations** | **Yes** |
-| `unbinding` | After DOM removal, before bindings disconnect | Cleanup | Yes |
-| `dispose` | During permanent cleanup | Cancel active animations | No |
+| `detaching` | Before DOM removal. A page of the router is already removed, so animate it in `unloading` | **Exit animations** | **Yes** |
+| `unbinding` | After DOM removal, before bindings disconnect | Cancel active animations | Yes |
+| `dispose` | During permanent cleanup | Final cleanup | No |
 
 ### Best Practices for Lifecycle Animations
 
@@ -1241,6 +1259,14 @@ Understanding lifecycle hooks is crucial for timing animations correctly:
 ## Real-World Examples
 
 ### Notification Toast
+
+The toast slides only if its element has a `display` other than the default `inline`:
+
+```css
+toast-notification {
+  display: block;
+}
+```
 
 ```typescript
 export class ToastNotification {
@@ -1350,7 +1376,7 @@ export class ImageGallery {
 
 ## Summary
 
-Aurelia provides a flexible animation system that works with:
+In Aurelia, you can animate with:
 - **CSS** for simple, performant animations
 - **Web Animations API** for programmatic control
 - **Lifecycle hooks** for component and route transitions

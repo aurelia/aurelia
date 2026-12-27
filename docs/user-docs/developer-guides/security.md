@@ -191,9 +191,9 @@ Aurelia's binding expression parser has built-in security features:
 <div>${parseInt(value)}</div>
 
 <!-- BLOCKED: Dangerous globals not accessible -->
-<div>${window.location.href}</div> <!-- Error: window is not accessible -->
-<div>${document.cookie}</div>      <!-- Error: document is not accessible -->
-<div>${eval('malicious')}</div>    <!-- Error: eval is not accessible -->
+<div>${window.location.href}</div> <!-- Renders nothing: window is not accessible -->
+<div>${document.cookie}</div>      <!-- Renders nothing: document is not accessible -->
+<div>${eval('malicious')}</div>    <!-- Renders nothing: eval is not accessible -->
 ```
 
 **Allowed globals**: `Array`, `Boolean`, `Date`, `JSON`, `Math`, `Number`, `Object`, `RegExp`, `String`, `Intl`, `Map`, `Set`, `BigInt`, `Infinity`, `NaN`, `isFinite`, `isNaN`, `parseFloat`, `parseInt`, `decodeURI`, `decodeURIComponent`, `encodeURI`, `encodeURIComponent`
@@ -456,7 +456,7 @@ export class Dashboard {
 }
 ```
 
-A path that `canLoad` returns starts at the root, and its query goes into the URL: a visit to `/dashboard` while signed out ends at `/login?returnUrl=dashboard`. Return the path itself, not the result of `router.load()`: a `canLoad` that returns the promise of a navigation never finishes, and no navigation after it finishes either.
+A path that `canLoad` returns starts at the root, and its query goes into the URL: a visit to `/dashboard` while signed out ends at `/login?returnUrl=dashboard`. Return the path itself, not the result of `router.load()`: a `canLoad` that returns the promise of a navigation waits for itself, and the page stays as it was until the next navigation.
 
 ### Role-Based Authorization
 
@@ -759,7 +759,7 @@ Content Security Policy (CSP) is an HTTP header that tells browsers which resour
 
 Aurelia is **fully compatible** with strict CSP policies because:
 - ✅ No use of `eval()` or `new Function()`
-- ✅ Templates are pre-compiled, not evaluated at runtime
+- ✅ Binding expressions are parsed and interpreted, never turned into JavaScript code
 - ✅ All code is in JavaScript files, not inline scripts
 
 ### Recommended CSP Configuration
@@ -780,21 +780,21 @@ Content-Security-Policy:
 **Explanation**:
 - `default-src 'self'`: Only allow resources from same origin
 - `script-src 'self'`: Only load scripts from your domain (no inline scripts)
-- `style-src 'self' 'unsafe-inline'`: Allow inline styles (needed for style attribute bindings)
+- `style-src 'self' 'unsafe-inline'`: Allow inline styles (needed for `<style>` elements and for plain `style` attributes in templates and `innerHTML`, not for style bindings)
 - `connect-src 'self' https://api.example.com`: Allow AJAX to your API
 - `frame-ancestors 'none'`: Prevent clickjacking (same as X-Frame-Options: DENY)
 
 {% hint style="warning" %}
 **Inline Styles in Aurelia**
 
-Aurelia's `style` attribute binding generates inline styles:
+Aurelia's `style` bindings set the properties of `element.style`, which every CSP allows:
 ```html
 <div style.bind="dynamicStyles"></div>
 ```
 
-This requires `'unsafe-inline'` in `style-src`. For stricter CSP:
-- Use CSS classes instead of inline styles
-- Use `style-src 'self' 'nonce-...'` with nonces (advanced)
+They work without `'unsafe-inline'` in `style-src`. `<style>` elements and plain `style` attributes need it, in templates and in `innerHTML`. For stricter CSP:
+- Use CSS files and classes instead of `<style>` elements
+- Use style bindings instead of plain `style` attributes
 {% endhint %}
 
 ### Testing Your CSP
@@ -827,8 +827,8 @@ How you store authentication tokens affects security. Each method has trade-offs
 |----------------|----------------|-----------------|-------------------|-------------------|
 | **localStorage** | ✅ Yes | ❌ No | ✅ Yes | ✅ Yes |
 | **sessionStorage** | ✅ Yes | ❌ No | ❌ No | ✅ Yes |
-| **Cookie (HttpOnly)** | ❌ No | ✅ Yes (without SameSite) | ✅ Yes | ❌ No |
-| **Memory only** | ❌ No | ❌ No | ❌ No | ⚠️ Limited |
+| **Cookie (HttpOnly)** | ❌ No | ✅ Yes (without SameSite) | ⚠️ Only with `Max-Age` or `Expires` | ❌ No |
+| **Memory only** | ⚠️ Yes, but harder to steal | ❌ No | ❌ No | ⚠️ Limited |
 
 ### Recommended Approach: HttpOnly Cookies
 

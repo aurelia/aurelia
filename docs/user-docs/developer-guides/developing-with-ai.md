@@ -82,7 +82,7 @@ Start from the [Aurelia AGENTS.md template](developing-with-ai/agents-md-templat
 - **Lists the exact commands** for dev, build, test, and lint. Agents run these to check their own work, so a wrong command means unchecked code.
 - **States the Aurelia version and packages.** Write "Aurelia 2" and name the router package. This one line prevents most Aurelia 1 output.
 - **Records decisions the code doesn't show.** Examples: "We use conventions, not `@customElement`" or "State lives in `@aurelia/state`, not in services."
-- **Stays short.** Agents load the whole file into every session. Claude Code recommends staying under 200 lines, Devin reads only the first 16 KiB automatically, and Codex stops at 32 KiB by default. Move detail into nested `AGENTS.md` files or skills.
+- **Stays short.** Agents load the whole file into every session. Claude Code recommends staying under 200 lines, Devin reads only the first 64 KiB automatically, and Codex stops at 32 KiB by default. Move detail into nested `AGENTS.md` files or skills.
 
 Leave out generic advice such as "write clean code" or "use TypeScript best practices". Models already know it, and it takes space that project-specific rules need.
 

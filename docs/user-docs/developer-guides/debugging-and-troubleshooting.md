@@ -486,7 +486,6 @@ import aurelia from '@aurelia/vite-plugin';
 export default defineConfig({
   plugins: [
     aurelia({
-      useDev: true, // Use development bundles
       enableConventions: true
     })
   ]

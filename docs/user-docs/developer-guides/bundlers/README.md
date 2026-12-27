@@ -518,7 +518,7 @@ module.exports = function(env, { mode }) {
   return {
     target: 'web',
     mode: production ? 'production' : 'development',
-    devtool: production ? 'source-map' : 'eval-cheap-source-map',
+    devtool: production ? 'source-map' : 'eval-cheap-module-source-map',
     entry: {
       app: './src/main.ts'
     },
@@ -898,7 +898,7 @@ Webpack also needs a rule:
 1. **Use development bundles**: Always alias to `.dev.mjs` files during development
 2. **Enable code splitting**: Configure manual chunks for better loading performance
 3. **Optimize assets**: Use appropriate loaders for images, fonts, and other assets
-4. **Source map strategy**: Use `eval-cheap-source-map` for development, `source-map` for production
+4. **Source map strategy**: Use `eval-cheap-module-source-map` for development, `source-map` for production
 
 ---
 

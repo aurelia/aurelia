@@ -273,7 +273,7 @@ The missing piece is now adding the actual dynamic composition to our view. Open
 * We use the `<au-compose>` element and pass in the component class to `component` which will then render it
 * The `<au-compose>` element is containerless by default, meaning it won't appear in the rendered DOM—only the composed component itself will be visible
 
-If you were to run this app using `npm start` you would see something like this so far:
+If you were to run this app using `npm install` and then `npm start` you would see something like this so far:
 
 ![](<../.gitbook/assets/image (2) (1).png>)
 

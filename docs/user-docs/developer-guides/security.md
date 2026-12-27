@@ -449,7 +449,9 @@ export class Dashboard {
   canLoad(params: Params, next: RouteNode, current: RouteNode | null) {
     if (!this.auth.isAuthenticated()) {
       // Redirect to login
-      return `/login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
+      const query = next.queryParams.toString();
+      const returnUrl = encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''));
+      return `/login?returnUrl=${returnUrl}`;
     }
     return true;
   }
@@ -570,7 +572,9 @@ export class RequireAuth implements IRequireAuth {
 
     // Check authentication
     if (!this.auth.isAuthenticated()) {
-      return `${redirectTo}?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
+      const query = next.queryParams.toString();
+      const returnUrl = encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''));
+      return `${redirectTo}?returnUrl=${returnUrl}`;
     }
 
     // Check authorization

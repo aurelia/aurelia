@@ -297,10 +297,13 @@ These patterns show you how to handle errors gracefully across different layers 
      private errorBoundary = resolve(ErrorBoundaryService);
 
      canLoad(viewModel: IRouteViewModel, params: Params, next: RouteNode, current: RouteNode | null) {
+       const query = next.queryParams.toString();
+       const returnUrl = encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''));
+
        try {
          // Validate navigation requirements
          if (next.data?.requiresAuth && !this.isAuthenticated()) {
-           return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
+           return `login?returnUrl=${returnUrl}`;
          }
 
          return true;
@@ -309,7 +312,7 @@ These patterns show you how to handle errors gracefully across different layers 
            error as Error,
            'Navigation guard'
          );
-         return `error?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
+         return `error?returnUrl=${returnUrl}`;
        }
      }
 

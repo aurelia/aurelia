@@ -579,7 +579,8 @@ export class AuthHook implements ILifecycleHooks<IRouteViewModel, 'canLoad'> {
     const requiredRoles = (next.data?.roles || []) as string[];
 
     if (requiresAuth && !this.auth.isAuthenticated) {
-      return this.auth.returnUrl = next.computeAbsolutePath(), 'login';
+      const query = next.queryParams.toString();
+      return this.auth.returnUrl = next.computeAbsolutePath() + (query ? `?${query}` : ''), 'login';
     }
 
     if (requiredRoles.length && !this.auth.hasRoles(requiredRoles)) {
@@ -686,6 +687,7 @@ Vite is the recommended build tool for Aurelia 2 applications because:
 // vite.config.ts
 import { defineConfig } from 'vite';
 import aurelia from '@aurelia/vite-plugin';
+import path from 'node:path';
 
 export default defineConfig({
   esbuild: { target: 'es2022' },
@@ -702,9 +704,9 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': '/src',
-      '@shared': '/src/shared',
-      '@features': '/src/features'
+      '@': path.resolve(__dirname, 'src'),
+      '@shared': path.resolve(__dirname, 'src/shared'),
+      '@features': path.resolve(__dirname, 'src/features')
     }
   }
 });

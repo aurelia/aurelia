@@ -1224,7 +1224,13 @@ export const RouteAnnouncerHook = AppTask.hydrating(IRouterEvents, events => {
   const announcer = new RouteAnnouncer();
   announcer.attached();
 
+  let path = location.pathname;
+
   events.subscribe('au:router:navigation-end', () => {
+    // A new query string or #hash is not a new page
+    if (location.pathname === path) return;
+    path = location.pathname;
+
     // The router sets the page title from the `title` of the route
     announcer.announce(`Navigated to ${document.title}`);
   });

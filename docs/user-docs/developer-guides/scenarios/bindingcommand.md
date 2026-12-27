@@ -52,8 +52,8 @@ import { IExpressionParser } from 'aurelia';
 import {
   BindingCommandInstance,
   ICommandBuildInfo,
-  ListenerBindingInstruction,
   bindingCommand,
+  itListenerBinding,
 } from '@aurelia/template-compiler';
 
 @bindingCommand('bs')
@@ -64,12 +64,13 @@ export class BsBindingCommand implements BindingCommandInstance {
     info: ICommandBuildInfo,
     exprParser: IExpressionParser,
   ) {
-    return new ListenerBindingInstruction(
-      /* from           */ exprParser.parse(info.attr.rawValue, 'IsFunction'),
-      /* to             */ `bs.${info.attr.target}`,
-      /* preventDefault */ true,
-      /* capture        */ false,
-    );
+    return {
+      type: itListenerBinding,
+      from: exprParser.parse(info.attr.rawValue, 'IsFunction'),
+      to: `bs.${info.attr.target}`,
+      capture: false,
+      modifier: 'prevent', // calls preventDefault() on the event
+    };
   }
 }
 ```

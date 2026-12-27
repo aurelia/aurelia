@@ -271,6 +271,7 @@ export class MyBindingCommand {
 
   build(info, parser) {
     // To see this message, register LoggerConfiguration.create({ level: LogLevel.debug, sinks: [ConsoleSink] })
+    // and select the level "Verbose" in the console of Chrome
     this.logger.debug('Building binding:', info);
     // ... implementation
   }

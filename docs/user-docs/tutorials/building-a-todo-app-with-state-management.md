@@ -350,7 +350,6 @@ export class TodoInput {
     if (event.key === 'Enter') {
       this.addTodo();
     }
-    return true; // Allow default browser behavior
   }
 }
 ```

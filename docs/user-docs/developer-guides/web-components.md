@@ -72,6 +72,7 @@ interface IWcElementRegistry {
 * `containerless` mode is not supported. Use extend-built-in functionality instead if you want to avoid wrapper elements.
 * Defined web components continue working even after the owning Aurelia application has stopped.
 * `template` and `bindables` information is retrieved and compiled only once per `define` call. Changes after this call have no effect.
+* If the template of a web component uses other components or custom attributes, register those with `Aurelia.register(...)` before you call `define`. An `<import>` in the template and the `dependencies` of the class have no effect there: the element stays empty, without a message.
 * Slot: `[au-slot]` is not supported when upgrading existing elements. Standard `<slot>` elements work as in normal web components when `shadowOptions` is set.
 
 ## Examples

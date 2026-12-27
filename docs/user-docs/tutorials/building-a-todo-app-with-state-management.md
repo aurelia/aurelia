@@ -284,7 +284,7 @@ Now register the state plugin in your app. Update `src/main.ts`:
 
 ```typescript
 import Aurelia from 'aurelia';
-import { StateDefaultConfiguration, MiddlewarePlacement } from '@aurelia/state';
+import { StateDefaultConfiguration } from '@aurelia/state';
 import { MyApp } from './my-app';
 
 import { initialState, AppState } from './state/app-state';
@@ -307,11 +307,11 @@ Aurelia
         middlewares: [
           {
             middleware: loggingMiddleware,
-            placement: MiddlewarePlacement.Before
+            placement: 'before'
           },
           {
             middleware: persistenceMiddleware,
-            placement: MiddlewarePlacement.After
+            placement: 'after'
           }
         ],
         devToolsOptions: {
@@ -343,7 +343,7 @@ import { IStore } from '@aurelia/state';
 import { AppState } from '../state/app-state';
 
 export class TodoInput {
-  private store = resolve<IStore<AppState>>(IStore);
+  private store = resolve(IStore) as IStore<AppState>;
 
   addTodo() {
     const text = this.store.getState().newTodoText;
@@ -425,7 +425,7 @@ const selectStats = createStateMemoizer(
 );
 
 export class TodoList {
-  private store = resolve<IStore<AppState>>(IStore);
+  private store = resolve(IStore) as IStore<AppState>;
 
   // Automatically syncs with state changes
   @fromState(selectFilteredTodos)
@@ -434,7 +434,7 @@ export class TodoList {
   @fromState(selectStats)
   stats!: { total: number; active: number; completed: number };
 
-  @fromState(state => state.filter)
+  @fromState((state: AppState): string => state.filter)
   currentFilter!: string;
 
   toggleTodo(id: string) {
@@ -480,7 +480,7 @@ Create `src/components/todo-list.html`:
         type="checkbox"
         checked.bind="todo.completed"
         click.trigger="toggleTodo(todo.id)">
-      <span class="todo-text">\${todo.text}</span>
+      <span class="todo-text">${todo.text}</span>
       <button click.trigger="deleteTodo(todo.id)" class="delete-btn">×</button>
     </li>
   </ul>
@@ -515,7 +515,7 @@ Update `src/my-app.html`:
 
 <div class="app">
   <header>
-    <h1>\${message}</h1>
+    <h1>${message}</h1>
   </header>
 
   <main>
@@ -733,7 +733,7 @@ Your browser should open automatically. Try:
 
 Install the Redux DevTools browser extension:
 
-- [Chrome Extension](https://chrome.google.com/webstore/detail/redux-devtools/)
+- [Chrome Extension](https://chromewebstore.google.com/detail/redux-devtools/lmhkpmbekcpmknklioeibfkpmmfibljd)
 - [Firefox Extension](https://addons.mozilla.org/en-US/firefox/addon/reduxdevtools/)
 
 Open the extension and you'll see:
@@ -793,7 +793,7 @@ const selectSortedTodos = createStateMemoizer(
 );
 
 // ❌ Avoid: Recalculates on every state change
-@fromState(state => [...state.todos].sort((a, b) => b.createdAt - a.createdAt))
+@fromState((state: AppState) => [...state.todos].sort((a, b) => b.createdAt - a.createdAt))
 sortedTodos!: Todo[];
 ```
 
@@ -804,17 +804,17 @@ Action handlers should be pure functions with no side effects:
 ```typescript
 // ✅ Good: Pure function
 export function todoHandler(state: AppState, action: TodoAction): AppState {
-  if (action.type === 'ADD_TODO') {
-    return { ...state, todos: [...state.todos, action.todo] };
+  if (action.type === 'DELETE_TODO') {
+    return { ...state, todos: state.todos.filter(todo => todo.id !== action.id) };
   }
   return state;
 }
 
 // ❌ Avoid: Side effects in action handler
 export function badHandler(state: AppState, action: TodoAction): AppState {
-  if (action.type === 'ADD_TODO') {
-    fetch('/api/todos', { method: 'POST', ... }); // ❌ Side effect!
-    return { ...state, todos: [...state.todos, action.todo] };
+  if (action.type === 'DELETE_TODO') {
+    fetch(`/api/todos/${action.id}`, { method: 'DELETE' }); // ❌ Side effect!
+    return { ...state, todos: state.todos.filter(todo => todo.id !== action.id) };
   }
   return state;
 }

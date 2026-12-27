@@ -10,7 +10,7 @@ Most coding agents now read [`AGENTS.md`](https://agents.md/), so the [Aurelia A
 | --- | --- | --- |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `GEMINI.md` by default | Set `context.fileName` to `["AGENTS.md", "GEMINI.md"]` in `.gemini/settings.json` to read `AGENTS.md`. |
 | Windsurf | `AGENTS.md` | Windsurf is now Devin Desktop. See [Devin](devin.md#devin-desktop-and-devin-cli). |
-| [Zed](https://zed.dev/docs/ai/rules) | `AGENTS.md` | Zed also reads other tools' instruction files, such as `.rules` and `CLAUDE.md`. |
+| [Zed](https://zed.dev/docs/ai/instructions) | `AGENTS.md` | Zed also reads other tools' instruction files, such as `.rules` and `CLAUDE.md`. |
 | [Aider](https://aider.chat/docs/usage/conventions.html) | Files you pass with `--read` | Add `read: AGENTS.md` to `.aider.conf.yml` so it loads every session. |
 | [JetBrains Junie](https://www.jetbrains.com/junie/) | `AGENTS.md` | |
 | [Amp](https://ampcode.com) | `AGENTS.md` | |

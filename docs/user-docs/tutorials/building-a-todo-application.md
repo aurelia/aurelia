@@ -36,7 +36,7 @@ Before going any further, you should be familiar with some basic Aurelia concept
 When creating a new Aurelia 2 application, using the CLI is considered best practice. You can type `npx makes aurelia` to do this, but we will give you the shorthand syntax to do this faster for this tutorial.
 
 ```bash
-npx makes aurelia new-project-name -s dev
+npx makes aurelia new-project-name -s dev,babel
 ```
 
 Unlike other tutorials in the Aurelia 2 docs, we will not use any CSS preprocessors, only plain old Javascript instead of TypeScript (Aurelia can support both). This tutorial highlights just how basic an Aurelia application can be: CSS, Javascript and HTML.

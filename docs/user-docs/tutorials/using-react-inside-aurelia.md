@@ -17,6 +17,14 @@ npm install --save-dev @types/react @types/react-dom
 
 > Keep the `@types` versions in sync with the React major you're using (for example, `@types/react@19` with `react@19`). If you're validating a future React release candidate, follow the React upgrade guide instructions to alias the preview `types-react` packages so your compiler picks up the experimental definitions.
 
+Components in `.tsx` files need a `jsx` setting, which a new Aurelia project doesn't have. Add it to the `compilerOptions` in `tsconfig.json`:
+
+```json
+"jsx": "react-jsx"
+```
+
+In a webpack project, also add `'.tsx'` to `resolve.extensions`, and change the `test` of the `ts-loader` rule to `/\.tsx?$/i`.
+
 ## Create a React Component
 
 For this example, let's create a simple React component. You can replace this with any React component you need.
@@ -54,7 +62,7 @@ export class ReactWrapper {
   private root: Root | null = null;
 
   public attached(): void {
-    if (this.container && this.reactComponent) {
+    if (this.container) {
       this.root = createRoot(this.container);
       this.renderReactComponent();
     }
@@ -186,7 +194,7 @@ import type { RootOptions } from 'react-dom/client';
 @bindable public rootOptions?: RootOptions;
 
 public attached(): void {
-  if (this.container && this.reactComponent) {
+  if (this.container) {
     this.root = createRoot(this.container, this.rootOptions);
     this.renderReactComponent();
   }
@@ -201,7 +209,7 @@ import type { RootOptions } from 'react-dom/client';
 export class MyView {
   public reactRootOptions: RootOptions = {
     onCaughtError(error, errorInfo) {
-      console.warn('Recoverable React error', error, errorInfo);
+      console.warn('Caught React error', error, errorInfo);
     },
     onUncaughtError(error, errorInfo) {
       // Report to an error service

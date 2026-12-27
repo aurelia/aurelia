@@ -33,7 +33,7 @@ Before going any further, you should be familiar with some basic Aurelia concept
 When creating a new Aurelia 2 application, it is considered best practice to use the CLI. You can simply type `npx makes aurelia` to do this, but for the purposes of this tutorial, we are going to give you the shorthand syntax to do this faster.
 
 ```bash
-npx makes aurelia aurelia-2-dashboard -s dev,typescript,css-module
+npx makes aurelia aurelia-2-dashboard -s typescript
 ```
 
 For this tutorial application, we will be using TypeScript for writing our view models and CSS Modules for our CSS to keep things neat. If you are interested in using Shadow DOM, please see our other tutorial [Building a realtime cryptocurrency price tracker](building-a-realtime-cryptocurrency-price-tracker.md) to see Shadow DOM in action.
@@ -106,8 +106,8 @@ export class DogComponent {
     private http: IHttpClient = resolve(IHttpClient);
 
     fetchDog() {
-        return this.http.fetch('https://random.dog/woof.json')
-        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch doggo :(') }))
+        return this.http.fetch('https://random.dog/woof.json?filter=mp4,webm')
+        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch doggo :(') })())
     }
 }
 ```
@@ -293,8 +293,8 @@ export class GeoipComponent {
     private http: IHttpClient = resolve(IHttpClient);
 
     getUserInfo() {
-        return this.http.fetch('https://freegeoip.app/json/')
-        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to contact API') }))
+        return this.http.fetch('https://get.geojs.io/v1/ip/geo.json')
+        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to contact API') })())
     }
 }
 ```
@@ -309,8 +309,8 @@ Now, let's create the view for our geoip component. Create an HTML file called `
 
     <ul then="details">
         <li><h3>IP address:</h3> <span> ${details.ip}</span></li>
-        <li><h3>Country:</h3> <span> ${details.country_name}</span></li>
-        <li><h3>Timezone:</h3> <span> ${details.time_zone}</span></li>
+        <li><h3>Country:</h3> <span> ${details.country}</span></li>
+        <li><h3>Timezone:</h3> <span> ${details.timezone}</span></li>
     </ul>
 
     <template catch="err">
@@ -377,7 +377,7 @@ export class NotesComponent {
 * The class property called `note` is where our in-progress notes are stored (bound to a textarea)
 * The `addNote` method puts the value of `note` bound to our textarea into our array, using `unshift` to push it to the beginning
 * We can then set the `note` value to be an empty string (you will see the textarea empty)
-* The `remoteNote` method takes a numeric index of a note
+* The `removeNote` method takes a numeric index of a note
 * Using `splice` on the notes array, we delete our not based on its index value
 
 We now need the markup for our component. Create a new file called `notes-component.html` alongside our `notes-component.ts` file and add the following:
@@ -455,7 +455,7 @@ export class ExchangeComponent {
 
     getExchangeData() {
         return this.http.fetch('https://api.exchangerate-api.com/v4/latest/USD')
-        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch exchange rates') }))
+        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch exchange rates') })())
     }
 }
 ```
@@ -539,7 +539,7 @@ export class Api {
 
     fetchData(url: string, error = 'Unable to fetch data') {
         return this.http.fetch(url)
-            .then(r => r.ok ? r.json() : (() => { throw new Error(error) }))
+            .then(r => r.ok ? r.json() : (() => { throw new Error(error) })())
     }
 }
 ```
@@ -561,7 +561,7 @@ export class DogComponent {
 Inside of `dog-component.html` replace the existing `promise.bind` with this one:
 
 ```html
-promise.bind="api.fetchData('https://random.dog/woof.json', 'Unable to fetch doggo :(')"
+promise.bind="api.fetchData('https://random.dog/woof.json?filter=mp4,webm', 'Unable to fetch doggo :(')"
 ```
 
 Because our API is injected into the view model, it becomes available to the view. We can directly call the new `fetchData` method with the URL and custom error message (if we want to provide one).
@@ -597,7 +597,7 @@ export class GeoipComponent {
 Inside of `geoip-component.html` replace the existing `promise.bind` with this one:
 
 ```html
-promise.bind="api.fetchData('https://freegeoip.app/json/')"
+promise.bind="api.fetchData('https://get.geojs.io/v1/ip/geo.json')"
 ```
 
 That's it. You've just built and lightly refactored an extensive Aurelia 2 application. Well done.

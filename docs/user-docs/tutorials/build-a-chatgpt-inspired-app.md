@@ -1,10 +1,10 @@
 ---
-description: Learn how to build a ChatGPT-inspired application with Aurelia 2, Node.js, and the OpenAI GPT-4o API.
+description: Learn how to build a ChatGPT-inspired application with Aurelia 2, Node.js, and the OpenAI API.
 ---
 
-# Building a ChatGPT-Inspired App with Aurelia 2, Node.js, and OpenAI GPT-4o API
+# Building a ChatGPT-Inspired App with Aurelia 2, Node.js, and the OpenAI API
 
-This tutorial will guide you through creating a ChatGPT-like application using Aurelia 2 for the frontend, Node.js + Express for the backend, and OpenAI's GPT-4o API to generate responses. We'll demonstrate modern Aurelia 2 patterns, proper dependency injection, TypeScript types, error handling, and responsive design.
+This tutorial will guide you through creating a ChatGPT-like application using Aurelia 2 for the frontend, Node.js + Express for the backend, and OpenAI's API to generate responses. We'll demonstrate modern Aurelia 2 patterns, proper dependency injection, TypeScript types, error handling, and responsive design.
 
 ---
 
@@ -28,7 +28,7 @@ Run the following command to scaffold a new Aurelia 2 project with Vite:
 npx makes aurelia
 ```
 
-Select "Default TypeScript App" and "Vite" when prompted. Name your project `chatgpt-clone`.
+Select "Default TypeScript Aurelia 2 App" when prompted. Name your project `chatgpt-clone`.
 
 ### Install Dependencies
 
@@ -81,20 +81,20 @@ app.use(cors());
 app.use(bodyParser.json({ limit: '10mb' }));
 app.use(express.static('public'));
 
-// OpenAI client initialization
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
-
 // Validate environment variables
 if (!process.env.OPENAI_API_KEY) {
   console.error('Missing OPENAI_API_KEY environment variable');
   process.exit(1);
 }
 
+// OpenAI client initialization
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
+});
+
 // Chat endpoint with conversation history support
 app.post('/api/chat', async (req, res) => {
-  const { messages, model = 'gpt-4o-mini' } = req.body;
+  const { messages, model = 'gpt-6-luna' } = req.body;
 
   // Validate request
   if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -107,7 +107,8 @@ app.post('/api/chat', async (req, res) => {
     const completion = await openai.chat.completions.create({
       model,
       messages,
-      max_tokens: 1000,
+      reasoning_effort: 'none',
+      max_completion_tokens: 1000,
       temperature: 0.7,
       stream: false,
     });
@@ -127,10 +128,10 @@ app.post('/api/chat', async (req, res) => {
     
     if (error.status === 401) {
       res.status(401).json({ error: 'Invalid API key' });
+    } else if (error.code === 'credit_balance_exhausted') {
+      res.status(402).json({ error: 'Insufficient credits. Please check your OpenAI account.' });
     } else if (error.status === 429) {
       res.status(429).json({ error: 'Rate limit exceeded. Please try again later.' });
-    } else if (error.status === 402) {
-      res.status(402).json({ error: 'Insufficient credits. Please check your OpenAI account.' });
     } else {
       res.status(500).json({ error: 'An error occurred while processing your request' });
     }
@@ -238,7 +239,7 @@ export class ChatService {
           role: msg.role,
           content: msg.content
         })),
-        model: 'gpt-4o-mini' // Using the more cost-effective model
+        model: 'gpt-6-luna' // Using the more cost-effective model
       };
 
       const response = await this.http.post(`${this.baseUrl}/chat`, JSON.stringify(payload), {
@@ -264,8 +265,8 @@ export class ChatService {
 
   async healthCheck(): Promise<boolean> {
     try {
-      await this.http.get(`${this.baseUrl}/health`);
-      return true;
+      const response = await this.http.get(`${this.baseUrl}/health`);
+      return response.ok;
     } catch {
       return false;
     }
@@ -450,7 +451,7 @@ Create `src/components/chat.html`:
     </div>
 
     <!-- Messages -->
-    <div class="chat-messages" ref="messagesContainer">
+    <div class="chat-messages" ref="messagesContainer" role="log">
       <div 
         repeat.for="message of messages" 
         class="message ${message.role}"
@@ -500,7 +501,7 @@ Create `src/components/chat.html`:
 
 ### Apply Modern CSS Styling
 
-Replace the content of `src/my-app.css` with modern, responsive styles:
+Create `src/my-app.css` with modern, responsive styles:
 
 ```css
 /* Reset and base styles */
@@ -913,10 +914,10 @@ API endpoint: http://localhost:3001/api/chat
 In a new terminal, navigate to your Aurelia project directory and run:
 
 ```bash
-npm run dev
+npm start
 ```
 
-Your browser should automatically open to `http://localhost:8080` with the chat application.
+Your browser should automatically open to `http://localhost:9000` with the chat application.
 
 ---
 
@@ -956,6 +957,9 @@ async sendStreamingMessage(messages: ChatMessage[]): Promise<ReadableStream> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages, stream: true })
   });
+  if (!response.ok) {
+    throw new Error(`Request failed with status ${response.status}`);
+  }
   return response.body;
 }
 ```
@@ -964,7 +968,7 @@ async sendStreamingMessage(messages: ChatMessage[]): Promise<ReadableStream> {
 Add markdown rendering for formatted responses:
 
 ```bash
-npm install marked @types/marked
+npm install marked
 ```
 
 ### Conversation History
@@ -978,7 +982,8 @@ export class ConversationService {
 
   loadConversation(id: string): ChatMessage[] {
     const stored = localStorage.getItem(`chat-${id}`);
-    return stored ? JSON.parse(stored) : [];
+    if (!stored) return [];
+    return JSON.parse(stored).map((msg: ChatMessage) => ({ ...msg, timestamp: new Date(msg.timestamp) }));
   }
 }
 ```
@@ -1000,6 +1005,10 @@ Add theme switching capability:
   background: #1f2937;
   color: #f9fafb;
 }
+
+[data-theme="dark"] .message.assistant .message-content {
+  background: #374151;
+}
 ```
 
 ---
@@ -1020,7 +1029,7 @@ curl -X POST http://localhost:3001/api/chat \
 ```
 
 ### Frontend Testing
-1. Open your browser to `http://localhost:8080`
+1. Open your browser to `http://localhost:9000`
 2. Type a message and press Enter
 3. Verify the AI responds appropriately
 4. Test error handling by stopping the backend server
@@ -1043,7 +1052,7 @@ curl -X POST http://localhost:3001/api/chat \
 - Check that both server and client are running on expected ports
 
 **Connection issues:**
-- Verify both backend (port 3001) and frontend (port 8080) are running
+- Verify both backend (port 3001) and frontend (port 9000) are running
 - Check browser console for network errors
 - Ensure firewall isn't blocking the ports
 

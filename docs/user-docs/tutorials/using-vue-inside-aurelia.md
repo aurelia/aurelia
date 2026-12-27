@@ -37,18 +37,20 @@ import vue from '@vitejs/plugin-vue';
 import vueJsx from '@vitejs/plugin-vue-jsx';
 
 export default defineConfig(({ mode }) => ({
+  esbuild: {
+    target: 'es2022'
+  },
   plugins: [
     aurelia(),
     vue({
       script: {
         defineModel: true
       },
-      template: {
-        compilerOptions: {
-          // Vue 3.5 props destructuring is stable, no extra flags needed,
-          // but keep the switch for teams that want to forbid it.
-          propsDestructure: mode === 'strict' ? 'error' : true
-        }
+      features: {
+        // Vue 3.5 props destructuring is stable, no extra flags needed,
+        // but keep the switch for teams that want to forbid it.
+        // @ts-expect-error: the types of the plugin only allow true and false
+        propsDestructure: mode === 'strict' ? 'error' : true
       }
     }),
     vueJsx()
@@ -149,7 +151,6 @@ const increment = () => {
 const emitCustom = () => {
   const payload = { message: `Hi ${name} from Vue`, current: count.value };
   emit('custom-event', payload);
-  onCustomEvent?.(payload);
 };
 </script>
 
@@ -171,7 +172,7 @@ button {
 ```typescript
 // src/resources/elements/vue-wrapper.ts
 import { customElement, bindable } from '@aurelia/runtime-html';
-import { App, Component, createApp, markRaw, reactive, shallowReactive } from 'vue';
+import { type App, type Component, createApp, h, markRaw, reactive, shallowReactive } from 'vue';
 
 @customElement({ name: 'vue-wrapper', template: '<div ref="host"></div>' })
 export class VueWrapper {
@@ -188,14 +189,13 @@ export class VueWrapper {
       return;
     }
 
-    this.app = createApp(markRaw(this.vueComponent), this.reactiveProps);
+    const component = markRaw(this.vueComponent);
+    this.syncProps();
+    this.app = createApp({ render: () => h(component, this.reactiveProps) });
     this.configureApp?.(this.app);
 
     this.app.config.errorHandler = (err, instance, info) => {
       console.error('Vue error', err, info);
-      if (this.app) {
-        this.app.config.throwUnhandledErrorInProduction = true;
-      }
     };
     this.app.config.warnRecursiveComputed = true;
 

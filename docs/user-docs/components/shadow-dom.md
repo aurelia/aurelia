@@ -81,7 +81,7 @@ export class MyElement {
 
 ## Styling Shadow DOM Components
 
-Shadow DOM provides complete CSS isolation. Styles defined outside the component won't affect elements inside, and styles inside won't leak out.
+Shadow DOM isolates CSS. Selectors outside the component don't match elements inside, and styles inside won't leak out. Inherited properties, such as `color` and `font-family`, still reach the elements inside.
 
 ## Troubleshooting checklist
 
@@ -189,7 +189,7 @@ Aurelia
 Global styles are applied first, followed by component-local styles.
 
 Shared styles only apply to components that actually use Shadow DOM. They do not affect Light DOM components, and selectors like `html` or `body` still cannot reach into a shadow root.
-If you want a global CSS framework to style Shadow DOM components, import that stylesheet and include it in `sharedStyles`, or keep those components in Light DOM.
+If you want a global CSS framework to style Shadow DOM components, import that stylesheet as a string (with `?inline` in Vite) and include it in `sharedStyles`, or keep those components in Light DOM.
 
 ### Shadow DOM CSS Selectors
 
@@ -237,6 +237,8 @@ Style the host based on an ancestor's context:
 }
 ```
 
+Firefox and Safari don't support `:host-context()` and ignore these rules. For themes that have to work in every browser, use [CSS custom properties](#styling-from-outside-css-custom-properties).
+
 #### The `::slotted()` Selector
 
 Style content that has been projected into a slot:
@@ -260,7 +262,7 @@ Style content that has been projected into a slot:
 ```
 
 {% hint style="warning" %}
-**Important**: The `::slotted()` selector only works on direct children of the slot. It cannot select nested descendants within slotted content.
+**Important**: The `::slotted()` selector only works on the projected elements themselves. It cannot select nested descendants within slotted content.
 {% endhint %}
 
 #### The `::part()` Selector
@@ -945,7 +947,7 @@ export class ThemableCard {}
 
 ### 7. Convention-Based CSS Does Not Auto-Inject into Shadow DOM
 
-Aurelia's convention-based CSS loading (where `my-component.css` is auto-imported alongside `my-component.ts`) does **not** automatically inject styles into Shadow DOM. For Shadow DOM components, you must explicitly use `shadowCSS()`:
+Aurelia's convention-based CSS loading (where `my-component.css` is auto-imported alongside `my-component.html`) does **not** automatically inject styles into Shadow DOM. For Shadow DOM components, you must explicitly use `shadowCSS()`:
 
 ```typescript
 // my-card.ts
@@ -962,7 +964,7 @@ export class MyCard {}
 ```
 
 {% hint style="info" %}
-Convention-based CSS loading works well for Light DOM components where styles are added to the document. For Shadow DOM components, always use `shadowCSS()` to ensure styles are properly scoped within the shadow root.
+Convention-based CSS loading works well for Light DOM components where styles are added to the document. For Shadow DOM components, always use `shadowCSS()` to ensure styles are properly scoped within the shadow root. If the component has an HTML file, give the CSS file a different name, such as `my-card.shadow.css` for `my-card.html`. Otherwise, the file is also added to the document, where its rules apply to the whole page.
 {% endhint %}
 
 ## Additional Resources

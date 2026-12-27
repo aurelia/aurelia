@@ -57,9 +57,9 @@ CustomElement.for<T>(node: Node, opts: { name: string; searchParents: true }): I
 
 - `node: Node` - The DOM node for which to retrieve the controller
 - `opts?: object` - Optional configuration object with the following properties:
-  - `optional?: boolean` - If `true`, returns `null` instead of throwing when no controller is found
-  - `searchParents?: boolean` - If `true`, searches parent nodes (including containerless elements) for a controller
-  - `name?: string` - If provided, only returns controllers for custom elements with this specific name
+  - `optional?: boolean` - If `true`, returns `null` instead of throwing when the node is not a custom element. It has no effect together with `searchParents` or `name`
+  - `searchParents?: boolean` - If `true`, starts at the node itself and then searches its parent nodes (including containerless elements) for a controller
+  - `name?: string` - If provided, only returns controllers for custom elements with this specific name. The result is `undefined` if only custom elements with other names are found. The call throws if neither the node nor, with `searchParents`, any of its parents is a custom element
 
 #### Examples
 
@@ -98,7 +98,8 @@ const namedController = CustomElement.for(myElement, { name: 'my-custom-element'
 if (namedController) {
   // Found a controller for the specific element type
 } else {
-  // The node is not hosting the named custom element type
+  // The node hosts a different custom element.
+  // For a node that is not a custom element, CustomElement.for throws.
 }
 
 // Search parents for a specific named custom element
@@ -120,7 +121,7 @@ console.log('Is activated:', controller.isActive);
 
 ### CustomElement.define
 
-Registers a class as a custom element in Aurelia. This method can be called directly or is used internally by the `@customElement` decorator.
+Turns a class into a custom element. To use the element in templates, register the class with the application or list it in the `dependencies` of a component. This method can be called directly or is used internally by the `@customElement` decorator.
 
 #### Method Signatures
 
@@ -369,7 +370,7 @@ CustomElement.annotate<K extends keyof PartialCustomElementDefinition>(
 
 #### Parameters
 
-- `Type: Constructable` - The custom element class to annotate
+- `Type: Constructable` - The class to annotate, before it is defined as a custom element. Later annotations do not change the definition
 - `prop: string` - The property key for the annotation
 - `value: any` - The value to associate with the property
 - `context: DecoratorContext` - The context of the decorator that makes the call, or `null` outside a decorator
@@ -409,7 +410,7 @@ CustomElement.getAnnotation<K extends keyof PartialCustomElementDefinition>(
 
 #### Return Value
 
-Returns the annotation value, or `undefined` if not found.
+Returns the annotation value, or `undefined` if not found. Options from the definition object of `@customElement`, such as `template`, are not annotations, except for `bindables`. Read them with `CustomElement.getDefinition`.
 
 #### Example
 
@@ -578,7 +579,7 @@ class KeyGeneratorService {
 
   public demonstrateKeyGeneration() {
     const key = CustomElement.keyFrom('my-element');
-    this.logger.info(key); // 'au:ce:my-element' (internal format)
+    this.logger.info(key); // 'au:resource:custom-element:my-element' (internal format)
 
     // Used internally for container registration/lookup
     const hasElement = this.container.has(CustomElement.keyFrom('my-element'), true);
@@ -759,7 +760,7 @@ class NamedProcessor {
 
 ### PartialCustomElementDefinition
 
-An object that describes a custom element's configuration. All properties are optional.
+An object that describes a custom element's configuration. All properties except `name` are optional.
 
 #### Properties
 
@@ -772,7 +773,7 @@ interface PartialCustomElementDefinition {
   aliases?: string[];               // Alternative names
   containerless?: boolean;          // Render without container
   shadowOptions?: { mode: 'open' | 'closed' } | null; // Shadow DOM options
-  hasSlots?: boolean;              // Has <au-slot> elements
+  hasSlots?: boolean;              // Has <slot> elements
   capture?: boolean | ((attr: string) => boolean); // Capture unbound attributes
   enhance?: boolean;               // Enhance existing DOM
   instructions?: any[][];          // Template instructions
@@ -819,7 +820,7 @@ The complete, resolved definition of a custom element (read-only).
 interface CustomElementDefinition {
   readonly Type: CustomElementType;      // The element class
   readonly name: string;                 // Element name
-  readonly template: string | Node | null; // Compiled template
+  readonly template: string | Node | null; // Template as it was defined
   readonly bindables: Record<string, BindableDefinition>; // Resolved bindables
   readonly aliases: string[];            // Alternative names
   readonly key: string;                  // Registry key
@@ -844,7 +845,7 @@ interface CustomElementDefinition {
 
 ### `alias(...aliases)` decorator
 
-Apply the decorator directly to any custom element, custom attribute, value converter, or binding behavior to append aliases to the resource metadata.
+Apply the decorator directly to any custom element, custom attribute, value converter, or binding behavior to append aliases to the resource metadata. Place it below the decorator that defines the resource, otherwise the aliases are lost.
 
 ```typescript
 import { alias, customElement } from '@aurelia/runtime-html';
@@ -864,7 +865,7 @@ export class CounterPanel {
 }
 ```
 
-The decorator merges with aliases declared via the definition object, so you can sprinkle default aliases in a base class and extend them in derived implementations without clobbering earlier metadata.
+The decorator merges with aliases declared via the definition object of the same class.
 
 ### `registerAliases(...)`
 
@@ -881,7 +882,7 @@ export const LegacyCounterAliases = AppTask.creating(IContainer, container => {
 });
 ```
 
-The `resource` argument identifies which registry to update. Pass `CustomElement`, `CustomAttribute`, `ValueConverter`, or `BindingBehavior` depending on the resource you are aliasing. Because aliases are registered against the supplied container you can scope them to individual feature modules or make them global by running the task in your root configuration.
+The `resource` argument identifies which registry to update. Pass `CustomElement`, `CustomAttribute`, `ValueConverter`, or `BindingBehavior` depending on the resource you are aliasing. Because aliases are registered against the supplied container you can scope them to individual feature modules or make them global by running the task in your root configuration. The resource itself has to be registered in that container or in one of its parents.
 
 ## Best Practices
 

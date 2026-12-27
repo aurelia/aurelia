@@ -37,7 +37,7 @@ export class MyComponent {
 **How it works**: The syntax is `className.class="booleanExpression"`. When the expression is truthy, the class is added. When it's falsy, the class is removed.
 
 {% hint style="info" %}
-**Note**: You can use any valid CSS class name, including ones with special characters like `my-awesome-class.class="isAwesome"` or Unicode characters like `✓.class="isComplete"`.
+**Note**: The class name can have special characters like `my-awesome-class.class="isAwesome"` or Unicode characters like `✓.class="isComplete"`. HTML turns attribute names into lowercase and ends them at a slash. For a class name with capital letters or a slash, use the object form: `class.bind="{ myClass: isAwesome }"`.
 {% endhint %}
 
 {% hint style="warning" %}
@@ -301,16 +301,18 @@ my-awesome-component {
 
 ### Shadow DOM
 
-For complete style isolation, use Shadow DOM:
+For style isolation, use Shadow DOM. Selectors don't match across its boundary, but inherited properties such as `color` still get in:
 
 ```typescript
 import { useShadowDOM } from 'aurelia';
 
 @useShadowDOM()
 export class IsolatedComponent {
-  // Styles are completely encapsulated
+  // Styles of this component don't leak out
 }
 ```
+
+The stylesheet that is imported by convention still goes into the document and doesn't style the shadow root. Give the file a different name, and pass its styles to `shadowCSS()`, as shown in the [Shadow DOM guide](shadow-dom.md#id-7.-convention-based-css-does-not-auto-inject-into-shadow-dom).
 
 **Shadow DOM Configuration Options**:
 
@@ -343,7 +345,7 @@ Shadow DOM provides special CSS selectors for enhanced styling control:
   background-color: #f8f9fa;
 }
 
-/* Style the host based on ancestor context */
+/* Style the host based on ancestor context (not supported in Firefox and Safari) */
 :host-context(.dark-theme) {
   background-color: #2d3748;
   color: #ffffff;

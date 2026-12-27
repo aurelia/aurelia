@@ -478,6 +478,8 @@ Without any setter for the `@bindable` num we will end up with the string `'42'`
 To address this issue, Aurelia 2 supports type coercion. To maintain backward compatibility, automatic type coercion is disabled by default and must be enabled explicitly.
 
 ```typescript
+import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
+
 new Aurelia()
     .register(
       StandardConfiguration
@@ -489,6 +491,8 @@ new Aurelia()
     );
 ```
 
+Take `Aurelia` from `@aurelia/runtime-html` here, and start it with `.app({ host, component })`. The `Aurelia` of the `aurelia` package already registers `StandardConfiguration`. If you register it a second time, the application doesn't start (AUR0089).
+
 There are two relevant configuration options.
 
 #### enableCoercion
@@ -499,7 +503,7 @@ The default value is `false`; that is Aurelia 2 does not coerce the types of the
 
 The default value is `false`; that is Aurelia2 does not coerce the `null` and `undefined` values. It can be set to `true` to coerce the `null` and `undefined` values as well. This property can be thought of as the global counterpart of the `nullable` property in the bindable definition (see [Coercing nullable values](bindable-properties.md#coercing-nullable-values) section).
 
-Additionally, depending on whether you are using TypeScript or JavaScript for your app, there can be several ways to use automatic type coercion.
+Automatic type coercion also needs the type of each bindable, in TypeScript as well as in JavaScript.
 
 ### Specify `type` in `@bindable`
 
@@ -684,7 +688,7 @@ Aurelia2 already exposes a `noop` function saving your effort to write such bori
 
 ## Union types
 
-When using TypeScript, usages of union types are not rare. However, using union types for `@bindable` will deactivate the auto-coercion.
+When using TypeScript, usages of union types are not rare. However, a union type can't be the `type` of a `@bindable`, and without a `type` there is no auto-coercion.
 
 ```typescript
 @customElement({ name:'my-el', template: 'not important' })
@@ -693,7 +697,7 @@ export class MyEl {
 }
 ```
 
-For the example above, the type metadata supplied by TypeScript will be `Object` disabling the auto-coercion.
+In the example above, the bindable has no `type`, so its values aren't coerced. TypeScript's annotation isn't available at runtime.
 
 To coerce union types, you can explicitly specify a `type`.
 
@@ -788,10 +792,10 @@ The order of the bindings created will be the same with the order declared in th
 <name-tag id="1" first.bind="'John'" ...$bindables="{ first: 'Jane' }">
 <name-tag id="2" ...$bindables="{ first: 'Jane' }" first.bind="'John'">
 ```
-Then the value of the `first` property in `NameTag` with `id=1` will be `Jane`, and the value of `first` property in `NameTag` with `id=2` will be `John`.
+Then the value of the `first` property in `NameTag` with `id=1` will be `Jane`, and the value of `first` property in `NameTag` with `id=2` will be `John`. A plain attribute such as `first="John"` is set before all bindings, so the spread wins in both places.
 
 {% hint style="warning" %}
-- An exception of this order is when bindables spreading is used together with [`...$attrs`](#attributes-transferring), `...$attrs` will always result in bindings after `...$bindables`/`$bindables.spread`/`...expression`.
+- An exception of this order is when bindables spreading is used together with [`...$attrs`](#attributes-transferring), `...$attrs` will always result in bindings after `...$bindables`/`$bindables.spread`/`...expression`. On a custom element, the transferred bindings also come after those of its bindable properties: with `<name-tag ...$attrs first.bind="x">`, a transferred `first.bind` wins.
 {% endhint %}
 
 ### Observation behavior
@@ -894,7 +898,7 @@ To juggle all the relevant pieces for such a task isn't difficult, but somewhat 
 </label>
 ```
 
-, which reads like this: for some bindings on `<form-input>`, change the targets of those bindings to the `<input>` element inside it.
+, which reads like this: for some bindings on `<form-input>`, change the targets of those bindings to the `<input>` element inside it. The class then declares only `label` as bindable, because bindable properties aren't transferred.
 
 ### Usage
 
@@ -932,7 +936,7 @@ Using the ellipsis syntax which you might be accustomed to from Javascript, we c
 
 #### Spread attributes and overriding specific ones
 
-In case you want to spread all attributes while explicitly overriding individual ones, make sure these come after the spread operator.
+In case you want to spread all attributes while explicitly overriding individual ones, make sure these are bindings and come after the spread operator. A plain attribute such as `type="number"` doesn't override anything, wherever it stands: write `type.bind="'number'"`. Classes are added together.
 
 ```html
 <input value.bind="..." ...$attrs> spread wins
@@ -964,7 +968,7 @@ Sometimes it is desirable to capture only certain attributes on a custom element
 })
 ```
 
-**Note**: When using a capture filter function, you cannot use the standalone `@capture` decorator. You must specify the filter function within the `@customElement` decorator's `capture` property.
+**Note**: The standalone `@capture` decorator takes a filter function as well: `@capture(attr => attr !== 'class')`.
 
 ### How it works
 
@@ -1057,13 +1061,10 @@ export class ComponentWrapper {
 Understanding the observation behavior helps optimize performance:
 
 ```typescript
-// More efficient - limited observation
-const userData = { name: 'John', age: 30 };
-<user-profile ...userData>
-
-// Less efficient - observes all properties
+// `name` and `age` are the bindable properties of <user-profile>
 const userData = { name: 'John', age: 30, metadata: {...}, history: [...] };
-<user-profile ...userData>
+<user-profile ...$bindables="userData">
+// Observes `name` and `age`, but not `metadata` and `history`
 ```
 
 **Best Practice:** Use spread syntax when you need to pass through a focused set of properties, not entire large objects.

@@ -58,11 +58,11 @@ Because we named our component `au-modal` we will then use it like this:
 </au-modal>
 ```
 
-Notice how we add `slot="content"` to the projected node? This tells Aurelia to send that markup to the `<slot name="content">` target. When you target the default slot you omit the `slot` attribute entirely. Custom elements can have multiple slots, so how do we tell Aurelia where to project our content?
+Notice how there's no `slot` attribute on the projected node? When you target the default slot you omit the `slot` attribute entirely. Custom elements can have multiple slots, so how do we tell Aurelia where to project our content?
 
 ### Named slots
 
-A named slot is no different to a conventional slot. The only difference is the slot has a name we can reference. A slot without a name gets the name `default` by default.
+A named slot is no different to a conventional slot. The only difference is the slot has a name we can reference. A slot without a name is the default slot.
 
 ```html
 <div class="modal">
@@ -121,7 +121,7 @@ export class MyApp {
 
 #### At the projection source (custom element host), with the `@children` decorator
 
-In case where it's not desirable to go to listen to projection change at the targets (`<slot>` elements), it's also possible to listen to projection at the source with `@children` decorator. Decorating a property on a custom element class with `@children` decorator will setup mutation observer to notify of any changes, like the following example:
+In case where it's not desirable to go to listen to projection change at the targets (`<slot>` elements), it's also possible to listen to projection at the source with `@children` decorator. Decorating a property on a custom element class with `@children` decorator will setup mutation observer to notify of any changes to the direct children of the host, like the following example. Use it on a component with Shadow DOM. Without Shadow DOM, the content moves into the component's own template, where `@children` usually doesn't find it. In that case, use `@slotted`.
 {% code title="my-details.ts" overflow="wrap" lineNumbers="true" %}
 ```typescript
 import { children, useShadowDOM } from 'aurelia';
@@ -913,7 +913,7 @@ export class MySummary {
 
 After rendering, the `MySummary` instance will have paragraphs value as an array of 2 `<p>` element as seen in the `app.html`.
 
-The `@slotted` decorator will invoke change handler upon initial rendering, and whenever there's a mutation after wards, while the owning custom element is still active.
+The `@slotted` decorator will invoke change handler whenever the list of matching nodes changes, while the owning custom element is still active. This includes the initial rendering, if there are matching nodes.
 By default, the callback will be selected based on the name of the decorated property. For example: `paragraphs` -> `paragraphsChanged`, like the following example:
 
 {% code title="my-summary.ts" overflow="wrap" lineNumbers="true" %}
@@ -950,7 +950,7 @@ export class MySummary {
 
 {% hint style="info" %}
 ### Change handler callback reminders
-- The change handler will be called upon the initial rendering, and after every mutation afterwards while the custom element is still active
+- The change handler will be called upon the initial rendering if there are matching nodes, and afterwards whenever the list of matching nodes changes while the custom element is still active
 {% endhint %}
 
 #### `@slotted` usage

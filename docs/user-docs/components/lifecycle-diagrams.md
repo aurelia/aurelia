@@ -110,7 +110,7 @@ flowchart LR
     B --> C[Report the original application error]
 ```
 
-A failed hook leaves the affected component or application in a terminal state. Fix the hook before creating and activating a replacement. Router navigation is different: the router can discard a failed route candidate and keep the current route active.
+A failed hook leaves the affected component or application in a terminal state. Fix the hook before creating and activating a replacement. Router navigation is different: the router can discard a failed route candidate and try to bring the previous route back.
 
 ## Low-level transition requests
 

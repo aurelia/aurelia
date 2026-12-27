@@ -115,6 +115,8 @@ Scopes form a hierarchy. Each component creates its own scope, and child compone
 <p>Parent's title: ${$parent.title}</p>
 ```
 
+`$parent` goes up one scope. If `<child-component>` is inside a `repeat.for` or a `with.bind`, there is another scope in between, so the title is `$parent.$parent.title`.
+
 Use optional access when a template may render without a parent scope:
 
 ```html
@@ -195,7 +197,7 @@ Always remember that component boundaries exist. If you need parent data, be exp
 <!-- Good: Explicit about crossing boundaries -->
 <div>${$parent.parentProperty}</div>
 
-<!-- Confusing: Relies on scope traversal -->
+<!-- Renders nothing in a child component: the search stops at its boundary -->
 <div>${parentProperty}</div>
 ```
 

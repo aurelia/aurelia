@@ -10,13 +10,12 @@ Learn to build a production-ready modal dialog with proper focus management, bac
 
 A modal dialog that supports:
 
-- Open/close with smooth animations
+- Smooth animation when it opens
 - Backdrop click to close (optional)
 - Escape key to close
 - Focus trap (keyboard focus stays within modal)
 - Return focus to trigger when closed
 - Accessible with ARIA attributes
-- Portal rendering (renders outside parent context)
 - Scrollable content
 
 ## Component Code
@@ -676,22 +675,22 @@ This modal follows WCAG 2.1 guidelines:
 
 ### 1. Add Transition Animations
 
-Use Aurelia's animation system for smoother transitions:
+Use the Web Animations API for smoother transitions:
 
 ```typescript
-import { animator } from '@aurelia/runtime-html';
+import { tasksSettled } from '@aurelia/runtime';
 
-export class AnimatedModal {
-  private animator = resolve(animator);
+export class ModalDialog {
+  // The rest of the class stays as it is
 
   async openModal() {
     this.open = true;
     await tasksSettled();
-    await this.animator.enter(this.modalElement!);
+    await this.modalElement!.animate({ opacity: [0, 1] }, 200).finished;
   }
 
   async closeModal() {
-    await this.animator.leave(this.modalElement!);
+    await this.modalElement!.animate({ opacity: [1, 0] }, 200).finished;
     this.open = false;
   }
 }

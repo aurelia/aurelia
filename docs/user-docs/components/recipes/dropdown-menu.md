@@ -124,7 +124,7 @@ export class DropdownMenu {
   }
 
   private focusFirstItem() {
-    // Use tasksSettled to ensure DOM is updated
+    // Wait until the menu is in the DOM
     queueTask(() => {
       const firstItem = this.menuElement?.querySelector('[role="menuitem"]') as HTMLElement;
       firstItem?.focus();
@@ -527,7 +527,7 @@ This dropdown implements WCAG 2.1 guidelines:
 
 - ✅ **Keyboard Navigation**: Full keyboard support with arrow keys
 - ✅ **ARIA Attributes**: Proper `role`, `aria-haspopup`, `aria-expanded`, `aria-hidden`
-- ✅ **Focus Management**: Focuses first item when opened, returns focus to trigger when closed
+- ✅ **Focus Management**: Focuses first item when opened, returns focus to trigger when closed with Escape or by selecting an item
 - ✅ **Escape to Close**: Standard Escape key behavior
 - ✅ **Screen Reader Support**: Announces menu state and items
 
@@ -602,7 +602,7 @@ async positionMenu() {
 2. **Focus Management**: Return focus to trigger when closing for better UX
 3. **Debounce**: For search/filter, debounce input to avoid excessive filtering
 4. **Accessibility**: Test with keyboard only and screen readers
-5. **Portal Rendering**: For complex layouts, render menu in a portal to avoid z-index issues
+5. **Portal Rendering**: For complex layouts, render menu in a portal to avoid z-index issues. The menu is then outside of `element`, so it needs its own `keydown.trigger`, its own position, and a check for `menuElement` in the click-outside handler
 
 ## Summary
 

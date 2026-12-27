@@ -74,7 +74,7 @@ hydrated(controller: ICompiledCustomElementController<this>): void {}
 created(controller: ICustomElementController<this> | ICustomAttributeController<this>): void {}
 ```
 
-* All child components are now constructed and hydrated.
+* All child components are now constructed and hydrated, except those inside template controllers such as `if` and `repeat`. Aurelia creates them during activation.
 * Executes **once** per instance, **children before parent**.
 * Great for logic that must run after the whole subtree is constructed but **before binding**.
 
@@ -194,7 +194,7 @@ Aurelia completes a successful lifecycle phase after the component and its desce
 
 A hook failure ends the affected lifecycle transition and reaches the caller as the original thrown or rejected value. The affected component or application is then in a terminal state. Fix the hook before creating and activating a replacement.
 
-Router navigation is different. The router controls both the current route and its replacement, so it can discard a failed candidate and keep the current route active. See the [Router lifecycle](../router/routing-lifecycle.md) for its navigation behavior.
+Router navigation is different. The router controls both the current route and its replacement, so it can discard a failed candidate and try to bring the previous route back. See the [Router lifecycle](../router/routing-lifecycle.md) for its navigation behavior.
 
 The low-level Controller API is not a general transition queue. Framework structural owners serialize their own updates, and custom integrations should await a Controller transition before requesting the next one. Deactivation requested during activation stops later activation phases and proceeds toward the inactive state.
 
@@ -217,7 +217,7 @@ For low-level controller integrations, the Promise returned by a hook should rep
 ## Special cases
 
 * Values rendered by **`<au-compose>`** can implement `activate(model)`. Composed custom elements retain their standard `detaching`, `unbinding`, and `dispose` hooks. See the [dynamic composition guide](../getting-to-know-aurelia/dynamic-composition.md).
-* **Router hooks** such as `canLoad`, `loading`, `canUnload`, `unloading`, etc., are documented in the [routing lifecycle section](../router/routing-lifecycle.md) and are available even if you do not use the router.
+* **Router hooks** such as `canLoad`, `loading`, `canUnload`, `unloading`, etc., are documented in the [routing lifecycle section](../router/routing-lifecycle.md). The router calls them, and only for the components of its routes.
 
 ## Best practices
 

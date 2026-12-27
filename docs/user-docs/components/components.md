@@ -65,7 +65,7 @@ export class UserCard {
 }
 ```
 
-For simple naming, use the shorthand syntax:
+The object form doesn't use `user-card.html`, so it needs its own `template`. For simple naming, use the shorthand syntax, which uses the HTML file:
 
 ```typescript
 @customElement('user-card')
@@ -365,7 +365,7 @@ export class IsolatedWidget {
 ```
 
 Shadow DOM is useful for:
-- Complete style isolation (styles won't leak in or out)
+- Style isolation (selectors don't match across the boundary, only inherited properties such as `color` get in)
 - Creating reusable components with predictable styling
 - Using native `<slot>` elements for content projection
 - Building design systems and component libraries

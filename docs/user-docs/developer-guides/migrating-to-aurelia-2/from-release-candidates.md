@@ -172,7 +172,10 @@ Your own sink replaces the console, so keep `ConsoleSink` in the list if you wan
 **If you don't want any logging,** for example in tests that fail on console output, set the level to `none`:
 
 ```typescript
-Aurelia.register(LoggerConfiguration.create({ level: LogLevel.none }));
+Aurelia
+  .register(LoggerConfiguration.create({ level: LogLevel.none }))
+  .app(MyApp)
+  .start();
 ```
 
 **How to find it.** Most trackers listen for unhandled rejections on their own, so also search for the name of yours, here Sentry:

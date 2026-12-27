@@ -286,7 +286,7 @@ Aurelia
 | `router.load('c1@vp2+c2@vp1')` | `router.load([{ path: 'c1', viewport: 'vp2' }, { path: 'c2', viewport: 'vp1' }])` |
 | `router.load('p/(c+s@aside)')` | `router.load({ route: 'p', children: [{ route: 'c' }, { route: 's', viewport: 'aside' }] })` |
 
-The rows use their own names, not those of the example application: `users` is the route id of a route with the route path `users/:id`; `details`, `items`, `c1` and `c2` are route paths; `p`, `c` and `s` are route ids; `side`, `vp1`, `vp2` and `aside` are viewports.
+Except for `about@main`, the rows use their own names, not those of the example application: `users` is the route id of a route with the route path `users/:id`; `details`, `items`, `c1` and `c2` are route paths; `p`, `c` and `s` are route ids; `side`, `vp1`, `vp2` and `aside` are viewports.
 
 `viewport` works with `route` as it does with `path`: `{ route: 'users', params: { id: '42' }, viewport: 'side' }`.
 

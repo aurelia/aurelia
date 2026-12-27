@@ -119,7 +119,7 @@ export class App {
 }
 ```
 
-The route `id` takes the place of the AU1 route `name`.
+The route `id` takes the place of the AU1 route `name`. Register the router in `main.ts`, with `.register(RouterConfiguration)` before `.app(MyApp)`. `RouterConfiguration` comes from `@aurelia/router`. In the template, `<au-viewport></au-viewport>` takes the place of `<router-view></router-view>`. Without the registration, the viewport stays empty, and nothing is logged.
 
 **Navigation in AU2:**
 ```typescript
@@ -235,6 +235,7 @@ export const GlobalResources = [
 
 ```typescript
 // main.ts
+import { Aurelia } from 'aurelia';
 import { GlobalResources } from './resources/index';
 import { MyApp } from './my-app';
 

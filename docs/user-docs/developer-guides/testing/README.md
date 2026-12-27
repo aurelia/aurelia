@@ -6,14 +6,14 @@ Practical answers to common testing questions in Aurelia 2.
 
 - [Getting Started](#getting-started)
 - [Basic Component Testing](#basic-component-testing)
-- [DOM Interaction & Assertions](#dom-interaction--assertions)
+- [DOM Interaction & Assertions](#dom-interaction-and-assertions)
 - [Testing with Dependencies](#testing-with-dependencies)
 - [Async Testing](#async-testing)
-- [Events & User Interaction](#events--user-interaction)
+- [Events & User Interaction](#events-and-user-interaction)
 - [Router Testing](#router-testing)
-- [Forms & Input Testing](#forms--input-testing)
+- [Forms & Input Testing](#forms-and-input-testing)
 - [Lifecycle Testing](#lifecycle-testing)
-- [Mocking & Spies](#mocking--spies)
+- [Mocking & Spies](#mocking-and-spies)
 - [Common Patterns](#common-patterns)
 - [Troubleshooting](#troubleshooting)
 
@@ -654,7 +654,7 @@ assertValue('input', 'changed');
 
 ### How do I test router navigation?
 
-Add `@aurelia/router` and put these routes and the shared `startRouter` helper in your spec file:
+Add `@aurelia/router`, import `customElement` from `aurelia`, and put these routes and the shared `startRouter` helper in your spec file:
 
 ```typescript
 import { IRouter, type Params, RouterConfiguration } from '@aurelia/router';

@@ -27,7 +27,7 @@ When testing value converters, we will create unit tests to validate the convert
 
 ### Setting Up the Test Environment
 
-Before writing tests, make sure to set up the test environment as described in the [Overview Section](developer-guides/testing/overview.md).
+Before writing tests, make sure to set up the test environment as described in the [Overview Section](overview.md).
 
 ### Test Implementation
 
@@ -36,7 +36,7 @@ Create a test file for your value converter, such as `to-uppercase.spec.ts`. Her
 {% code title="to-uppercase.spec.ts" %}
 ```typescript
 import { createFixture } from '@aurelia/testing';
-import { ToUpper } from './to-upper';
+import { ToUpper } from './to-uppercase';
 import { bootstrapTestEnvironment } from './path-to-your-initialization-code';
 
 describe('ToUpper value converter', () => {
@@ -63,7 +63,7 @@ describe('ToUpper value converter', () => {
 
     // Integration Test
     it('works within a view', async () => {
-        const { appHost, startPromise, tearDown } = createFixture(
+        const { appHost, startPromise, stop } = createFixture(
             '<div>${text | toUpper}</div>',
             class App {
                 text = 'rob is here 123';
@@ -75,7 +75,7 @@ describe('ToUpper value converter', () => {
 
         expect(appHost.textContent).toBe('ROB IS HERE 123');
 
-        await tearDown();
+        await stop(true);
 
         expect(appHost.textContent).toBe('');
     });

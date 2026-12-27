@@ -877,6 +877,10 @@ RouterConfiguration.customize({
    - Check viewport names match
    - Verify viewport hierarchy
 
+5. **"... `.loading is not a function`", or another name of a [router hook](./routing-lifecycle.md#hook-summary)**
+   - The page has a field with the name of a hook, such as `loading = false`
+   - Rename the field, for example to `isLoading`
+
 ## Quick Debugging Checklist
 
 ### ✅ Router Setup

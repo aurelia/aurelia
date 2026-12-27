@@ -10,7 +10,7 @@ description: >-
 Inside your routable components which implement the `IRouteViewModel` interface, there are certain methods that are called at different points of the routing lifecycle. These lifecycle hooks allow you to run code inside of your components such as fetch data or change the UI itself.
 
 {% hint style="info" %}
-Router lifecycle hook methods are all completely optional. You only have to implement the methods you require. The router will only call a method if it has been specified inside of your routable component. All lifecycle hook methods also support returning a promise and can be asynchronous.
+Router lifecycle hook methods are all completely optional. You only have to implement the methods you require. The router will only call a method if it has been specified inside of your routable component. The names of the hooks are reserved: call a flag `isLoading`, for example, not `loading`, because the router calls whatever has the name of a hook. All lifecycle hook methods also support returning a promise and can be asynchronous.
 {% endhint %}
 
 If you are working with components you are rendering, implementing `IRouteViewModel` will ensure that your code editor provides you with intellisense to make working with these lifecycle hooks in the appropriate way a lot easier.

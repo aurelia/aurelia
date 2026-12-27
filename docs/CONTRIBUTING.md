@@ -164,6 +164,8 @@ Keep the first line, including type and scope, within 100 characters.
 
 Please use one of the following:
 
+The version and the changelog come from the changesets. The table shows which bump usually fits.
+
 > Note: the semver bump is always at minimum "patch", so in practice, everything that is not "feat" will behave like "fix".
 We make the distinction, however, for the purpose of this document because it adds a clearer meaning to the idea of "affects the semver bump".
 

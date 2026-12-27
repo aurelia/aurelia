@@ -89,7 +89,7 @@ The specs for the framework packages live under `packages/__tests__`, and those 
 | --- | --- | --- |
 | Default Chrome CI run | `npm run test` | Root script that shells into `packages/__tests__` and executes `test-chrome`. |
 | Watch Chrome specs locally | `npm run test:watch` | Keeps Karma + ChromeHeadlessOpt running via `test-chrome:watch`. |
-| All specs for Node | `cd packages/__tests__ && node z-scripts/run-node-tests.cjs "*"` | Lists each spec file with its number of tests. A case that needs a real browser is skipped. |
+| All specs for Node | `cd packages/__tests__ && node z-scripts/run-node-tests.cjs "*"` | Lists each spec file that ran, with its number of tests. Cases that need a real browser are skipped, and the run still passes. |
 | Some specs in Node | `cd packages/__tests__ && node z-scripts/run-node-tests.cjs "router/**"` | The pattern is a path under `packages/__tests__/src`. Keep the quotes. |
 | Some specs in Chrome | `cd packages/__tests__ && npm run test-chrome -- "router/**"` | The same patterns, in a real browser. |
 | Cross-check in Safari | `cd packages/__tests__ && npm run test-safari` | Only on a Mac. |

@@ -4,7 +4,7 @@ Build fully native iOS and Android experiences by wrapping your Aurelia 2 applic
 
 ## Prerequisites
 
-- Node.js 22+ and npm 10+
+- Node.js 24+ and npm 11+
 - Xcode (for iOS) and/or Android Studio (for Android)
 - Capacitor CLI: `npm install -D @capacitor/cli`
 - A working Aurelia 2 project scaffolded with `npx makes aurelia`
@@ -65,7 +65,7 @@ npm run build
 npx cap sync
 ```
 
-During development you can use `npx cap run android --livereload --external` to serve the Vite dev server straight to the device, keeping hot-module replacement intact.
+During development, start the Vite dev server with `npm start -- --host`, and open it on the device with `npx cap run android --url http://<your-ip>:9000`, keeping hot-module replacement intact. Vite prints the address as `Network`.
 
 ## 5. Access native plugins from Aurelia
 
@@ -164,7 +164,7 @@ export class PushService {
 
 - Automate `npm run build && npx cap sync` in CI before generating release builds.
 - Use separate app identifiers per environment (e.g., `com.example.mobile.dev`).
-- Store signing keys securely (`gradle.properties`, Xcode automatic signing, or fastlane match).
+- Store signing keys securely (`~/.gradle/gradle.properties`, Xcode automatic signing, or fastlane match).
 - Configure Splash Screens and Icons via `npx @capacitor/assets generate`.
 
 ## Additional resources

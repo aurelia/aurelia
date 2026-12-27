@@ -1,6 +1,6 @@
 # Firebase Integration
 
-Integrate Firebase into your Aurelia 2 application for authentication, Cloud Firestore, and cloud storage using the current modular Firebase JavaScript SDK. This recipe shows a minimal-yet-production-ready setup that honors Aurelia's dependency injection patterns and Firebase's best practices.
+Integrate Firebase into your Aurelia 2 application for authentication and Cloud Firestore using the current modular Firebase JavaScript SDK. This recipe shows a minimal-yet-production-ready setup that honors Aurelia's dependency injection patterns and Firebase's best practices.
 
 ## Prerequisites
 - Aurelia 2 workspace (the Vite + TypeScript starter works great)
@@ -22,7 +22,7 @@ npm install -D firebase-tools
 
 ## Configure environment secrets
 
-Firebase config values should never be hard-coded. With the Vite-powered Aurelia starter, define them in `.env.local` (never commit this file):
+Firebase config values should never be hard-coded. They aren't secret, though: Vite writes them into the JavaScript that every visitor downloads, so only your security rules protect the data. With the Vite-powered Aurelia starter, define them in `.env.local` (never commit this file):
 
 ```dotenv
 # .env.local
@@ -323,6 +323,8 @@ export class TodoList {
   </div>
 </div>
 ```
+
+Put `<todo-list>` where only a signed-in user sees it, such as in the `<div if.bind="user">` of `login.html`. The security rules below refuse the listener for everybody else, and a refused listener doesn't start again after the login.
 
 ## Sync Firebase with @aurelia/state
 

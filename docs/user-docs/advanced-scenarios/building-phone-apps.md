@@ -30,13 +30,11 @@ Advanced topics include:
 
 For comprehensive documentation on building mobile apps with Aurelia, including:
 - Installing and configuring Capacitor
-- Setting up iOS and Android development environments
 - Creating and building native shells
-- Accessing device APIs (camera, GPS, contacts, etc.)
-- Handling platform-specific code
-- Testing on emulators and real devices
+- Accessing device APIs (camera, GPS, network, push notifications)
+- Running the app on a device with live reload
 - Debugging mobile applications
-- App store preparation and deployment workflows
+- A checklist for deployment
 
 **See the complete guide:** [Using Aurelia 2 with Capacitor](../developer-guides/scenarios/capacitor.md)
 
@@ -114,14 +112,13 @@ export class MobileFeatures {
 
 The complete Capacitor guide covers:
 
-1. **Environment Setup** - Installing Capacitor, Android Studio, Xcode, and CLI tooling
+1. **Environment Setup** - Installing Capacitor and its CLI
 2. **Project Structure** - Wiring Aurelia's build output into Capacitor's `android/` and `ios/` shells
-3. **Build Configuration** - Vite/Webpack tweaks plus `capacitor.config.ts`
-4. **Plugin APIs** - Camera, GPS, file system, biometrics, push notifications
-5. **Testing** - Emulators, simulators, physical devices, and live reload
-6. **Debugging** - Chrome DevTools, Safari Web Inspector, and native logs
-7. **Performance** - Bundle size control, offline caching, memory considerations
-8. **Deployment** - Automating `npx cap sync`, signing, and publishing to app stores
+3. **Build Configuration** - `capacitor.config.ts`
+4. **Plugin APIs** - Camera, GPS, network, push notifications
+5. **Live Reload** - Running the app on a device from the dev server
+6. **Debugging** - Chrome DevTools and Safari DevTools
+7. **Deployment** - Automating `npx cap sync`, app identifiers, and signing keys
 
 ## Common Mobile Patterns
 

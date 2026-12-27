@@ -128,7 +128,7 @@ export class WebSocketClient implements IWebSocketClient {
 export const WebSocketClientRegistration = Registration.singleton(IWebSocketClient, WebSocketClient);
 ```
 
-This service encapsulates connection lifecycle, JSON parsing, and basic logging. Because it’s registered as a singleton, every component that resolves `IWebSocketClient` shares the same connection.
+This service encapsulates connection lifecycle, JSON parsing, and basic logging. Because it’s registered as a singleton, every component that resolves `IWebSocketClient` shares the same connection. Each call of `connect()` replaces that connection and its listener, so call it in one place only.
 
 ---
 
@@ -206,7 +206,7 @@ The single `chat` element now reflects server updates in real time and can safel
 
 - **Reconnect logic:** wrap the `WebSocket` instantiation in a helper that backs off and retries on `close` events when `event.wasClean` is `false`.
 - **Binary data:** switch to `socket.binaryType = 'arraybuffer'` and send typed arrays when transferring files or images.
-- **Authentication:** include JWTs or session tokens in the initial connection URL (e.g., `ws://host?token=...`) or upgrade request headers depending on your backend.
+- **Authentication:** include a token that expires quickly in the connection URL (e.g., `wss://host?token=...`), because URLs end up in server logs. The browser's `WebSocket` can't set request headers.
 - **State integration:** dispatch incoming messages into `@aurelia/state` or another store so multiple components can react without each subscribing to the socket.
 
 With the connection wrapped in a DI-friendly service and the endpoint stored in environment variables, swapping between local, staging, and production WebSocket servers becomes trivial—and you avoid the legacy webpack-specific loader configuration entirely.

@@ -22,7 +22,7 @@ The `@AGENTS.md` line pulls the whole file into context. This works on every Cla
 
 If Claude Code is the only agent on the project, put everything in `CLAUDE.md` instead. Running `/init` drafts one from your codebase. Review it before committing, because it may describe your app's current patterns rather than the ones you want.
 
-Keep personal preferences, such as a local API URL, in `CLAUDE.local.md` and add that file to `.gitignore`.
+Keep personal preferences, such as a local API URL, in `CLAUDE.local.md` and add that file to `.gitignore`. It counts as a `CLAUDE.md`: if no `CLAUDE.md` imports `AGENTS.md`, Claude stops reading `AGENTS.md` for you.
 
 ## Path-scoped rules
 

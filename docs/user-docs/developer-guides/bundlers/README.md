@@ -50,6 +50,8 @@ export default defineConfig({
 });
 ```
 
+With Vite 7 and a `target` of `ES2022` or later in `tsconfig.json`, also add `esbuild: { target: 'es2022' }` to the configuration. Vite 8 doesn't need it.
+
 ### TypeScript Support
 
 For TypeScript projects, add this type declaration file:
@@ -158,6 +160,8 @@ module.exports = {
 };
 ```
 
+For TypeScript projects, add the same `html.d.ts` file as shown in the Vite section. In `tsconfig.json`, set `target` to `ES2022`. With `ESNext`, the decorators stay in the code, and webpack can't read them.
+
 ### Production Configuration
 
 Create `webpack.prod.js` for optimized builds:
@@ -261,7 +265,7 @@ Add Aurelia-specific options to `package.json`:
 
 ### TypeScript Support
 
-Add the same `html.d.ts` file as shown in the Vite section.
+Add the same `html.d.ts` file as shown in the Vite section. In `tsconfig.json`, set `target` to `ES2022`. With `ESNext`, the decorators stay in the code, and Parcel can't read them.
 
 ## Tool Comparison
 
@@ -340,7 +344,7 @@ module.exports = {
 
 ### Asset Handling
 
-All bundlers automatically handle common assets:
+Vite handles common assets without configuration. Webpack needs a rule for images and fonts, such as `{ test: /\.(png|svg|jpg|jpeg|gif|woff2?)$/i, type: 'asset' }`, and for CSS modules the options under [CSS Modules](#css-modules). With TypeScript, webpack also needs a declaration for each file type, such as `declare module '*.svg';`. In Parcel, get the URL of an image with `new URL('./assets/logo.svg', import.meta.url).href`.
 
 ```typescript
 // Import images, fonts, etc.
@@ -428,8 +432,8 @@ All modern bundlers automatically tree-shake unused code. Ensure your imports ar
 // ✅ Good - allows tree shaking
 import { DI } from '@aurelia/kernel';
 
-// ❌ Avoid - imports entire module
-import * as Aurelia from 'aurelia';
+// ❌ Avoid - CommonJS, imports entire module
+const { DI } = require('aurelia');
 ```
 
 ## Migration Between Tools
@@ -438,12 +442,12 @@ import * as Aurelia from 'aurelia';
 
 1. Install Vite and Aurelia plugin
 2. Move `public/index.html` to project root
-3. Update imports to use `/src` instead of relative paths
+3. Add the start file to `index.html`: `<script type="module" src="/src/main.ts"></script>`
 4. Replace `react-scripts` commands with Vite commands
 
 ### From Webpack to Vite
 
-1. Replace webpack configs with `vite.config.js`
+1. Replace webpack configs with `vite.config.js`, and add `<script type="module" src="/src/main.ts"></script>` to `index.html`
 2. Update dev scripts to use `vite` instead of `webpack-dev-server`
 3. Convert webpack-specific features to Vite equivalents
 4. Test that all dynamic imports still work
@@ -796,7 +800,9 @@ Create a `.parcelrc` file in your project root:
 }
 ```
 
-For JavaScript projects:
+Parcel's default compiler doesn't read the standard decorators that Aurelia adds to your components. JavaScript projects therefore also need a Babel configuration with the plugin `@babel/plugin-proposal-decorators` and its option `"version": "2023-11"`.
+
+The `.parcelrc` for JavaScript projects:
 ```json
 {
   "extends": "@parcel/config-default",
@@ -877,7 +883,7 @@ Webpack also needs a rule:
 
 #### Slow development builds
 - For Webpack: Enable `experiments.lazyCompilation` and proper development aliases
-- For Vite: Ensure `useDev: true` is set in the Aurelia plugin options
+- For Vite: Leave `useDev` unset in the Aurelia plugin options. Development mode already uses the development bundles, and `true` also puts them into the production build
 
 #### HMR not working
 - Verify HMR is enabled in both bundler and Aurelia loader configurations

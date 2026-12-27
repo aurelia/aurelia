@@ -6,7 +6,7 @@ description: A starting AGENTS.md for Aurelia 2 apps that works with Claude Code
 
 Copy this into `AGENTS.md` at your repository root, then edit it. Replace the commands with the scripts in your `package.json` and delete any rule that doesn't apply to your project. Rules your project doesn't follow are worse than none, because the agent will apply them anyway.
 
-The file is about 90 lines. Keep yours short: everything in it loads into every agent session.
+The file is about 100 lines. Keep yours short: everything in it loads into every agent session.
 
 ```markdown
 # AGENTS.md

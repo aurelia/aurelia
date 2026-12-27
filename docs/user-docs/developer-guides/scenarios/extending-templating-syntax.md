@@ -195,7 +195,7 @@ With the above, your Aurelia application now understands the concise `value.bind
 ## Troubleshooting and best practices
 
 - **Duplicate mapping errors** – `IAttrMapper` throws if you register the same tag/attribute twice. Remove or consolidate the previous registration before adding new rules.
-- **Verify DOM property names** – `useMapping` expects actual property names (`valueAsNumber`, `formNoValidate`, etc.). Typos silently fall back to camelCase conversion.
+- **Verify DOM property names** – `useMapping` expects actual property names (`valueAsNumber`, `formNoValidate`, etc.). Aurelia doesn't check them. A typo sets a property that doesn't exist, without an error.
 - **Mind attribute casing** – The mapper receives attributes in kebab-case. If your component exposes camelCase properties (common for Web Components), map `'my-prop'` → `'myProp'`.
 - **Use `'new'` containers sparingly** – When augmenting `NodeObserverLocator`, you rarely need custom observers. Prefer event-only configs before writing a new observer type.
 - **Test with devtools** – Toggle your custom elements in the browser and inspect `element.value`. If the value updates but Aurelia bindings do not, double-check the observer config. If bindings update but DOM does not, revisit `useMapping`.

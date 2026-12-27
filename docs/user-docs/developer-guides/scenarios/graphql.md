@@ -169,7 +169,7 @@ export const IGraphQLService = DI.createInterface<IGraphQLService>('IGraphQLServ
 ```typescript
 // src/main.ts
 import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
-import './services/graphql'; // Import to register the service
+import './services/graphql'; // Optional: the service is created when something resolves IGraphQLService
 import { MyApp } from './my-app';
 
 const au = new Aurelia();

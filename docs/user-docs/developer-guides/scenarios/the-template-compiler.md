@@ -54,7 +54,7 @@ Aurelia.register(MyTableHook1, MyTableHook2)
 
 ### Supported hooks
 
-* **compiling**: this hook will be invoked before the template compiler starts compiling a template. Use this hook if there need to be any changes to a template before any compilation.
+* **compiling**: this hook will be invoked before the template compiler starts compiling a template. Use this hook if there need to be any changes to a template before any compilation. The hook gets a `<template>` element, and its markup is in `template.content`. A `<template>` inside it, for example with `if.bind` or `repeat.for`, has a `content` of its own that `querySelectorAll` doesn't search. With `enhance()`, the hook gets the enhanced element itself, which has no `content`.
 
 ### Hooks invocation order
 
@@ -156,7 +156,7 @@ Aurelia.register(TemplateCompilerHooks.define(FormFieldHook))
   .start();
 ```
 
-In this use case, the hook generates a unique `id` for each form field that doesn't already have one and updates the corresponding `label`'s `for` attribute to match. This ensures that form fields are properly labelled for screen readers and other assistive technologies.
+In this use case, the hook generates an `id` for each form field that doesn't already have one and updates the corresponding `label`'s `for` attribute to match. This way, form fields are properly labelled for screen readers and other assistive technologies. All instances of a component share the compiled template. If a component appears several times on a page, or a field is in a `repeat.for`, the generated `id` appears several times too, and every label belongs to the first field. Give such a field its own `id`, such as `id="email-${item.id}"`, and its label the same value in `for`.
 
 ### Automatic ARIA Role Assignment
 
@@ -268,16 +268,24 @@ The default template compiler will turn a template, either in string or already 
 * `Node.prototype.nodeType`
 * `Node.prototype.nodeName`
 * `Node.prototype.childNodes`
-* `Node.prototype.childNode`
 * `Node.prototype.firstChild`
+* `Node.prototype.nextSibling`
+* `Node.prototype.previousSibling`
 * `Node.prototype.textContent`
 * `Node.prototype.parentNode`
 * `Node.prototype.appendChild`
 * `Node.prototype.insertBefore`
+* `Node.prototype.removeChild`
+* `Node.prototype.cloneNode`
 * `Element.prototype.attributes`
+* `Element.prototype.innerHTML`
+* `Element.prototype.firstElementChild`
+* `Element.prototype.nextElementSibling`
 * `Element.prototype.hasAttribute`
 * `Element.prototype.getAttribute`
-* `Element.prototype.setAttribute`
-* `Element.prototype.classList.add`
+* `Element.prototype.removeAttribute`
+* `Element.prototype.remove`
+* `Element.prototype.querySelectorAll`
+* `HTMLTemplateElement.prototype.content`
 
 If it is desirable to use the default template compiler in any environment other than HTML, ensure the template compiler can hydrate the input string or object into some object with the above APIs.

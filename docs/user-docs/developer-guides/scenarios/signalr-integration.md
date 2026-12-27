@@ -231,7 +231,7 @@ Include it in `my-app.html`:
 - **Handle reconnect events**: show a banner while `HubConnectionState.Reconnecting` so users know the app is trying to recover.
 - **Backpressure**: if the hub pushes high-volume messages, throttle UI updates or offload work to a Web Worker.
 - **Authentication**: pass an access token via `withUrl(url, { accessTokenFactory: () => token })`.
-- **Stateful reconnection**: ASP.NET Core 8 supports buffering short disconnects—enable it if your scenario requires guaranteed delivery.
+- **Stateful reconnection**: ASP.NET Core 8 supports buffering short disconnects. Enable it on the hub and in the client. The buffer is limited, so messages can still be lost after a longer disconnect.
 - **Server restarts**: wrap `connection.onclose` with retry logic so users reconnect automatically after redeployments.
 
 ---

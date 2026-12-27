@@ -8,7 +8,7 @@ The attribute pattern system consists of several core components:
 
 - **AttributePatternDefinition**: Defines pattern structure with `pattern` and `symbols`
 - **AttrSyntax**: The parsed result containing binding information
-- **SyntaxInterpreter**: A finite state machine that efficiently parses attribute names
+- **SyntaxInterpreter**: Efficiently parses attribute names and picks the best matching pattern
 - **AttributeParser**: Manages pattern registration and result caching
 - **Pattern Priority System**: Resolves conflicts when multiple patterns match
 
@@ -49,7 +49,7 @@ The `symbols` property defines characters that:
 { pattern: 'foo@PART', symbols: '@' }
 ```
 - `foo@bar` → parts: `['foo', 'bar']` (with symbols)
-- Without symbols → parts: `['foo@', 'bar']` (without symbols)
+- Without symbols → parts: `['foo@bar']` (without symbols)
 
 ## Pattern Class Structure
 
@@ -75,7 +75,7 @@ Each pattern method must:
 2. Accept three required parameters:
    - `rawName: string` - Original attribute name (e.g., "[(value)]")
    - `rawValue: string` - Attribute value (e.g., "message")
-   - `parts: readonly string[]` - Extracted PART values (e.g., ["value"])
+   - `parts: readonly string[]` - The pieces of the name between the symbols, including fixed text (e.g., ["value"] for `[(value)]`, but ["emit", "save"] for `emit:save` with the pattern `emit:PART`)
 3. Return an `AttrSyntax` instance
 
 ## AttrSyntax Constructor
@@ -106,7 +106,7 @@ export class AttrSyntax {
 
 ### Common Binding Commands
 
-- `'bind'` - One-way to view binding
+- `'bind'` - To the view, or two-way where that is the default, such as for `value` on an `<input>`
 - `'to-view'` - Explicit one-way to view
 - `'from-view'` - One-way from view
 - `'two-way'` - Two-way data binding
@@ -222,6 +222,7 @@ When multiple patterns could match the same attribute name, Aurelia uses a prior
 ### Event Modifiers
 
 ```typescript
+// Built-in: handles 'click.trigger:left', etc. Registering the same pattern again throws AUR0089.
 @attributePattern(
   { pattern: 'PART.trigger:PART', symbols: '.:' },
   { pattern: 'PART.capture:PART', symbols: '.:' }
@@ -293,7 +294,7 @@ export class DotSeparatedAttributePattern {
 
 ### Shorthand Binding Patterns
 ```typescript
-// Built-in: handles ':value', '@click', etc.
+// Built-in, but off until you register `ShortHandBindingSyntax`: handles ':value', '@click', etc.
 @attributePattern({ pattern: ':PART', symbols: ':' })
 export class ColonPrefixedBindAttributePattern {
   public ':PART'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
@@ -321,7 +322,7 @@ export class AtPrefixedTriggerAttributePattern {
 ### Angular-Style Patterns
 
 ```typescript
-// Angular ref syntax: #myInput
+// Angular ref syntax: #myinput (HTML makes attribute names lowercase, so #myInput also sets `myinput`)
 @attributePattern({ pattern: '#PART', symbols: '#' })
 export class AngularRefPattern {
   public '#PART'(rawName: string, rawValue: string, parts: readonly string[]): AttrSyntax {
@@ -397,7 +398,7 @@ The attribute parser maintains an internal cache of parsed interpretations. Once
 
 ### Registration Timing
 
-Patterns must be registered before template compilation begins. Late registration after the application starts may not take effect for already-compiled templates.
+Patterns must be registered before template compilation begins. Once Aurelia has read the first attribute, registering another pattern throws AUR0088.
 
 ## Debugging and Error Handling
 
@@ -460,7 +461,7 @@ Attribute patterns integrate seamlessly with Aurelia's template compilation proc
 
 - **Attribute patterns** decide the final `target` and `command` for an attribute. They are the only hook that can rewrite `foo.bar.baz` into whatever structure you need.
 - **Binding commands** use that parsed information to produce instructions. If your pattern returns `command: 'permission'`, the binding command named `permission` will receive the attribute.
-- **Attribute mapper** only runs when `command === 'bind'`. If your pattern emits `'bind'`, the mapper can still remap `value.bind` to `value.two-way` or translate attribute names into DOM properties.
+- **Attribute mapper** translates attribute names into DOM properties for `'bind'`, `'to-view'`, `'two-way'`, and the other property commands. If your pattern emits `'bind'`, the mapper can also remap `value.bind` to `value.two-way`.
 
 Design patterns so they hand off clear targets and commands to the downstream pipeline. When in doubt, log the resulting `AttrSyntax` objects while authoring your pattern to confirm the values that later hooks will see.
 
@@ -516,6 +517,7 @@ export class ReactLikePatterns {
 
 ```typescript
 // Advanced pattern for component communication
+// Each command needs its own class with @bindingCommand, such as @bindingCommand('emit-event')
 @attributePattern(
   { pattern: 'emit:PART', symbols: ':' },
   { pattern: 'listen:PART', symbols: ':' },

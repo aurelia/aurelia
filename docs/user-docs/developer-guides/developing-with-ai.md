@@ -19,7 +19,7 @@ The Aurelia docs are available in formats that agents can read directly. Use whi
 | Full docs | `https://docs.aurelia.io/llms-full.txt` | The entire docs as one Markdown file (about 1.4 MB, so too large for most context windows). |
 | Single page | Add `.md` to any page URL | Paste a specific page into a chat, for example `https://docs.aurelia.io/router/getting-started.md`. |
 
-The MCP server exposes two read-only tools: `searchDocumentation` and `getPage`. It needs no API key. Once it's connected, an agent can look up the current router or DI API instead of guessing.
+The MCP server has three read-only tools: `searchDocumentation`, `getPage`, and `askQuestion`. A fourth one, `sendFeedback`, reports a problem in the docs. It needs no API key. Once it's connected, an agent can look up the current router or DI API instead of guessing.
 
 {% tabs %}
 {% tab title="Claude Code" %}
@@ -121,7 +121,7 @@ An agent that can build and run tests catches its own template errors. One that 
 
 Review agent output the way you would review a pull request from a new teammate who has read the docs but never seen your app.
 
-- Check templates as closely as TypeScript. Type checks don't cover binding expressions.
+- Check templates as closely as TypeScript. By default, type checks don't cover binding expressions.
 - Look for subscriptions, timers, and event listeners added in `attached` or `binding` without cleanup in `detaching` or `unbinding`.
 - Watch for new dependencies. Agents add packages to solve problems Aurelia already handles, such as a date library for a value converter or an event bus when `IEventAggregator` exists.
 - Be careful with router and DI changes. Lifecycle timing and container scope bugs look correct in a diff and fail only when components are reused or navigated away from.

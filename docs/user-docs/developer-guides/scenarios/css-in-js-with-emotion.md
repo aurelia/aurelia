@@ -62,8 +62,8 @@ export class EmotionCustomAttribute {
   If the element is inside a Shadow DOM, Emotion will inject styles into the shadow root rather than the document head.
   This ensures styles are properly scoped.
 
-- **`cache.sheet.container`:**
-  Emotion uses this setting to define where styles are injected.
+- **`container`:**
+  Emotion uses this setting to define where styles are injected. An instance keeps its container and injects each style only once, so every shadow root gets an instance of its own.
   - For Shadow DOM, styles are injected into the shadow root.
   - For regular DOM, styles are injected into `<head>`.
 
@@ -116,6 +116,6 @@ export class MyApp {
   If you're using Shadow DOM in Aurelia, Emotion will automatically inject styles into the correct shadow root.
 
 - **Performance Implications:**
-  CSS-in-JS solutions like Emotion introduce runtime overhead. If performance is a concern, consider Emotion’s static extraction capabilities.
+  CSS-in-JS solutions like Emotion introduce runtime overhead. If performance is a concern, keep styles that don't change in CSS files, and use Emotion for the dynamic ones.
 
 By following this guide, you ensure that Emotion integrates seamlessly with Aurelia 2 while supporting both Shadow DOM and standard DOM rendering.

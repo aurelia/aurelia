@@ -220,8 +220,7 @@ devOptions: {
    ```
 
 3. **Test PWA features:**
-   - Use Chrome DevTools → Lighthouse for PWA audit
-   - Check Application tab for manifest and service worker
+   - Check the Application tab of Chrome DevTools for manifest and service worker
    - Test offline functionality by toggling network
    - Verify installation prompt appears
 

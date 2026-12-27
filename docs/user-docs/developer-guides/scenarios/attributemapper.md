@@ -98,15 +98,15 @@ Aurelia.register(
 ).app(App).start();
 ```
 
-Predicates receive the live element, so you can inspect classes, attributes, or even dataset values before opting into two-way. Keep the logic lightweight—these predicates run for every `*.bind` attribute Aurelia encounters.
+Predicates receive the element from the template while it is compiled, so you can inspect the classes, attributes, or even dataset values that are written there before opting into two-way. Keep the logic lightweight—these predicates run for every `*.bind` attribute Aurelia encounters.
 
 ## Troubleshooting and best practices
 
 - **Uppercase tag names** – Browsers expose `element.tagName` in uppercase; use the same casing in `useMapping`.
 - **Avoid duplicates** – Registering the same tag/attribute combination twice throws. Remove or consolidate old mappings before adding new ones.
-- **Destination accuracy** – Mistyped destination properties silently fall back to camelCase conversion. Inspect the element in devtools and read `Object.keys(element)` if unsure.
-- **Predicate order matters** – `useTwoWay` predicates run in registration order. Put the most specific check first.
-- **Verify manually** – Toggle the DOM property in devtools. If the UI updates but Aurelia does not, revisit the observer configuration. If neither updates, revisit the mapping.
-- **Pair with observers** – Mapping alone does not teach Aurelia how to observe custom properties. Follow up with `INodeObserverLocator.useConfig` so bindings know which events to listen to.
+- **Destination accuracy** – Mistyped destination properties fail silently: Aurelia sets a property with the mistyped name that the element never reads. Inspect the element with `console.dir(element)` in devtools if unsure.
+- **Predicates add up** – `useTwoWay` predicates run in registration order until one returns `true`. A predicate can't take back what another one allows.
+- **Verify manually** – Change the value in the UI. If the DOM property changes but Aurelia does not, revisit the observer configuration. If the DOM property doesn't get the value from Aurelia in the first place, revisit the mapping.
+- **Pair with observers** – Mapping alone does not teach Aurelia how to observe custom properties. Follow up with `NodeObserverLocator.useConfig` so bindings know which events to listen to.
 
 With the mapper tailored to your components, you can keep templates expressive while relying on the full power of Aurelia's binding system.

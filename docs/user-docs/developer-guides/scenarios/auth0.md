@@ -13,7 +13,7 @@ npm install @auth0/auth0-spa-js
 
 ## Environment Configuration
 
-Store Auth0 configuration securely:
+Store the Auth0 configuration in environment variables. Vite writes the values into the bundle, where everybody can read them, so don't put a client secret here:
 
 ```typescript
 // src/environment.ts
@@ -272,7 +272,7 @@ au.register(RouterConfiguration, AuthGuard);
 
 ## API Calls with Tokens
 
-Use access tokens for API requests:
+Use access tokens for API requests. Auth0 issues a token for your API only if you name the API, so add `audience: '<identifier of your API>'` to the `authorizationParams` of the auth service:
 
 ```typescript
 // src/services/api.ts

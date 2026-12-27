@@ -110,7 +110,7 @@ If you aren’t using a bundler, wire up the CLI directly:
 npx @tailwindcss/cli -i ./src/input.css -o ./dist/tailwind.css --watch
 ```
 
-The CLI watches your HTML entry file and any imports it discovers, so the build remains tree-shaken even without a config file.
+The CLI scans the folder in which you run it, except for `node_modules` and what `.gitignore` excludes, so the build remains tree-shaken even without a config file.
 
 ### Step 4: Import Tailwind once
 
@@ -157,7 +157,7 @@ Seeing the styled alert confirms that Tailwind’s classes are available in your
 Tailwind v4 automatically scans your project for class usage, removing unused styles during both dev and production builds. You no longer set `content: []` in `tailwind.config.js`. If you need to extend the theme or register plugins, create a `tailwind.config.js` in the root of your project, and load it in your stylesheet with `@config "../tailwind.config.js";` below the import:
 
 {% hint style="warning" %}
-**Aurelia class bindings**: Tailwind’s scanner looks for class names in attribute values. If you put a Tailwind class only in an Aurelia `.class` attribute name (for example `w-[360px].class="condition"`), Tailwind may not detect it and it won’t be generated.
+**Aurelia class bindings**: Tailwind’s scanner reads your files as plain text and looks for complete class names. If you put a Tailwind class only in an Aurelia `.class` attribute name (for example `w-[360px].class="condition"`), Tailwind may not detect it and it won’t be generated.
 
 Prefer `class.bind` with the object form (quote keys for Tailwind classes):
 
@@ -189,7 +189,7 @@ During `npm run build`, Tailwind’s compiler and Lightning CSS minify the style
 
 1. Replace the old `@tailwind base/components/utilities` directives with `@import "tailwindcss";`
 2. Uninstall `autoprefixer` and `postcss` unless another tool in your stack needs them—Tailwind v4 handles prefixing internally.
-3. Remove manual `content` arrays unless you want to override the automatic detection.
+3. Remove manual `content` arrays. They only add files to the automatic detection and don't replace it.
 4. Install the new plugin for your bundler (`@tailwindcss/vite`, `@tailwindcss/postcss`, or `@tailwindcss/cli`).
 
 After migrating, you benefit from zero-config tree shaking, smaller CSS bundles, and much faster incremental builds.

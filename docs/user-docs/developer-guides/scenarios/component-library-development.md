@@ -356,6 +356,8 @@ export default {
 
 ### Vite Build Alternative
 
+Vite writes no type declarations, so the `build` script is `vite build && tsc --emitDeclarationOnly`.
+
 ```javascript
 // vite.config.js
 import { defineConfig } from 'vite';
@@ -432,6 +434,8 @@ au.app({
 ## Testing Your Library
 
 ### Component Testing
+
+The tests need a platform. Let Jest load the [test setup](../testing/README.md#how-do-i-set-up-my-test-environment) before them.
 
 ```typescript
 // tests/button.spec.ts
@@ -581,7 +585,7 @@ Override CSS custom properties:
     "aurelia": "^2.0.0"
   },
   "engines": {
-    "node": ">=16"
+    "node": ">=20.16.0"
   }
 }
 ```

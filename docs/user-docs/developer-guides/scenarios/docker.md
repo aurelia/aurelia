@@ -138,6 +138,8 @@ coverage
 *.log
 ```
 
+The build in the image doesn't see `.env`. If your application reads `VITE_` variables, put their public values into `.env.production`. Vite reads it for every production build.
+
 ## Build and Run
 
 ```bash
@@ -210,7 +212,7 @@ services:
 
 ## Security Best Practices
 
-- Uses non-root users in both build and production stages
+- Runs nginx as a non-root user
 - Implements security headers in nginx configuration
 - Excludes sensitive files with .dockerignore
 - Includes health checks for container monitoring

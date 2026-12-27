@@ -42,7 +42,7 @@ url = "https://docs.aurelia.io/~gitbook/mcp"
 
 ## Cloud tasks
 
-Codex cloud runs each task in a container built from the environment you configure. Set its Node version to match your app and add `npm ci` to the setup script. Otherwise Codex can't run the build and test commands your `AGENTS.md` asks for.
+Codex cloud runs each task in an environment. When you create one for your app, Codex installs the dependencies and can record the commands in an install script. Check that the Node version matches your app and that the script runs `npm ci`. Without the dependencies, Codex can't run the build and test commands your `AGENTS.md` asks for.
 
 ## Check the setup
 

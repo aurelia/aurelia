@@ -171,7 +171,7 @@ In your `index.html` or equivalent, you need to have placeholders for each root 
   </div>
 
   <script>
-    // Optional: Show loading during transition
+    // Optional: Show loading while the browser leaves or reloads the page
     window.addEventListener('beforeunload', () => {
       document.getElementById('loading').hidden = false;
     });
@@ -185,8 +185,8 @@ In your `index.html` or equivalent, you need to have placeholders for each root 
 To try this locally or in an online sandbox:
 
 1. Scaffold a fresh Aurelia 2 app (`npx makes aurelia`).
-2. Replace the generated `main.ts`, `login-wall.ts`, and `my-app.ts` with the snippets above.
-3. Add two host elements (`<login-root>` and `<my-app>`) to `index.html` and run `npm start`.
+2. Replace the generated `main.ts` with the snippet above, add `login-wall.ts` and `login-wall.html`, and keep the generated `my-app.ts` and `my-app.html`.
+3. In `index.html`, replace `<my-app></my-app>` with the two host elements above (`<login-wall id="login-root">` and `<my-app id="main-root" hidden>`) and run `npm start`.
 
 The login root will boot first, publish `AUTHENTICATED_EVENT`, and then the authenticated root will take over exactly as described in this recipe.
 
@@ -229,7 +229,7 @@ export class MyApp {
 ### Persistent State Options
 
 - **Browser Storage** - Use localStorage/sessionStorage for data that should persist
-- **State Management Libraries** - Use libraries like Aurelia Store that can work across app boundaries  
+- **State Management Libraries** - With `@aurelia/state`, each root has its own store. Save the state before you switch, and pass it to the next root as its initial state
 - **Server State** - Store critical state on the server and refetch as needed
 - **URL Parameters** - Pass simple state through URL parameters
 
@@ -243,7 +243,7 @@ When stopping an Aurelia application, most cleanup happens automatically, but be
 // Before stopping, clean up any global listeners you added
 window.removeEventListener('beforeunload', myHandler);
 
-// Stop the application and dispose the root container
+// Stop the application and dispose its root component
 await au.stop(true);
 
 // Clear any global references

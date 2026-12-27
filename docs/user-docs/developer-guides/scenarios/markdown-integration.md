@@ -30,7 +30,7 @@ declare module '*.md?raw' {
 
 ## 3. (Optional) Hint Vite about Markdown assets
 
-If you keep Markdown outside `src/`, add an `assetsInclude` entry so Vite watches those files:
+The `?raw` imports work without this step, even for Markdown outside `src/`. If you want to import a `.md` file without `?raw` and get its URL, for example for a download link, add `declare module '*.md';` to `src/env.d.ts` and an `assetsInclude` entry:
 
 ```ts
 // vite.config.ts
@@ -125,7 +125,7 @@ Aurelia renders *Markdown* via **markdown-viewer**.
 
 ## Troubleshooting & tips
 
-- **Hot reload:** Because the files are imported through Vite's module graph, edits to `.md` files trigger HMR automatically.
+- **Hot reload:** Reload the page after an edit to a `.md` file. The viewer keeps the text that it has already loaded.
 - **Frontmatter:** If you need YAML frontmatter, parse it in `load()` (e.g., with `gray-matter`) before passing the Markdown body to `markdown-it`.
 - **Accessibility:** Keep semantic headings in your Markdown so screen readers can navigate the generated article structure.
 - **Security:** Always sanitize rendered HTML before binding it with `innerhtml.bind` when authors can edit Markdown content.

@@ -537,7 +537,7 @@ import { customElement, bindable } from '@aurelia/runtime-html';
     </span>
   `,
   dependencies: [],
-  // Inline styles for Shadow DOM
+  // <slot> needs Shadow DOM
   shadowOptions: { mode: 'open' }
 })
 export class SimpleBadge {
@@ -1007,7 +1007,7 @@ registerHostNode(au.container, host);
 await au.app({ host, component: WidgetShell }).start();
 ```
 
-This mirrors what the runtime does for the default app host and keeps resource lookups such as `resolve(IEventTarget)` or `resolve(IPlatform).HTMLElement` working even when the DOM comes from an embedded document or shadow root.
+The runtime makes the same call for the host that you pass to `app()`, and it also registers that host as `IEventTarget`. This works for a host inside a shadow root too. `IPlatform` stays the same: for a host in an embedded document, `resolve(IPlatform).HTMLElement` is still the class of the outer page.
 
 ## Summary
 

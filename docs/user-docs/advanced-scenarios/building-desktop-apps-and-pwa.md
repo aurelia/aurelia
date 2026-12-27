@@ -123,7 +123,8 @@ my-aurelia-electron-app/
 │   ├── preload.js         # Secure IPC bridge
 │   └── menu.cjs           # Application menu
 ├── dist/                   # Built Aurelia app
-├── build/                  # Electron build output
+├── build/                  # Icons for the app
+├── release/                # Electron build output
 ├── package.json
 └── electron-builder.yml   # Distribution config
 ```
@@ -662,7 +663,9 @@ export class FileService {
 ### System Notifications
 
 ```typescript
-// Works across all platforms
+// Works in Electron and in desktop browsers. Tauri needs its notification plugin
+// (npx tauri add notification), and Chrome on Android only supports
+// showNotification() of the service worker.
 export class NotificationService {
   async notify(title: string, body: string) {
     if ('Notification' in window && Notification.permission === 'granted') {
@@ -698,7 +701,7 @@ npx electron-builder --win --publish never
 ### App Stores
 
 - **Microsoft Store:** Package as MSIX
-- **Mac App Store:** Notarization required
+- **Mac App Store:** The `mas` target of electron-builder. Notarization is only required outside the store, such as for a `.dmg` on your website
 - **Snap Store (Linux):** Snapcraft packaging
 
 ### Auto-Updates

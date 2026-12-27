@@ -208,6 +208,8 @@ module.exports = {
 };
 ```
 
+In both applications, `src/index.ts` contains only `import('./main');`, and `src/main.ts` starts Aurelia. The shared copy of Aurelia has to be loaded before the application starts.
+
 ### 5. Dynamic Loading in Host Application
 
 **src/components/micro-frontend-loader.ts:**
@@ -381,6 +383,8 @@ export default defineConfig({
 });
 ```
 
+The plugin creates `remoteEntry.js` only in a build. Run the remote application with `vite build` and `vite preview --port 4001`, also during development. Only the host can use the development server.
+
 ### 3. Configure Host Application
 
 **vite.config.ts:**
@@ -461,6 +465,8 @@ export class MicroFrontendBoundary {
 }
 ```
 
+Aurelia doesn't call `handleError()` on its own. Get the boundary with `component.ref="boundary"` and call `boundary.handleError(error)` where you catch the error.
+
 ### Shared State Management
 
 **src/services/micro-frontend-state.ts:**
@@ -506,7 +512,7 @@ export class MicroFrontendState {
 // Preload critical micro-frontends
 const preloadModules = async () => {
   try {
-    // Preload but don't execute
+    // Loads and runs the module early, so that it is ready when a page needs it
     await import(/* webpackPreload: true */ 'productApp/ProductModule');
   } catch (error) {
     console.warn('Failed to preload module:', error);

@@ -391,7 +391,8 @@ Two ways to implement lifecycle logic:
 │  }                                                           │
 │                                                              │
 │  // Register globally                                        │
-│  Aurelia.register(AuthHook);                                 │
+│  Aurelia.register(RouterConfiguration, AuthHook)             │
+│    .app(MyApp).start();                                      │
 │                                                              │
 │  ✓ Share logic across all components                        │
 │  ✓ Centralized cross-cutting concerns                       │

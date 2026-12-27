@@ -1839,8 +1839,13 @@ When a deeply nested component needs the value of the route parameters that were
 import { resolve } from '@aurelia/kernel';
 import { IRouteContext } from '@aurelia/router';
 
-const ctx = resolve(IRouteContext);
-const allParams = ctx.getRouteParameters({ mergeStrategy: 'parent-first', includeQueryParams: true });
+export class ProjectView {
+  private readonly ctx = resolve(IRouteContext);
+
+  binding() {
+    const allParams = this.ctx.getRouteParameters({ mergeStrategy: 'parent-first', includeQueryParams: true });
+  }
+}
 ```
 
 ```ts

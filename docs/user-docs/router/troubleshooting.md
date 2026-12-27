@@ -592,8 +592,12 @@ In a production build, the code of such an error ends with the parameter `Legacy
 ```typescript
 import Aurelia from 'aurelia';
 import { RouterConfiguration, LegacyUrlSyntax } from '@aurelia/router';
+import { MyApp } from './my-app';
 
-Aurelia.register(RouterConfiguration, LegacyUrlSyntax);
+Aurelia
+  .register(RouterConfiguration, LegacyUrlSyntax)
+  .app(MyApp)
+  .start();
 ```
 
 See [Legacy URL syntax](./router-configuration.md#legacy-url-syntax). If the URLs were written by a release candidate of Aurelia 2, the [router migration guide](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md) has the rest of what changes.

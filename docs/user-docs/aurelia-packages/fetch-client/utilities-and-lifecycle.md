@@ -813,19 +813,27 @@ config.withInterceptor({
 
 **Cause**: Exponential retry strategy configured with too short an interval.
 
-**Solution**: Use an interval of at least 1000ms for exponential strategy:
+**Solution**: Use an interval of at least 1000 ms, or omit `interval` to use the one-second default.
 
 ```typescript
+import { RetryStrategy } from '@aurelia/fetch-client';
+
 // Wrong - interval too short for exponential
 this.http.configure(config => config.withRetry({
+  maxRetries: 3,
   strategy: RetryStrategy.exponential,
   interval: 500 // ❌ < 1000ms
 }));
+```
+
+```typescript
+import { RetryStrategy } from '@aurelia/fetch-client';
 
 // Correct - interval >= 1000ms
 this.http.configure(config => config.withRetry({
+  maxRetries: 3,
   strategy: RetryStrategy.exponential,
-  interval: 2000 // ✅ >= 1000ms
+  interval: 1000
 }));
 ```
 

@@ -1,4 +1,16 @@
-import { type ValidationEvent, ValidationResultTarget } from '../validation-controller';
+import { type IValidationController, type ValidationEvent, ValidationResultTarget } from '../validation-controller';
+
+// The subscriber can leave before the field resets, missing the removal of its errors.
+// Check which results the controller still holds on rebind.
+/** @internal */
+export function removeStaleErrors(errors: ValidationResultTarget[] | undefined, controller: IValidationController): void {
+  if (errors == null) return;
+  for (let i = errors.length - 1; i >= 0; --i) {
+    if (!controller.results.includes(errors[i].result)) {
+      errors.splice(i, 1);
+    }
+  }
+}
 
 export function updateErrors(errors: ValidationResultTarget[], host: HTMLElement, event: ValidationEvent): void {
   for (const { result } of event.removedResults) {

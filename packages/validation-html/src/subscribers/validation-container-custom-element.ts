@@ -1,7 +1,7 @@
 import { optional, resolve } from '@aurelia/kernel';
 import { INode, PartialCustomElementDefinition, bindable } from '@aurelia/runtime-html';
 import { IValidationController, ValidationEvent, ValidationResultTarget, ValidationResultsSubscriber } from '../validation-controller';
-import { updateErrors } from './common';
+import { removeStaleErrors, updateErrors } from './common';
 
 export const defaultContainerTemplate = `
 <slot></slot>
@@ -29,6 +29,7 @@ export class ValidationContainerCustomElement implements ValidationResultsSubscr
 
   public binding() {
     this.controller = this.controller ?? this.scopedController;
+    removeStaleErrors(this.errors, this.controller);
     this.controller.addSubscriber(this);
   }
 

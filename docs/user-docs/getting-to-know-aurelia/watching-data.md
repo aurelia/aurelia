@@ -439,7 +439,7 @@ get byPriority() {
 
 `toSorted()` works, too.
 
-Either way, the getter returns proxies of your items. A list shows them and writes changes to the original items as usual, but in its rows, `this.tasks.indexOf(task)` is `-1`, and `task === this.selected` is `false`. A row that removes itself with `splice()` then removes the last task instead. If your rows remove or select items, compare their ids. Or sort in the template with the comparison written there, which has neither problem:
+Either way, the getter returns proxies of your items. A list shows them and writes changes to the original items as usual, but in its rows, `this.tasks.indexOf(task)` is `-1`, and `task === this.selected` is `false`. A row that removes itself with `splice()` then removes the last task instead. If your rows remove or select items, compare their ids, and don't call `splice()` with an index of `-1`. Or sort in the template with the comparison written there, which has neither problem:
 
 ```html
 <li repeat.for="task of tasks.slice().sort((a, b) => a.priority - b.priority)">

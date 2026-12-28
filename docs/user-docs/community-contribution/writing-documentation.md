@@ -34,7 +34,7 @@ Every article should include the following elements:
 
 - **Title:** A clear and concise title that appears at the top of the article, within the Table of Contents (ToC), and in search results. It's also embedded in the page metadata for SEO.
 - **Description:** A brief sentence or fragment to let readers know what the article covers.
-- **Introduction:** A short overview (3–5 sentences) providing context and outlining the article's content.
+- **Introduction:** One or two sentences about what the reader can do afterwards. Don't describe the page itself.
 - **Headers:** Articles should be divided into sections using level-2 headers (H2) with optional level-3 and level-4 subheaders for additional structure.
 - **Additional Resources (Optional):** When applicable, include a list of resources (e.g., links to HTML specifications, related articles, API references, code examples, sandboxes, etc.) within an info hint block for clarity. For example:
 

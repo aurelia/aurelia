@@ -1,52 +1,36 @@
-# Repository Guidelines
+# Working on Aurelia
 
-## Agent Operating Notes
-- Keep guidance repo-specific and actionable: commands, validation rules, code style, package boundaries, and known gotchas belong here.
-- Put package- or directory-specific rules in nested `AGENTS.md` files near the code they govern instead of adding broad root-level exceptions.
-- When delegating work in Codex, use native subagents for parallel exploration, implementation, or review. Do not orchestrate extra headless `codex exec` processes from shell unless the user explicitly asks for that fallback or native subagents are unavailable.
-- Keep delegated tasks tightly scoped and evidence-driven. The parent agent remains responsible for final verification and hand-off.
+Before you edit, read the instructions for the area you change and for the tests that observe it, even if your tool didn't load them.
 
-## Project Structure & Module Organization
-Aurelia core uses npm workspaces. Framework and plugin source lives under `packages/` (for example `packages/runtime`, `packages/router`, `packages/state`), each with its own `src/` and local tests. Build tooling and adapters sit in `packages-tooling/`, while end-to-end fixtures reside in `packages/__e2e__/`. Documentation belongs in `docs/user-docs/`, runnable samples are in `examples/`, and performance harnesses live in `benchmarks/`. Shared automation scripts are under `scripts/`.
+| You change | Read |
+| --- | --- |
+| Framework or plugin in `packages/` | [Core tests](packages/__tests__/AGENTS.md). Its specs are in `packages/__tests__/src/`, not beside the implementation. |
+| Build tooling in `packages-tooling/` | [Tooling](packages-tooling/AGENTS.md). Its specs are in `packages-tooling/__tests__/src/`. |
+| Browser application fixture | [E2E](packages/__e2e__/AGENTS.md) and that app's scripts |
+| Published guide | [User docs](docs/user-docs/AGENTS.md) and `docs/user-docs/TOC.md` |
+| Benchmarks | [README](benchmarks/README.md), then [maintenance rules](benchmarks/AGENTS.md) |
 
-## Build, Test, and Development Commands
-- `npm run build` - Turbo-powered full workspace build; always run after dependency or API changes and before kicking off the test suite.
-- `cd packages/<package> && npm run build` - Use the package-local builder when a workspace exposes its own script; run this immediately after editing that package.
-- `npm run lint` - ESLint across all packages plus script utilities; ensures style compliance.
-- `npm run dev` - Launches the development helper script for local experimentation.
-- For a focused live test loop, run `npm run dev -- --test router --node-tests --dev router`. Omit `--node-tests` for
-  the Chrome debugger runner, add `--log-file .tmp/dev.log` when a durable transcript helps, and quote `'*'` when
-  selecting every spec. Selectors accept substrings or paths using `*`, `?`, and `**`.
-- Read `packages/__tests__/AGENTS.md` before changing the compiled test runners. Read `benchmarks/README.md` and
-  `benchmarks/AGENTS.md` before changing or running benchmark comparisons.
+## Documentation only
 
-## Coding Style & Naming Conventions
-Write TypeScript with 2-space indentation, trailing commas, and single quotes as enforced by ESLint. Keep filenames kebab-case (for example, `subscriber-batch.ts`), prefer named exports from package entry points, and co-locate reusable helpers in `src/resources/` when a package provides templating resources. Run `npm run lint` before committing to catch formatting drift.
-- Prefer simple, direct implementations with descriptive names.
-- Keep functions focused; refactor only when it improves readability or reuse.
-- Add comments that explain why a choice was made, not what the code does.
-- Prefer inlined helpers for single-use logic; only extract new functions when the code is exported or reused in multiple places.
+Skip repository builds, lint and test suites. Check changed links and anchors. Run each runnable example you add or change as printed, against the version it teaches, in a small separate project or a suitable playground. For fragments, use the stated context. For intentional errors, check the expected failure. Don't silently supply a missing prerequisite. Say what you couldn't verify. Don't restyle a page in the pull request that corrects it.
 
-### Framework-Friendly Implementations
-- Default to concise, memory-aware code paths. Minimize helper churn, prefer reusing existing utilities, and avoid creating large allocation footprints for hot paths.
-- Before introducing new helpers or abstractions, survey existing packages for analogous functionality you can extend instead of duplicating.
-- Keep new API surface incremental and well-justified; brief, well-named helpers with clear responsibilities are easier for downstream contributors to reason about and optimize.
-- When a change must be more involved, break it into small, testable pieces and explain the rationale inline or in docs so future maintainers understand why the complexity is necessary.
-- When prefixing properties or methods with an underscore e.g. `_myMethod` ensure they're denoted with an internal comment `/** @internal */`
+## Package code
 
-## Testing Guidelines
-Specs generally live beside source or within test workspaces. Use Jasmine/Mocha-style `describe`/`it` names and reference the feature or bug ID when practical. After rebuilding affected packages (`npm run build` or the scoped build commands above), run the relevant package-local or root test command. Follow nested `AGENTS.md` guidance for subtree-specific test commands.
+- Use the Node.js and npm versions from the root `package.json`. On a clean checkout, run `npm ci`, then `npm run build` in the root. Build from the root again after you change dependencies or a public API.
+- Reproduce a bug through the affected caller. Add a regression test that fails without the fix, and check a neighboring case that must still work.
+- For a one-shot check, run `npx cross-env AURELIA_STRICT_BUILD=true npm run build` in the folder of each Rollup package you changed. This makes type errors fail the build, as in release CI. A plain package build can succeed despite them.
+- Then, in the matching **test workspace** from the table, run `npm run build` and its focused checks. A cached root build can miss a changed spec. Confirm that your specs actually ran: Node skips browser-only cases and still passes. Root `npm test` runs the core Chrome tests, not tooling or E2E.
+- For ongoing core work, run `npm run dev -- --test "router/**" --node-tests --dev router` in the root. The watcher clears the compiled specs on startup. Don't run other builds or tests in `packages/__tests__` at the same time.
+- A package type error can leave the watcher running and the tests passing. A type error in a selected spec blocks the next test run until the specs compile again. Stop the watcher and do the one-shot check before reporting results.
+- Run `npm run lint:ci` in each changed library, tooling package and test workspace, and `npm run lint:other:ci` in the root if you changed `scripts/`. Neither the hooks nor the checks on a pull request do this for you.
 
-**Agent discipline:** if you change code, you must personally run the relevant build and test commands before reporting back. Note the exact commands in your hand-off so reviewers can see what already passed. Skipping validation or hand-waving about "should work" is not acceptable.
+## Code and pull requests
 
-### Docs-only exception
-When a task is **documentation-only** (for example, changes under `docs/` or updates to agent guidance Markdown files):
+- Match the file you edit. Reuse existing facilities. Keep helpers local unless extracting them makes the behavior clearer or avoids duplication. Avoid new allocations on hot paths without evidence.
+- Mark new underscore-prefixed internals `/** @internal */`. Production builds can rename them. Follow the package's error conventions. Document new public error codes, and update the guide where your change makes it wrong or incomplete.
+- For changes to published packages, run `npx changeset` or [write a changeset by hand](.changeset/README.md). Name the packages you changed directly. Use `patch` for fixes and `minor` for features. For a breaking change, agree on the bump with a maintainer in the issue or PR before adding the changeset. Explain the break in the changeset and PR. Stage the new file. Skip this for docs-only, test-only or unpublished changes.
+- Write for someone upgrading: name the trigger, what changes and any action they need to take. Compare the last published versions of the affected packages with the build you want to ship, not just the preceding commit. Try any migration steps you recommend.
+- Use Conventional Commits, such as `fix(router): preserve the previous page after cancellation`. Type and scope are lower case, and there's no final period. Keep the title within 100 characters, and leave room for the pull request number that GitHub adds.
+- Review the staged diff. Use the applicable PR template from `.github/` for the PR body, omitting YAML front matter. Report the commands you ran, their results, and what you didn't run. Verify the combined work if you delegate.
 
-- Do **not** run `npm run build`, `npm run lint`, or any test suites.
-- Do **not** modify runtime/core packages or tests unless the task explicitly requests code changes.
-
-## Commit & Pull Request Guidelines
-Follow Conventional Commits enforced by Commitlint: `type(scope): subject` with lower-case types such as `feat`, `fix`, `docs`, or `test`, a 100-character subject limit, and no trailing period. Scope names should mirror npm package names (for example, `feat(router): add fallback pipeline`). Each PR should include a clear summary, linked issues, confirmation of validation commands (`build`, `lint`, `test`), and screenshots or recordings for UI-affecting work. Update README and `docs/user-docs/` when user-facing behavior changes.
-
-## Environment & Tooling
-Target Node 22.22.2 and npm 10.9.x as pinned in `package.json` and the Volta config. Use `npm ci` for clean installs. Husky hooks run linting and tests on commit; if they fail, resolve locally rather than bypassing the hook.
+*Codex only:* Prefer native subagents for delegation. Don't start headless `codex exec` processes unless the user requests that fallback or native subagents aren't available.

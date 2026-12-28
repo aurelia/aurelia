@@ -958,6 +958,8 @@ export class ViewportAgent {
                 case 'none':
                   if (__DEV__) trace(logger, Events.vpaEndTransitionActiveCurrLifecycle, this);
                   this._currState = State.currIsActive;
+                  // Keep the node (and its own parameters), but follow the newly committed parent path.
+                  this._curCA!._routeNode._parentPath = this._nextNode!._parentPath;
                   break;
                 case 'invoke-lifecycles':
                   if (__DEV__) trace(logger, Events.vpaEndTransitionActiveCurrLifecycle, this);

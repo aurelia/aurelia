@@ -437,6 +437,10 @@ about it ([AUR3418](../developer-guides/error-messages/router/aur3418.md)): writ
 
 #### Where a route id is looked up
 
+{% hint style="info" %}
+**On RC.2**, the search doesn't go up to the parent. The three calls below with `{ route: ... }` throw AUR3400. Use paths instead. On the `IContextRouter` of `OrderItems`, call `this.router.load('../invoice')` for this order's invoice, `this.router.load('/orders/7')` for order 7, or `this.router.load('/orders/7/invoice')` for its invoice.
+{% endhint %}
+
 A route id is looked up among the routes of the component that owns the link or the call, then among the routes
 of each component above it, nearest first. So a page reaches a route of its layout, and a route of the root, by
 the route id alone:
@@ -923,6 +927,8 @@ async exitWizard() {
 ```
 
 The [`context` navigation option](#using-navigation-options) gives a single call on `IRouter` the component that a path starts at: `router.load('../1', { context: this })` resolves the path from the routing context of the given view-model instance, and `context: null` selects the root.
+
+Did a link or a call stop working when you moved it to another component? [Moving a link from a layout into a page](./route-expression-syntax.md#moving-a-link-from-a-layout-into-a-page) compares a link, an `IContextRouter`, and an `IRouter` in the same page.
 
 ### Using non-string routing instructions
 

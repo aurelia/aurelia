@@ -50,11 +50,13 @@ npx changeset
 The wizard asks three questions:
 1. **Which packages?** → Select the packages you changed (all packages are released together)
 2. **Bump type?** → For non-breaking changes, choose `patch` for a fix or `minor` for a feature. For a breaking change, agree on the bump with a maintainer first, in the issue or in the pull request. You can add the changeset afterwards. Describe the break in the changeset and in the pull request.
-3. **Summary?** → One line describing the change (this goes in the changelog)
+3. **Summary?** → What changes for somebody who upgrades (this goes in the changelog, and you can edit it in the file afterwards)
 
 This creates a file like `.changeset/friendly-words-here.md`. Stage the new file explicitly and commit it with your changes.
 
 **When to skip:** Docs-only changes, test-only changes, examples, and e2e tests don't need changesets.
+
+**What to write:** [Writing a changeset](../.changeset/README.md) shows an example and what to check first.
 
 ---
 

@@ -33,7 +33,7 @@ Please provide a summary of the tests affected by this work and any unique strat
 ## 📦 Changeset
 
 <!---
-For a change to published packages, use `npx changeset` or write a changeset by hand. Name the packages you changed. Commit the file with your changes.
+For a change to published packages, use `npx changeset` or write a changeset by hand. Name the packages you changed. `.changeset/README.md` says what to write. Commit the file with your changes.
 Skip for docs-only, test-only, or non-published code changes.
 -->
 

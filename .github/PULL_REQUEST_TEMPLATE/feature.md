@@ -37,7 +37,7 @@ Please provide a summary of the tests affected by this work and any unique strat
 ## 📦 Changeset
 
 <!---
-New features in published packages require a changeset. Run `npx changeset` or write the file by hand. Name the packages you changed. Use `minor` for a non-breaking change. For a breaking change, agree on the bump with a maintainer first, in the issue or in the pull request. You can add the changeset afterwards. Describe the break in the changeset and in the pull request.
+New features in published packages require a changeset. Run `npx changeset` or write the file by hand. Name the packages you changed. `.changeset/README.md` says what to write. Use `minor` for a non-breaking change. For a breaking change, agree on the bump with a maintainer first, in the issue or in the pull request. You can add the changeset afterwards. Describe the break in the changeset and in the pull request.
 -->
 
 - [ ] Added a changeset (or not needed for this PR)

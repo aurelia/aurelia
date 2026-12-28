@@ -861,7 +861,9 @@ Having more than one `<au-slot>` with the same name is also supported. This lets
 ```
 {% endcode %}
 
-Note that projection for the name is provided once, but it gets duplicated in 2 slots. You can also see this example in action [here](https://stackblitz.com/edit/au-slot-duplicate-slots?file=my-app.html).
+Note that projection for the name is provided once, but it gets duplicated in 2 slots. You can also see this example in action below.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/components/duplicate-slots?file=src/person-card.html" %}
 
 ## Listening to `<au-slot>` change
 

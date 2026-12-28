@@ -12,7 +12,7 @@ Build your first Aurelia app in 10 minutes! This complete guide takes you from z
 
 An interactive hello world app where typing in a text field instantly updates the greeting. No page refreshes, no complex setup - just pure Aurelia magic.
 
-{% embed url="https://stackblitz.com/edit/aurelia-hello-world?embed=1&file=my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/getting-started/hello-world?file=src/hello-name.html" %}
 
 ## Prerequisites
 

@@ -139,7 +139,7 @@ export class FeedbackForm {
 
 ### Number and Date Inputs
 
-Browser form controls always provide string values unless you bind to their typed DOM properties. Use Aurelia's `value-as-*` bindings when you need numbers or dates in your view-model.
+Bind the age as a number and the two date fields as strings. A birthday is a calendar date, not a moment in time.
 
 ```html
 <div class="form-group">
@@ -154,7 +154,7 @@ Browser form controls always provide string values unless you bind to their type
   <label for="birthdate">Birth Date:</label>
   <input id="birthdate"
          type="date"
-         value-as-date.bind="birthDate" />
+         value.bind="birthDate" />
 </div>
 <div class="form-group">
   <label for="appointment">Appointment Time:</label>
@@ -167,7 +167,7 @@ Browser form controls always provide string values unless you bind to their type
 ```typescript
 export class ProfileForm {
   age = 25;
-  birthDate = new Date('1998-01-01');
+  birthDate = '1998-01-01';
   appointmentTime = '2026-01-15T09:30';
   
   // Computed property demonstrating reactive updates
@@ -177,7 +177,11 @@ export class ProfileForm {
 }
 ```
 
-`value-as-number` binds to the input's `valueAsNumber`, so `age` is a `number` (or `NaN` when the field is empty/invalid). `value-as-date` binds to `valueAsDate`, giving you a `Date | null`. A `datetime-local` input doesn't support `valueAsDate`, so bind its `value`. If you keep `value.bind`, the value remains a string—be sure to convert it before serializing to JSON for APIs.
+`value-as-number` binds to the input's `valueAsNumber`, so `age` is a `number` (or `NaN` when the field is empty/invalid).
+
+With `value.bind`, selecting February 29, 2024 sets `birthDate` to `'2024-02-29'` (`YYYY-MM-DD`), regardless of how the browser displays it. The `datetime-local` field sets `appointmentTime` to a string such as `'2026-01-15T09:30'`, without a time zone. Clearing either date field sets the corresponding property to `''`.
+
+Use a [two-way value converter](value-converters.md#bidirectional-converters-two-way-binding) only if your model needs a different representation. Have `toView` return a string in the input's format and `fromView` handle the empty string.
 
 ---
 

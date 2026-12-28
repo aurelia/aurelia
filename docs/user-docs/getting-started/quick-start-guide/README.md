@@ -16,7 +16,7 @@ An interactive hello world app where typing in a text field instantly updates th
 
 ## Prerequisites
 
-- Recent version of [Node.js](https://nodejs.org/en/) installed
+- [Node.js](https://nodejs.org/en/) 24.x and npm for this tutorial
 - Basic knowledge of JavaScript, HTML, and CSS
 
 ## Step 1: Create Your Project
@@ -29,8 +29,10 @@ npx makes aurelia
 
 When prompted:
 - Project name: `hello-world`
-- Setup: Choose TypeScript or ESNext (JavaScript) 
-- Install dependencies: `yes`
+- Setup: Choose **Default TypeScript Aurelia 2 App** or **Default ESNext Aurelia 2 App** (JavaScript)
+- Install dependencies: **Yes, use npm**
+
+If you chose JavaScript, use `.js` wherever the tutorial says `.ts`. Edit the existing `src/my-app.js` and create `src/hello-name.js` in Step 3. Don't add a second file called `my-app.ts`.
 
 Navigate to your project and start the development server:
 
@@ -39,7 +41,7 @@ cd hello-world
 npm start
 ```
 
-A browser window opens showing "Hello World". Congratulations! You just ran your first Aurelia app.
+A browser window opens with a short text such as "Delete me". Congratulations! You just ran your first Aurelia app.
 
 ## Step 2: Understand the Basics
 
@@ -47,7 +49,7 @@ Aurelia apps are built with **components** that have two parts:
 - **View-model** (`.ts`/`.js`): Your logic and data
 - **View** (`.html`): Your template
 
-Open `src/my-app.ts` to see your first view-model:
+Open `src/my-app.ts` and replace its contents with your first view-model:
 
 ```typescript
 export class MyApp {
@@ -55,7 +57,7 @@ export class MyApp {
 }
 ```
 
-And `src/my-app.html` for the view:
+And replace the contents of `src/my-app.html` with the view:
 
 ```html
 <div class="message">${message}</div>
@@ -108,7 +110,7 @@ Update `src/my-app.html` to use your new component:
 
 ## Step 5: Test Your App
 
-Save your files and watch the browser automatically refresh. You'll see:
+Save your files and reload the page in the browser. You'll see:
 - A heading that says "Hello, World!"
 - A text input with "World" pre-filled
 - As you type in the input, the heading updates instantly

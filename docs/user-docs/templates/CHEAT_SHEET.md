@@ -8,7 +8,7 @@ Quick reference guide for Aurelia 2 templating syntax and common patterns.
 
 | Syntax | Direction | Use Case |
 |--------|-----------|----------|
-| `.bind` | Auto (two-way for `value`, or for `checked` on a checkbox or a radio button; to-view for most others) | Default choice for most scenarios |
+| `.bind` | Auto (two-way for `value` on a text input, textarea or select, or for `checked` on a checkbox or radio button; to-view by default on a component property) | Default choice for most scenarios |
 | `.to-view` | View Model → View | Display-only data (performance) |
 | `.two-way` | View Model ↔ View | Form inputs requiring sync |
 | `.from-view` | View → View Model | Capture user input only |

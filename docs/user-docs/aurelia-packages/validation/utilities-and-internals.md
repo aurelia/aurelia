@@ -71,7 +71,7 @@ export class CustomValidationManager {
   }
 
   public hasRules(target: any): boolean {
-    // Check if target has any validation rules
+    // False for an object whose rules were set on its class
     return validationRulesRegistrar.isValidationRulesSet(target);
   }
 }
@@ -152,7 +152,8 @@ export class CustomErrorLogger implements ValidationResultsSubscriber {
       }
     } else if (event.kind === 'reset') {
       // Log cleared errors
-      console.log(`${event.removedResults.length} validation errors cleared`);
+      const errors = event.removedResults.filter(target => !target.result.valid);
+      console.log(`${errors.length} validation errors cleared`);
     }
   }
 }
@@ -201,8 +202,8 @@ class ValidationResult {
   public constructor(
     public valid: boolean,
     public message: string | undefined,
-    public propertyName: string | undefined,
-    public object: any,
+    public propertyName: string | number | undefined,
+    public object: IValidateable | undefined,
     public rule: IValidationRule | undefined,
     public propertyRule: PropertyRule | undefined,
     public isManual: boolean = false
@@ -293,7 +294,7 @@ Parses a property name string or accessor function into a property name and expr
 function parsePropertyName(
   property: string | PropertyAccessor,
   parser: IExpressionParser
-): [name: string | number, expression: IsBindingBehavior];
+): [name: string, expression: IsBindingBehavior];
 ```
 
 **Parameters:**
@@ -302,7 +303,7 @@ function parsePropertyName(
 - `parser`: Expression parser instance
 
 **Returns:** A tuple containing:
-1. The property name (string or number)
+1. The property name (string)
 2. The parsed expression
 
 **Example:**
@@ -323,11 +324,11 @@ export class PropertyParser {
   }
 }
 
-// Example usage:
+// Example usage, in the constructor of a component:
 const parser = new PropertyParser();
 parser.parseProperty('user.address.city');
 // Property name: "user.address.city"
-// Expression: AccessScope expression for the property path
+// Expression: AccessMember expression for $root.user.address.city
 ```
 
 **Use Cases:**
@@ -345,7 +346,7 @@ A type that represents a function for accessing properties. Used in the validati
 **Type Definition:**
 
 ```typescript
-type PropertyAccessor<TObject = any, TValue = any> =
+type PropertyAccessor<TObject extends IValidateable = IValidateable, TValue = unknown> =
   (object: TObject) => TValue;
 ```
 
@@ -390,14 +391,14 @@ Interface for implementing visitors that process validation rules. Used for seri
 
 ```typescript
 interface IValidationVisitor {
-  visitRequiredRule(rule: RequiredRule): any;
-  visitRegexRule(rule: RegexRule): any;
-  visitLengthRule(rule: LengthRule): any;
-  visitSizeRule(rule: SizeRule): any;
-  visitRangeRule(rule: RangeRule): any;
-  visitEqualsRule(rule: EqualsRule): any;
-  visitProperty(property: Property): any;
-  visitPropertyRule(propertyRule: PropertyRule): any;
+  visitRequiredRule(rule: IRequiredRule): string;
+  visitRegexRule(rule: IRegexRule): string;
+  visitLengthRule(rule: ILengthRule): string;
+  visitSizeRule(rule: ISizeRule): string;
+  visitRangeRule(rule: IRangeRule): string;
+  visitEqualsRule(rule: IEqualsRule): string;
+  visitProperty(property: IProperty): string;
+  visitPropertyRule(propertyRule: IPropertyRule): string;
 }
 ```
 
@@ -545,6 +546,6 @@ Avoid using internal APIs for:
 ## See Also
 
 - [Defining Rules](defining-rules.md) - Creating validation rules
-- [Custom Rules](defining-rules.md#custom-rules) - Building custom validation rules
+- [Custom Rules](defining-rules.md#associating-validation-rules-with-property) - Building custom validation rules
 - [Configuration and Customization](configuration-and-customization.md) - Customizing the validation system
 - [Validation Result Presentation](validation-result-presentation.md) - Custom error presentation

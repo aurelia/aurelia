@@ -27,7 +27,7 @@ In development builds, Aurelia errors typically include a human-readable message
 
 ```ts
 import { defineConfig } from 'vite';
-import aurelia from '@aurelia/plugin-vite';
+import aurelia from '@aurelia/vite-plugin';
 
 export default defineConfig({
   plugins: [

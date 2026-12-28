@@ -164,12 +164,19 @@ export class AuthenticationHook {
     // Optional: Log navigation direction
     console.log(`Navigation direction: ${options.isBack ? 'back' : 'forward'}`);
 
-    return isLoggedIn;
+    // Every page needs a signed-in user, unless its route is marked as public
+    return isLoggedIn || next.data?.public === true;
   }
 }
 ```
 
-Then register it in your main configuration:
+Mark the login page as public, or nobody can open it. If it's inside a layout, mark the route of the layout as well, because the hook runs for both:
+
+```typescript
+{ path: 'login', component: Login, data: { public: true } }
+```
+
+Then register the hook in your main configuration:
 
 ```typescript
 import { RouterConfiguration } from '@aurelia/router';
@@ -411,14 +418,16 @@ export class FormHook {
 This example demonstrates loading required data before the component is displayed:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 import { lifecycleHooks } from '@aurelia/runtime-html';
 import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 
-interface IDataService {
+export interface IDataService {
   loadUserProfile(userId: string): Promise<any>;
   loadUserPermissions(userId: string): Promise<string[]>;
 }
+// Register your implementation at startup: Registration.singleton(IDataService, DataService)
+export const IDataService = DI.createInterface<IDataService>('IDataService');
 
 @lifecycleHooks()
 export class DataLoadingHook {
@@ -460,15 +469,17 @@ export class DataLoadingHook {
 This example shows how to implement fine-grained role-based access control:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 import { lifecycleHooks } from '@aurelia/runtime-html';
 import { IRouteViewModel, Params, RouteNode, NavigationInstruction } from '@aurelia/router';
 
-interface IUserService {
+export interface IUserService {
   getCurrentUser(): { roles: string[]; permissions: string[] } | null;
   hasRole(role: string): boolean;
   hasPermission(permission: string): boolean;
 }
+// Register your implementation at startup: Registration.singleton(IUserService, UserService)
+export const IUserService = DI.createInterface<IUserService>('IUserService');
 
 @lifecycleHooks()
 export class RoleHook {
@@ -484,7 +495,8 @@ export class RoleHook {
     const fallbackRoute = next.data?.fallbackRoute as string;
 
     const user = this.userService.getCurrentUser();
-    if (!user) {
+    // Public pages need no user. The login page has to be one, or it redirects to itself forever
+    if (!user && !next.data?.public) {
       return 'login';
     }
 
@@ -532,6 +544,9 @@ Usage with route configuration:
         fallbackRoute: 'access-denied'
       },
     },
+    { path: 'login', component: Login, data: { public: true } },
+    { path: 'unauthorized', component: Unauthorized },
+    { path: 'access-denied', component: AccessDenied },
   ],
 })
 export class MyApp {}
@@ -895,8 +910,8 @@ export class ComprehensiveHook {
     params: Params,
     next: RouteNode
   ): Promise<boolean | NavigationInstruction> {
-    // 1. Check authentication
-    if (!this.authService.isAuthenticated()) {
+    // 1. Check authentication. The login page needs data: { public: true }, or it redirects to itself forever
+    if (!next.data?.public && !this.authService.isAuthenticated()) {
       return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
     }
 

@@ -30,6 +30,7 @@ import {
 } from './instructions';
 import {
   $RecognizedRoute,
+  hasRouteConfigHook,
   LazyRoute,
   TargetRole,
   type IRouteConfigContext,
@@ -1041,18 +1042,14 @@ function createNodeFromStringInstruction(
   // them to the application as what was asked for.
   const originalInstruction = vi as ViewportInstruction<ITypedNavigationInstruction_string>;
   vi = originalInstruction._clone();
-  let rr = vi.recognizedRoute;
   // early return; we already have a recognized route, don't bother with the rest.
-  if (rr !== null) return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
+  if (vi.recognizedRoute !== null) return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, vi.recognizedRoute, originalInstruction));
 
   // A path is matched against the configured paths only, so both lookups by route id
   // below are skipped for it: an id must neither shadow another route's path nor make a route reachable
   // under a second URL.
   const kind = vi._kind;
   const isPath = kind === InstructionKind.path;
-  // What the matched route leaves over is resolved in the child context by the same rule. Only the
-  // instruction that the router created from a viewport's `default` keeps that mark for itself.
-  const residueKind = kind === InstructionKind.viewportDefault ? InstructionKind.configuration : kind;
 
   // if there are children, then then it might be the case that the parameters are put in the children, and that case it is best to go the default flow.
   // However, when that's not the case, then we perhaps try to lookup the route-id.
@@ -1062,34 +1059,29 @@ function createNodeFromStringInstruction(
     if (result !== null) return createNodeFromGeneratedInstruction(log, node, vi, result);
   }
 
-  let collapse: number = 0;
   let path = originalInstruction.component.value;
   let cur = vi;
-  const collapsedChlidren: ViewportInstruction[] = [];
+  const collapsedChildren: ViewportInstruction[] = [];
   while (cur.children.length === 1) {
     cur = cur.children[0];
     if (cur.component.type === NavigationInstructionType.string) {
-      ++collapse;
       path = `${path}/${cur.component.value}`;
-      collapsedChlidren.push(cur);
+      collapsedChildren.push(cur);
     } else {
       break;
     }
   }
 
-  let childrenRoutes: $RecognizedRoute[];
   // With `useEagerLoading` the recognizer can answer "nothing matches below this parent" with an empty list
   // instead of null, because a lookup relative to a parent is served from its cache of whole paths. Both mean
   // that no route matched. Left undefined, `rr` passes for a match further down and fails there with a
   // TypeError. The empty default of a parent's viewport gets that answer once the parent's own path has been
   // recognized, and a path always is (no route id short-cuts it): without the default, a route with
   // child routes could not be opened by its path.
-  // eslint-disable-next-line prefer-const
-  ([rr = null, ...childrenRoutes] = ctx.routeConfigContext.recognize(path, false, node.pathFromRoot) ?? []);
+  const [rr = null, ...childrenRoutes] = ctx.routeConfigContext.recognize(path, false, node.pathFromRoot) ?? [];
   log.trace('createNode recognized route: %s', rr);
   const residue = rr?.residue ?? null;
   log.trace('createNode residue:', residue);
-  const noResidue = residue === null;
   // If no route matched (rr == null), or the entire path ended up as residue (meaning the
   // empty-path route matched via its residual endpoint): try route-id lookup first, unless it is a path.
   if (rr == null || residue === path) {
@@ -1106,15 +1098,47 @@ function createNodeFromStringInstruction(
       node.instruction?.recognizedRoute?.route.endpoint.route.path ?? null
     ) as PathGenerationResult | null;
     if (eagerResult !== null) return createNodeFromGeneratedInstruction(log, node, vi, eagerResult);
-    // Route-id lookup failed.
-    // If no route was recognized at all, or the matched empty-path component has no child routes
-    // configured: use the fallback. Otherwise (matched component has child routes), fall through
-    // to the normal path so the child context can handle the residue.
-    if (rr === null || hasNoRoutes(rr)) {
+
+    // Only an empty-path match with the whole path left over needs this check.
+    if (rr !== null) {
+      const route = rr.route.endpoint.route;
+      const handler = route.handler;
+      if ((handler instanceof LazyRoute && handler._config === null) || isPromise(handler)) {
+        return onResolve(handler instanceof LazyRoute ? handler._resolve() : handler, config => {
+          route.handler = config;
+          return finish(config);
+        });
+      }
+    }
+  }
+
+  return finish();
+
+  function finish(loaded?: RouteConfig): void | Promise<void> {
+    // The start page may supply child routes through its instance's getRouteConfig().
+    if (rr === null || residue === path && hasNoRoutes(rr) && (loaded === void 0 || !hasRouteConfigHook(loaded))) {
       return createFallbackNode(vi, node, log, path, originalInstruction);
     }
-    // rr is not null and the component has child routes: fall through to the normal path.
+
+    completePathInstruction(vi, path, rr, childrenRoutes, collapsedChildren);
+    log.trace('createNode after adjustment vi:%s', vi);
+    return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
   }
+}
+
+function completePathInstruction(
+  vi: ViewportInstruction,
+  path: string,
+  rr: $RecognizedRoute,
+  childrenRoutes: $RecognizedRoute[],
+  collapsedChildren: ViewportInstruction[],
+): void {
+  const residue = rr.residue;
+  const noResidue = residue === null;
+  const collapse = collapsedChildren.length;
+  // What the matched route leaves over is resolved in the child context by the same rule. Only the
+  // instruction that the router created from a viewport's `default` keeps that mark for itself.
+  const residueKind = vi._kind === InstructionKind.viewportDefault ? InstructionKind.configuration : vi._kind;
 
   // readjust the children wrt. the residue
   (rr as Writable<$RecognizedRoute>).residue = null;
@@ -1136,7 +1160,7 @@ function createNodeFromStringInstruction(
       const recognizedRouteResidue = recognizedRoute.residue;
       const hasRecognizedRouteResidue = recognizedRouteResidue !== null && recognizedRouteResidue.length > 0;
 
-      const collapsedChildVi = collapsedChlidren[--j];
+      const collapsedChildVi = collapsedChildren[--j];
       let viewport: string | null = null;
       if (collapsedChildVi != null) {
         viewport = collapsedChildVi.viewport;
@@ -1145,7 +1169,7 @@ function createNodeFromStringInstruction(
         let inputPath = collapsedChildVi.component.value as string;
         const matched = `${component}${hasRecognizedRouteResidue ? `/${recognizedRouteResidue}` : ''}`;
         while (matched !== inputPath && j >= 0) {
-          inputPath = `${collapsedChlidren[--j].component.value as string}/${inputPath}`;
+          inputPath = `${collapsedChildren[--j].component.value as string}/${inputPath}`;
         }
       }
 
@@ -1174,8 +1198,6 @@ function createNodeFromStringInstruction(
     }
   }
   (vi as Writable<ViewportInstruction>).recognizedRoute = rr;
-  log.trace('createNode after adjustment vi:%s', vi);
-  return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>, rr, originalInstruction));
 }
 
 /**

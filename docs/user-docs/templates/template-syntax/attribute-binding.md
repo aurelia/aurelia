@@ -327,7 +327,8 @@ You can extend this mapping for custom elements or third-party components:
 
 ```typescript
 // main.ts
-import { Aurelia, AppTask, IAttrMapper } from '@aurelia/runtime-html';
+import { Aurelia, AppTask, IAttrMapper } from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(

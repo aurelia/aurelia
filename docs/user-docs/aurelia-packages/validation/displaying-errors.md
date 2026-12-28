@@ -111,7 +111,8 @@ Unlike the previous two approaches, this is a standalone service that manipulate
 To use this, you need to instantiate it and register it with the validation controller.
 
 ```typescript
-import { IValidationController, IValidationResultPresenterService } from '@aurelia/validation';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
+import { IValidationController, IValidationResultPresenterService } from '@aurelia/validation-html';
 
 export class MyApp {
 

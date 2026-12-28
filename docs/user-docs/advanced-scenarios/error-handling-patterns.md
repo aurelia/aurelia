@@ -540,7 +540,7 @@ These patterns show you how to handle errors gracefully across different layers 
        <input
          id="email"
          type="email"
-         value.bind="user.email & validate:changeOrBlur"
+         value.bind="user.email & validate:'changeOrBlur'"
          class="${emailErrors.length ? 'error' : ''}"
          aria-invalid="${emailErrors.length ? 'true' : 'false'}"
          aria-describedby="${emailErrors.length ? 'email-errors' : ''}"
@@ -555,7 +555,7 @@ These patterns show you how to handle errors gracefully across different layers 
        <input
          id="password"
          type="password"
-         value.bind="user.password & validate:changeOrBlur"
+         value.bind="user.password & validate:'changeOrBlur'"
          class="${passwordErrors.length ? 'error' : ''}"
        >
        <ul class="errors" if.bind="passwordErrors.length">
@@ -568,7 +568,7 @@ These patterns show you how to handle errors gracefully across different layers 
        <input
          id="confirmPassword"
          type="password"
-         value.bind="user.confirmPassword & validate:changeOrBlur"
+         value.bind="user.confirmPassword & validate:'changeOrBlur'"
          class="${confirmPasswordErrors.length ? 'error' : ''}"
        >
        <ul class="errors" if.bind="confirmPasswordErrors.length">
@@ -581,7 +581,7 @@ These patterns show you how to handle errors gracefully across different layers 
        <input
          id="age"
          type="number"
-         value.bind="user.age & validate:changeOrBlur"
+         value.bind="user.age & validate:'changeOrBlur'"
          class="${ageErrors.length ? 'error' : ''}"
        >
        <ul class="errors" if.bind="ageErrors.length">

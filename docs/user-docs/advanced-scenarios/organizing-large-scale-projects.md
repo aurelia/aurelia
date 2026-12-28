@@ -137,11 +137,10 @@ enterprise-app/
 
 ```typescript
 // src/main.ts
-import { Aurelia, StandardConfiguration } from 'aurelia';
+import { Aurelia } from 'aurelia';
 import { MyApp } from './app';
 
 await new Aurelia()
-  .register(StandardConfiguration)
   .app({
     host: document.querySelector('app-root'),
     component: MyApp

@@ -68,6 +68,8 @@ export class NavBar {
 Then the information from the model is used in the view to create the navigation menu.
 
 ```html
+<import from="./first-non-empty"></import>
+
 <nav style="display: flex; gap: 0.5rem;">
     <template repeat.for="route of navModel.routes">
         <a href.bind="route.path | firstNonEmpty">${route.title}</a>
@@ -75,7 +77,7 @@ Then the information from the model is used in the view to create the navigation
 </nav>
 ```
 
-`firstNonEmpty` is a small [value converter](../templates/value-converters.md) of this example. It returns the first path of the route that is not empty, because a route such as `path: ['', 'home']` has several.
+The demo defines the `firstNonEmpty` [value converter](../templates/value-converters.md) in `src/first-non-empty.ts`. It returns the first path of the route that is not empty, because a route such as `path: ['', 'home']` has several.
 
 `NavBar#binding` awaits `INavigationModel#resolve()` to wait for the model's already-pending asynchronous route configurations. This does not start pending lazy factories or wait for all future component-type discovery.
 
@@ -95,6 +97,8 @@ A typical use-case for this property is to apply or remove the "active" style to
 You can see this in the following example where a new `.active` class is added and that is bound to the `isActive` property.
 
 ```html
+<import from="./first-non-empty"></import>
+
 <style>
   .active {
     font-weight: bold;

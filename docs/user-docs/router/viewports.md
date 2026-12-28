@@ -369,8 +369,8 @@ You can see this in action below.
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/sibling-viewports?file=src/my-app.html" %}
 
-When you click a product link, the URL is `/details/42`.
-The URL names neither a viewport nor the products' list, and it does not need to.
+Click **Notebook** in the live example. Its price is 9. On RC.2 the router writes `/details/2@details+products@list`.
+With the plain paths described below, the URL is `/details/2`. It names neither a viewport nor the products' list.
 When you reload the page or open that URL directly, the `viewport` option of the `details` route puts the product details back into the `details` viewport, and the `list` viewport shows the products' list by `default`.
 
 ## Sibling viewports and the URL
@@ -384,8 +384,8 @@ The router leaves out of the URL what the configuration restores:
 - By default, a viewport name is not written. A route from the URL is loaded into the viewport that its [`viewport` option](#specifying-a-viewport-name-on-a-route) names. Without that option, it is loaded into the first viewport that accepts it.
 - A component that the [`default`](#specify-a-default-component-for-a-viewport) of its viewport shows is left out in favor of a sibling that a navigation loaded. The `default` shows it again when the URL is opened.
 
-The URL `/details/42` of the example above relies on both.
-A link in the root component that loads both routes, `<a load.bind="['products', 'details/42']">`, gives the same URL.
+The URL `/details/2` of the example above relies on both.
+A link in the root component that loads both routes, `<a load.bind="['products', 'details/2']">`, gives the same plain path.
 
 A plain path has no room for a second sibling that the configuration does not restore.
 Take two viewports without a `default`, the routes `{ path: 'reports', component: ReportsPage }` and `{ path: 'notes', component: NotesPage }`, which name no viewport, and a link that loads one into each viewport:

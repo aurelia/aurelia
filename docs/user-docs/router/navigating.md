@@ -77,11 +77,7 @@ Choose the method that best fits your use case:
 You can use the `href` custom attribute with an `a` (anchor) tag, with a string value.
 The router reads the string as a [path](#path-syntax).
 When the users click this link, the router performs the navigation.
-This can be seen in action in the live example below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-getting-started?ctl=1&embed=1&file=src/main.ts" %}
-
-The example shows that there are two configured routes, `home` and `about`, and in markup there are two anchor tags that points to these routes.
+The following example shows two configured routes, `home` and `about`, and two anchor tags in the markup that point to these routes.
 Clicking those links the users can navigate to the desired components, as it is expected.
 
 {% tabs %}
@@ -120,7 +116,7 @@ You can also use the parameterized routes with the `href` attribute, exactly the
 To this end, you need to put the parameter value in the path itself and use the parameterized path in the `href` attribute.
 This is shown in the example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-href-with-bound-parameter?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/href?file=src/my-app.html" %}
 
 The example shows two configured routes; one with an optional parameter.
 The markup has three anchor tags as follows:
@@ -169,7 +165,7 @@ The router renders the resolved path on the anchor as an absolute URL in its `hr
 A relative path in an `href` starts at the component that owns the link, the routed component whose template has the link; that is, a bare name names one of the child routes of that component.
 This is shown in the example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hierarchical-viewport-2mcxwj?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/relative-paths?file=src/child1.ts" %}
 
 {% tabs %}
 {% tab title="my-app.ts" %}
@@ -194,7 +190,7 @@ import { NotFound } from './not-found';
       component: NotFound,
     },
   ],
-  fallback: 'not-found',
+  fallback: NotFound,
 })
 @customElement({ name: 'my-app', template })
 export class MyApp {}
@@ -323,8 +319,9 @@ An `a` element with the `load` attribute is left to the browser as well when it 
 Other than that, when clicking the link if either of the `alt`, `ctrl`, `shift`, `meta` key is pressed, the router ignores the routing instruction and the default handling of clicking a link takes place.
 
 Following example demonstrate these options.
+Open its preview in a new tab to try them, because the preview pane doesn't show every website that a link leads to.
 
-{% embed url="https://stackblitz.com/edit/router-lite-bypassing-href?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/bypass-href?file=src/my-app.html" %}
 
 ## Using the `load` custom attribute
 
@@ -334,7 +331,7 @@ On top of that, `load` supports what a plain string cannot express: navigating b
 
 Before starting the discussion on the features supported exclusively by the `load` attribute, let us quickly review the following example of using paths with the `load` attribute.
 
-{% embed url="https://stackblitz.com/edit/router-lite-load-string-instructions?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/load-attribute-paths?file=src/my-app.html" %}
 
 The example shows various instances of `load` attribute with paths.
 A string is a single path; to fill sibling viewports, bind an array.
@@ -497,7 +494,7 @@ The complete URL is then constructed from the given route and the parameters.
 When a bound value changes, the `href` follows: in the page of the route `products/:id`, a link `load="route: product; params.bind: { id: id + 1 }"`, where `id` is the page's own parameter as a number, has the `href` `/products/3` once the page shows product 2, also when the same component stays for the new parameter ([`transitionPlan: 'invoke-lifecycles'`](./transition-plans.md)).
 Following is an example where the route id is used with bound parameters.
 
-{% embed url="https://stackblitz.com/edit/router-lite-load-params?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/load-attribute-params?file=src/my-app.html" %}
 
 The example above configures a route as follows.
 The route id is then used in the markup with the bound `params`, as shown in the example below.
@@ -598,7 +595,7 @@ export class MyApp {
 
 You can see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-load-params-u8lfjw?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/load-attribute-class?file=src/my-app.html" %}
 
 A class can name a route whose component is loaded on demand (`component: () => import('./reports')`). To find the route of such a class, the link loads the modules of the routes that are loaded on demand when it binds, and the page that has the link waits for them. Until then the link has no `href`; once the route is known, the link receives its URL and updates its active state. Resolving the link does not navigate.
 
@@ -657,11 +654,9 @@ What the URL leaves out is lost after a reload, in a bookmark, or when the user 
 
 Like the `href` attribute, the `load` attribute reads what it is given from the component that owns the link.
 A path starts at that component, as in [Navigate in current and ancestor routing context](#navigate-in-current-and-ancestor-routing-context), and a [route id](#navigate-by-route-id) is looked up among the routes of that component first, then among those of each component above it.
-The following example shows this where the root component has two child routes with the route ids `r1` and `r2` (for the route paths `c1` and `c2`), and the child components in turn define their own child routes with the same route ids.
+The live example at the end of this section shows this: its root component has two child routes with the route ids `r1` and `r2` (for the route paths `c1` and `c2`), and the child components in turn define their own child routes with the same route ids.
 The `load` attributes use the route ids (`load="route: r2"`).
 The same route id exists at two levels, and the nearer one is found: a link in a child component reaches the `r2` of that child, and a link in the root component reaches the `r2` of the root.
-
-{% embed url="https://stackblitz.com/edit/router-lite-load-current-context?ctl=1&embed=1&file=src/my-app.ts" %}
 
 To start the lookup elsewhere, bind the `context` property of the `load` custom attribute explicitly.
 To this end, you need to bind the instance of `IRouteContext` at which the lookup should start.
@@ -682,10 +677,6 @@ Such ancestor context can then be used to bind the `context` property of the `lo
 <a load="route: r2; context.bind: parentCtx">c2</a>
 ```
 
-The following live example demonstrate this behavior.
-
-{% embed url="https://stackblitz.com/edit/router-lite-load-parent-context?ctl=1&embed=1&file=src/child1.ts" %}
-
 Note that the `ChildOne` defines a route with the route id `r2` of its own, and without the bound `context` the link reaches that route, because the nearer route id is found.
 Specifying the `context` explicitly makes the lookup start in the parent routing context, where it finds the `r2` of the root component.
 
@@ -696,10 +687,6 @@ For convenience, the router supports binding `null` to the `context` property wh
 <a load="route: r2; context.bind: null">Go to root c2</a>
 ```
 
-This is shown in the following example.
-
-{% embed url="https://stackblitz.com/edit/router-lite-load-nullroot-context?ctl=1&embed=1&file=src/child1.ts" %}
-
 With a path, the `../` prefix selects the ancestor routing context, and no `context` is needed.
 The following code snippet shows the path that leads from `ChildOne` to the same `c2` route of the root component.
 
@@ -707,6 +694,10 @@ The following code snippet shows the path that leads from `ChildOne` to the same
 ```html
 <a load="../c2">c2</a>
 ```
+
+The following live example has all of these links.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/load-attribute-context?file=src/child1.ts" %}
 
 
 ### `active` status
@@ -748,7 +739,7 @@ The route with the route id `foo` has the route path `foo/:id`, so both links le
 
 This can also be seen in the live example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-load-active?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/load-attribute-active?file=src/my-app.html" %}
 
 The routes of [Navigate by route id](#navigate-by-route-id) show the rule in more cases.
 With the routes above, these are the links that are active at each URL:
@@ -882,9 +873,6 @@ router.load('/c2/42')
 A string means the same here as in the `href` and the `load` attribute: it is a path.
 The `IRouter` resolves it from the root, and the leading `/` makes that explicit.
 On an `IContextRouter`, a relative path resolves like a link in the template of the component.
-This is also shown in the example below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-irouter-load-string-instructions?ctl=1&embed=1&file=src/my-app.html" %}
 
 A string is a single path.
 To load components into sibling viewports, use an array of paths.
@@ -899,9 +887,9 @@ router.load([{ path: 'c1', viewport: 'vp2' }, { path: 'c2', viewport: 'vp1' }]);
 ```
 
 As for a link, the URL that the router writes names at most one of them ([Targeting viewports](#targeting-viewports)).
-This is shown in the example below.
+The example below has buttons for paths and for arrays, in the root component with `IRouter` and in its child components with `IContextRouter`.
 
-{% embed url="https://stackblitz.com/edit/router-lite-irouterload-array-of-paths-siblings?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/router-load-paths?file=src/my-app.html" %}
 
 #### Choose the routing context for `router.load()`
 
@@ -958,10 +946,6 @@ router.load([ChildOne, ChildTwo]);
 router.load(GrandChildOneOne, { context: this });
 ```
 
-This can be seen in action in the live example below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-irouterload-ce?ctl=1&embed=1&file=src/my-app.ts" %}
-
 **Using custom element definitions**
 
 You can use the custom element definitions for which routes have been configured.
@@ -982,10 +966,6 @@ router.load(
 );
 ```
 
-This can be seen in action in the live example below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-irouterload-ce-definition?ctl=1&embed=1&file=src/util.ts" %}
-
 **Using a function to return the view-model class**
 
 Similar to [route configuration](./configuring-routes.md#using-a-function-returning-the-class), for `load` you can use a function that returns a class as routing instruction.
@@ -998,32 +978,28 @@ router.load([() => ChildOne, () => ChildTwo]);
 router.load(() => GrandChildOneOne, { context: this });
 ```
 
-This can be seen in action in the live example below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-irouterload-component-factory?ctl=1&embed=1&file=src/my-app.ts" %}
-
 **Using `import()`**
 
 Similar to [route configuration](./configuring-routes.md#using-inline-import), for `load` you can use an `import()` statement to import a module.
 This looks like as follows.
 
 ```typescript
-router.load(import('./child1'));          // uses the default or first non-default import
+router.load(import('./child1'));          // uses the first component among the named exports, in alphabetical order, or else the default export
 router.load([
   import('./child1'),
-  import('./child2').then(m => m.Child2) // selective import
+  import('./child2').then(m => m.ChildTwo) // selective import
 ]);
 ```
-
-This can be seen in action in the live example below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-irouterload-import?ctl=1&embed=1&file=src/child2.ts" %}
 
 Note that because invoking the `import()` function returns a promise, you can also use a promise directly with the `load` function.
 
 ```typescript
 router.load(Promise.resolve({ ChildOne }));
 ```
+
+The following live example has buttons for all of these: classes, definitions, functions, and `import()`.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/router-load-components?file=src/my-app.ts" %}
 
 **Using a viewport instruction**
 
@@ -1072,7 +1048,7 @@ router.load([
 
 This can be seen in the example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-irouterload-viewport-instruction?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/router-load-viewport-instructions?file=src/my-app.ts" %}
 
 For a route below the root, give the `IRouter` the chain with `children`.
 With the routes of [Navigate by route id](#navigate-by-route-id):
@@ -1110,9 +1086,6 @@ router.load(Home, { title: 'Some title' });
 
 When no custom `buildTitle` is configured, defining `title` like this overrides the title that would otherwise be composed from route configuration title parts.
 When a custom `buildTitle` is configured, the builder controls document title generation and can decide whether to use `transition.options.title`.
-This can also be seen in the action below where a random title is generated every time.
-
-{% embed url="https://stackblitz.com/edit/router-lite-load-nav-options-title?ctl=1&embed=1&file=src/my-app.ts" %}
 
 **`titleSeparator`**
 
@@ -1126,10 +1099,6 @@ router.load(Home, { titleSeparator: '-' });
 ```
 
 `titleSeparator` only affects the default route-tree title composition. It is ignored when `title` provides the document title override for a navigation or when `buildTitle` takes over title generation.
-
-This can also be seen in the action below where a random title separator is selected every time.
-
-{% embed url="https://stackblitz.com/edit/router-lite-load-nav-options-title-separator?ctl=1&embed=1&file=src/my-app.ts" %}
 
 **`queryParams`**
 
@@ -1148,10 +1117,6 @@ router.load(
   }
 );
 ```
-
-This can be seen in the live example below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-load-nav-options-query?ctl=1&embed=1&file=src/my-app.ts" %}
 
 To change only the query, use a query-only string. The examples use the routes of [Navigate by route id](#navigate-by-route-id).
 
@@ -1187,9 +1152,9 @@ router.load(
 );
 ```
 
-This can be seen in the live example below.
+The following live example has a button for each of `title`, `titleSeparator`, `queryParams`, and `fragment`, and shows the title and the URL after each navigation.
 
-{% embed url="https://stackblitz.com/edit/router-lite-load-nav-options-query?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/navigation-options?file=src/my-app.ts" %}
 
 In history mode, a string that starts with `#` does the same for the fragment: `href="#totals"` keeps the page and
 its query, and sets the fragment. A string with both, `?page=4#totals`, sets both.
@@ -1215,12 +1180,6 @@ An example looks like as follows.
 ```typescript
 router.load('child-route', { context: this });
 ```
-
-Here is one of the previous example.
-Take a look at the `child1.ts` or `child2.ts` that demonstrates this.
-
-{% embed url="https://stackblitz.com/edit/router-lite-irouter-load-string-instructions?ctl=1&embed=1&file=src/child1.ts" %}
-
 
 You can also use an **instance of `IRouteContext`** directly.
 One way to grab the instance of `IRouteContext` is to get it inject via `constructor` using `resolve(IRouteContext)`.
@@ -1278,10 +1237,6 @@ export class ChildTwo {
 }
 ```
 
-You can see this in action below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-irouterload-context-iroutecontext?ctl=1&embed=1&file=src/child2.ts" %}
-
 Using a **custom element controller** instance is also supported to be used as a value for the `context` option.
 An example looks as follows.
 
@@ -1336,14 +1291,10 @@ export class ChildOne implements IHydratedCustomElementViewModel {
 }
 ```
 
-You can see this in action below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-irouterload-context-controller?ctl=1&embed=1&file=src/child1.ts" %}
-
 And lastly, you can use the **HTML element** as context.
-Following is live example of this.
+The following live example has a component for each kind of value: the controller in `child1.ts`, the `IRouteContext` in `child2.ts`, the view model instance in `child3.ts`, and the HTML element in `child4.ts`.
 
-{% embed url="https://stackblitz.com/edit/router-lite-irouterload-context-element?ctl=1&embed=1&file=src/child1.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/navigation-option-context?file=src/child4.ts" %}
 
 **historyStrategy**
 
@@ -1418,7 +1369,7 @@ export class MyApp {
 
 This can be seen in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-transitionplan-nav-opt?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/navigation-option-transition-plan?file=src/my-app.ts" %}
 
 ## Redirection and unknown paths
 

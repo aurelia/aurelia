@@ -8,13 +8,11 @@ The validation controller maintains the active list of validation results which 
 
 ```html
 <ul>
-  <li repeat.for="result of validationController.results">
-    <template if.bind="!result.valid">${result}</template>
-  </li>
+  <li repeat.for="result of validationController.results" if.bind="!result.valid">${result}</li>
 </ul>
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-display-errors?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/controller-results?file=src/my-app.html" %}
 
 There are also some out-of-the-box components that can be used to display the errors. These are discussed in the following sections.
 
@@ -37,9 +35,7 @@ This custom attribute can be used to bind the errors for children the target ele
 </div>
 ```
 
-Note that this in itself does not show any error, unless errors are iterated to be bound with the view. An example can be seen below.
-
-{% embed url="https://stackblitz.com/edit/au2-validation-validation-errors-ca?ctl=1" %}
+Note that this in itself does not show any error, unless errors are iterated to be bound with the view.
 
 A point to note is that multiple validation targets can also be used for a single `validation-errors` custom attribute, and the errors for multiple targets will be captured the same way.
 
@@ -53,7 +49,11 @@ A point to note is that multiple validation targets can also be used for a singl
 </div>
 ```
 
-The usage of this custom element can be deactivated by using `UseSubscriberCustomAttribute` configuration option.
+The demo below shows both ways.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/validation-errors-attribute?file=src/my-app.html" %}
+
+The usage of this custom attribute can be deactivated by using `UseSubscriberCustomAttribute` configuration option.
 
 ```typescript
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
@@ -83,9 +83,9 @@ The `validation-container`custom element also has similar goal of capturing the 
 </validation-container>
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validation-container-ce?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/validation-container?file=src/my-app.html" %}
 
-There are couple of important points to note about the examples shown above. The first validation target shown in the example uses the default template of the custom element. This custom element template is based on two `slot`s as shown below.
+There are couple of important points to note about the examples shown above. The first two validation targets shown in the example use the default template of the custom element. This custom element template is based on two `slot`s as shown below.
 
 ```html
 <slot>
@@ -100,7 +100,7 @@ The results of using the default template may not also suite your app or estheti
 
 It is quite understandable that the CSS-containment of the Shadow DOM can come in the way of styling the custom element as per your need. It can be argued that this can be facilitated using CSS variables extensively. However, there is a far easy alternative to reach the same goal is offered by facilitating the customization of the whole template. To this end, use the `SubscriberCustomElementTemplate` configuration option.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validation-container-ce-custom-template?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/validation-container-template?file=src/main.ts" %}
 
 There is another aspect of this configuration option. When a `null`, `undefined`, or '' (empty string) is used as the value for this configuration option, it deactivates the usage of this custom element. This is in sense similar to the `UseSubscriberCustomAttribute` configuration option.
 
@@ -125,7 +125,7 @@ export class MyApp {
 }
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validation-validationresultpresenterservice?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/result-presenter?file=src/my-app.ts" %}
 
 The error rendering process can be completely overridden in the child classes. The use methods for overriding are described below.
 

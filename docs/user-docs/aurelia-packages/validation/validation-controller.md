@@ -13,8 +13,9 @@ An instance of the validation controller can be injected using `resolve(newInsta
 import { customElement } from '@aurelia/runtime-html';
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationController } from '@aurelia/validation-html';
+import { ChildCe } from './child-ce';
 
-@customElement({name:'parent-ce', template:`<child-ce></child-ce>`})
+@customElement({name:'parent-ce', template:`<child-ce></child-ce>`, dependencies: [ChildCe]})
 export class ParentCe {
   // new instance of validation controller; let us name it c1
   private controller = resolve(newInstanceForScope(IValidationController));
@@ -38,7 +39,7 @@ Creating a new instance of the validation controller and registering the instanc
 
 A new instance of validation controller can always be injected using the `newInstanceOf(IValidationController)` resolver. See this action in the demo below.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-injecting-validation-controller" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/controller-injection?file=src/child-ce.ts" %}
 
 ## `validate` and `reset`
 
@@ -57,7 +58,7 @@ await validationController.validate(new ValidateInstruction(person, 'name'));
 
 The `reset` method on the other hand removes the errors from the validation controller. It also has an optional argument of type `ValidateInstruction` which when provided instructs the controller to remove errors for specific object, and/or properties. Note that other properties of the instruction object has no effect on resetting the errors.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-validate-reset?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/validate-and-reset?file=src/my-app.ts" %}
 
 ### `revalidateErrors`
 
@@ -67,7 +68,7 @@ With the `revalidateErrors` method, verifying whether the current errors are sti
 await validationController.revalidateErrors();
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-revalidateerrors?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/revalidate-errors?file=src/my-app.ts" %}
 
 ## `addObject` and `removeObject`
 
@@ -83,7 +84,7 @@ validationController.addObject(person);
 validationController.removeObject(person);
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-addobject-removeobject?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/add-object?file=src/my-app.ts" %}
 
 ## `addError` and `removeError`
 
@@ -103,9 +104,9 @@ const result= validationController.addError("Some critical error", person);
 validationController.removeError(result);
 ```
 
-Note that the errors added by the `addError` method, never gets revalidated when `revalidateErrors` is called. If the error needs to be removed, it must be done using `removeError` method.
+Note that the errors added by the `addError` method, never gets revalidated when `revalidateErrors` is called. To remove such an error, use the `removeError` method. Calling `validate()` or `reset()` without an instruction removes it as well.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-adderror-removeerror?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/add-error?file=src/my-app.ts" %}
 
 ## `addSubscriber` and `removeSubscriber`
 
@@ -147,7 +148,7 @@ class ValidationResult<TRule extends IValidationRule = IValidationRule> {
 
 What the subscribers do with the event data depends on the subscribers. An obvious use case is to present the errors to the end users. In fact, the out-of-the-box subscribers are used for that purpose only. Below is one example of how you can create a custom subscriber.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-add-remove-subscriber" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/custom-subscriber?file=src/result-subscriber.ts" %}
 
 ## Advanced Controller Methods
 

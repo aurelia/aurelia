@@ -33,11 +33,12 @@ Please provide a summary of the tests affected by this work and any unique strat
 ## 📦 Changeset
 
 <!---
-If this PR affects published packages (features, bug fixes, refactors), run `npx changeset` and commit the generated file.
+Run `npx changeset` or follow `.changeset/README.md` to write the file by hand. Name the published packages you changed directly. Stage and commit the file.
+Use `patch` for fixes and `minor` for features. For a breaking change, agree on the bump with a maintainer first and explain the break here and in the changeset.
 Skip for docs-only, test-only, or non-published code changes.
 -->
 
-- [ ] Added a changeset via `npx changeset` (or not needed for this PR)
+- [ ] Added a changeset (or not needed for this PR)
 
 ## ⏭ Next Steps
 

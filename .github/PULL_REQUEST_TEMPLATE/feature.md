@@ -37,10 +37,11 @@ Please provide a summary of the tests affected by this work and any unique strat
 ## 📦 Changeset
 
 <!---
-New features require a changeset. Run `npx changeset`, select `aurelia`, choose `minor`, and write a summary.
+New features in published packages require a changeset. Run `npx changeset` or follow `.changeset/README.md` to write the file by hand. Name the published packages you changed directly. Stage and commit the file.
+Use `minor` for a non-breaking change. For a breaking change, agree on the bump with a maintainer first and explain the break here and in the changeset.
 -->
 
-- [ ] Added a changeset via `npx changeset`
+- [ ] Added a changeset (or not needed for this PR)
 
 ## ⏭ Next Steps
 

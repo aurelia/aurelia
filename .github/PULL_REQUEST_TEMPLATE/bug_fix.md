@@ -42,10 +42,10 @@ Please provide a summary of the tests affected by this work and any unique strat
 ## 📦 Changeset
 
 <!---
-Bug fixes require a changeset. Run `npx changeset`, select `aurelia`, choose `patch`, and write a summary.
+Bug fixes in published packages require a changeset. Run `npx changeset` or write the file by hand. Name the packages you changed. Use `patch` for a non-breaking change. For a breaking change, agree on the bump with a maintainer first, in the issue or in the pull request. You can add the changeset afterwards. Describe the break in the changeset and in the pull request.
 -->
 
-- [ ] Added a changeset via `npx changeset`
+- [ ] Added a changeset (or not needed for this PR)
 
 ## ⏭ Next Steps
 

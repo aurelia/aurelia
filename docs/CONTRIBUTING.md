@@ -59,11 +59,11 @@ Before you submit your pull request consider the following guidelines:
   ```
 
   The wizard will ask:
-  1. **Which packages?** Select `aurelia` (all packages release together in lockstep)
-  2. **Bump type?** Choose `patch` for fixes, `minor` for features, `major` for breaking changes
+  1. **Which packages?** Select the packages you changed. All packages are released together, so you don't have to select the others.
+  2. **Bump type?** For non-breaking changes, choose `patch` for a fix or `minor` for a feature. For a breaking change, agree on the bump with a maintainer first, in the issue or in the pull request. You can add the changeset afterwards. Describe the break in the changeset and in the pull request.
   3. **Summary?** Write a brief description of your change
 
-  This creates a `.changeset/<random-name>.md` file. Commit it with your PR.
+  This creates a `.changeset/<random-name>.md` file. Stage the new file explicitly and commit it with your changes. You can also write that file by hand: `"@aurelia/router": patch` between two `---` lines, then your description.
 
   > **When to skip:** Documentation-only changes, test-only changes, and changes to non-published code (examples, e2e tests, benchmarks) don't need changesets.
 
@@ -82,7 +82,7 @@ Before you submit your pull request consider the following guidelines:
 * In GitHub, send a Pull Request to the master branch.
 * If we suggest changes then:
   * Make the required updates.
-  * Re-run the test suite to ensure tests are still passing.
+  * Re-run the checks affected by the review changes.
   * Rebase your branch and force push to your GitHub Repository (this will update your Pull Request):
 
     ```shell

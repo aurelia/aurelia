@@ -48,11 +48,11 @@ npx changeset
 ```
 
 The wizard asks three questions:
-1. **Which packages?** → Select `aurelia` (all 30+ packages release together as one version)
-2. **Bump type?** → `patch` for fixes, `minor` for features, `major` for breaking changes
+1. **Which packages?** → Select the packages you changed (all packages are released together)
+2. **Bump type?** → For non-breaking changes, choose `patch` for a fix or `minor` for a feature. For a breaking change, agree on the bump with a maintainer first, in the issue or in the pull request. You can add the changeset afterwards. Describe the break in the changeset and in the pull request.
 3. **Summary?** → One line describing the change (this goes in the changelog)
 
-This creates a file like `.changeset/friendly-words-here.md`. Commit it with your PR.
+This creates a file like `.changeset/friendly-words-here.md`. Stage the new file explicitly and commit it with your changes.
 
 **When to skip:** Docs-only changes, test-only changes, examples, and e2e tests don't need changesets.
 
@@ -189,7 +189,7 @@ Contributors                          Release Managers
 ### "No packages changed" error
 No changeset files exist. Either:
 - Merge a PR that includes a changeset, or
-- Create one manually: `npx changeset` → select `aurelia` → commit and push
+- Create one manually: `npx changeset` → select the changed packages → commit and push
 
 ### Version PR shows wrong versions
 Close the PR, fix the changesets, and re-run the workflow with `dry_run: true`.

@@ -33,11 +33,11 @@ Please provide a summary of the tests affected by this work and any unique strat
 ## 📦 Changeset
 
 <!---
-If this PR affects published packages (features, bug fixes, refactors), run `npx changeset` and commit the generated file.
+For a change to published packages, use `npx changeset` or write a changeset by hand. Name the packages you changed. Commit the file with your changes.
 Skip for docs-only, test-only, or non-published code changes.
 -->
 
-- [ ] Added a changeset via `npx changeset` (or not needed for this PR)
+- [ ] Added a changeset (or not needed for this PR)
 
 ## ⏭ Next Steps
 

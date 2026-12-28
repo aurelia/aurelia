@@ -63,7 +63,7 @@ The page says *Next year: 31*. What will it say when you change the number in th
 
 It says *Next year: 311*. Click inside this `value.bind` and ask VS Code. The title of the list starts with *Type mismatch*, because the binding writes text, and `age` expects a number. The `value` of an input is a string, even with `type="number"`. So `age + 1` put the text `31` and the number `1` together.
 
-Change `value.bind` to `value-as-number.bind`, save, and change the number to 41. Now it says *Next year: 42*. TypeScript didn't notice the mistake, because it doesn't look inside your templates.
+Change `value.bind` to `value-as-number.bind`, save, and change the number to 41. Now it says *Next year: 42*. TypeScript didn't notice the mistake, because it doesn't look inside your templates. [Check templates against your code](../../developer-guides/developing-with-ai.md#check-templates-against-your-code) shows how to find such mistakes in the whole app.
 
 On a `<select>`, `value-as-number` doesn't work. Keep `value.bind` there, and give each `<option>` its number with [`model.bind`](../../templates/forms/collections.md#select-with-objects).
 

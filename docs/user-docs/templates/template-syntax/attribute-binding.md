@@ -76,7 +76,7 @@ Aurelia supports several binding keywords that define the direction and frequenc
 - **`.to-view`**: Continuously updates the view from the view model.
 - **`.from-view`**: Updates the view model based on changes in the view.
 - **`.two-way`**: Establishes a two-way data flow, keeping both the view and view model in sync.
-- **`.bind`**: Picks the direction that fits the attribute. It's `.two-way` for `value` on an `<input>`, a `<textarea>`, or a `<select>`, and for `value-as-number` and `value-as-date` on inputs that support them. On a checkbox or a radio button, it's `.two-way` for `checked` instead. For most other attributes, it's `.to-view`. For a property of a component, it's also `.to-view`, unless the component sets another `mode` for it.
+- **`.bind`**: Picks the direction that fits the attribute. It's `.two-way` for `value` on an `<input>`, a `<textarea>`, or a `<select>`, and for `value-as-number` on inputs that support it. On a checkbox or a radio button, it's `.two-way` for `checked` instead. For most other attributes, it's `.to-view`. For a property of a component, it's also `.to-view`, unless the component sets another `mode` for it.
 
 #### Examples of Keyword Binding
 

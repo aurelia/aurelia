@@ -22,7 +22,7 @@ You can go to 2.0 directly from any release candidate or beta. If you aren't on 
 | is built with Vite | [`vite build` uses Aurelia's production build, and errors show only codes, unless your configuration says `useDev: true`, as the Vite starter's does.](#building-your-application) |
 | has a value converter or a custom attribute in the file of a component | [It has to be exported.](#building-your-application) |
 
-There are also three [smaller changes](#smaller-changes): key handlers for the space bar and Tab, dots between event modifiers, and `reduce()` in getters.
+There are also [smaller changes](#smaller-changes): key handlers for the space bar and Tab, dots between event modifiers, `reduce()` in getters, cleaning up in `detaching()` and `dispose()`, `@watch` in a base class, and stopping after a failed start.
 
 "Before" means RC.0, RC.1, and RC.2, except in the last section, where each row names its versions. The searches are [ripgrep](https://github.com/BurntSushi/ripgrep) commands for a POSIX shell. On Windows, run them in Git Bash or WSL.
 
@@ -239,12 +239,17 @@ rg -nU "@(valueConverter|bindingBehavior|bindingCommand|customAttribute|template
 | `keydown.trigger:space` or `keydown.trigger:tab` | The handler never ran. Now it does. On a button that also has a `click` handler, the space bar runs the action twice. | Remove the `:space` handler from buttons. The browser already turns the space bar into a click. |
 | Dots between modifiers, as in `click.trigger:left.stop.prevent` | The handler never ran. Now it does. | Check that you still want it, and write `+` instead: `click.trigger:left+stop+prevent`. |
 | A getter that is used in a template and calls `reduce()` without an initial value | On an empty array, it now throws, as it does everywhere else in JavaScript. If the array is empty at the start, the page stays blank. If it becomes empty later, the old value stays on the page. | Pass an initial value, or check the length first. |
+| A component behind an `if` that creates something in `attached()` and cleans it up in `detaching()` | If the `if` closes while the component is still loading, `detaching()` can now run without `attached()`. If it throws, the component stays on the page or doesn't open again. | Check before you clean up: `this.chart?.destroy()`. |
+| A `dispose()` method in a component that a `repeat`, an `<au-compose>`, or an `if` with `cache: false` removes | It didn't run when the component was removed. Now it does. | Don't close anything there that others still use, such as a shared connection. |
+| A component that extends another one, with `@watch` in the base class | The subclass now always inherits the `@watch`. Before, it often didn't. If you repeated it in the subclass, both run. | Keep one of them. If the subclass overrides the method, name the method above the base class, as in `@watch('value', 'valueChanged')`. Then the method of the subclass runs. |
+| A `catch` around `start()` that calls `stop()` or `dispose()` | After a failed start, both went through. Now they throw, and nothing after them runs. | Show your error page before these calls, or leave them out. |
 
-The first search finds the handlers, the second finds every `reduce()`. Check whether each has a second argument:
+The first search finds the handlers. The second finds every `reduce()`: check whether each has a second argument. The third finds the methods that clean up, every `@watch`, and the start of the application:
 
 ```bash
 rg -n "(trigger|capture):\S*\b(space|tab)\b|(trigger|capture):[^=\s]*\.\w" src
 rg -n "\.reduce(Right)?\(" src
+rg -n "^\s*(public\s+|async\s+)*(detaching|dispose)\(|@watch\b|\.start\(\)" src
 ```
 
 ## From an older version

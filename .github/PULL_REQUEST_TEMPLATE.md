@@ -2,6 +2,8 @@
 Thanks for filing a pull request 😄 ! Before you submit, please read the following:
 
 Search open/closed issues before submitting since someone might have pushed the same thing before!
+
+The questions below are hints. Answer the ones that help explain your change.
 -->
 
 # Pull Request
@@ -9,7 +11,7 @@ Search open/closed issues before submitting since someone might have pushed the 
 ## 📖 Description
 
 <!---
-Provide some background and a description of your work.
+What can somebody do now that they couldn't before, or what is different for them? Show the shortest template or call, and what happens.
 -->
 
 ### 🎫 Issues
@@ -21,13 +23,13 @@ Provide some background and a description of your work.
 ## 👩‍💻 Reviewer Notes
 
 <!---
-Provide some notes for reviewers to help them provide targeted feedback.
+What can't a reviewer see in the diff? For example, what changes for existing applications, a choice that you weren't sure about, or something that you left out on purpose.
 -->
 
 ## 📑 Test Plan
 
 <!---
-Please provide a summary of the tests affected by this work and any unique strategies employed in testing the features/fixes.
+What would you try by hand, and what should you see? Which test fails without your change? What didn't you check?
 -->
 
 ## 📦 Changeset

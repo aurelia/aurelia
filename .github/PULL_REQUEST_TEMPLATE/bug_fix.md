@@ -7,6 +7,8 @@ about: Did you fix something that did not work as expected?
 Thanks for filing a pull request 😄 ! Before you submit, please read the following:
 
 Search open/closed similar issues and pull requests before submitting since someone might have pushed the same thing before!
+
+The questions below are hints. Answer the ones that help explain your change.
 -->
 
 # 🐛 Bug Fix
@@ -14,7 +16,7 @@ Search open/closed similar issues and pull requests before submitting since some
 ## 📖 Description
 
 <!---
-Provide some background and a description of the bug being fixed.
+What goes wrong for somebody who uses Aurelia? Show the shortest template or call that does it, what happens, and what should happen.
 -->
 
 ### 🎫 Issues
@@ -25,18 +27,20 @@ Provide some background and a description of the bug being fixed.
 
 ## 💁 Your Solution
 
-<!--- Describe how you fixed the bug -->
+<!---
+What was the cause, and why is this the right place to fix it? If a smaller fix looks possible, for example the one in the issue, say what it leaves broken or what it costs.
+-->
 
 ## 👩‍💻 Reviewer Notes
 
 <!---
-Provide some notes for reviewers to help them provide targeted feedback.
+What can't a reviewer see in the diff? For example, what changes for existing applications, a choice that you weren't sure about, or something that you left out on purpose.
 -->
 
 ## 📑 Test Plan
 
 <!---
-Please provide a summary of the tests affected by this work and any unique strategies employed in testing the fixes.
+What would you try by hand, and what should you see? Which test fails without your change? What didn't you check?
 -->
 
 ## 📦 Changeset

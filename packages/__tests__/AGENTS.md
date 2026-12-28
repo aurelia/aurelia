@@ -10,7 +10,7 @@ The root `AGENTS.md` applies here. These specs cover the framework and plugins i
 
 Both commands fail if no file matches. In Node, look for your spec's root suite in the output. Its name is the path of the spec file. A file with only browser-specific cases can match without running any tests. Watch for skipped cases and `0 passing` even if the command succeeds. In Chrome, check the test count.
 
-Use the quoted selector above for a focused run. If you're repeating someone else's npm shortcut, check which files ran. A shell can expand an unquoted pattern to a subset of files, and the run can still pass. The specs in `store-v1` and `integration` only run in Chrome.
+Use the quoted selector above for a focused run. If you're repeating someone else's npm shortcut, check which files ran. A shell can expand an unquoted pattern to a subset of files, and the run can still pass. The Node runner excludes `store-v1` and `integration`. Run those specs in a browser, for example with `npm run test-chrome -- "store-v1/**" "integration/**"`.
 
 ## Rerun specs on every change
 

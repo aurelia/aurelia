@@ -147,7 +147,7 @@ export class AttentionButton {
 </button>
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-conventions-ta8ev3?embed=1&file=src/my-app.ts&hideExplorer=1&view=preview" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/animation/keyframes?file=src/attention-button.html" %}
 
 ### Staggered List Animations
 
@@ -266,7 +266,7 @@ export class InteractiveAnimation {
 }
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-conventions-dt3hvv?embed=1&file=src/my-app.html&hideExplorer=1&view=preview" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/animation/mouse-position?file=src/interactive-animation.html" %}
 
 ### Controllable Animations
 
@@ -696,7 +696,7 @@ Aurelia works seamlessly with popular animation libraries.
 Anime.js provides powerful, lightweight animations:
 
 ```typescript
-import anime from 'animejs';
+import { animate, utils } from 'animejs';
 
 export class AnimeExample {
   private currentValue = 0;
@@ -706,13 +706,12 @@ export class AnimeExample {
   animateToValue(newValue: number) {
     this.currentValue = newValue;
 
-    anime({
-      targets: this,
+    animate(this, {
       displayValue: newValue,
-      easing: 'easeInOutQuart',
-      round: true,
+      ease: 'inOutQuart',
+      modifier: utils.round(0),
       duration: 1200,
-      update: () => {
+      onUpdate: () => {
         this.valueWrapper.textContent = this.displayValue.toLocaleString();
       }
     });
@@ -739,7 +738,7 @@ export class AnimeExample {
 </div>
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-conventions-j1rnyv?embed=1&file=src/my-app.css&hideExplorer=1&view=preview" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/animation/anime-js?file=src/anime-example.ts" %}
 
 ### GSAP Integration
 

@@ -10,7 +10,7 @@ On the other hand, client-side validation is equally important to ensure a bette
 
 With the support of model-based validation, `@aurelia/validation` plugin tries to reduce duplication. We assume the server can communicate the validation rules with the client in JSON data. The plugin uses an implementation of `IValidationHydrator` to adapt the JSON data to Aurelia validation rules. Let us see an example of this.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-model-based-validation" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/model-based-rules?file=src/model-based-rules.ts" %}
 
 ```typescript
 import { ModelBasedRule } from "@aurelia/validation";
@@ -143,12 +143,12 @@ Additionally, you need to register your custom hydrator implementation using the
 
 ```typescript
 import Aurelia from 'aurelia';
-import { ValidationConfiguration } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { CustomModelValidationHydrator } from './custom-model-validation-hydrator';
 
 Aurelia
   .register(
-    ValidationConfiguration.customize((options) => {
+    ValidationHtmlConfiguration.customize((options) => {
       options.HydratorType = CustomModelValidationHydrator; // <-- register the hydrator
     })
   )
@@ -176,9 +176,10 @@ export const personRules = [
 
 {% tab title="custom-model-validation-hydrator.ts" %}
 ```typescript
-import { ModelValidationHydrator } from "@aurelia/validation";
+import { IValidationRule, ModelValidationExpressionHydrator } from "@aurelia/validation";
+import { CustomRule1 } from './custom-rule-1';
 
-export class CustomModelValidationHydrator extends ModelValidationHydrator {
+export class CustomModelValidationHydrator extends ModelValidationExpressionHydrator {
 
   protected hydrateRule(ruleName: string, ruleConfig: any): IValidationRule {
     switch (ruleName) {
@@ -204,13 +205,13 @@ export class CustomModelValidationHydrator extends ModelValidationHydrator {
 {% tab title="main.ts" %}
 ```typescript
 import Aurelia from 'aurelia';
-import { ValidationConfiguration } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { MyApp } from './my-app';
 import { CustomModelValidationHydrator } from './custom-model-validation-hydrator';
 
 Aurelia
   .register(
-    ValidationConfiguration.customize((options) => {
+    ValidationHtmlConfiguration.customize((options) => {
       options.HydratorType = CustomModelValidationHydrator; // <-- register the hydrator
     })
   )
@@ -220,4 +221,4 @@ Aurelia
 {% endtab %}
 {% endtabs %}
 
-{% embed url="https://stackblitz.com/edit/au2-validation-model-based-validation-custom-rule-hydration?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/custom-rule-hydrator?file=src/custom-model-validation-hydrator.ts" %}

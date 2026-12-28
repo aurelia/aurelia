@@ -41,7 +41,7 @@ Note that the `@aurelia/validation-i18n` wraps the `@aurelia/validation` plugin.
 
 Check the demo to see this in action.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-localization" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/localization?file=src/main.ts" %}
 
 All the configuration options of the `@aurelia/validation` plugin are also available from `@aurelia/validation-i18n`. This means it even allows you to provide your implementation of a message provider or validation controller factory! Apart from that, it has two additional configuration options that dictate how the value of the I18N keys is looked up.
 
@@ -49,18 +49,16 @@ All the configuration options of the `@aurelia/validation` plugin are also avail
 
     By default, the value of the keys is searched in `translation` namespace. Using this configuration option that can be changed. This is useful if you want to separate the validation resources from your regular 18N resources. See the example below.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-localization-defaultnamespace?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/localization-namespace?file=src/main.ts" %}
 
 *   `DefaultKeyPrefix`
 
     Instead of using a separate namespace, a key prefix can be used for the keys related to validation resources. This is shown in the example below.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-localization-defaultkeyprefix?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/localization-key-prefix?file=src/main.ts" %}
 
 Naturally, the `DefaultNamespace` and the `DefaultKeyPrefix` can be used together.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-localization-defaultnamespace-defaultkeyprefix?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/localization-namespace-and-key-prefix?file=src/main.ts" %}
 
-It should not come as any surprise that localization also works for [model-based rules](model-based-validation.md) when appropriate `messageKey` is specified in the rule definition.
-
-{% embed url="https://stackblitz.com/edit/au2-validation-localization-model-based-rules?ctl=1" %}
+It should not come as any surprise that localization also works for [model-based rules](model-based-validation.md) when appropriate `messageKey` is specified in the rule definition. The first demo on this page contains such rules, in `model-based-rules.ts`.

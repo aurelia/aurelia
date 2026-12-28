@@ -73,7 +73,7 @@ export class MyApp {}
 
 See this example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-tr-plan-replace-inheritance?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/inherited-transition-plan?file=src/my-app.ts" %}
 
 ## Use a function to dynamically select transition plan
 
@@ -82,7 +82,7 @@ The following example shows that, where for every components, apart from the roo
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
-import { IRouteViewModel, route } from '@aurelia/router';
+import { IRouteViewModel, route, RouteNode } from '@aurelia/router';
 
 @customElement({ name: 'ce-one', template: 'ce1 ${id1} ${id2}' })
 class CeOne implements IRouteViewModel {
@@ -121,7 +121,7 @@ The behavior can be validated by alternatively clicking the links multiple times
 This shows that every attempt to load the `CeOne` only invokes the lifecycle hooks without re-instantiating the component every time.
 You can try out this example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-tr-plan-function?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/transition-plan-function?file=src/my-app.ts" %}
 
 This can be interesting when dealing with [sibling viewports](./viewports.md#sibling-viewports), as you can select different transition plan for different siblings.
 
@@ -188,7 +188,7 @@ The example above selects `invoke-lifecycles` for the `CeTwo` and `replace` for 
 When you alternatively click the links multiple times, you can see that `CeOne` is re-instantiated every time whereas for `CeTwo` only the lifecycles hooks are invoked and the instance is reused.
 You can see the example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-tr-plan-function-sibling?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/transition-plan-siblings?file=src/my-app.ts" %}
 
 {% hint style="info" %}
 Each link loads both viewports in one navigation, with an array that has one instruction for each viewport.

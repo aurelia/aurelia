@@ -23,6 +23,8 @@ A short list opens at the top of the window. The first row says *Writes text to 
 
 ## Change one word
 
+If you use Auto Save, turn it off for this step. Leave the development server running and don't reload the page while you change the binding.
+
 In the browser, replace *World* with **Ada**. The heading says *Hello, Ada!*
 
 In `hello-name.html`, change `bind` to `to-view`:
@@ -33,15 +35,15 @@ In `hello-name.html`, change `bind` to `to-view`:
 
 Don't save yet. Once you do, what will the heading do when somebody types? Make a guess, then click inside `value.to-view` and run **Aurelia: Inspect Binding** again. VS Code goes by the text in front of you, even though it isn't saved: *Reads 'name'. Changes to this control don't write back through this binding.* Close the list.
 
-Save the file, and replace the name with **Grace** in the browser. The box says *Grace*, but the heading still says *Hello, Ada!* Nothing writes to `name` anymore.
+Save the file, and replace the name with **Grace** in the browser. The box says *Grace*, but the heading still says *Hello, Ada!* If the page reloaded, the heading says *Hello, World!* instead. Either way, typing no longer changes the heading.
 
 Now bring the old behavior back. What will the box show after you undo your change and save the file? Make a guess before you do it.
 
-It shows *Ada* again. `name` was *Ada* all along, and only the box had changed. From here on, the heading updates as you type.
+The box shows the name in the heading again: *Ada*, or *World* if the page reloaded. From here on, the heading updates as you type.
 
 ## Try it on a number box
 
-Add a number to the class in `src/hello-name.ts`, and save the file:
+Add a number to the class in `src/hello-name.ts` (`src/hello-name.js` for JavaScript) and save the file:
 
 ```typescript
 export class HelloName {
@@ -59,7 +61,7 @@ Then add these lines at the end of `src/hello-name.html`, before the closing `</
 
 The page says *Next year: 31*. What will it say when you change the number in the new box to 31? Make a guess, then try it.
 
-It says *Next year: 311*. Click inside this `value.bind` and ask VS Code. The title of the list starts with *Type mismatch*, because the binding writes text, and `age` expects a number. An input always holds text, even one with `type="number"`. So `age + 1` put the text `31` and the number `1` together.
+It says *Next year: 311*. Click inside this `value.bind` and ask VS Code. The title of the list starts with *Type mismatch*, because the binding writes text, and `age` expects a number. The `value` of an input is a string, even with `type="number"`. So `age + 1` put the text `31` and the number `1` together.
 
 Change `value.bind` to `value-as-number.bind`, save, and change the number to 41. Now it says *Next year: 42*. TypeScript didn't notice the mistake, because it doesn't look inside your templates. [Check templates against your code](../../developer-guides/developing-with-ai.md#check-templates-against-your-code) shows how to find such mistakes in the whole app.
 

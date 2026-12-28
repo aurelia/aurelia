@@ -14,7 +14,7 @@ Search open/closed similar issues and pull requests before submitting since some
 ## 📖 Description
 
 <!---
-Provide some background and a description of the bug being fixed.
+What goes wrong for someone using Aurelia? Show the shortest template or call that reproduces it. What should happen instead?
 -->
 
 ### 🎫 Issues
@@ -25,27 +25,30 @@ Provide some background and a description of the bug being fixed.
 
 ## 💁 Your Solution
 
-<!--- Describe how you fixed the bug -->
+<!---
+What caused the bug? If a smaller fix looks possible, what would it miss?
+-->
 
 ## 👩‍💻 Reviewer Notes
 
 <!---
-Provide some notes for reviewers to help them provide targeted feedback.
+What should a reviewer look at closely? Mention any trade-off or effect on existing applications.
 -->
 
 ## 📑 Test Plan
 
 <!---
-Please provide a summary of the tests affected by this work and any unique strategies employed in testing the fixes.
+How can a reviewer try the fix, and what should they see? Which test fails without it? What didn't you check?
 -->
 
 ## 📦 Changeset
 
 <!---
-Bug fixes require a changeset. Run `npx changeset`, select `aurelia`, choose `patch`, and write a summary.
+Bug fixes in published packages require a changeset. Run `npx changeset` or follow `.changeset/README.md` to write the file by hand. Name the published packages you changed directly. Stage and commit the file.
+Use `patch` for a non-breaking change. For a breaking change, agree on the bump with a maintainer first and explain the break here and in the changeset.
 -->
 
-- [ ] Added a changeset via `npx changeset`
+- [ ] Added a changeset (or not needed for this PR)
 
 ## ⏭ Next Steps
 

@@ -1,37 +1,24 @@
-# User Documentation Guidelines
+# The guide
 
-## Scope
-This subtree contains the published user documentation. The root `AGENTS.md` still applies; this file adds GitBook and writing guidance.
+These pages are published at https://docs.aurelia.io. The root `AGENTS.md` applies as well.
 
-## GitBook Structure
-- Use GitBook-flavored Markdown.
-- `docs/user-docs/TOC.md` is the main navigation. When adding, moving, or renaming a page, update `TOC.md` in the same change.
-- Avoid orphan pages. Every user-facing page should be reachable from the main navigation unless it is intentionally hidden or included only through another page.
-- Keep frontmatter descriptions concise and useful when a page already has frontmatter.
-- Use relative links to other docs pages. Prefer human link text over filename-like labels.
-- Use fenced code blocks with language identifiers whenever possible.
+## Examples
 
-## GitBook Blocks
-- Preserve existing GitBook blocks such as `{% content-ref %}`, `{% hint %}`, `{% tabs %}`, and `{% tab %}`.
-- Use `{% hint style="info" %}` for context, `style="warning"` for non-destructive cautions, and `style="danger"` only for destructive or security-sensitive actions.
-- Use tab blocks for parallel platform or framework variants. Do not use tabs to hide required sequential steps.
-- Do not replace GitBook blocks with raw HTML unless GitBook Markdown cannot express the result.
+- Run each example you add or change as printed, against the version it teaches. Check the effect it promises: for a binding, change the source value and check what the view displays. If a prerequisite is missing, fix the page, not just your test. Use the stated context for fragments and check the expected failure for intentional errors.
+- If a page and the code disagree, look for a missing step, an unreleased change, a mistake in the guide or a framework bug. For an unreleased change, use matching Aurelia packages built from the same commit. If a preview is available, use its install links. Don't describe a bug as intended. Say in the pull request what you found.
+- Check that each imported name is exported by the package it comes from, and that the example's application has that package. Import `resolve` from a package that it already uses, usually `aurelia`. Leave an import alone if it works.
+- Don't use members whose name starts with `_`. Production builds can rename them.
+- Inject with `resolve()` in a field or in the constructor, not with decorators on constructor parameters. Those don't compile with standard decorators.
+- Don't wrap the HTML of a component in a `<template>` without attributes.
 
-## Aurelia Examples
-- Always import `resolve` from `@aurelia/kernel` when showing dependency injection.
-- Use `resolve()` for injected dependencies: `private service = resolve(IService);`.
-- Do not use constructor parameter decorators such as `@IService` or `@inject(...)` in docs examples.
-- Do not wrap Aurelia 2 component HTML examples in `<template>` tags.
-- Keep examples small enough to teach one idea, then link to a larger recipe or guide when needed.
+## Pages
 
-## Voice And Style
-- Use American English spelling.
-- Write like a senior Aurelia maintainer explaining the feature to a developer who is trying to ship something.
-- Prefer direct, concrete sentences. Start with what the reader can do, then explain why it works.
-- Be accurate before being persuasive. Do not oversell Aurelia with vague claims such as "seamless", "powerful", "robust", "future-proof", or "game-changing" unless the sentence proves the claim with a specific behavior.
-- Acknowledge practical tradeoffs and common failure modes. Good docs include the "watch out for this" detail.
-- Avoid formulaic openings such as "In this guide, we'll explore", "Whether you're new to...", "Let's dive in", and "In today's landscape".
-- Avoid generic AI tells: "delve", "unlock", "leverage" as a verb, "utilize", "boasts", "serves as", "it is important to note", "not only... but also", and "X is not just Y; it is Z".
-- Avoid vague attribution such as "many developers say", "experts agree", or "it is widely known" unless you cite or name the source.
-- Vary paragraph length and sentence rhythm, but keep the tone calm and technical. Do not add jokes or personality flourishes that distract from the task.
-- Do not end pages with generic recap paragraphs. End when the reader has the next useful action, link, or verification step.
+- `TOC.md` is the menu. When you add, move, or rename a page, update it in the same change. Most pages that aren't in it can't be opened on the site, so open the address before you link to one.
+- Link to other pages with relative links, and check the anchors.
+- Keep GitBook's blocks, such as `{% hint %}`, `{% tabs %}`, and `{% content-ref %}`. Don't replace them with raw HTML. Use `style="danger"` only for lost data and security.
+
+## Writing
+
+- Start with what the reader can do, then say why it works. Name the limits and the usual mistakes.
+- Promise only what the code does in every case. Check each "always" and "every".
+- Use American spelling. Skip generic introductions and recaps. Keep an overview or summary when it helps readers choose a path or check their understanding.

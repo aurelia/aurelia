@@ -21,7 +21,7 @@ You can request a new feature by submitting an issue. If you would like to imple
 
 ## Developing
 
-Check out [building and testing Aurelia](user-docs/community-contributions/building-and-testing-aurelia.md) to get started with setting up the repo, building, testing and debugging.
+Check out [building and testing Aurelia](user-docs/community-contribution/building-and-testing-aurelia.md) to get started with setting up the repo, building, testing and debugging.
 
 ## Submission Guidelines
 
@@ -31,7 +31,7 @@ Before you submit your issue, search the archive. It may be that it was already 
 
 ### Submitting a Pull Request
 
-Before you submit your pull request consider the following guidelines:
+The commands below assume a fresh checkout after `npm ci`, which doesn't install Git hooks here. They run the core suite in Chrome. For focused checks, build tooling or end-to-end fixtures, follow the [instructions for the area you changed](../AGENTS.md). For documentation only, check links and try examples instead of running the repository suites.
 
 * Search the appropriate GitHub Repository for an open or closed Pull Request that relates to your submission. You don't want to duplicate effort.
 * Make your changes in a new git branch:
@@ -42,34 +42,24 @@ Before you submit your pull request consider the following guidelines:
 
 * Create your patch, **including appropriate test cases**.
 * Follow our code rules (see below).
-* Run the full test suite and ensure that all tests pass.
+* If you changed code, run the tests for it and ensure that they pass. The command for all of them is below.
 * Commit your changes using a descriptive commit message that follows our
-  commit message conventions (see below). Adherence to the commit message conventions is required because release notes are automatically generated from these messages.
+  commit message conventions (see below). Adherence to the commit message conventions is required. The release notes are generated from the changesets.
 
-  ```shell
-  git commit -a
-  ```
+  **Before you commit**, add a changeset if your PR changes a published package. Run `npx changeset` in the repository root or [write the file by hand](../.changeset/README.md).
 
-  > Note: The optional commit `-a` command line option will automatically "add" and "rm" edited files.
-
-* **Add a changeset** if your PR affects published packages (features, bug fixes, refactors). Run:
-
-  ```shell
-  npx changeset
-  ```
-
-  The wizard will ask:
-  1. **Which packages?** Select `aurelia` (all packages release together in lockstep)
-  2. **Bump type?** Choose `patch` for fixes, `minor` for features, `major` for breaking changes
-  3. **Summary?** Write a brief description of your change
-
-  This creates a `.changeset/<random-name>.md` file. Commit it with your PR.
+  1. Name the published packages you changed directly. They release together, but the changelog uses this list to show where the change was made.
+  2. Use `patch` for a fix or `minor` for a feature. For a breaking change, agree on the bump with a maintainer first and describe the break in the changeset and PR.
+  3. Describe what changes for someone using the package. Stage the new `.changeset/<name>.md` file explicitly. `git commit -a` skips new files.
 
   > **When to skip:** Documentation-only changes, test-only changes, and changes to non-published code (examples, e2e tests, benchmarks) don't need changesets.
 
-* Build your changes locally and ensure all the tests in `__tests__` pass:
+* If you changed code, build your changes and the tests, and ensure that all the tests in `__tests__` pass:
 
   ```shell
+  npm run build
+  cd packages/__tests__
+  npm run build
   npm run test-chrome
   ```
 
@@ -82,7 +72,7 @@ Before you submit your pull request consider the following guidelines:
 * In GitHub, send a Pull Request to the master branch.
 * If we suggest changes then:
   * Make the required updates.
-  * Re-run the test suite to ensure tests are still passing.
+  * Re-run the checks affected by the review changes.
   * Rebase your branch and force push to your GitHub Repository (this will update your Pull Request):
 
     ```shell
@@ -131,7 +121,7 @@ To ensure consistency throughout the source code, keep these rules in mind as yo
 
 ## Git Commit Guidelines
 
-We have very precise rules over how our git commit messages can be formatted. This leads to **more readable messages** that are easy to follow when looking through the **project history**. But also, we use the git commit messages to **generate the change log**.
+We have very precise rules over how our git commit messages can be formatted. This leads to **more readable messages** that are easy to follow when looking through the **project history**. The **changelog** is generated from the changesets.
 
 ### Commit Message Format
 

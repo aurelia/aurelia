@@ -1,16 +1,10 @@
-# E2E Fixture Guidelines
+# Applications for browser tests
 
-## Scope
-This subtree contains runnable application fixtures for Playwright coverage. The root `AGENTS.md` still applies; this file adds fixture-specific rules.
+The root `AGENTS.md` applies as well.
 
-## Commands
-- Work from the individual fixture directory, for example `cd packages/__e2e__/6-router`.
-- Run the fixture's own `npm run test` or `npm run test:e2e` script unless the task names a narrower command.
-- Most fixtures start a dev server and Playwright together through `concurrently` with an `APP_PORT` value from that fixture's `package.json`; do not invent ports.
-- Use `npm run test:e2e:debugger` or `npm run test:debugger` only when an interactive Playwright debug run is actually needed.
-
-## Editing Rules
-- Keep fixture changes minimal and tied to the behavior under test.
-- Do not normalize all fixtures to one bundler or server command. Some intentionally use Vite, some webpack, and some production-build paths.
-- When adding a fixture, add it to the root workspace list and give it a unique `port`.
-- If a test depends on browser behavior, capture the exact fixture, command, and failure mode in the hand-off.
+- The applications use the built packages, so build what you changed first. The first time, run `npx playwright install chromium`.
+- Work in the folder of one application, and use its own scripts, usually `npm run test`. In `6-router`, CI also runs `test:e2e:webpack`, `test:e2e:prod:webpack`, and `test:e2e:prod:vite`.
+- By default, the checks on a pull request only run `1-gh-issues`. For a PR from a branch in this repository targeting `master`, a maintainer can comment `/ci full` to run additional fixtures. `master` runs nearly all of them. Say in the pull request what you ran.
+- A new application needs its folder in `workspaces` in the root `package.json` and a free port: the same number in `port` and in every `APP_PORT`. To run in CI, it also needs a job in `.circleci/config.yml`. Ask the maintainers whether it belongs in every pull request, in the full run, or only on `master`.
+- The applications use different bundlers and commands on purpose. Don't unify them.
+- If a failure depends on the browser, report the application, the command, and what failed.

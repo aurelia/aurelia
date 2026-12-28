@@ -50,7 +50,7 @@ npx changeset
 The wizard asks three questions:
 1. **Which packages?** → Select the published packages you changed directly. The packages are versioned together, but this list tells readers which ones changed.
 2. **Bump type?** → Use `patch` for a fix or `minor` for a feature. For a breaking change, agree on the bump with a maintainer first and explain the break in both the changeset and the PR.
-3. **Summary?** → Describe what changes for someone using the package. Include migration advice if needed.
+3. **Summary?** → Describe what changes for someone upgrading. You can edit the generated file to add migration advice or an example.
 
 This creates a file like `.changeset/friendly-words-here.md`. You can also [write the file by hand](../.changeset/README.md). Stage the new file explicitly and commit it with your changes.
 

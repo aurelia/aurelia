@@ -45,7 +45,7 @@ Before you submit your issue, search the archive. It may be that it was already 
 
 ### Submitting a Pull Request
 
-The commands below assume a fresh checkout after `npm ci`, which doesn't install Git hooks here. They run the core suite in Chrome. For focused checks, build tooling or end-to-end fixtures, follow the [instructions for the area you changed](https://github.com/aurelia/aurelia/blob/master/AGENTS.md). For documentation only, check links and try examples instead of running the repository suites.
+For focused checks, build tooling or end-to-end fixtures, follow the [instructions for the area you changed](https://github.com/aurelia/aurelia/blob/master/AGENTS.md). For documentation only, check links and try examples instead of running the repository suites. The test steps below are for the full **core suite in Chrome** on a fresh checkout after `npm ci`, which doesn't install Git hooks here.
 
 * Search the appropriate GitHub Repository for an open or closed Pull Request that relates to your submission. You don't want to duplicate effort.
 *   Make your changes in a new git branch:
@@ -58,11 +58,11 @@ The commands below assume a fresh checkout after `npm ci`, which doesn't install
 * If you changed code, run the tests for it and ensure that they pass. The command for all of them is below.
 *   Commit your changes using a descriptive commit message that follows our commit message conventions (see below). Adherence to the commit message conventions is required. No hook or check enforces them, so look at the message yourself.
 
-    **Before you commit**, add a changeset if your PR changes a published package. Run `npx changeset` in the repository root or [write the file by hand](https://github.com/aurelia/aurelia/blob/master/.changeset/README.md).
+    **Changes to published packages** need a changeset. Run `npx changeset` in the repository root or [write the file by hand](https://github.com/aurelia/aurelia/blob/master/.changeset/README.md).
 
     1. Name the published packages you changed directly. They release together, but the changelog uses this list to show where the change was made.
-    2. Use `patch` for a fix or `minor` for a feature. For a breaking change, agree on the bump with a maintainer first and describe the break in the changeset and PR.
-    3. Describe what changes for someone using the package. Stage the new `.changeset/<name>.md` file explicitly. `git commit -a` skips new files.
+    2. Use `patch` for a fix or `minor` for a feature. For a breaking change, agree on the bump with a maintainer in the issue or PR, then add the changeset. Explain the break in both the changeset and the PR.
+    3. Describe what changes for someone upgrading. You can edit the generated text before committing. Stage the new `.changeset/<name>.md` file explicitly. `git commit -a` skips new files.
 
     > **When to skip:** Documentation-only changes, test-only changes, and changes to non-published code (examples, e2e tests, benchmarks) don't need changesets.
 

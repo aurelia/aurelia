@@ -7,6 +7,8 @@ about: Did you fix something that did not work as expected?
 Thanks for filing a pull request 😄 ! Before you submit, please read the following:
 
 Search open/closed similar issues and pull requests before submitting since someone might have pushed the same thing before!
+
+The questions below are hints. Answer the ones that help explain your change.
 -->
 
 # 🐛 Bug Fix
@@ -26,13 +28,13 @@ What goes wrong for someone using Aurelia? Show the shortest template or call th
 ## 💁 Your Solution
 
 <!---
-What caused the bug? If a smaller fix looks possible, what would it miss?
+What caused the bug, and why fix it here? If a smaller fix looks possible, what would it miss or cost?
 -->
 
 ## 👩‍💻 Reviewer Notes
 
 <!---
-What should a reviewer look at closely? Mention any trade-off or effect on existing applications.
+What can't a reviewer see in the diff? Mention any trade-off, effect on existing applications or deliberate omission.
 -->
 
 ## 📑 Test Plan

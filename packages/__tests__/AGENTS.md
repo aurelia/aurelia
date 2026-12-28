@@ -1,6 +1,6 @@
 # Unit tests
 
-These specs cover the packages in `packages/`, except for `aurelia` itself: the browser test applications and `npm run test:declarations` in the root use that one. The root `AGENTS.md` applies as well.
+The root `AGENTS.md` applies here. These specs cover the framework and plugins in `packages/`. For the `aurelia` entry point itself, see the browser test applications and run `npm run test:declarations` in the root.
 
 ## Run specs once
 
@@ -8,7 +8,7 @@ These specs cover the packages in `packages/`, except for `aurelia` itself: the 
 2. In this folder, run `npm run build`.
 3. In this folder, run the specs you need: `node z-scripts/run-node-tests.cjs "router/**"` in Node, or `npm run test-chrome -- "router/**"` in Chrome. Keep the quotes. A plain `router` also matches other folders.
 
-Both commands fail if no file matches. In Node, look for the path-named root suites in the output. In Chrome, check the test count. A file with only browser-specific cases can be selected in Node without running any tests. Check for skipped cases and `0 passing` even if the command succeeds.
+Both commands fail if no file matches. In Node, look for your spec's root suite in the output. Its name is the path of the spec file. A file with only browser-specific cases can match without running any tests. Watch for skipped cases and `0 passing` even if the command succeeds. In Chrome, check the test count.
 
 Use the quoted selector above for a focused run. If you're repeating someone else's npm shortcut, check which files ran. A shell can expand an unquoted pattern to a subset of files, and the run can still pass. The specs in `store-v1` and `integration` only run in Chrome.
 
@@ -36,7 +36,7 @@ If a report uses an npm shortcut instead of the watcher, match the original comm
 - Prefer fixture query helpers such as `queryBy`, `getBy`, and `getAllBy` over querying `appHost` directly.
 - Preserve the existing Jasmine/Mocha-style `describe` and `it` naming patterns.
 - Show that a regression test fails without your change.
-- If you change activation, disposal, observation, or cancellation, also test the neighboring cases that it can reach, such as an async hook that is overtaken or canceled, stopping and starting again, a cached view that is shown again, and nested or repeated use.
+- If you change activation, disposal, observation, or cancellation, also test the neighboring cases that your change can affect, such as an async hook that is overtaken or canceled, stopping and starting again, a cached view that is shown again, and nested or repeated use.
 - If a spec was removed or renamed, including by switching branches, stop processes using this workspace's output, clear only the generated `packages/__tests__/dist` and rebuild. Even `npm run build -- --force` can leave deleted specs behind.
 
 ## Change the runners in `z-scripts`

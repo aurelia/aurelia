@@ -223,7 +223,7 @@ export class WidgetA {
 
 export class WidgetB {
   private ea = resolve(IEventAggregator);
-  private subscription: IDisposable;
+  private subscription?: IDisposable;
 
   attached() {
     this.subscription = this.ea.subscribe('widget:message', (msg: { data: string }) => {
@@ -232,7 +232,7 @@ export class WidgetB {
   }
 
   detaching() {
-    this.subscription.dispose();
+    this.subscription?.dispose();
   }
 }
 ```

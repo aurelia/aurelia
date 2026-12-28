@@ -6,7 +6,7 @@ description: A starting AGENTS.md for Aurelia 2 apps that works with Claude Code
 
 Copy this into `AGENTS.md` at your repository root, then edit it. It fits a TypeScript project with routes and Vitest that was created with `npx makes aurelia`. Replace what's different in yours, and delete any rule that doesn't apply. Rules your project doesn't follow are worse than none, because the agent will apply them anyway.
 
-The file is about 40 lines. Keep yours short, too: everything in it loads into every agent session. That's why it leaves out what fails with a clear message, such as `click.delegate` from Aurelia 1, and has the mistakes that Aurelia doesn't report.
+The file is about 45 lines. Keep yours short, too: everything in it loads into every agent session. That's why it leaves out what fails with a clear message, such as `click.delegate` from Aurelia 1, and has the mistakes that Aurelia doesn't report.
 
 ```markdown
 # AGENTS.md
@@ -18,16 +18,19 @@ the newest version. `npm ls aurelia` shows the installed one, and its types are 
 
 - `npm start`: dev server on http://localhost:9000. It opens a browser unless `CI` is set.
 - `npm run build`: builds into `dist/`.
-- `npm test`: ESLint and Stylelint first, then all tests once. After a lint error, no test runs.
+- `npm test`: ESLint and Stylelint first, then the tests. After a lint error, no test runs. In a terminal, it
+  keeps watching. `npm test -- --run` runs the tests once.
 - `node node_modules/typescript/bin/tsc --noEmit`: checks the types. The build and the tests don't.
 
-None of them finds a mistake in a template. Write a test that checks what the page shows.
+A build without errors doesn't mean that the templates work. Most mistakes in them only show when the component
+renders. Write a test that checks what the page shows.
 
 ## Files
 
 - `src/main.ts` starts the app. `src/my-app.ts` and `src/my-app.html` are its root component.
 - Tests are in `test/`, named `*.spec.ts`. `test/setup.ts` prepares Aurelia for them.
-  After a change, `await tasksSettled()` from `@aurelia/runtime` before you check the page.
+  After a change, `await tasksSettled()` from `@aurelia/runtime` before you check the page. With pnpm, add that
+  package to `package.json` first, in the same version as `aurelia`.
   In a test, register only what an application registers. Otherwise it passes although the app fails.
 
 ## What fails without a clear error
@@ -37,7 +40,8 @@ None of them finds a mistake in a template. Write a test that checks what the pa
 - Don't name a field like a lifecycle hook: `created`, `binding`, `bound`, `attached`, and on a page also
   `loading` and `loaded`. A link to a page with `loading = false` does nothing. Write `isLoading`.
 - Pass a callback as `on-save.bind="(item) => save(item)"`. With `on-save.bind="save"`, `this` is the wrong object.
-- On your own component, `value.bind` only passes the value in. To get changes back, write `value.two-way`.
+- On your own component, `value.bind` only passes the value in, unless its `@bindable` has `mode: 'twoWay'`.
+  To get changes back, write `value.two-way`.
 - `${total()}` isn't updated when a field that `total` reads changes. Write a getter and `${total}`.
 - Sort in the template: `repeat.for="item of items.slice().sort((a, b) => b.price - a.price)"`. In a getter,
   `[...this.items].sort(…)` gives the rows proxies. There, `this.items.indexOf(item)` is -1, so a Remove button
@@ -45,8 +49,10 @@ None of them finds a mistake in a template. Write a test that checks what the pa
 
 ## Routes
 
-- They're in `src/my-app.ts`. Write links as paths from the root: `<a load="/users/42">`,
-  and in code `resolve(IRouter).load('/users/42')`. That works in every component.
+- They're in `src/my-app.ts`. Write links as paths from there, with a slash at the start: `<a load="/users/42">`.
+  That works in every component.
+- In code, keep the router in a field: `private readonly router = resolve(IRouter);`. Then call
+  `this.router.load('/users/42')`. Inside a method, `resolve()` throws AUR0016.
 - To test routes, the class with the routes has to be the root of the fixture:
   `createFixture('<au-viewport></au-viewport>', MyApp, [RouterConfiguration])`.
 ```

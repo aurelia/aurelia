@@ -137,8 +137,7 @@ The comments show where each link leads while order 42 is open.
 - `../reports` goes up one level, to the root, and finds `reports` among the routes of `MyApp`. The route
   `orders/:orderId` has two segments in the URL and is one level, so one `../` is enough.
 - A name that is not among the child routes of the layout is not looked up further up: `href="reports"` in this
-  template does not reach the `reports` of the root. A development build tells you the path that does,
-  `../reports`.
+  template does not reach the `reports` of the root. Use `../reports` instead.
 
 ```html
 <!-- order-items.html: OrderItems owns these links -->
@@ -188,7 +187,7 @@ Clicking starts the search at the owner. `Dashboard` has no child routes, and th
 
 The new tab worked all along. The start page adds nothing to the URL, so the address was right, and in a new tab, the router reads it from the root. So test a link by clicking it, not by looking at its address.
 
-Four questions tell you which route a link opens:
+For a link that uses a path, ask four questions:
 
 1. What did you write?
 2. Which component owns it?
@@ -223,13 +222,13 @@ What do you have to write when you move them into `order-items.html`? Answer the
 
 On the items page, the links that don't work also show the wrong address, such as `/orders/42/items/invoice`.
 
-When a link does nothing, look at the console of a development build. The error, [AUR3401](../developer-guides/error-messages/router/aur3401.md), names the level where the search failed, such as `'my-app/order-layout/order-items'`. If the route is further up, it also tells you the path to that route: `from 'order-items' that route is '../invoice'`. In production, nothing is logged.
+When a link does nothing, look at the console of a development build. The error, [AUR3401](../developer-guides/error-messages/router/aur3401.md), names the level where the search failed, such as `'my-app/order-layout/order-items'`. If the route is further up, it also tells you the path to that route: `from 'order-items' that route is '../invoice'`. On RC.2 you get the error without the suggested path. Don't rely on a console message in production.
 
 ### When the search begins too high
 
 With too few steps, you usually stay where you are. With too many, the wrong page can open, and no error tells you. Suppose `MyApp` also had an `invoice` route, for a blank invoice. In `order-layout.html`, `../invoice` would then open the blank one. So would `../../invoice`, because there's no level above the root.
 
-In code, using the wrong router has the same effect. `IContextRouter` belongs to the component that injects it, like a link in its template. `IRouter` belongs to the root, where `../` changes nothing. A development build warns you about that.
+In code, using the wrong router has the same effect. `IContextRouter` belongs to the component that injects it, like a link in its template. A call on `IRouter` without a `context` starts at the root, where `../` changes nothing. The development warning about that extra `../` was added after RC.2.
 
 ```typescript
 // In OrderItems
@@ -254,7 +253,10 @@ A route that takes any name, such as `:page`, would catch the path as well.
 - **In the layout, write the name:** `invoice`. That's the right place for a link that every page of the order should have.
 - **In a page, count the levels:** `../invoice`, or `../../invoice` in a page one level further down. A component without its own route, such as a menu or a table row, adds no level. In a dialog, write a path from the root.
 - **After the `../`, write the whole route path.** Suppose `OrderLayout` also had an `items/:itemId` route. In the items page, `load="7"` would show the right address, `/orders/42/items/7`, but a click would do nothing. `../items/7` works, and so does `load="../items/${item.id}"` in a list.
-- **If you don't want to count, use a [route id](./navigating.md#where-a-route-id-is-looked-up):** `load="route: invoice"`. This search moves up until it finds the route, so the same link works in the layout and in the page. A [route without an `id`](./navigating.md#a-route-without-an-id) goes by its first route path, here `invoice`. For `OrderSummary`, that's the empty one, so give its route an `id` before you link to it this way. An `href` can't hold a route id.
+- **If you don't want to count, use a [route id](./navigating.md#where-a-route-id-is-looked-up):** `load="route: invoice"`. The search starts at the owner and stops at the first level that has that id. So the same link works in the layout and in the page. A [route without an `id`](./navigating.md#a-route-without-an-id) goes by its first route path, here `invoice`. For `OrderSummary`, that's the empty one, so give its route an `id` before you link to it this way. An `href` can't hold a route id.
+
+  **On RC.2**, `load="route: invoice"` works in `OrderLayout` but not in `OrderItems`. In `OrderItems` the link shows `/orders/42/items/invoice`, and clicking it leaves you on the items page. Write `load="../invoice"` instead. It opens `/orders/42/invoice` on both versions.
+
 - **Write a path from the root only if you mean exactly that place.** `/orders/42/invoice` works everywhere, but it always opens order 42.
 
 ## Query strings and fragments

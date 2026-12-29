@@ -74,7 +74,7 @@ Consider what this means for a team. Every developer has their own preferences. 
 
 Or consider what this means for learning. A new developer doesn't just need to learn the framework. They need to learn your team's specific configuration choices, your particular file organization, your custom naming conventions. Every project becomes a unique snowflake with its own special setup.
 
-Convention over configuration means we make the boring decisions so you don't have to. Create a file called `user-profile.ts` and another called `user-profile.html`, and you automatically get a `<user-profile>` component. Mark a property with `@bindable`, and a method called `propertyChanged` automatically becomes a change callback. Put components in a `components` folder, put services in a `services` folder, and everything just works.
+Convention over configuration means we make the boring decisions so you don't have to. Create a file called `user-profile.ts` and another called `user-profile.html`, and you automatically get a `<user-profile>` component. Mark a property with `@bindable`, and a method called `propertyChanged` automatically becomes a change callback. Put components in a `components` folder, put services in a `services` folder, import them where you use them, and everything just works.
 
 These aren't arbitrary restrictions. They're carefully chosen defaults based on years of experience building real applications. We've seen what works and what doesn't. We've observed the patterns that emerge naturally when teams build maintainable applications. We've codified those patterns into conventions that guide you toward good practices.
 
@@ -114,9 +114,9 @@ But intuitive syntax is about more than just readability. It's about predictabil
 
 Consider error handling. In many frameworks, when something goes wrong, the error messages are filled with framework internals. Stack traces point to generated code. Error descriptions use framework jargon that tells you nothing about what actually went wrong in your application.
 
-Aurelia's errors tell you exactly what went wrong and where. When a binding fails, we tell you which property couldn't be found and in which component. When a lifecycle hook throws an exception, we show you the exact method and component that caused the problem. The error messages use the same vocabulary as your code, not our internal implementation details.
+Aurelia's errors tell you exactly what went wrong and where. When a template uses an unknown binding command, we tell you which one. When a lifecycle hook throws an exception, we show you the exact method and component that caused the problem. The error messages use the same vocabulary as your code, not our internal implementation details.
 
-This philosophy extends to debugging. When you inspect an Aurelia application in browser dev tools, you see your components, your properties, your methods. The framework doesn't hide behind layers of generated code or proxy objects. What you wrote is what you see. What you debug is what you ship.
+This philosophy extends to debugging. When you inspect an Aurelia application in browser dev tools, you see your components, your properties, your methods. The framework doesn't hide behind layers of generated code. What you wrote is what you see. What you debug is what you ship.
 
 The industry has somehow convinced itself that complexity is inevitable. That developer tools must be complicated because the problems they solve are complicated. That you need deep framework knowledge to be productive.
 
@@ -248,7 +248,7 @@ We think that's insulting to your intelligence.
 
 Aurelia is designed around a radical premise: you know what you're doing. You understand your requirements better than we do. You should have the power to make your own architectural decisions, even if we wouldn't make the same ones.
 
-Don't like our default binding syntax? Configure it. Want custom template behaviors? Build them. Need different binding modes? Create them. The templating and binding systems are designed for extensibility at every level.
+Don't like our default binding syntax? Configure it. Want custom template behaviors? Build them. Need different binding commands? Create them. The templating and binding systems are designed for extensibility at every level.
 
 This isn't theoretical power. It's real, practical extensibility that teams use in production applications. We've seen developers create custom binding behaviors that handle complex scenarios we never anticipated. We've seen teams build specialized value converters that transform data in domain-specific ways. We've seen companies extend the templating system with custom attributes that encapsulate their business logic.
 
@@ -296,9 +296,9 @@ The JavaScript ecosystem's obsession with modularity has created a paradox: in t
 
 Aurelia takes a radically different approach. We're a complete system designed as a complete system from day one.
 
-Our router doesn't just handle navigation. It understands our component lifecycle, integrates with our dependency injection system, and works seamlessly with our templating engine. When you navigate to a route, the router knows how to instantiate components with their dependencies, bind their properties, and manage their lifecycle hooks. No adapters, no glue code, no configuration mapping.
+Our router doesn't just handle navigation. It understands our component lifecycle, integrates with our dependency injection system, and works seamlessly with our templating engine. When you navigate to a route, the router knows how to instantiate components with their dependencies, pass them the route parameters, and manage their lifecycle hooks. No adapters, no glue code, no configuration mapping.
 
-Our templating system doesn't exist in isolation. It's deeply integrated with our binding engine, our component system, and our validation framework. When you bind to a property in a template, the system understands the component's lifecycle, respects the validation rules, and integrates with the change detection system. Everything flows together naturally.
+Our templating system doesn't exist in isolation. It's deeply integrated with our binding engine, our component system, and our validation framework. When you bind to a property in a template, the system understands the component's lifecycle, applies the validation rules where you add `& validate`, and integrates with the change detection system. Everything flows together naturally.
 
 Our testing utilities aren't afterthoughts built by the community. They're designed specifically for Aurelia's architecture. They understand our dependency injection system, so mocking is trivial. They know our component lifecycle, so testing different phases is straightforward. They integrate with our templating system, so testing complex UI interactions doesn't require elaborate setup.
 

@@ -20,6 +20,8 @@ If you value web standards, performance, and developer experience over framework
 
 **👋 New to Aurelia?** Start with our [Complete Getting Started Guide](getting-started/complete-guide.md) - build a real app in 15 minutes.
 
+**🧩 Already have a website?** [Add Aurelia to an existing page](getting-started/existing-page.md) - one useful behavior, while the rest of the page stays as it is.
+
 **🔧 Want the concepts first?** Begin with [Essentials](essentials/) for focused introduction to core concepts.
 
 **🚀 Migrating from another framework?** 
@@ -94,7 +96,7 @@ Modern browsers are incredibly fast at DOM manipulation. Aurelia's intelligent o
 **Start Here:**
 1. **[Complete Getting Started Guide](getting-started/complete-guide.md)** - Build your first app in 15 minutes
 2. **[Essentials](essentials/)** - Core concepts explained clearly
-3. **[Components](components/)** - Build reusable UI components
+3. **[Components](components/components.md)** - Build reusable UI components
 
 **Build Real Apps:**
 4. **[Templates & Binding](templates/)** - Master Aurelia's powerful templating
@@ -102,7 +104,7 @@ Modern browsers are incredibly fast at DOM manipulation. Aurelia's intelligent o
 6. **[Forms & Validation](aurelia-packages/validation/)** - Handle user input effectively
 7. **[Testing](developer-guides/testing/)** - Test your applications thoroughly
 8. **[Performance](advanced-scenarios/performance-optimization-techniques.md)** - Optimize for production
-9. **[Advanced Scenarios](advanced-scenarios/)** - Complex application patterns
+9. **[Advanced Scenarios](advanced-scenarios/organizing-large-scale-projects.md)** - Complex application patterns
 
 **Need Help?** Join our [Discord community](https://discord.gg/RBtyM6u) or check [GitHub Discussions](https://github.com/aurelia/aurelia/discussions) for support.
 

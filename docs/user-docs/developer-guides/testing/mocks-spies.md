@@ -2,7 +2,7 @@
 
 Testing in Aurelia often involves testing components that have dependencies injected into them. Using dependency injection (DI) simplifies the process of replacing these dependencies with mocks, stubs, or spies during testing. This can be particularly useful when you need to isolate the component under test from external concerns like API calls or complex logic.
 
-Use the [Jest and JSDOM setup](README.md#how-do-i-set-up-my-test-environment), including the `afterEach` hook that disposes fixtures if a test fails. The TypeScript blocks below form **one spec file, in order**. Install the Aurelia packages imported below at matching versions (RC.2 here), including `@aurelia/router` for the first example.
+Use the [Jest and JSDOM setup](README.md#how-do-i-set-up-my-test-environment), including the `afterEach` hook that disposes fixtures if a test fails. The TypeScript blocks below form **one spec file, in order**. Install the Aurelia packages imported below at matching versions, including `@aurelia/router` for the first example.
 
 ## Understanding Mocks, Stubs, and Spies
 
@@ -1985,7 +1985,7 @@ export class LocalizedComponentModern {
 
 **Testing i18n functionality:**
 
-The first two tests check calls. The last uses the [i18n plugin](../../aurelia-packages/internationalization.md) to check the translation on screen.
+The first two tests check calls. The last uses the [i18n plugin](../../aurelia-packages/internationalization.md) to check the translation on screen. The `t` attribute follows the locale. A getter such as `welcomeMessage` doesn't: if a template shows it, the text stays in the old language.
 
 ```typescript
 describe('LocalizedComponent', () => {

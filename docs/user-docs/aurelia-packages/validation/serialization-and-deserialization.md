@@ -347,6 +347,10 @@ validationRules
   .minLength(3);
 ```
 
+### Messages
+
+A message from `.withMessage()` isn't part of the JSON, so the rule has its default message after deserialization. Use `.withMessageKey()` with a message from [`CustomMessages`](configuration-and-customization.md#custommessages) instead.
+
 ### Tagged Rules
 
 Rules with tags are fully supported in serialization:
@@ -439,22 +443,32 @@ export class CustomRuleConsumer {
 
 ### 1. Storing Validation Rules
 
-Persist validation rules to a database and load them dynamically:
+Persist validation rules to a database through your server, and load them dynamically:
 
 ```typescript
+import { IHttpClient, json } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
+import {
+  IValidationRules,
+  PropertyRule,
+  ValidationDeserializer,
+  ValidationSerializer
+} from '@aurelia/validation';
+
 export class ValidationRuleRepository {
+  private http = resolve(IHttpClient);
+  private validationRules = resolve(IValidationRules);
+
   public async saveRules(entityType: string, rules: PropertyRule[]): Promise<void> {
     const serialized = rules.map(r => ValidationSerializer.serialize(r));
-    await this.db.collection('validationRules').insertOne({
-      entityType,
-      rules: serialized,
-      createdAt: new Date()
-    });
+    const response = await this.http.post(`/api/stored-rules/${entityType}`, json(serialized));
+    if (!response.ok) throw new Error(`Saving the rules failed: ${response.status}`);
   }
 
   public async loadRules(entityType: string): Promise<PropertyRule[]> {
-    const doc = await this.db.collection('validationRules').findOne({ entityType });
-    return doc.rules.map(r =>
+    const response = await this.http.get(`/api/stored-rules/${entityType}`);
+    const serialized: string[] = await response.json();
+    return serialized.map(r =>
       ValidationDeserializer.deserialize(r, this.validationRules) as PropertyRule
     );
   }
@@ -479,12 +493,22 @@ To use the same rules on the client and the server, keep them in a file with a r
 Build forms dynamically from API responses that include a ruleset:
 
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
+import { IValidationRules, ModelBasedRule } from '@aurelia/validation';
+import { IValidationController } from '@aurelia/validation-html';
+
 export class DynamicForm {
+  private http = resolve(IHttpClient);
+  private validationRules = resolve(IValidationRules);
+  private validationController = resolve(newInstanceForScope(IValidationController));
+
   public model: Record<string, unknown> = {};
 
   public async loadForm(formId: string): Promise<void> {
     // formConfig includes the field definitions and a ruleset for model-based validation
-    const formConfig = await this.api.getFormConfiguration(formId);
+    const response = await this.http.get(`/api/forms/${formId}`);
+    const formConfig = await response.json();
 
     this.validationRules.applyModelBasedRules(this.model, [new ModelBasedRule(formConfig.ruleset)]);
     this.validationController.addObject(this.model);

@@ -115,6 +115,8 @@ Scopes form a hierarchy. Each component creates its own scope, and child compone
 <p>Parent's title: ${$parent.title}</p>
 ```
 
+`$parent` goes up one scope. If `<child-component>` is inside a `repeat.for` or a `with.bind`, there is another scope in between, so the title is `$parent.$parent.title`.
+
 Use optional access when a template may render without a parent scope:
 
 ```html
@@ -136,21 +138,18 @@ Component boundaries are important to understand. When you create a custom eleme
   ${name}  <!-- Finds user.name, then falls back to component properties -->
 </div>
 
-<!-- To access parent component data, use $parent -->
-<child-component>
-  <!-- Inside child, to get parent's data: -->
-  ${$parent.parentProperty}
-</child-component>
+<!-- child-component.html: to access parent component data, use $parent -->
+<p>${$parent.parentProperty}</p>
 ```
 
 ### 5. The `$host` Keyword
 
-In slot projections, `$host` gives you access to the component that defines the slot:
+In `<au-slot>` projections, `$host` gives you access to the component that defines the slot:
 
 ```html
 <!-- my-card.html (defines slots) -->
 <div class="card">
-  <slot></slot>
+  <au-slot></au-slot>
 </div>
 
 <!-- Usage with projected content -->
@@ -165,7 +164,11 @@ When you need to debug scope issues, you can access the scope in the browser con
 
 ```typescript
 // In your component, expose the scope for debugging
+import type { ICustomElementController } from '@aurelia/runtime-html';
+
 export class DebugComponent {
+  readonly $controller!: ICustomElementController<this>;
+
   created() {
     (window as any).debugScope = this.$controller.scope;
   }
@@ -194,7 +197,7 @@ Always remember that component boundaries exist. If you need parent data, be exp
 <!-- Good: Explicit about crossing boundaries -->
 <div>${$parent.parentProperty}</div>
 
-<!-- Confusing: Relies on scope traversal -->
+<!-- Renders nothing in a child component: the search stops at its boundary -->
 <div>${parentProperty}</div>
 ```
 
@@ -245,5 +248,5 @@ Remember the key concepts:
 With this knowledge, you're well-equipped to master Aurelia's data binding system and build sophisticated, data-driven applications!
 
 {% hint style="info" %}
-**Want to learn more?** Check out our guides on [Custom Attributes](custom-attributes.md), [Template Controllers](../templates/template-controllers.md), and [Shadow DOM and Slots](shadow-dom-and-slots.md) to see scope and binding context in action.
+**Want to learn more?** Check out our guides on [Custom Attributes](../templates/custom-attributes.md), [Template Controllers](../getting-to-know-aurelia/template-controllers.md), and [Shadow DOM and Slots](shadow-dom-and-slots.md) to see scope and binding context in action.
 {% endhint %}

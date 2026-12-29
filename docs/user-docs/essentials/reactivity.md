@@ -31,7 +31,7 @@ Aurelia offers several reactivity tools. Here's how to choose:
 
 ### Use `@observable` when:
 - ✅ **You need to run code** when a property changes (side effects)
-- ✅ You want the `propertyChanged(newValue, oldValue)` callback
+- ✅ You want the `<property>Changed(newValue, oldValue)` callback
 - ✅ Examples: Validation, analytics tracking, syncing data
 
 ### Use `watch()` when:
@@ -51,7 +51,7 @@ Aurelia automatically observes properties that are bound in your templates. No d
 ```typescript
 export class TodoApp {
   todos: Todo[] = [];
-  filter: string = 'all';
+  filter: string = '';
 
   addTodo(text: string) {
     // UI updates automatically when todos changes
@@ -70,7 +70,7 @@ export class TodoApp {
   <h2>Todos (${todos.length})</h2>
   <input value.bind="filter" placeholder="Filter todos">
   <ul>
-    <li repeat.for="todo of todos" if.bind="shouldShow(todo)">
+    <li repeat.for="todo of todos" if.bind="todo.text.includes(filter)">
       ${todo.text}
       <button click.trigger="removeTodo($index)">Remove</button>
     </li>
@@ -163,6 +163,8 @@ export class ShoppingCart {
   // other code ...
 }
 ```
+
+While a template shows such a getter, it is computed again only with the next update. If a function changes a dependency and then reads the getter, it still gets the old value. Where you need the new value at once, set [`flush: 'sync'`](#flush-timing-with-flush).
 
 Basides the above basic usages, the `computed` decorator also supports a few more options, depending on the needs of an application.
 
@@ -277,11 +279,11 @@ export class ShoppingCart {
   })
   get total() {
     // This computed property automatically updates when items change
-    return this._cart.items.reduce((sum, item) => sum + (item.price * this._cart.gst * item.quantity), 0);
+    return this._cart.items.reduce((sum, item) => sum + (item.price * this.tax * item.quantity), 0);
   }
 
   get tax() {
-    return 1 + this.gst;
+    return 1 + this._cart.gst;
   }
 
   // other code ...
@@ -339,7 +341,7 @@ export class TaskList {
   }
 
   removeTasks(indices: number[]) {
-    // Multiple array changes batched into single UI update
+    // Each splice updates the list right away
     indices.sort((a, b) => b - a).forEach(index => {
       this.tasks.splice(index, 1);
     });
@@ -380,19 +382,21 @@ export class UserProfile {
 Create side effects that run when observed data changes:
 
 ```typescript
-import { watch } from 'aurelia';
+import { IObservation, resolve } from 'aurelia';
 
 export class Analytics {
   currentPage: string = '/';
   user: User | null = null;
 
   constructor() {
-    // Watch properties and react to changes
-    watch(() => this.currentPage, (newPage) => {
+    const observation = resolve(IObservation);
+
+    // Watch properties and react to changes. Each callback also runs once at the start
+    observation.watch(this, vm => vm.currentPage, (newPage) => {
       this.trackPageView(newPage);
     });
 
-    watch(() => this.user, (newUser, oldUser) => {
+    observation.watch(this, vm => vm.user, (newUser, oldUser) => {
       if (oldUser) this.trackUserLogout(oldUser);
       if (newUser) this.trackUserLogin(newUser);
     });
@@ -400,6 +404,14 @@ export class Analytics {
 
   private trackPageView(page: string) {
     console.log(`Page view: ${page}`);
+  }
+
+  private trackUserLogin(user: User) {
+    console.log('Login', user);
+  }
+
+  private trackUserLogout(user: User) {
+    console.log('Logout', user);
   }
 }
 ```
@@ -419,9 +431,11 @@ export class AdvancedComponent {
   attached() {
     // Manually observe a property
     const observer = this.observerLocator.getObserver(this.data, 'value');
-    observer.subscribe((newValue, oldValue) => {
-      console.log(`Value changed: ${oldValue} -> ${newValue}`);
-    });
+    observer.subscribe(this);
+  }
+
+  handleChange(newValue: number, oldValue: number) {
+    console.log(`Value changed: ${oldValue} -> ${newValue}`);
   }
 }
 ```
@@ -430,7 +444,7 @@ export class AdvancedComponent {
 
 Aurelia's observation is highly optimized:
 
-- **Batched Updates**: Multiple changes are batched into single DOM updates
+- **Batched Updates**: Multiple property changes are batched into single DOM updates
 - **Surgical Updates**: Only changed elements are updated, not entire component trees
 - **Smart Detection**: Observes only bound properties, not entire objects
 - **No Virtual DOM**: Direct DOM manipulation eliminates virtual DOM overhead
@@ -471,7 +485,7 @@ export class RegistrationForm {
   }
 
   get isValid(): boolean {
-    return !this.emailError && !this.passwordError && this.email && this.password;
+    return !this.emailError && !this.passwordError && !!this.email && !!this.password;
   }
 }
 ```
@@ -553,6 +567,8 @@ export class ProductCatalog {
 
 **Why this works**: The `filteredProducts` getter automatically recomputes when any dependency changes. No manual refresh needed - the UI stays in sync with filters.
 
+Here, the filter reads both properties that the list is sorted by. If yours doesn't, sort in the template, because in a getter, [Aurelia doesn't track what the comparison of `sort()` reads](../getting-to-know-aurelia/watching-data.md#how-dependency-tracking-works).
+
 ### Pattern: Syncing Data with @watch
 
 **Use case**: Keep related data in sync, like saving to localStorage or syncing with a server.
@@ -570,6 +586,7 @@ export class DraftEditor {
 
   lastSaved: Date | null = null;
   isSaving: boolean = false;
+  private saveAgain: boolean = false;
 
   constructor() {
     // Load from localStorage on startup
@@ -580,17 +597,24 @@ export class DraftEditor {
   // Watch for changes and auto-save
   @watch('content')
   @watch('title')
-  async contentChanged() {
-    if (this.isSaving) return;
+  async saveDraft() {
+    // Save to localStorage immediately
+    localStorage.setItem('draft-content', this.content);
+    localStorage.setItem('draft-title', this.title);
+
+    // If a save is running, sync again when it is done
+    if (this.isSaving) {
+      this.saveAgain = true;
+      return;
+    }
 
     this.isSaving = true;
     try {
-      // Save to localStorage immediately
-      localStorage.setItem('draft-content', this.content);
-      localStorage.setItem('draft-title', this.title);
-
-      // Debounced server sync (implement as needed)
-      await this.syncToServer();
+      do {
+        this.saveAgain = false;
+        // Debounced server sync (implement as needed)
+        await this.syncToServer();
+      } while (this.saveAgain);
 
       this.lastSaved = new Date();
       this.logger.debug('Draft saved');
@@ -626,6 +650,8 @@ export class DraftEditor {
 **Use case**: Chain computed properties where one depends on another.
 
 ```typescript
+import { observable } from 'aurelia';
+
 export class OrderSummary {
   items: OrderItem[] = [];
 
@@ -688,7 +714,7 @@ export class OrderSummary {
 **Use case**: Expensive computations on large lists that should only recalculate when necessary.
 
 ```typescript
-import { computed } from 'aurelia';
+import { computed, observable } from 'aurelia';
 
 export class DataAnalytics {
   dataPoints: DataPoint[] = []; // Large array
@@ -708,7 +734,7 @@ export class DataAnalytics {
     );
   }
 
-  @computed('filteredData.length')
+  @computed('filteredData')
   get statistics(): Statistics {
     console.log('Computing statistics (expensive)');
 
@@ -750,7 +776,7 @@ export class DataAnalytics {
 - ❌ Don't create unnecessary watchers
 
 ### Handle Async Operations
-- ✅ Use `@watch` or `propertyChanged` callbacks for async side effects
+- ✅ Use `@watch` or `<property>Changed` callbacks for async side effects
 - ✅ Track loading states during async operations
 - ✅ Handle errors gracefully
 - ❌ Don't make computed properties async

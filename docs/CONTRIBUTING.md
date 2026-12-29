@@ -8,20 +8,29 @@ If you have questions about how to use Aurelia, please direct these to Gitter, D
 
 ## Found an Issue?
 
-If you find a bug in the source code or a mistake in the documentation, you can help us by submitting an issue. Or, even better, you can submit a Pull Request with a fix.
+You can report a bug or documentation error, share a reproduction or test case, join the discussion, or send a typo fix without waiting. To report a problem, [search the issues](https://github.com/aurelia/aurelia/issues) and open one if it's new.
 
-**Please see the Submission Guidelines below**.
+## Before you start a code change
+
+While we prepare Aurelia 2.0, the public API is frozen and review time is limited. Check the latest comments and related pull requests. If someone has started the same change, ask how you can help instead of duplicating their work.
+
+For work that hasn't started, a **PR welcome** label or a direct invitation from a maintainer means you can go ahead with the agreed change. Otherwise, describe what you'd change on the issue and wait for a maintainer to confirm the scope and that they can review it. A **Bug** label or a suggested fix alone isn't an invitation.
+
+* [**PR welcome**](https://github.com/aurelia/aurelia/labels/PR%20welcome): We've agreed on the scope and can review a pull request. This doesn't guarantee a merge or inclusion in 2.0.
+* **In discussion**: We're still deciding what should happen or how much to change.
+* **In progress**: Work has started or a pull request is awaiting review.
+* **Post-GA**: Outside the 2.0 release, with no commitment to ship it later.
 
 ## Want a Feature?
 
 You can request a new feature by submitting an issue. If you would like to implement a new feature then consider what kind of change it is.
 
 * **Major Changes** that you wish to contribute to the project should be discussed first via an RFC so that we can better coordinate our efforts, prevent duplication of work, and help you to craft the change so that it is successfully accepted into the project.
-* **Small Changes** can be crafted and submitted to the GitHub Repository as a Pull Request.
+* **Small Changes**: While we prepare 2.0, [check the scope with us first](#before-you-start-a-code-change).
 
 ## Developing
 
-Check out [building and testing Aurelia](user-docs/community-contributions/building-and-testing-aurelia.md) to get started with setting up the repo, building, testing and debugging.
+Check out [building and testing Aurelia](user-docs/community-contribution/building-and-testing-aurelia.md) to get started with setting up the repo, building, testing and debugging.
 
 ## Submission Guidelines
 
@@ -31,7 +40,7 @@ Before you submit your issue, search the archive. It may be that it was already 
 
 ### Submitting a Pull Request
 
-Before you submit your pull request consider the following guidelines:
+For focused checks, build tooling or end-to-end fixtures, follow the [instructions for the area you changed](../AGENTS.md). For documentation only, check links and try examples instead of running the repository suites. The test steps below are for the full **core suite in Chrome** on a fresh checkout after `npm ci`, which doesn't install Git hooks here.
 
 * Search the appropriate GitHub Repository for an open or closed Pull Request that relates to your submission. You don't want to duplicate effort.
 * Make your changes in a new git branch:
@@ -42,34 +51,24 @@ Before you submit your pull request consider the following guidelines:
 
 * Create your patch, **including appropriate test cases**.
 * Follow our code rules (see below).
-* Run the full test suite and ensure that all tests pass.
+* If you changed code, run the tests for it and ensure that they pass. The command for all of them is below.
 * Commit your changes using a descriptive commit message that follows our
-  commit message conventions (see below). Adherence to the commit message conventions is required because release notes are automatically generated from these messages.
+  commit message conventions (see below). Adherence to the commit message conventions is required. The release notes are generated from the changesets.
 
-  ```shell
-  git commit -a
-  ```
+  **Changes to published packages** need a changeset. Run `npx changeset` in the repository root or [write the file by hand](../.changeset/README.md).
 
-  > Note: The optional commit `-a` command line option will automatically "add" and "rm" edited files.
-
-* **Add a changeset** if your PR affects published packages (features, bug fixes, refactors). Run:
-
-  ```shell
-  npx changeset
-  ```
-
-  The wizard will ask:
-  1. **Which packages?** Select `aurelia` (all packages release together in lockstep)
-  2. **Bump type?** Choose `patch` for fixes, `minor` for features, `major` for breaking changes
-  3. **Summary?** Write a brief description of your change
-
-  This creates a `.changeset/<random-name>.md` file. Commit it with your PR.
+  1. Name the published packages you changed directly. They release together, but the changelog uses this list to show where the change was made.
+  2. Use `patch` for a fix or `minor` for a feature. For a breaking change, agree on the bump with a maintainer in the issue or PR, then add the changeset. Explain the break in both the changeset and the PR.
+  3. Describe what changes for someone upgrading. You can edit the generated text before committing. Stage the new `.changeset/<name>.md` file explicitly. `git commit -a` skips new files.
 
   > **When to skip:** Documentation-only changes, test-only changes, and changes to non-published code (examples, e2e tests, benchmarks) don't need changesets.
 
-* Build your changes locally and ensure all the tests in `__tests__` pass:
+* If you changed code, build your changes and the tests, and ensure that all the tests in `__tests__` pass:
 
   ```shell
+  npm run build
+  cd packages/__tests__
+  npm run build
   npm run test-chrome
   ```
 
@@ -82,15 +81,13 @@ Before you submit your pull request consider the following guidelines:
 * In GitHub, send a Pull Request to the master branch.
 * If we suggest changes then:
   * Make the required updates.
-  * Re-run the test suite to ensure tests are still passing.
+  * Re-run the checks affected by the review changes.
   * Rebase your branch and force push to your GitHub Repository (this will update your Pull Request):
 
     ```shell
     git rebase master -i
     git push -f
     ```
-
-> Note: The first time you submit a PR to a project under the Aurelia organization on GitHub, you will be prompted to sign the Contributor License Agreement (CLA). We cannot accept the PR without this (see below for details).
 
 ### After Your Pull Request is Merged
 
@@ -131,7 +128,7 @@ To ensure consistency throughout the source code, keep these rules in mind as yo
 
 ## Git Commit Guidelines
 
-We have very precise rules over how our git commit messages can be formatted. This leads to **more readable messages** that are easy to follow when looking through the **project history**. But also, we use the git commit messages to **generate the change log**.
+We have very precise rules over how our git commit messages can be formatted. This leads to **more readable messages** that are easy to follow when looking through the **project history**. The **changelog** is generated from the changesets.
 
 ### Commit Message Format
 
@@ -157,16 +154,20 @@ docs: make some adjustments to git commit guidelines
 ```
 
 
-The description should preferably be less than 100 characters, but if a few more characters is needed for a more accurate description, adding `--no-verify` after the `git commit` command can be used to override the automated verification.
+Keep the first line, including type and scope, within 100 characters.
 
 #### Type
 
 Please use one of the following:
 
+The version and the changelog come from the changesets. The table shows which bump usually fits.
+
 > Note: the semver bump is always at minimum "patch", so in practice, everything that is not "feat" will behave like "fix".
 We make the distinction, however, for the purpose of this document because it adds a clearer meaning to the idea of "affects the semver bump".
 
-|            | Semver bump | Changelog header         | Applicable to | Clarification |
+This shorthand applies to routine, non-breaking changes to published packages. The commit type alone doesn't decide whether a change needs a changeset.
+
+|            | Usual bump  | Kind of change           | Applicable to | Clarification |
 | -----------|-------------|--------------------------|---------------|---------------|
 | "feat"     | minor       | Features                 | Code that is published to npm | New capabilities / additions to public api |
 | "fix"      | patch       | Bugfixes                 | Code that is published to npm | Bugfixes, directly or indirectly related to public api |
@@ -178,22 +179,18 @@ We make the distinction, however, for the purpose of this document because it ad
 | "build"    | -           | -                        | Code/config that is NOT published to npm | Code or config that produces the artifacts that are published to npm |
 | "ci"       | -           | -                        | Code/config that is NOT published to npm | Code or config that affects the CI/CD pipeline |
 | "chore"    | -           | -                        | Anything that may or may not be published to npm | Any kind of house-keeping that does not clearly belong to any other type |
-| "revert"   | -           | -                        | A specific commit that has been committed before and affects the changelog | Will cancel out the addition of said commit in the changelog (not yet implemented) |
+| "revert"   | -           | -                        | A previous commit | Check whether its changeset still describes what will ship. |
 
 For practical reasons, different degrees of strictness apply depending on the type of commit.
 
 - The types "feat", "fix", "perf" and "refactor" MUST be used when they are applicable as per the description above, and not in any other case.
 - The types "perf" and "refactor" MAY be used interchangeably if the changes in code have aspects of both these types (pick the intended or dominant type).
 - Type types "feat" and "fix" MUST be used exclusively in isolation. If necessary, split up the changes into multiple commits to ensure that a single commit does not contain fixes as well as features, or multiple fixes / multiple features.
-- In all other cases, when in doubt, "chore" MAY be used as a 'catch-all' type, because nothing else ends up in the change log, but for clarity of the commit history it is still preferable to be as precise as possible.
+- In all other cases, when in doubt, "chore" MAY be used as a 'catch-all' type. For clarity of the commit history, prefer a more specific type when one fits.
 
 #### Scope
 
 The scope could be anything specifying the package, file, or theme of the commit change. For example `kernel`, `di` or `examples`.
-
-## Signing the CLA
-
-Please sign our Contributor License Agreement (CLA) as part of the pull request process. You will see GitHub prompt you in the "checks" section of the PR after you have made your submission. For any code changes to be accepted, the CLA must be signed. It's a quick process, we promise! You can view the CLA in advance [here](https://gist.github.com/EisenbergEffect/fda70f8bf335118dd4fb84ee6d49e64a).
 
 ## Joining the Core Team
 

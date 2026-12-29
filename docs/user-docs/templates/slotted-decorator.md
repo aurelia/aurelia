@@ -20,7 +20,7 @@ export class TabContainer {
   // Watch all elements in the default slot
   @slotted() tabs: Element[];
 
-  tabsChanged(newTabs: Element[], oldTabs: Element[]) {
+  tabsChanged(newTabs: Element[]) {
     console.log('Tabs changed:', newTabs);
   }
 }
@@ -54,7 +54,7 @@ export class Accordion {
   // Only watch elements with class 'accordion-item'
   @slotted('.accordion-item') items: Element[];
 
-  itemsChanged(newItems: Element[], oldItems: Element[]) {
+  itemsChanged(newItems: Element[]) {
     console.log(`Accordion now has ${newItems.length} items`);
   }
 }
@@ -141,7 +141,7 @@ export class MultiSlotComponent {
   // Watch all div elements across all slots
   @slotted('div', '*') allDivs: Element[];
 
-  allDivsChanged(newDivs: Element[], oldDivs: Element[]) {
+  allDivsChanged(newDivs: Element[]) {
     console.log(`Total div elements across all slots: ${newDivs.length}`);
   }
 }
@@ -158,8 +158,8 @@ export class CardList {
   @slotted('.card') cards: Element[];
 
   // This method is automatically called when cards change
-  cardsChanged(newCards: Element[], oldCards: Element[]) {
-    console.log(`Cards changed from ${oldCards.length} to ${newCards.length}`);
+  cardsChanged(newCards: Element[]) {
+    console.log(`There are now ${newCards.length} cards`);
     this.updateCardIndexes();
   }
 
@@ -184,7 +184,7 @@ export class Gallery {
     callback: 'handleImageChange'
   }) images: Element[];
 
-  handleImageChange(newImages: Element[], oldImages: Element[]) {
+  handleImageChange(newImages: Element[]) {
     console.log('Images changed:', newImages);
   }
 }
@@ -204,7 +204,7 @@ export class AdvancedComponent {
     callback: 'onItemsChanged'    // Custom callback method name
   }) specialItems: Element[];
 
-  onItemsChanged(newItems: Element[], oldItems: Element[]) {
+  onItemsChanged(newItems: Element[]) {
     console.log('Special items updated');
   }
 }
@@ -229,7 +229,7 @@ export class TextAwareComponent {
   // Track all nodes including text nodes
   @slotted('$all') allNodes: Node[];
 
-  allNodesChanged(newNodes: Node[], oldNodes: Node[]) {
+  allNodesChanged(newNodes: Node[]) {
     const textContent = newNodes
       .filter(node => node.nodeType === Node.TEXT_NODE)
       .map(node => node.textContent?.trim())
@@ -249,8 +249,8 @@ The `query` parameter accepts any valid CSS selector:
 import { slotted } from '@aurelia/runtime-html';
 
 export class ComplexSelectors {
-  // Only direct children with specific class
-  @slotted('> .direct-child') directChildren: Element[];
+  // Elements with a specific class
+  @slotted('.direct-child') directChildren: Element[];
 
   // Elements with specific data attribute
   @slotted('[data-type="widget"]') widgets: Element[];
@@ -319,6 +319,7 @@ export class TabPanel {
     this.tabContents.forEach((content, i) => {
       content.classList.toggle('active', i === index);
       content.setAttribute('aria-hidden', String(i !== index));
+      content.toggleAttribute('hidden', i !== index);
     });
   }
 }
@@ -357,29 +358,27 @@ export class TabPanel {
 
 ## Subscribing to Changes Programmatically
 
-The property decorated with `@slotted` has a special `getObserver()` method that returns a subscriber collection:
+Use `IObserverLocator` to get the observer of a property decorated with `@slotted`, and subscribe to it:
 
 ```typescript
 import { slotted } from '@aurelia/runtime-html';
-import { ICustomElementController } from '@aurelia/runtime-html';
+import { IObserverLocator } from '@aurelia/runtime';
 import { resolve } from '@aurelia/kernel';
 
 export class ObservableSlots {
-  private controller = resolve(ICustomElementController);
+  private observerLocator = resolve(IObserverLocator);
 
   @slotted('.item') items: Element[];
 
-  bound() {
+  created() {
     // Get the observer for the slotted property
-    const observer = (this.items as any).getObserver?.();
+    const observer = this.observerLocator.getObserver(this, 'items');
 
-    if (observer) {
-      observer.subscribe({
-        handleSlotChange: (nodes: Node[]) => {
-          console.log('Items changed via subscription:', nodes);
-        }
-      });
-    }
+    observer.subscribe({
+      handleChange: (nodes: Node[]) => {
+        console.log('Items changed via subscription:', nodes);
+      }
+    });
   }
 }
 ```
@@ -388,8 +387,8 @@ export class ObservableSlots {
 
 The `@slotted` decorator integrates with Aurelia's lifecycle:
 
-- **Activation**: The watcher starts observing during the `binding` lifecycle
-- **Deactivation**: The watcher stops observing during the `unbinding` lifecycle
+- **Activation**: The watcher starts observing between `attaching` and `attached`. When `bound` first runs, the property is still an empty array
+- **Deactivation**: The watcher stops observing just before the `detaching` lifecycle
 - **Initial Callback**: The change callback is invoked after `bound` with the initial slotted elements
 - **Updates**: The callback is invoked whenever slotted content changes (elements added, removed, or reordered)
 
@@ -404,7 +403,7 @@ export class LifecycleExample {
   }
 
   bound() {
-    console.log('Component bound - initial items:', this.items);
+    console.log('Component bound - items so far:', this.items);
   }
 
   itemsChanged(newItems: Element[]) {
@@ -415,7 +414,7 @@ export class LifecycleExample {
   }
 
   unbinding() {
-    console.log('Component unbinding - watcher will stop');
+    console.log('Component unbinding - watcher has stopped');
   }
 }
 ```
@@ -427,7 +426,7 @@ Both `@slotted` and `@children` decorators watch for changes in child elements, 
 | Feature | @slotted | @children |
 |---------|----------|-----------|
 | **Purpose** | Watch slotted content projected into `<au-slot>` | Watch direct child elements of the host |
-| **Use with** | Shadow DOM or `<au-slot>` components | Any component |
+| **Use with** | Components with `<au-slot>` | Components with Shadow DOM |
 | **Filters by** | CSS selector + slot name | CSS selector only |
 | **Tracks** | Content from parent component | Direct children only |
 | **Best for** | Content projection scenarios | Observing component's immediate children |
@@ -439,7 +438,7 @@ Both `@slotted` and `@children` decorators watch for changes in child elements, 
 
 **Use `@children` when:**
 - You need to observe the direct children of your component's host element
-- You're not using slots
+- You're using Shadow DOM and not `<au-slot>`
 - You need access to child component view models (via the `filter` and `map` options)
 
 ### Inheriting and overriding observers
@@ -452,7 +451,7 @@ To keep both observers, give the slotted buttons a different field, such as `pro
 
 - The `@slotted` decorator only works with `<au-slot>`, not native `<slot>` elements
 - The decorated property becomes read-only; attempting to set it manually has no effect
-- Changes to the slotted content are detected via `MutationObserver`, so deep changes within slotted elements aren't automatically detected
+- Changes to the slotted content are detected via `MutationObserver`, so deep changes within slotted elements aren't automatically detected. In a component with Shadow DOM, put the `<au-slot>` inside another element. Directly in the shadow root, its later changes aren't detected
 - The query selector is evaluated against each slotted node; complex selectors may impact performance with many slotted elements
 
 ## See Also

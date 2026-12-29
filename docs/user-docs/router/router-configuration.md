@@ -84,11 +84,11 @@ In such cases, it is useful to specify a different [`base#href`](https://develop
 
 Run the following example to understand how the value defined in `base#href` is affecting the URLs.
 
-{% embed url="https://stackblitz.com/edit/router-lite-base-href?embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/base-href?file=index.html" %}
 
-When you open the example in a new browser tab, you can note that the URL looks like `HOSTING_PREFIX/app/home` or `HOSTING_PREFIX/app/about`.
+In the example, you can note that the path of the URL looks like `/app/home` or `/app/about`.
 This is also true for the `href` values in the `a` tags.
-This happens because `<base href="/app">` is used in the `index.ejs` (producing the index.html).
+This happens because `<base href="/app">` is used in the `index.html`.
 In this case, the `router` is picking up the `baseURI` information and performing the routing accordingly.
 
 This needs bit more work when you are supporting multi-tenancy for your app.
@@ -99,21 +99,19 @@ With `router` you can support this by setting the `basePath` value differently f
 Following is an example that implements the aforementioned URL convention.
 To better understand, open the the example in a new tab and check the URL when you switch tenants as well as the links in the `a` tags.
 
-{% embed url="https://stackblitz.com/edit/router-lite-base-path?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/base-path?file=src/main.ts" %}
 
 The actual configuration takes place in the `main.ts` while customizing the router configuration in the following lines of code.
 
 ```typescript
-  // this can either be '/', '/app[/+]', or '/TENANT_NAME/app[/+]'
-  let basePath = location.pathname;
+  // this is '/', '/app', or '/TENANT_NAME/app', and the path of a page can follow
+  const path = location.pathname;
   const tenant =
-    (!basePath.startsWith('/app') && basePath != '/'
-      ? basePath.split('/')[1]
+    (!/^\/app(\/|$)/.test(path) && path != '/'
+      ? path.split('/')[1]
       : null) ?? 'none';
-  if (tenant === 'none') {
-    basePath = '/app';
-  }
-  const host = document.querySelector<HTMLElement>('app');
+  const basePath = tenant === 'none' ? '/app' : `/${tenant}/app`;
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
@@ -318,9 +316,9 @@ au.register(
 );
 ```
 
-Check out the following live example. You might need to open the demo in a new tab to observe the title changes.
+Check out the following live example. It also shows the title of the document below the page.
 
-{% embed url="https://stackblitz.com/edit/router-lite-buildtitle?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/build-title?file=src/main.ts" %}
 
 **Translating the title**
 
@@ -357,7 +355,7 @@ import { IEventAggregator } from '@aurelia/kernel';
 import { IRouter, RouterConfiguration, Transition } from '@aurelia/router';
 import { AppTask, Aurelia } from '@aurelia/runtime-html';
 (async function () {
-  const host = document.querySelector<HTMLElement>('app');
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   const container = au.container;
   let i18n: I18N | null = null;
@@ -374,7 +372,7 @@ import { AppTask, Aurelia } from '@aurelia/runtime-html';
         return `${baseTitle} - ${i18n.tr(child.data.i18n as string)}`;
       },
     }),
-    AppTask.afterActivate(IEventAggregator, ea => {
+    AppTask.activated(IEventAggregator, ea => {
       // Ensure that the title changes whenever the locale is changed.
       ea.subscribe(Signals.I18N_EA_CHANNEL, () => {
         (router ??= container.get(IRouter)).updateTitle();
@@ -398,7 +396,7 @@ Here we are assuming that the i18n resource for the `de` locale contains the fol
 
 The following example demonstrate the title translation.
 
-{% embed url="https://stackblitz.com/edit/router-lite-translate-title?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/translate-title?file=src/main.ts" %}
 
 ## Enable or disable the usage of the `href` custom attribute using `useHref`
 
@@ -443,7 +441,7 @@ This enables the end users to use the back and forward buttons of the browser to
 
 Check out the following example to see this in action.
 
-{% embed url="https://stackblitz.com/edit/router-lite-historystrategy-push?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/history-push?file=src/main.ts" %}
 
 The main configuration can be found in the `main.ts`.
 
@@ -453,12 +451,12 @@ import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
 import { MyApp as component } from './my-app';
 
 (async function () {
-  const host = document.querySelector<HTMLElement>('app');
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
     RouterConfiguration.customize({
-      historyStrategy: 'push', // default value can can be omitted
+      historyStrategy: 'push', // default value can be omitted
     })
   );
   au.app({ host, component });
@@ -493,7 +491,7 @@ This can be used to replace the current state in the history.
 Check out the following example to see this in action.
 Note that the following example is identical with the previous example, with the difference of using the `replace`-value as the history strategy.
 
-{% embed url="https://stackblitz.com/edit/router-lite-historystrategy-replace?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/history-replace?file=src/main.ts" %}
 
 As you interact with this example, you can see that new states are replacing old states, and therefore, unlike the previous example, you don't observe any change in the length of the history.
 
@@ -503,7 +501,7 @@ Use this if you don't want the router to interact with the history at all.
 Check out the following example to see this in action.
 Note that the following example is identical with the previous example, with the difference of using the `none`-value as the history strategy.
 
-{% embed url="https://stackblitz.com/edit/router-lite-historystrategy-none?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/history-none?file=src/main.ts" %}
 
 As you interact with this example, you can see that there is absolutely no change in the history information, indicating non-interaction with the history object.
 

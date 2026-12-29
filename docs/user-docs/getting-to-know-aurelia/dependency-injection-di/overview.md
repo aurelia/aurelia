@@ -27,7 +27,7 @@ Fortunately, there is a battle-tested solution to this problem. We can use a Dep
 Before diving into the mechanics, here's a quick guide to help you choose the right registration type:
 
 {% hint style="info" %}
-**Default behavior**: Dependencies are **singleton by default** when resolved without explicit registration. You only need `@singleton` decorator when you want to be explicit or when registering with the container.
+**Default behavior**: Dependencies are **singleton by default** when resolved without explicit registration. You only need the `@singleton` decorator when you want to be explicit.
 {% endhint %}
 
 ### Use `@singleton` (or rely on the default) when:
@@ -55,7 +55,8 @@ Before diving into the mechanics, here's a quick guide to help you choose the ri
 ### Use `lazy()` when:
 - ✅ You need a factory function rather than an instance
 - ✅ Instantiation should be delayed until actually needed
-- ✅ You need to create multiple instances with different parameters
+
+To create multiple instances with different parameters, use `factory()` instead.
 
 ## Constructor Injection & Declaring Injectable Dependencies
 
@@ -143,15 +144,19 @@ An Aurelia application typically has a single root-level DI container. To create
 import { DefaultResolver, DI } from '@aurelia/kernel';
 
 const container = DI.createContainer({
+  defaultResolver: DefaultResolver.transient
+});
+
+const child = container.createChild({
   inheritParentResources: true,
   defaultResolver: DefaultResolver.transient
 });
 ```
 
-- `inheritParentResources` copies resource registrations from the parent container, which is useful for shadow DOM scopes or feature modules that need the same value converters and custom elements.
-- `defaultResolver` changes the implicit registration strategy for unknown classes. The default singleton strategy caches one instance per container; replacing it with `DefaultResolver.transient` forces a fresh instance per resolve call. Use `DefaultResolver.none` if you want the container to throw when something tries to resolve a class that has not been registered explicitly.
+- `inheritParentResources` copies resource registrations from the parent container into the child, which is useful for shadow DOM scopes or feature modules that need the same value converters and custom elements. Pass it to `createChild(...)`. A container from `DI.createContainer()` has no parent, so the option does nothing there.
+- `defaultResolver` changes the implicit registration strategy for unknown classes. The default singleton strategy creates one instance in the root container, and all child containers share it; replacing it with `DefaultResolver.transient` forces a fresh instance per resolve call. Use `DefaultResolver.none` if you want the container to throw when something tries to resolve a class that has not been registered explicitly.
 
-Child containers can pass the same options to `createChild({...})` when they need different behavior than the root.
+Options that you pass to `createChild(...)` replace those of the parent, so repeat `defaultResolver` if the child needs it. Without options, the child uses the `defaultResolver` of its parent.
 
 ### Registering Services
 
@@ -230,7 +235,7 @@ export interface ITaskQueue {
 }
 ```
 
-Keep in mind that default implementations become visible only after the token itself is registered with the container. Resolvers such as `optional(ITaskQueue)` or `resolve(all(ITaskQueue))` do **not** trigger the default callback until you call `container.register(ITaskQueue)` (see packages/kernel/src/di.ts for the rationale). This prevents accidental creation of optional services when nothing registered them on purpose.
+`resolve(ITaskQueue)` uses the default implementation without any registration. Resolvers such as `optional(ITaskQueue)` or `all(ITaskQueue)` do **not** trigger the default callback until you call `container.register(ITaskQueue)` (see packages/kernel/src/di.ts for the rationale). This prevents accidental creation of optional services when nothing registered them on purpose.
 
 ### Property Injection
 
@@ -257,7 +262,7 @@ export class MyInput extends FormElementBase {
 `resolve` can also be used in factory functions or other setup logic, and it supports resolving tuples when you pass multiple keys at once:
 
 ```typescript
-import { resolve, all } from '@aurelia/kernel';
+import { resolve, all, ILogger } from '@aurelia/kernel';
 
 export function useFieldListeners(field) {
   const [listeners, logger] = resolve(all(IFieldListeners), ILogger);
@@ -274,8 +279,14 @@ For those migrating from Aurelia 1, most concepts remain the same, but it is rec
 ```typescript
 import { DI } from '@aurelia/kernel';
 
-export interface ApiClient {
-  get<T>(path: string): Promise<T>;
+export class ApiClient {
+  async get<T>(path: string): Promise<T> {
+    const response = await fetch(path);
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
+    return await response.json() as T;
+  }
 }
 
 // `IApiClient` is a token value returned by `DI.createInterface`, not a TS interface.
@@ -362,7 +373,7 @@ export class SomeClass {}
 
 ## Customizing Injection
 
-You can customize how dependencies are injected using additional decorators:
+You can customize how dependencies are injected using resolvers such as `all` and `lazy`:
 
 ```typescript
 export class MyComponent {
@@ -416,6 +427,8 @@ export class CartService {
     } else {
       this.items.push({ productId, quantity: 1, price });
     }
+    // push() and quantity++ don't assign items, so they don't trigger itemsChanged()
+    this.itemsChanged();
   }
 
   clear() {
@@ -458,6 +471,9 @@ export class UserService {
     this.logger.debug(`Fetching user ${id} from API`);
     try {
       const response = await this.http.fetch(`/api/users/${id}`);
+      if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+      }
       const user = await response.json() as User;
       this.cache.set(id, user);
       return user;
@@ -480,7 +496,7 @@ export class UserService {
 **Use case**: You need a fresh instance every time (e.g., for isolating state per operation).
 
 ```typescript
-import { transient, resolve } from '@aurelia/kernel';
+import { transient, resolve, lazy } from '@aurelia/kernel';
 import { ILogger } from '@aurelia/kernel';
 
 @transient
@@ -506,17 +522,17 @@ export class FileProcessor {
 
 // Usage in a component:
 export class UploadComponent {
-  private processorFactory = resolve(FileProcessor);
+  private processorFactory = resolve(lazy(FileProcessor));
 
   async handleUpload(files: File[]) {
     // Each upload gets its own processor instance
-    const processor = this.processorFactory;
+    const processor = this.processorFactory();
     await processor.process(files);
   }
 }
 ```
 
-**Why this works**: Each component gets its own instance, preventing state leakage between operations.
+**Why this works**: `lazy()` gives a function, and each call creates a new instance of a transient class, preventing state leakage between operations.
 
 ### Pattern: Optional Dependencies
 
@@ -549,7 +565,7 @@ export class ProductPage {
 
 ### Pattern: Factory Functions
 
-**Use case**: You need to create instances with runtime parameters.
+**Use case**: You want to create a service only when you need it.
 
 ```typescript
 import { resolve, lazy } from '@aurelia/kernel';
@@ -561,11 +577,12 @@ export class NotificationService {
   async showConfirmation(message: string): Promise<boolean> {
     const dialog = this.getDialog();
     const result = await dialog.open({
-      component: () => import('./confirm-dialog'),
+      component: () => import('./confirm-dialog').then(m => m.ConfirmDialog),
       model: { message }
     });
 
-    return result.wasCancelled === false;
+    const { status } = await result.dialog.closed;
+    return status === 'ok';
   }
 }
 ```
@@ -609,6 +626,6 @@ export function createFeatureContainer(parent: IContainer, id: string) {
 ```
 
 - The provider’s `prepare` method updates the instance at runtime.
-- Passing `true` as the third argument to `registerResolver` asks the container to dispose the provider automatically when the child container is destroyed.
+- Passing `true` as the third argument to `registerResolver` asks the container to dispose the provider too when you call `child.dispose()`.
 
 By following these guidelines and utilizing the powerful features of Aurelia's DI system, you can build a well-architected application with cleanly separated concerns and easily manageable dependencies.

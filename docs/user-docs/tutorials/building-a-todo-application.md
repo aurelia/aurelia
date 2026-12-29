@@ -5,7 +5,7 @@ description: The obligatory todo app.
 # Building a todo application
 
 {% hint style="info" %}
-**Just want the code?** You can find the code for this tutorial on GitHub [here](https://github.com/Vheissu/aurelia2-todo). Feel free to use this code as a guide or even starting point for your own Aurelia applications.
+**Just want the code?** You can find the code for this tutorial [on GitHub](https://github.com/aurelia/docs-demos/tree/main/examples/tutorials/todo). Feel free to use this code as a guide or even starting point for your own Aurelia applications.
 {% endhint %}
 
 Todo applications are overdone, but it is hard to argue that they do not showcase some common Javascript framework or library features. For example, working with collections of data, binding to events, calling functions, and mutating values.
@@ -19,9 +19,9 @@ A todo application comprised of the following features:
 * Todo items can be deleted
 * Todo items can be added and will be pushed to the top of the list.
 
-{% hint style="success" %}
-See what you are getting yourself into before you continue. There is a working example of this application [here](https://upbeat-clarke-fe622b.netlify.app/).
-{% endhint %}
+See what you are getting yourself into before you continue. This is the finished application:
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/tutorials/todo?file=src/components/todo-component.js" %}
 
 ## Prerequisites
 
@@ -36,7 +36,7 @@ Before going any further, you should be familiar with some basic Aurelia concept
 When creating a new Aurelia 2 application, using the CLI is considered best practice. You can type `npx makes aurelia` to do this, but we will give you the shorthand syntax to do this faster for this tutorial.
 
 ```bash
-npx makes aurelia new-project-name -s dev
+npx makes aurelia new-project-name -s babel
 ```
 
 Unlike other tutorials in the Aurelia 2 docs, we will not use any CSS preprocessors, only plain old Javascript instead of TypeScript (Aurelia can support both). This tutorial highlights just how basic an Aurelia application can be: CSS, Javascript and HTML.
@@ -135,7 +135,7 @@ export class TodoComponent {
   * We check if the key pressed is enter (using `event.key === 'Enter'`)
   * If it is, we `unshift` our todo into the `todos` array
   * We then reset the `todo` property
-* **Line 21:** We return `true` to allow the default browser action for the keypress event to occur. If we didn't, typing in the input would be prevented.
+* **Line 21:** We return `true`, but it makes no difference here. Aurelia only prevents the default browser action of a key press if you ask for it with `keypress.trigger:prevent`, so typing in the input works either way.
 * **Line 24:** `deleteTodo` will remove a todo from our `todos` array and is passed an index
   * We call Array.splice on the `todos` array and tell it we want to delete one item
 
@@ -243,7 +243,7 @@ For this component, we are going to be creating an HTML-only component. It means
 
 * **Lines 1, 2 & 3:** The bindable attribute allows us to specify bindable properties for our custom element. This allows us to bind to these values and read them inside of our view. The `deleteTodo` bindable is interesting because it is bindable for a function that gets passed in.
 * **Line 5:** we use the `.class` binding to add a class to our element of `completed` if the `todo.completed` property is true or remove it if it's false.
-* **Line 6:** We bind the native checkbox `checked` event to the `completed` property, which sets it to true or false
+* **Line 6:** We bind the native checkbox `checked` property to the `completed` property, which sets it to true or false
 * **Line 7:** We are making our paragraph element a `contenteditable` element, which allows it to be edited (it doesn't save, but we can temporarily edit our text). We also display the text value using our interpolation `${}`
 * **Line 8:** Lastly, we have a `click.trigger` to call our passed-in `deleteTodo` bindable function callback when clicked
 
@@ -309,8 +309,10 @@ To round it all off, let's open up `my-app.html` and add the following:
 
 This forms the basis of our application. The `todo-component` custom element is the main application container for our app. We import it and then reference it by its HTML tag name.
 
-Now, let's run the app: `npm start` on the command line and wait for the browser to open. You should see a functioning todo list application. It should look something like the following screenshot. Type into the todo input field and hit enter to see it works.
+Now, let's run the app: `npm install` and then `npm start` on the command line in the folder of your project, and wait for the browser to open. You should see a functioning todo list application. It should look something like the following screenshot. Type into the todo input field and hit enter to see it works.
 
 ![](../.gitbook/assets/image.png)
 
-If you missed the link initially, a working example can be seen [here](https://upbeat-clarke-fe622b.netlify.app/). The code for this tutorial can also be found [on GitHub here](https://github.com/Vheissu/aurelia2-todo).
+If something doesn't work, compare your code with the finished application:
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/tutorials/todo?file=src/components/todo-component.js" %}

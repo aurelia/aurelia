@@ -11,6 +11,8 @@ If the example doesn't seem obvious, the following prerequisite reads are recomm
 The following is a code example of how to teach Aurelia to work seamlessly with [Ionic Framework](https://ionicframework.com/):
 
 ```typescript
+import { IAttrMapper, IContainer, NodeObserverLocator, type IRegistry } from 'aurelia';
+
 export class IonicFramework implements IRegistry {
     register(container: IContainer) {
         const attrMapper = container.get(IAttrMapper);
@@ -22,9 +24,21 @@ export class IonicFramework implements IRegistry {
                 return property === 'checked';
             }
 
-            return el.tagName.startsWith('ION') && property === 'value';
+            return property === 'value' && [
+                'ION-INPUT',
+                'ION-TEXTAREA',
+                'ION-SELECT',
+                'ION-RADIO-GROUP',
+                'ION-RANGE',
+                'ION-SEARCHBAR',
+                'ION-SEGMENT',
+                'ION-DATETIME',
+                'ION-ACCORDION-GROUP',
+                'ION-INPUT-OTP',
+                'ION-PICKER-COLUMN'
+            ].includes(el.tagName);
         });
-        const valuePropertyConfig = { events: ['ionChange'] };
+        const valuePropertyConfig = { events: ['ionInput', 'ionChange'] };
         nodeObserverLocator.useConfig({
             'ION-INPUT': {
                 value: valuePropertyConfig
@@ -47,6 +61,18 @@ export class IonicFramework implements IRegistry {
             'ION-SEGMENT': {
                 value: valuePropertyConfig
             },
+            'ION-DATETIME': {
+                value: valuePropertyConfig
+            },
+            'ION-ACCORDION-GROUP': {
+                value: valuePropertyConfig
+            },
+            'ION-INPUT-OTP': {
+                value: valuePropertyConfig
+            },
+            'ION-PICKER-COLUMN': {
+                value: valuePropertyConfig
+            },
             'ION-TOGGLE': {
                 checked: valuePropertyConfig
             },
@@ -59,10 +85,17 @@ export class IonicFramework implements IRegistry {
 }
 ```
 
-Inside startup of application add IonicFramework before the standard configuration **usually** main.ts
+Register an instance of `IonicFramework` when the application starts, **usually** in `main.ts`:
 
 ```typescript
-Aurelia.register(IonicFramework, StandardConfiguration);
+import Aurelia from 'aurelia';
+import { IonicFramework } from './ionic-framework';
+import { MyApp } from './my-app';
+
+Aurelia
+  .register(new IonicFramework())
+  .app(MyApp)
+  .start();
 ```
 
-Ordering **matters** when registering conventionally. Please look at the [FAST Integration](ms-fast.md) for a more verbose way where order does not matter.
+The `new` **matters**: `register` is a method of the instance, so `register(IonicFramework)` configures nothing. Please look at the [FAST Integration](ms-fast.md) for a way without a class.

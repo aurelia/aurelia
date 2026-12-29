@@ -23,6 +23,8 @@ function UserList({ users, onUserClick }) {
 }
 
 // Aurelia: Direct DOM updates, no virtual overhead
+import { bindable } from 'aurelia';
+
 export class UserList {
   @bindable users: User[];
   @bindable onUserClick: (user: User) => void;
@@ -31,6 +33,8 @@ export class UserList {
 
 ```html
 <!-- Aurelia template: Clean HTML, faster rendering -->
+<import from="./user-card"></import>
+
 <div>
   <user-card repeat.for="user of users.filter(u => u.isActive)" 
              user.bind="user" 
@@ -84,6 +88,8 @@ function SearchComponent() {
 }
 
 // Aurelia: Simple, intuitive code
+import { watch } from 'aurelia';
+
 export class SearchComponent {
   query = '';
   results: SearchResult[] = [];
@@ -106,6 +112,8 @@ export class SearchComponent {
 ```
 
 ```html
+<import from="./result"></import>
+
 <div>
   <input value.bind="query & debounce:300" placeholder="Search...">
   <div if.bind="loading">Loading...</div>
@@ -133,12 +141,15 @@ const UserCard: React.FC<UserCardProps> = ({
 };
 
 // Aurelia: Built-in TypeScript support
+import { bindable } from 'aurelia';
+
 export class UserCard {
   @bindable user: User;
   @bindable onEdit?: (user: User) => void;
   @bindable onDelete?: (user: User) => void;
   
-  // Automatic type checking, no prop interfaces needed
+  // Type checking inside the class, no prop interfaces needed
+  // By default, TypeScript does not check the templates that use it
 }
 ```
 
@@ -149,7 +160,7 @@ export class UserCard {
 | **Side Effects** | useEffect with dependencies | @watch decorator or lifecycle hooks |
 | **Performance** | memo, useMemo, useCallback | Automatic optimization |
 | **Styling** | CSS-in-JS or external files | Automatic CSS loading + Shadow DOM |
-| **Forms** | Controlled components + validation libs | Two-way binding + built-in validation |
+| **Forms** | Controlled components + validation libs | Two-way binding + official validation plugin |
 
 ## Your React Knowledge Transfers
 
@@ -194,6 +205,8 @@ const MyComponent: React.FC<Props> = ({ data, onItemClick, loading = false }) =>
 };
 
 // Aurelia
+import { bindable } from 'aurelia';
+
 export class MyComponent {
   @bindable data: any[];
   @bindable onItemClick: (item: any) => void;
@@ -218,6 +231,8 @@ function UserProvider({ children }) {
 }
 
 // Aurelia: Built-in dependency injection
+import { resolve, singleton } from 'aurelia';
+
 @singleton()
 export class UserService {
   private users: User[] = [];
@@ -247,7 +262,7 @@ export class UserList {
 ```bash
 npx makes aurelia my-aurelia-app
 cd my-aurelia-app
-npm run dev
+npm start
 ```
 
 ### **2. Convert a React Component (10 minutes)**
@@ -272,6 +287,8 @@ const TodoList = ({ todos, onToggle, onDelete }) => (
 );
 
 // Equivalent Aurelia component
+import { bindable } from 'aurelia';
+
 export class TodoList {
   @bindable todos: Todo[];
   @bindable onToggle: (id: number) => void;
@@ -284,7 +301,7 @@ export class TodoList {
 <ul>
   <li repeat.for="todo of todos">
     <input type="checkbox" 
-           checked.bind="todo.completed"
+           checked.to-view="todo.completed"
            change.trigger="onToggle(todo.id)">
     <span>${todo.text}</span>
     <button click.trigger="onDelete(todo.id)">Delete</button>
@@ -293,7 +310,7 @@ export class TodoList {
 ```
 
 ### **3. Experience the Differences (5 minutes)**
-- **No build step complexity** - just works with any bundler
+- **No build step complexity** - official plugins for Vite, Webpack, and Parcel
 - **No prop drilling** - dependency injection handles state
 - **No re-render debugging** - direct DOM updates
 - **No hooks confusion** - simple class properties and methods
@@ -324,14 +341,14 @@ export class TodoList {
 # Try Aurelia now
 npx makes aurelia my-first-aurelia-app
 cd my-first-aurelia-app
-npm run dev
+npm start
 ```
 
 **Next Steps:**
 1. **[Complete Getting Started Guide](complete-guide.md)** - Build your first app in 15 minutes
 2. **[Component Guide](../components/components.md)** - Master Aurelia's component model  
 3. **[Templates Deep Dive](../templates/template-syntax/overview.md)** - Learn the templating system
-4. **[Migration Examples](../developer-guides/migrating-to-aurelia-2/)** - See more migration patterns
+4. **[Dependency Injection](../getting-to-know-aurelia/dependency-injection.md)** - Powerful DI system
 
 **Questions?** Join our [Discord community](https://discord.gg/RBtyM6u) where developers discuss their experiences with different frameworks.
 

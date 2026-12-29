@@ -6,7 +6,7 @@ Forget static HTML pages. Aurelia 2 templates are living, breathing views that a
 
 From the moment you initiate an Aurelia 2 project, you'll find yourself working with templates that are both comfortably familiar in their HTML structure and remarkably powerful in their extended capabilities. Whether you're structuring the layout for a complex component or simply displaying data within your HTML, Aurelia 2's templating syntax is meticulously designed to be both highly expressive and exceptionally developer-friendly, making UI development a truly enjoyable and productive process.
 
-If you need even finer control, dive into the focused guides linked throughout this section—for example, [binding mode behaviors](../binding-behaviors.md#binding-mode-behaviors) for forcing one-time/one-way flow on demand, or the new [event modifier catalog](event-binding.md#event-modifiers) for tailoring DOM events.
+If you need even finer control, dive into the focused guides linked throughout this section—for example, [binding mode behaviors](../binding-behaviors.md#binding-mode-behaviors) for forcing one-time/one-way flow on demand, or the new [event modifier catalog](event-binding.md#event-modifiers-enhancing-event-handling) for tailoring DOM events.
 
 ## Key Features of Aurelia Templating
 
@@ -30,7 +30,7 @@ Jump straight into the focused articles that break down each template capability
 
 - **Text & expression binding** – Start with the [text interpolation guide](text-interpolation.md) to master `${ }` expressions and formatting tips.
 - **Attribute & property binding** – Control DOM attributes, classes, and styles with the [attribute binding reference](attribute-binding.md).
-- **Event handling** – Wire up DOM interactions plus modifiers using the [event binding guide](event-binding.md#event-modifiers).
+- **Event handling** – Wire up DOM interactions plus modifiers using the [event binding guide](event-binding.md#event-modifiers-enhancing-event-handling).
 - **Template references** – Capture DOM elements, child components, or controllers via the [template reference walkthrough](template-references.md).
 - **Template variables** – Share computed values inside markup with the [template variables guide](template-variables.md).
 - **Async UI flows** – Render placeholders or await data using the [template promises article](template-promises.md).

@@ -147,7 +147,7 @@ Similar to `throttle`, `debounce` is highly effective with event bindings.
 Like `throttle`, `debounce` also supports flushing pending updates using signals. This is useful in scenarios like form submission where you want to ensure the most recent debounced values are processed immediately, even if the debounce interval hasn't elapsed.
 
 ```html
-<input value.bind="formValue & debounce:300:'validateInput'" blur.trigger="signaler.dispatchSignal('validateInput')">
+<input value.bind="formValue & debounce:300:'validateInput'" blur.trigger="validateInput()">
 ```
 
 ```typescript
@@ -161,6 +161,8 @@ export class MyApp {
   constructor() {}
 
   validateInput() {
+    // Apply the pending change first
+    this.signaler.dispatchSignal('validateInput');
     console.log('Input validated:', this.formValue);
     // Perform validation logic here
   }
@@ -189,10 +191,10 @@ However, you can override this default behavior. For example, you might want to 
 
 You can specify multiple events that should trigger updates:
 
-**Updating the view model on `blur` or `paste` events**
+**Updating the view model on `blur` or `keyup` events**
 
 ```html
-<input value.bind="firstName & updateTrigger:'blur':'paste'">
+<input value.bind="firstName & updateTrigger:'blur':'keyup'">
 ```
 
 This is useful in scenarios where you need fine-grained control over when view-model updates occur based on specific user interactions with input elements.
@@ -250,7 +252,7 @@ Aurelia exposes four mode behaviors in `@aurelia/runtime-html` (`oneTime`, `toVi
 <!-- Force read-only values on a child component that defaults to two-way -->
 <order-line line.bind="line & toView"></order-line>
 
-<!-- Keep track of pending edits but stop pushing DOM mutations back up -->
+<!-- Keep track of pending edits, but don't push view-model changes back to the textarea -->
 <textarea value.bind="draft.summary & fromView"></textarea>
 
 <!-- Kick off an expensive computation once, never re-run -->
@@ -260,7 +262,9 @@ Aurelia exposes four mode behaviors in `@aurelia/runtime-html` (`oneTime`, `toVi
 `StandardConfiguration` registers these behaviors for you. If you need something more custom—say, a behavior that forces `BindingMode.twoWay` only when the target implements a particular interface—you can extend `BindingModeBehavior` yourself:
 
 ```typescript
+import Aurelia from 'aurelia';
 import { BindingMode, BindingModeBehavior } from '@aurelia/runtime-html';
+import { MyApp } from './my-app';
 
 export class DirtyCheckedBindingBehavior extends BindingModeBehavior {
   public static readonly $au = { type: 'binding-behavior', name: 'dirtyChecked' } as const;
@@ -269,7 +273,7 @@ export class DirtyCheckedBindingBehavior extends BindingModeBehavior {
   }
 }
 
-Aurelia.register(DirtyCheckedBindingBehavior);
+Aurelia.register(DirtyCheckedBindingBehavior).app(MyApp).start();
 ```
 
 After registration you can apply `&dirtyChecked` in any binding expression.
@@ -310,7 +314,7 @@ Forces one-way data flow from view-model to view only.
 
 ### fromView
 
-Forces one-way data flow from view to view-model only. The view-model property will be updated when the view changes, but view-model changes won't update the view.
+Forces one-way data flow from view to view-model only. The view-model property will be updated when the view changes, but view-model changes won't update the view. When the binding starts, the property also gets the current value of the element, so an empty input overwrites a value that the property already has.
 
 ```html
 <!-- Input updates view-model, but view-model changes don't update input -->
@@ -338,7 +342,7 @@ Forces bidirectional data synchronization between view and view-model.
 
 | Behavior | Direction | Use Case | Command Equivalent |
 |----------|-----------|----------|-------------------|
-| `oneTime` | None (static) | Static content, performance | N/A |
+| `oneTime` | None (static) | Static content, performance | `.one-time` |
 | `toView` | VM → View | Display-only data | `.to-view` |
 | `fromView` | View → VM | Input-only scenarios | `.from-view` |
 | `twoWay` | VM ↔ View | Interactive forms | `.two-way` |
@@ -414,7 +418,7 @@ By adding `& self` to the event binding, Aurelia ensures that `onMouseDown` is o
 
 ## Attr
 
-The `attr` binding behavior forces a binding to use attribute accessor instead of property accessor. This is particularly useful when working with custom attributes or when you need to ensure the HTML attribute is set rather than just the property.
+The `attr` binding behavior forces a binding to use attribute accessor instead of property accessor. This is particularly useful when other code reads an attribute of the element or when you need to ensure the HTML attribute is set rather than just the property.
 
 **Forcing attribute binding:**
 
@@ -422,15 +426,15 @@ The `attr` binding behavior forces a binding to use attribute accessor instead o
 <!-- Forces setting the 'data-value' attribute -->
 <div data-value.bind="itemValue & attr">
 
-<!-- Useful for custom attributes that need actual HTML attributes -->
-<custom-element custom-attr.bind="value & attr">
+<!-- Useful for elements that read an actual HTML attribute -->
+<custom-element status.bind="value & attr">
 
 <!-- CSS class binding as attribute -->
 <div class.bind="cssClasses & attr">
 ```
 
 **When to use `attr`:**
-- Custom attributes that require actual HTML attributes to be set
+- Custom attributes that read another HTML attribute of their element
 - Interoperability with third-party libraries that read HTML attributes
 - SEO considerations where attributes need to be present in the DOM
 - Cases where you need the attribute to be visible in browser dev tools
@@ -438,22 +442,27 @@ The `attr` binding behavior forces a binding to use attribute accessor instead o
 **Example with custom attribute:**
 
 ```typescript
-// Custom attribute that reads from HTML attribute
+import { INode } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+
+// Custom attribute that reads another HTML attribute of its element
 export class TooltipCustomAttribute {
+  private element = resolve(INode) as HTMLElement;
+
   attached() {
     // This requires the actual HTML attribute to be set
-    const tooltipText = this.element.getAttribute('tooltip');
+    const tooltipText = this.element.getAttribute('hint');
     // Setup tooltip with tooltipText
   }
 }
 ```
 
 ```html
-<!-- Without attr - might not work -->
-<div tooltip.bind="helpText">Content</div>
+<!-- Without attr - sets a property of the div, and the HTML attribute is missing -->
+<div tooltip hint.bind="helpText">Content</div>
 
 <!-- With attr - ensures HTML attribute is set -->
-<div tooltip.bind="helpText & attr">Content</div>
+<div tooltip hint.bind="helpText & attr">Content</div>
 ```
 
 ## Custom Binding Behaviors
@@ -462,7 +471,7 @@ You can create your own custom binding behaviors to encapsulate reusable binding
 
 Custom binding behaviors implement `bind(scope, binding, [...args])` and `unbind(scope, binding)` methods:
 
--   **`bind(scope, binding, [...args])`**: Called when the binding is created and attached to the DOM. This is where you implement the behavior modification.
+-   **`bind(scope, binding, [...args])`**: Called when the binding starts, before its element is attached to the DOM. This is where you implement the behavior modification.
     -   `scope`: The binding's scope, providing access to the view model (`scope.bindingContext`) and override context (`scope.overrideContext`)
     -   `binding`: The binding instance whose behavior you want to alter (implements `IBinding` interface)
     -   `[...args]`: Any arguments passed to the binding behavior in the template (e.g., `& myBehavior:arg1:arg2`)
@@ -478,14 +487,14 @@ Let's look at some practical examples of custom binding behaviors.
 This behavior logs the current binding context to the browser's console every time the binding updates its target (view). This is invaluable for debugging and understanding data flow in your Aurelia application.
 
 ```typescript
-import { bindingBehavior, type IBinding } from '@aurelia/runtime-html';
+import { bindingBehavior, type PropertyBinding } from '@aurelia/runtime-html';
 import type { Scope } from '@aurelia/runtime';
 
 @bindingBehavior('logBindingContext')
 export class LogBindingContextBehavior {
-  private originalUpdateTarget = new WeakMap<IBinding, Function>();
+  private originalUpdateTarget = new WeakMap<PropertyBinding, PropertyBinding['updateTarget']>();
 
-  public bind(scope: Scope, binding: IBinding) {
+  public bind(scope: Scope, binding: PropertyBinding) {
     // Store the original updateTarget method
     const original = binding.updateTarget;
     this.originalUpdateTarget.set(binding, original);
@@ -498,7 +507,7 @@ export class LogBindingContextBehavior {
     };
   }
 
-  public unbind(scope: Scope, binding: IBinding) {
+  public unbind(scope: Scope, binding: PropertyBinding) {
     // Restore original updateTarget method
     const original = this.originalUpdateTarget.get(binding);
     if (original) {
@@ -520,17 +529,17 @@ Now, whenever the `userName` binding updates the input element, you'll see the c
 
 ### Inspect Value Binding Behavior (Tooltip)
 
-This behavior adds a temporary tooltip to the element displaying the binding's current value whenever it updates. This offers a quick way to inspect binding values directly in the UI without resorting to console logs.
+This behavior adds a tooltip to the element that displays the binding's current value. This offers a quick way to inspect binding values directly in the UI without resorting to console logs.
 
 ```typescript
-import { bindingBehavior, type IBinding } from '@aurelia/runtime-html';
+import { bindingBehavior, type PropertyBinding } from '@aurelia/runtime-html';
 import type { Scope } from '@aurelia/runtime';
 
 @bindingBehavior('inspect')
 export class InspectBindingBehavior {
-  private originalMethods = new WeakMap<IBinding, Function>();
+  private originalMethods = new WeakMap<PropertyBinding, PropertyBinding['updateTarget']>();
 
-  public bind(scope: Scope, binding: IBinding) {
+  public bind(scope: Scope, binding: PropertyBinding) {
     const original = binding.updateTarget;
     this.originalMethods.set(binding, original);
 
@@ -543,7 +552,7 @@ export class InspectBindingBehavior {
     };
   }
 
-  public unbind(scope: Scope, binding: IBinding) {
+  public unbind(scope: Scope, binding: PropertyBinding) {
     // Restore original method
     const original = this.originalMethods.get(binding);
     if (original) {
@@ -566,24 +575,25 @@ export class InspectBindingBehavior {
 <input value.bind="itemName & inspect">
 ```
 
-As the `itemName` binding updates, the input element will temporarily display a tooltip showing the current value, providing immediate visual feedback for debugging.
+As the `itemName` binding updates, the tooltip of the input element changes as well. Hover over the input to see the current value.
 
 ### Highlight Updates Binding Behavior
 
 This behavior visually highlights an element by briefly changing its background color whenever the binding updates the element's target property. This visual cue helps quickly identify which parts of the UI are reacting to data changes, particularly useful during development and debugging complex views.
 
 ```typescript
-import { bindingBehavior, type IBinding } from '@aurelia/runtime-html';
+import { bindingBehavior, type PropertyBinding } from '@aurelia/runtime-html';
 import type { Scope } from '@aurelia/runtime';
 
 @bindingBehavior('highlightUpdates')
 export class HighlightUpdatesBindingBehavior {
-  private originalMethods = new WeakMap<IBinding, Function>();
-  private timeouts = new WeakMap<IBinding, number>();
+  private originalMethods = new WeakMap<PropertyBinding, PropertyBinding['updateTarget']>();
+  private timeouts = new WeakMap<PropertyBinding, number>();
 
-  public bind(scope: Scope, binding: IBinding, highlightColor: string = 'yellow', duration: number = 500) {
+  public bind(scope: Scope, binding: PropertyBinding, highlightColor: string = 'yellow', duration: number = 500) {
     const original = binding.updateTarget;
     this.originalMethods.set(binding, original);
+    let originalBg = '';
 
     binding.updateTarget = (value) => {
       original.call(binding, value);
@@ -594,12 +604,16 @@ export class HighlightUpdatesBindingBehavior {
         clearTimeout(existingTimeout);
       }
 
-      if (binding.target && binding.target.style) {
-        const originalBg = binding.target.style.backgroundColor;
-        binding.target.style.backgroundColor = highlightColor;
+      const target = binding.target as HTMLElement;
+      if (target.style) {
+        // While the highlight is on, the background isn't the original color
+        if (!existingTimeout) {
+          originalBg = target.style.backgroundColor;
+        }
+        target.style.backgroundColor = highlightColor;
 
         const timeout = setTimeout(() => {
-          binding.target.style.backgroundColor = originalBg;
+          target.style.backgroundColor = originalBg;
           this.timeouts.delete(binding);
         }, duration);
 
@@ -608,7 +622,7 @@ export class HighlightUpdatesBindingBehavior {
     };
   }
 
-  public unbind(scope: Scope, binding: IBinding) {
+  public unbind(scope: Scope, binding: PropertyBinding) {
     // Restore original method
     const original = this.originalMethods.get(binding);
     if (original) {
@@ -624,8 +638,9 @@ export class HighlightUpdatesBindingBehavior {
     }
 
     // Reset background color
-    if (binding.target && binding.target.style) {
-      binding.target.style.backgroundColor = '';
+    const target = binding.target as HTMLElement;
+    if (target.style) {
+      target.style.backgroundColor = '';
     }
   }
 }
@@ -662,9 +677,9 @@ Whenever the `message` binding updates the `textContent` of the `div`, the div's
 
 | Behavior | Purpose | Use Case |
 |----------|---------|----------|
-| `self` | Filter event source | Prevent event bubbling |
+| `self` | Filter event source | Ignore events from child elements |
 | `updateTrigger` | Custom DOM events | Control when updates occur |
-| `attr` | Force attribute access | Custom attributes, SEO |
+| `attr` | Force attribute access | Attributes that other code reads, SEO |
 
 ### Utility
 
@@ -728,20 +743,20 @@ export class MyBehavior {
 **Form handling:**
 ```html
 <!-- Real-time validation with debounce -->
-<input value.bind="email & debounce:300 & signal:'validate'">
+<input value.bind="email & debounce:300">
 
 <!-- Immediate validation on blur -->
 <input value.bind="email & updateTrigger:'blur'"
-       blur.trigger="signaler.dispatchSignal('validate')">
+       blur.trigger="validate()">
 ```
 
 **Search functionality:**
 ```html
 <!-- Debounced search -->
-<input value.bind="searchQuery & debounce:400">
+<input value.bind="searchQuery & debounce:400:'search-now'">
 
-<!-- Immediate search button -->
-<button click.trigger="search() & signal:'search-now'">Search</button>
+<!-- Search button that applies the query immediately -->
+<button click.trigger="signaler.dispatchSignal('search-now')">Search</button>
 ```
 
 **Dynamic content:**

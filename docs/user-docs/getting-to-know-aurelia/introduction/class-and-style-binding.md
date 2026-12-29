@@ -22,15 +22,15 @@ Inside of your view model, you would specify `isSelected` as a property and depe
 
 Here is a working example of a boolean value being toggled using `.class` bindings.
 
-{% embed url="https://stackblitz.com/edit/aurelia-conditional-class?embed=1&file=my-app.html&hideExplorer=1&hideNavigation=1&view=preview" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/templates/class-binding?file=src/my-app.html" %}
 
 ### Binding to multiple classes
 
-Unlike singular class binding, you cannot use the `.class` binding syntax to conditionally bind multiple CSS classes. However, there is a multitude of different ways in which this can be achieved.
+You can also bind several classes to one boolean value: write their names separated by commas, without spaces, as in `<div alert,bold-text.class="hasError">`. There are other ways to set several classes as well.
 
 | Syntax | Input Type | Example |
 | :--- | :--- | :--- |
-| `class.bind="someString"` | `string` | `'col-md-4 bg-${bgColor}'` |
+| `class.bind="someString"` | `string` | `` `col-md-4 bg-${bgColor}` `` |
 | `class="${someString}"` | `string` | `col-md-4 ${someString}` |
 
 ## Binding to the style attribute
@@ -49,7 +49,7 @@ Inside of your view model, you would specify `bg` as a string value on your clas
 
 Here is a working example of a style binding setting the background color to blue:
 
-{% embed url="https://stackblitz.com/edit/aurelia-conditional-style?embed=1&file=my-app.html&hideExplorer=1&hideNavigation=1&view=preview" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/templates/style-binding?file=src/my-app.html" %}
 
 ### Binding to multiple styles
 
@@ -79,14 +79,15 @@ You can also bind a string from your view model to the `style` property instead 
 
 #### Style binding using objects
 
-Styles can be passed into an element by binding to the styles property and using `.bind` to pass in an object of style properties. We can rewrite the above example to use style objects.
+Styles can be passed into an element by binding to the `style` property and using `.bind` to pass in an object of style properties. We can rewrite the above example to use style objects.
 
 {% code title="my-app.ts" %}
 ```typescript
 export class MyApp {
   private styleObject = {
     background: 'black',
-    color: '#FFF'
+    color: '#FFF',
+    fontWeight: 'bold'
   };
 }
 ```

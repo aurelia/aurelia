@@ -38,36 +38,36 @@ You will be asked to enter a name for your project, this can be anything you wan
 
 ### Step 2. Choose your options
 
-In step 2 you will be presented with three options. 
+In step 2 you will be presented with a list of options. These are the important ones for a new app:
 
-* Option one: "Default ESNext Aurelia 2 App" this is a basic Aurelia 2 Javascript application using Babel for transpiling and Webpack for the bundler. 
-* Option two: "Default Typescript Aurelia 2 App" this is a basic Aurelia 2 TypeScript application with Webpack for the bundler.
-* Option three: "Custom Aurelia 2 App" no defaults, you choose everything.
+* "Default ESNext Aurelia 2 App" this is a basic Aurelia 2 Javascript application with Vite for the bundler.
+* "Default TypeScript Aurelia 2 App" this is a basic Aurelia 2 TypeScript application with Vite for the bundler.
+* "Custom Aurelia 2 Project" no defaults, you choose everything.
 
-In this guide, we are going to go with the most straightforward option, option \#1.
+For this guide, choose **Default ESNext Aurelia 2 App**.
 
 ### Step 3. Install the dependencies
 
-You are going to be asked if you want to install the Npm dependencies and the answer is yes. For this guide we are using Npm, so select option \#2.
+You are going to be asked if you want to install the Npm dependencies and the answer is yes. For this guide we are using Npm, so select option \#1.
 
 Depending on your internet connection speed, this can take a while.
 
 ### Step 4. Run the sample app
 
-After the installation is finished you should see a little block of text with the heading, "Get Started" follow the instructions. Firstly, `cd my-app` to go into the directory where we installed our app. Then run `npm start` to run our example app.
+After the installation is finished you should see a little block of text with the heading, "Get Started" follow the instructions. Run `cd my-app` (replace `my-app` with the name you chose). Then run `npm start` to run our example app.
 
-Your web browser should open automatically and point to http://localhost:9000
+If your browser doesn’t open, follow the URL Vite prints, usually `http://localhost:9000`.
 
-Any changes you make to the files in the `src` directory of your app will cause the dev server to refresh the page with your new changes. Edit `my-app.html` and save it to see the browser update. Cool!
+The dev server picks up the changes you make to the files in the `src` directory of your app. Edit `my-app.html`, save it, and reload the page to see your change. Cool!
 
 ## Building your app
 
 In the last section we created a new application and ran the development server, but in the "real world" you will build and deploy your site for production.
 
-Run the Npm build command by running the following in your Terminal or Command Prompt window:
+Stop the dev server with `Ctrl+C`. In `vite.config.js`, remove the line `useDev: true,` so that your build can use the production packages. With `@aurelia/vite-plugin` 2.0.0-rc.2, also specify production mode:
 
 ```text
-npm run build
+npm run build -- --mode production
 ```
 
 This will build your application for production and create a new folder called `dist`.

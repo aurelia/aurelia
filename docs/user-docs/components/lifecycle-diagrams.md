@@ -100,6 +100,8 @@ export class ToastMessage {
 }
 ```
 
+The router removes the element of a page before `detaching()`. Animate a page out in [`unloading`](../router/routing-lifecycle.md#unloading) instead.
+
 ## Error reporting
 
 Lifecycle failures are terminal for the affected transition. Aurelia preserves the original application error and reports it to the caller.
@@ -110,7 +112,7 @@ flowchart LR
     B --> C[Report the original application error]
 ```
 
-A failed hook leaves the affected component or application in a terminal state. Fix the hook before creating and activating a replacement. Router navigation is different: the router can discard a failed route candidate and keep the current route active.
+A failed hook leaves the affected component or application in a terminal state. Fix the hook before creating and activating a replacement. Router navigation is different: the router can discard a failed route candidate and try to bring the previous route back.
 
 ## Low-level transition requests
 

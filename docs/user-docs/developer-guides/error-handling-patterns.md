@@ -11,16 +11,20 @@ Aurelia 2 provides several mechanisms for handling errors gracefully and impleme
 
 ### Promise-based Error Handling
 
-Aurelia uses promise-based error handling throughout its lifecycle. Errors in lifecycle hooks are caught and propagated through promise chains:
+Aurelia waits for the promises of hooks such as `binding()` and `attached()`, but it doesn't handle their errors. If one of them fails while the application starts, `start()` fails too. Catch the error in the hook and show it:
 
 ```typescript
+import { resolve } from 'aurelia';
+import { IDataService } from './data-service';
+
 export class ErrorHandlingComponent {
+  private dataService = resolve(IDataService);
   private data: any[] = [];
   private error: Error | null = null;
-  private loading = false;
+  private isLoading = false;
 
-  async binding(): Promise<void> {
-    this.loading = true;
+  async attached(): Promise<void> {
+    this.isLoading = true;
     this.error = null;
     
     try {
@@ -29,28 +33,28 @@ export class ErrorHandlingComponent {
       this.error = error instanceof Error ? error : new Error('Unknown error');
       console.error('Data loading failed:', error);
     } finally {
-      this.loading = false;
+      this.isLoading = false;
     }
   }
 
   async retryLoad(): Promise<void> {
-    await this.binding();
+    await this.attached();
   }
 }
 ```
 
 Template:
 ```html
-<template switch.bind="true">
-  <div case.bind="loading">Loading...</div>
-  <div case.bind="error" class="error">
+<div if.bind="isLoading">Loading...</div>
+<div else>
+  <div if.bind="error" class="error">
     <p>Error: ${error.message}</p>
     <button click.trigger="retryLoad()">Retry</button>
   </div>
-  <div default-case>
+  <div else>
     <div repeat.for="item of data">${item.name}</div>
   </div>
-</template>
+</div>
 ```
 
 ### Lifecycle Hook Error Management
@@ -113,20 +117,24 @@ export class RobustComponent {
 Aurelia provides built-in error handling for event handlers. You can configure custom error handling:
 
 ```typescript
-import { ListenerBindingOptions } from 'aurelia';
-
 export class EventErrorComponent {
   private errorCount = 0;
   private lastError: Error | null = null;
 
-  // Configure error handling for event listeners
-  private eventOptions = new ListenerBindingOptions(
-    false, // prevent
-    false, // capture
-    (event: Event, error: unknown) => {
-      this.handleEventError(event, error);
-    }
-  );
+  // Aurelia dispatches au-event-error on the window when any event handler throws
+  private onEventError = (e: Event): void => {
+    const { event, error } = (e as CustomEvent<{ event: Event; error: unknown }>).detail;
+    e.preventDefault(); // Without this, Aurelia throws the error again
+    this.handleEventError(event, error);
+  };
+
+  attached(): void {
+    window.addEventListener('au-event-error', this.onEventError);
+  }
+
+  detaching(): void {
+    window.removeEventListener('au-event-error', this.onEventError);
+  }
 
   handleClick(): void {
     // This might throw an error
@@ -361,14 +369,21 @@ export class GracefulDegradationComponent {
 Create a reusable error message component:
 
 ```typescript
+import { bindable, BindingMode } from 'aurelia';
+
 export class ErrorMessageComponent {
-  @bindable message: string = '';
+  @bindable({ mode: BindingMode.twoWay }) message: string = '';
   @bindable type: 'error' | 'warning' | 'info' = 'error';
   @bindable dismissible: boolean = true;
   @bindable autoHide: boolean = false;
   @bindable hideDelay: number = 5000;
 
   private hideTimer?: number;
+
+  bound(): void {
+    // messageChanged isn't called for the first value
+    this.messageChanged();
+  }
 
   messageChanged(): void {
     if (this.autoHide && this.message) {
@@ -416,7 +431,7 @@ Template:
 Create a global error handler service:
 
 ```typescript
-import { singleton, IEventAggregator } from 'aurelia';
+import { resolve, singleton, IEventAggregator } from 'aurelia';
 
 interface ErrorInfo {
   message: string;
@@ -430,7 +445,7 @@ export class ErrorHandlerService {
   private errors: ErrorInfo[] = [];
   private maxErrors = 10;
 
-  constructor(private eventAggregator: IEventAggregator) {}
+  private eventAggregator = resolve(IEventAggregator);
 
   handleError(error: Error | string, type: 'error' | 'warning' | 'info' = 'error'): void {
     const errorInfo: ErrorInfo = {
@@ -470,40 +485,31 @@ export class ErrorHandlerService {
 ### Unit Testing Error Handling
 
 ```typescript
-import { TestContext } from '@aurelia/testing';
+import { CustomElement, Registration } from 'aurelia';
+import { createFixture } from '@aurelia/testing';
+import { IDataService } from './data-service';
 import { ErrorHandlingComponent } from './error-handling-component';
 
 describe('ErrorHandlingComponent', () => {
-  let ctx: TestContext;
-
-  beforeEach(() => {
-    ctx = TestContext.create();
-  });
-
-  afterEach(() => {
-    ctx.dispose();
-  });
-
-  it('should handle binding errors gracefully', async () => {
+  it('should handle loading errors gracefully', async () => {
     // Mock service to throw error
     const mockService = {
       loadData: jest.fn().mockRejectedValue(new Error('Service unavailable'))
     };
 
-    ctx.container.register(IDataService, mockService);
-
-    const { component, startPromise, tearDown } = ctx.createFixture(
+    const { getBy, startPromise, stop } = createFixture(
       '<error-handling-component></error-handling-component>',
-      ErrorHandlingComponent
+      class {},
+      [ErrorHandlingComponent, Registration.instance(IDataService, mockService)]
     );
 
     await startPromise;
 
-    const viewModel = component.controller.viewModel;
+    const viewModel = CustomElement.for(getBy('error-handling-component')).viewModel as any;
     expect(viewModel.error).toBeTruthy();
     expect(viewModel.error.message).toBe('Service unavailable');
 
-    await tearDown();
+    await stop(true);
   });
 
   it('should allow error recovery', async () => {
@@ -513,16 +519,15 @@ describe('ErrorHandlingComponent', () => {
         .mockResolvedValueOnce([{ id: 1, name: 'Item 1' }])
     };
 
-    ctx.container.register(IDataService, mockService);
-
-    const { component, startPromise, tearDown } = ctx.createFixture(
+    const { getBy, startPromise, stop } = createFixture(
       '<error-handling-component></error-handling-component>',
-      ErrorHandlingComponent
+      class {},
+      [ErrorHandlingComponent, Registration.instance(IDataService, mockService)]
     );
 
     await startPromise;
 
-    const viewModel = component.controller.viewModel;
+    const viewModel = CustomElement.for(getBy('error-handling-component')).viewModel as any;
     expect(viewModel.error).toBeTruthy();
 
     // Retry the operation
@@ -531,7 +536,7 @@ describe('ErrorHandlingComponent', () => {
     expect(viewModel.error).toBeFalsy();
     expect(viewModel.data).toHaveLength(1);
 
-    await tearDown();
+    await stop(true);
   });
 });
 ```

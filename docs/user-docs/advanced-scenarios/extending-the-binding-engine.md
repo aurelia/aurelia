@@ -38,7 +38,7 @@ Define how Aurelia recognizes and interprets attributes:
 **See the complete guide:** [Modifying Template Parsing with AttributePattern](../developer-guides/scenarios/attributepattern.md)
 
 ### 3. Template Syntax Extensions
-Add entirely new syntax features to templates:
+Make `.bind` two-way for the form elements of a component library:
 
 **See the complete guide:** [Extending Templating Syntax](../developer-guides/scenarios/extending-templating-syntax.md)
 
@@ -57,31 +57,36 @@ Hook into the compilation process:
 Here's a simple custom binding command that logs binding updates:
 
 ```typescript
-import { bindingCommand } from '@aurelia/template-compiler';
-import { PropertyBindingInstruction } from '@aurelia/runtime-html';
+import { camelCase } from '@aurelia/kernel';
+import { astBind, astEvaluate, astUnbind } from '@aurelia/runtime';
+import { bindingCommand, BindingMode, itPropertyBinding } from '@aurelia/template-compiler';
 
 @bindingCommand('debug')
 export class DebugBindingCommand {
   public get ignoreAttr(): boolean { return false; }
 
-  public build(info, parser) {
+  public build(info, parser, mapper) {
+    const target = info.attr.target;
     const expression = parser.parse(info.attr.rawValue, 'IsProperty');
 
     // Wrap the expression with logging
     const wrappedExpr = {
-      ...expression,
-      evaluate: (scope, binding) => {
-        const value = expression.evaluate(scope, binding);
-        console.log(`[DEBUG] ${info.attr.target}:`, value);
+      $kind: 'Custom',
+      evaluate: (scope, binding, connectable) => {
+        const value = astEvaluate(expression, scope, binding, connectable);
+        console.log(`[DEBUG] ${target}:`, value);
         return value;
-      }
+      },
+      bind: (scope, binding) => astBind(expression, scope, binding),
+      unbind: (scope, binding) => astUnbind(expression, scope, binding)
     };
 
-    return new PropertyBindingInstruction(
-      wrappedExpr,
-      info.attr.target,
-      'toView'
-    );
+    return {
+      type: itPropertyBinding,
+      from: wrappedExpr,
+      to: info.bindable?.name ?? mapper.map(info.node, target) ?? camelCase(target),
+      mode: BindingMode.toView
+    };
   }
 }
 ```
@@ -99,12 +104,12 @@ Usage in templates:
 Create a shorthand syntax like `@click` instead of `click.trigger`:
 
 ```typescript
-import { attributePattern } from '@aurelia/template-compiler';
+import { attributePattern, AttrSyntax } from '@aurelia/template-compiler';
 
 @attributePattern({ pattern: '@PART', symbols: '@' })
 export class AtPrefixedTriggerAttributePattern {
-  public ['@PART'](name: string, value: string, parts: string[]): string {
-    return `${parts[0]}.trigger`;
+  public ['@PART'](name: string, value: string, parts: string[]): AttrSyntax {
+    return new AttrSyntax(name, value, parts[0], 'trigger');
   }
 }
 ```
@@ -113,6 +118,7 @@ Register it:
 ```typescript
 import Aurelia from 'aurelia';
 import { AtPrefixedTriggerAttributePattern } from './at-pattern';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(AtPrefixedTriggerAttributePattern)
@@ -135,10 +141,10 @@ The complete guides cover:
 
 ### Binding Commands
 1. **Basic structure** - The `BindingCommandInstance` interface
-2. **Instruction building** - Creating PropertyBinding, TriggerBinding, etc.
+2. **Instruction building** - Creating a `ListenerBindingInstruction`
 3. **Expression parsing** - Working with the expression parser
 4. **Registration** - Making commands available globally
-5. **Real-world examples** - Two-way, one-time, delegate, capture commands
+5. **Real-world example** - A command for prefixed custom events
 
 ### Attribute Patterns
 1. **Pattern syntax** - Defining recognition rules
@@ -148,11 +154,11 @@ The complete guides cover:
 5. **Built-in patterns** - Understanding Aurelia's defaults
 
 ### Template Syntax
-1. **Custom template controllers** - if, repeat, switch-like syntax
-2. **Custom elements** - Component-level extensions
-3. **Custom attributes** - Behavior-modifying directives
-4. **Value converters** - Transformation pipelines
-5. **Binding behaviors** - Runtime binding modifications
+1. **[Custom template controllers](../getting-to-know-aurelia/template-controllers.md)** - if, repeat, switch-like syntax
+2. **[Custom elements](../components/components.md)** - Component-level extensions
+3. **[Custom attributes](../templates/custom-attributes.md)** - Behavior-modifying directives
+4. **[Value converters](../templates/value-converters.md)** - Transformation pipelines
+5. **[Binding behaviors](../templates/binding-behaviors.md)** - Runtime binding modifications
 
 ## Common Extension Patterns
 
@@ -162,7 +168,7 @@ The complete guides cover:
 @attributePattern({ pattern: ':PART', symbols: ':' })
 export class ColonPrefixedBindPattern {
   [':PART'](name, value, parts) {
-    return `${parts[0]}.bind`;
+    return new AttrSyntax(name, value, parts[0], 'bind');
   }
 }
 ```
@@ -177,9 +183,14 @@ export class ColonPrefixedBindPattern {
 // Create .once binding that only binds on first render
 @bindingCommand('once')
 export class OnceBindingCommand {
-  build(info, parser) {
-    const expr = parser.parse(info.attr.rawValue, 'IsProperty');
-    return new PropertyBindingInstruction(expr, info.attr.target, 'oneTime');
+  build(info, parser, mapper) {
+    const target = info.attr.target;
+    return {
+      type: itPropertyBinding,
+      from: parser.parse(info.attr.rawValue, 'IsProperty'),
+      to: info.bindable?.name ?? mapper.map(info.node, target) ?? camelCase(target),
+      mode: BindingMode.oneTime
+    };
   }
 }
 ```
@@ -190,7 +201,7 @@ export class OnceBindingCommand {
 @attributePattern({ pattern: 'v-model', symbols: 'v-' })
 export class VueModelPattern {
   ['v-model'](name, value) {
-    return 'value.two-way';
+    return new AttrSyntax(name, value, 'value', 'two-way');
   }
 }
 ```
@@ -244,7 +255,7 @@ Live Bindings
 
 - **Compile-time extensions** (AttributePattern) have zero runtime cost
 - **Binding commands** have minimal per-binding overhead
-- **Custom expressions** should cache computed values
+- **Custom expressions** are shared by all instances of a component, so don't store values in them
 - **Avoid complex wrapping** - Each layer adds overhead
 
 ## Debugging Extensions
@@ -252,12 +263,15 @@ Live Bindings
 ```typescript
 import { ILogger } from '@aurelia/kernel';
 import { resolve } from '@aurelia/kernel';
+import { bindingCommand } from '@aurelia/template-compiler';
 
 @bindingCommand('my-bind')
 export class MyBindingCommand {
   private logger = resolve(ILogger);
 
   build(info, parser) {
+    // To see this message, register LoggerConfiguration.create({ level: LogLevel.debug, sinks: [ConsoleSink] })
+    // and select the level "Verbose" in the console of Chrome
     this.logger.debug('Building binding:', info);
     // ... implementation
   }
@@ -280,7 +294,7 @@ Start with these guides based on your needs:
 
 - **Simple shortcuts?** → [Attribute Patterns](../developer-guides/scenarios/attributepattern.md)
 - **Custom binding modes?** → [Binding Commands](../developer-guides/scenarios/bindingcommand.md)
-- **New syntax features?** → [Extending Templating Syntax](../developer-guides/scenarios/extending-templating-syntax.md)
+- **Third-party form elements?** → [Extending Templating Syntax](../developer-guides/scenarios/extending-templating-syntax.md)
 - **Deep integration?** → [Extending the Template Compiler](extending-the-template-compiler.md)
 
 ## Additional Resources

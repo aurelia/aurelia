@@ -32,7 +32,7 @@ For comprehensive documentation on Web Components in Aurelia, including:
 - Bindable properties and attributes
 - Lifecycle management
 - Extending built-in elements
-- Using Web Components in React, Vue, Angular
+- Using Web Components in React and Angular
 - Error handling and validation
 - Best practices
 
@@ -46,6 +46,7 @@ For comprehensive documentation on Web Components in Aurelia, including:
 // main.ts
 import { Aurelia, AppTask } from 'aurelia';
 import { IWcElementRegistry } from '@aurelia/web-components';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -66,7 +67,7 @@ Aurelia
       });
     })
   )
-  .app(class App {})
+  .app(MyApp)
   .start();
 ```
 
@@ -80,7 +81,7 @@ Aurelia
 <user-card name="Jane Doe" title="Developer" email="jane@example.com" />
 
 <!-- In Vue -->
-<user-card :name="user.name" :title="user.title" :email="user.email"></user-card>
+<user-card :name.attr="user.name" :title.attr="user.title" :email.attr="user.email"></user-card>
 
 <!-- Programmatically -->
 <script>
@@ -114,8 +115,8 @@ Aurelia
 
 ### Property Binding
 - Bindables become reactive properties
-- Attributes automatically sync with properties
-- Use `observedAttributes` for change detection
+- Attribute changes automatically update the properties, but not the other way around
+- Use callbacks such as `nameChanged()` for change detection. `observedAttributes` is generated from the bindables
 - Handle complex object and array binding
 
 ## What You'll Learn
@@ -130,7 +131,7 @@ The full guide covers:
 6. **Host Injection** - Accessing the custom element's host
 7. **Advanced Features** - Dynamic templates, DI, and more
 8. **Extending Built-ins** - Enhancing native HTML elements
-9. **Framework Integration** - Using in React, Vue, Angular
+9. **Framework Integration** - Using in React and Angular
 10. **Error Handling** - Validation and debugging
 11. **Best Practices** - Performance, naming, and architecture
 
@@ -168,9 +169,9 @@ registry.define('product-list', ProductList);
 Web Components are supported in all modern browsers:
 - **Chrome/Edge**: Full native support
 - **Firefox**: Full native support
-- **Safari**: Full native support
+- **Safari**: Native support, except for extended built-in elements such as `<button is="enhanced-button">`
 
-For legacy browsers, polyfills are available via `@webcomponents/webcomponentsjs`.
+Aurelia doesn't run in legacy browsers without native Web Components, even with a polyfill such as `@webcomponents/webcomponentsjs`.
 
 ## Performance Considerations
 

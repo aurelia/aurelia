@@ -327,4 +327,6 @@ Update `src/pages/projects-activity-page.html`:
 </section>
 ```
 
+The Activity page reads `PROJECTS`, while the Overview page works on a copy. What you change on the Overview page does not appear in these numbers, and it is lost when you leave the page.
+
 Next step: [Step 4: Detail route + guards](step-4-project-detail-and-guards.md)

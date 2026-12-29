@@ -10,7 +10,7 @@ Visual diagrams to help understand Aurelia's templating system. Every diagram be
 flowchart LR
     VM["View Model<br/>message = 'Hi'"]
     binding[".to-view binding"]
-    view["View<br/><p>${message}</p> → <p>Hi</p>"]
+    view["View<br/>&lt;p&gt;${message}&lt;/p&gt; → &lt;p&gt;Hi&lt;/p&gt;"]
     VM --> binding --> view
 ```
 
@@ -22,7 +22,7 @@ Use one-way bindings for read-only flows or whenever the DOM only needs to refle
 flowchart LR
     VM["View Model<br/>name = 'Bob'"]
     binding[".bind (.two-way)"]
-    view["<input value.bind='name'>"]
+    view["&lt;input value.bind='name'&gt;"]
     VM <-->|"property updates"| binding
     binding <-->|"user typing"| view
 ```
@@ -33,7 +33,7 @@ Two-way bindings keep inputs and view-model properties in sync. Typing "Alice" u
 
 ```mermaid
 flowchart LR
-    view["<input value.from-view='query'>"]
+    view["&lt;input value.from-view='query'&gt;"]
     binding[".from-view binding"]
     VM["View Model<br/>query = ''"]
     view --> binding --> VM
@@ -64,10 +64,10 @@ stateDiagram-v2
     [*] --> Hidden
     Hidden --> Visible: isVisible becomes true
     Visible --> Hidden: isVisible becomes false
-    Visible: Element exists in DOM<br/>Events attached<br/>Memory reclaimed when removed
+    Visible: Element exists in DOM<br/>Events attached<br/>View kept for reuse when removed
 ```
 
-`if.bind` creates and disposes the DOM subtree. It frees memory and automatically detaches listeners any time the condition flips back to `false`.
+`if.bind` adds and removes the DOM subtree. It automatically detaches listeners any time the condition flips back to `false`. A removed view stays in memory for reuse, unless `cache: false` is set.
 
 ### show.bind – CSS Display Toggle
 
@@ -85,11 +85,11 @@ stateDiagram-v2
 
 | Capability        | `if.bind`            | `show.bind`                    |
 |-------------------|----------------------|--------------------------------|
-| DOM manipulation  | Create/destroy nodes | Toggle CSS display             |
-| Memory            | Released when hidden | Always allocated               |
+| DOM manipulation  | Add/remove nodes     | Toggle CSS display             |
+| Memory            | Kept for reuse, released with `cache: false` | Always allocated               |
 | Toggle speed      | Slightly slower      | Instant                        |
 | Event cleanup     | Automatic            | Handled manually if needed     |
-| Component init    | Runs every attach    | Runs once                      |
+| Component init    | Runs once. Only the hooks from `binding` to `attached` run every time | Runs once                      |
 | Best for          | Rare toggles         | Frequent toggles               |
 
 ## List Rendering with repeat.for
@@ -100,7 +100,7 @@ stateDiagram-v2
 flowchart LR
     items["View Model<br/>items = [{ id: 1, name: 'A' }, ...]"]
     directive["repeat.for='item of items'"]
-    template["<li>${item.name}</li>"]
+    template["&lt;li&gt;${item.name}&lt;/li&gt;"]
     items --> directive --> template
 ```
 
@@ -108,7 +108,7 @@ flowchart LR
 
 By default, the repeat controller tracks scopes by the actual item reference. When you insert `X` in between existing objects (`[A, B, C] → [A, X, B, C]`), Aurelia reuses the same scopes for `A`, `B`, and `C` because their references are unchanged; only `X` produces a new view. The `_scopeMap` maintained inside `packages/runtime-html/src/resources/template-controllers/repeat.ts` (see `_createScopes` and `_applyIndexMap`) stores either the raw item reference or your explicit key, which is why Aurelia can diff without re-rendering.
 
-Provide a `key` only when you recreate objects between refreshes (for example, mapping API data into new literals) or when the list contains primitives. In those cases a property such as `id` gives Aurelia a stable identity to match.
+Provide a `key` only when you recreate objects between refreshes (for example, mapping API data into new literals). In that case a property such as `id` gives Aurelia a stable identity to match. Primitives are matched by their value and don't need a key.
 
 ```mermaid
 flowchart TB
@@ -121,7 +121,7 @@ flowchart TB
         oldC --> reuseC[same object reused]
     end
     subgraph "Keyed identity"
-        keyId["key.bind: id"] --> match[Compare ids when objects are recreated]
+        keyId["key: id"] --> match[Compare ids when objects are recreated]
     end
 ```
 
@@ -143,9 +143,9 @@ flowchart TB
 
 ```mermaid
 flowchart TD
-    btn["<button> (event origin)"]
-    div["<div .trigger>"]
-    body["<body>"]
+    btn["&lt;button&gt; (event origin)"]
+    div["&lt;div .trigger&gt;"]
+    body["&lt;body&gt;"]
     doc[document]
     win[window]
     btn --> div --> body --> doc --> win
@@ -161,9 +161,9 @@ flowchart TD
 flowchart TD
     win[window]
     doc[document]
-    body["<body>"]
-    div["<div .capture>"]
-    btn["<button> (event destination)"]
+    body["&lt;body&gt;"]
+    div["&lt;div .capture&gt;"]
+    btn["&lt;button&gt; (event destination)"]
     win --> doc --> body --> div --> btn
     classDef capture fill:#fff7e6,stroke:#f0a500,stroke-width:2px;
     class win,doc,body,div,btn capture;
@@ -215,7 +215,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    parent["Parent component<br/>user = { name: 'Alice', email: 'alice@ex.com' }"] --> bind["user.bind='user'"] --> child["<user-card> view<br/>@bindable user"]
+    parent["Parent component<br/>user = { name: 'Alice', email: 'alice@ex.com' }"] --> bind["user.bind='user'"] --> child["&lt;user-card&gt; view<br/>@bindable user"]
 ```
 
 ```html
@@ -224,21 +224,22 @@ flowchart LR
 
 ### Child → Parent (Callback Binding)
 
-Use `.bind` to pass a callback reference to the child now that the deprecated `.call` binding command is gone.
+Use `.bind` with a lambda to pass a callback to the child now that the deprecated `.call` binding command is gone. In a method that is passed without a lambda, `this` is the child.
 
 ```mermaid
 flowchart LR
-    parent["Parent<br/>handleDelete(user)"] --> callback["on-delete.bind='handleDelete'"] --> child["Child<br/>@bindable onDelete"] --> action["deleteUser() → this.onDelete?.(this.user)"]
+    parent["Parent<br/>handleDelete(user)"] --> callback["on-delete.bind='(user) => handleDelete(user)'"] --> child["Child<br/>@bindable onDelete"] --> action["deleteUser() → this.onDelete?.(this.user)"]
 ```
 
 ```html
 <!-- Parent template -->
-<user-card user.bind="user" on-delete.bind="handleDelete"></user-card>
+<user-card user.bind="user" on-delete.bind="(user) => handleDelete(user)"></user-card>
 
 // Child view-model
 import { bindable } from '@aurelia/runtime-html';
 
 export class UserCard {
+  @bindable() public user: User;
   @bindable() public onDelete: (user: User) => void;
 
   deleteUser(): void {
@@ -251,8 +252,8 @@ export class UserCard {
 
 ```mermaid
 flowchart TD
-    products["products = [{ id:1, name:'Mouse' }, { id:2, name:'Keyboard' }]"] --> repeat["<label repeat.for='p of products'>"]
-    repeat --> checkbox["<input type=checkbox<br/>model.bind='p.id'<br/>checked.bind='selectedIds'>"]
+    products["products = [{ id:1, name:'Mouse' }, { id:2, name:'Keyboard' }]"] --> repeat["&lt;label repeat.for='p of products'&gt;"]
+    repeat --> checkbox["&lt;input type=checkbox<br/>model.bind='p.id'<br/>checked.bind='selectedIds'&gt;"]
     checkbox --> logic{Checked?}
     logic -->|Yes| add[Add model value to selectedIds]
     logic -->|No| remove[Remove model value from selectedIds]
@@ -271,8 +272,8 @@ flowchart TD
     bound --> attached[Attached lifecycle]
     attached --> active[Component active]
     active --> detaching[Detaching lifecycle]
-    detaching --> unbinding[Unbinding lifecycle]
-    unbinding --> removed[Component removed]
+    detaching --> removed[Component removed from the DOM]
+    removed --> unbinding[Unbinding lifecycle]
 ```
 
 ## Performance: Binding Modes Comparison
@@ -301,7 +302,7 @@ get total() {
 ```mermaid
 flowchart LR
     items[items array] --> getter[Get total]
-    getter --> view["<p>Total: ${total}</p>"]
+    getter --> view["&lt;p&gt;Total: ${total}&lt;/p&gt;"]
     priceChange["items[0].price = 15"] --> dirtyCheck["Aurelia detects dependency change"] --> getter
 ```
 

@@ -8,23 +8,22 @@ description: >-
 
 ## Introduction
 
-Aurelia provides a powerful validation library that allows you to add validation to your applications. If you are new to Aurelia, we recommend visiting the [Getting Started](../../router/getting-started.md) section first to familiarize yourself with the framework.
+Aurelia provides a powerful validation library that allows you to add validation to your applications. If you are new to Aurelia, we recommend visiting the [Getting Started](../../getting-started/complete-guide.md) section first to familiarize yourself with the framework.
 
-This tutorial aims to teach you all the basics of validation. Enabling it, validation rules, conditional validation and multiple objects.
+This tutorial aims to teach you all the basics of validation. Enabling it, validation rules, and conditional validation.
 
 While building our form application, we will cover the following:
 
 * How to configure validation
 * Working with built-in validation rules
 * Conditional logic (if this, then that)
-* Highlighting input fields using a custom renderer and displaying errors
-* Working with multiple objects
+* Highlighting input fields using the `validation-errors` attribute and displaying errors
 
-A working demo and code for the following tutorial can also be found [here](https://stackblitz.com/edit/au2-conventions-xk8z3e?file=src/my-app.html).
+A working demo and code for the following tutorial can also be found [here](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/tutorial?file=src/my-app.html).
 
 ## Installation
 
-To do this tutorial, you'll need a working Aurelia application. We highly recommend following the [Quick Start](../../getting-started/quick-install-guide.md) guide to do this. However, for this tutorial, we have a [starter Aurelia 2 application](https://stackblitz.com/edit/au2-conventions-6kuayx) ready to go that we recommend. It will allow you to follow along and live code.
+To do this tutorial, you'll need a working Aurelia application. We highly recommend following the [Quick Start](../../getting-started/quick-install-guide.md) guide to do this. However, for this tutorial, we have a [starter Aurelia 2 application](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/tutorial-starter?file=src/my-app.html) ready to go that we recommend. It will allow you to follow along and live code.
 
 Because the validation packages do not come with Aurelia out-of-the-box, you will need to install them as detailed in the [Validation section](./). The linked code environment already has these dependencies added for you.
 
@@ -57,7 +56,7 @@ Because we will be using the validation package on a form (the most common scena
   <br>
   <div><input type="text" placeholder="Last Name" value.bind="lastName & validate"></div>
   <br>
-  <div><input type="number" placeholder="Age value.bind="age & validate"></div>
+  <div><input type="number" placeholder="Age" value.bind="age & validate"></div>
   <br>
   <div><input type="email" placeholder="Email Address" value.bind="email & validate"></div>
   <br>
@@ -135,6 +134,8 @@ export class MyApp {
 
 By calling the `validationRules` API, we first must tell the plugin what we are validating. In this instance, its properties on our component class hence the `on(this)` part. If you wanted to validate an object called user, you would write `on(this.user)`.
 
+The `email` rule writes a warning to the console during development, because it doesn't cover every valid email address. For your own application, use `.satisfies()` with a check of your choice.
+
 Running what we have so far will successfully validate our inputs but will provide no visual feedback.
 
 ## Display error messages
@@ -192,7 +193,7 @@ A common UI pattern when adding validation is turning the input fields red to hi
 &#x3C;/form>
 </code></pre>
 
-We place the `validation-errors` attribute on the surrounding DIV element, then use the pattern of `propertyNameErrors` where `propertyName` our property's name is and `Errors` is the suffix that Aurelia sees as an error pointer.
+We place the `validation-errors` attribute on the surrounding DIV element and bind it to a property for the errors of that field. The name is up to you. Here it is the name of the field with `Errors` at the end.
 
 Inside `my-app.css` add a CSS class called `error`
 
@@ -232,13 +233,13 @@ We could end things here. Our form has validation, and it shows error messages a
 <strong>      &#x3C;input type="radio" name="type" checked.bind="type" value="customer" />
 </strong>      Customer
 <strong>    &#x3C;/label>
-</strong>    &#x3C;input type="hidden" value.bind="type &#x26; validate" />
+</strong>    &#x3C;input type="hidden" value.bind="type &#x26; validate:'change'" />
 <strong>  &#x3C;/div>
 </strong>  &#x3C;br>
   &#x3C;div validation-errors.from-view="emailErrors">
   &#x3C;input class="${emailErrors.length ? 'error' : ''}" type="email" placeholder="Email Address" value.bind="email &#x26; validate">&#x3C;/div>
   &#x3C;br>
-<strong>  &#x3C;div validation-errors.from-view="websiteErrors" if.bind="type == 'user'">
+<strong>  &#x3C;div validation-errors.from-view="websiteErrors" if="value.bind: type == 'user'; cache: false">
 </strong>  &#x3C;input class="${websiteErrors.length ? 'error' : ''}" type="url" placeholder="http://google.com" value.bind="website &#x26; validate">&#x3C;/div>
   &#x3C;br>
   &#x3C;button type="button" click.trigger="add()">Add&#x3C;/button>
@@ -247,7 +248,7 @@ We could end things here. Our form has validation, and it shows error messages a
 
 We have highlighted the changes to our form. We have added in a DIV with two radio inputs and a hidden input. The hidden input allows us to validate the value or the validator will see each radio input as a separate thing to validate.
 
-We also add an `if.bind` to our website field as we are making the URL only mandatory for new users, not new customers.
+The website field is required only for users. On 2.0.0-rc.2, switching to Customer and back can leave a corrected website red. The linked demo uses `if.bind`; here `cache: false` gives us a fresh field each time.
 
 <pre class="language-typescript" data-title="my-app.ts" data-overflow="wrap"><code class="lang-typescript">
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
@@ -290,7 +291,7 @@ export class MyApp {
 }
 </code></pre>
 
-We make a slight change to our website rules by using `.when` to introduce a condition to our validation. The `obj` The object itself is returned, allowing us to inspect other object property values.
+We make a slight change to our website rules by using `.when` to introduce a condition to our validation. The `obj` parameter is the object itself, allowing us to inspect other object property values.
 
 * When the `type` value is user
 * Make the `website` property mandatory
@@ -322,6 +323,6 @@ The cool thing about this is that we also get back all the validation rules (the
 
 While we only scratched the surface of what the validator can do, we have covered all of the essential aspects of validation. We highly recommend reading over the validation documentation to better understand the validation library.
 
-The code above can be found in a working demo application [here](https://stackblitz.com/edit/au2-conventions-xk8z3e?file=src/my-app.html).
+The code above can be found in a working demo application:
 
-{% embed url="https://stackblitz.com/edit/au2-conventions-xk8z3e?file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/tutorial?file=src/my-app.html" %}

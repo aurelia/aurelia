@@ -14,7 +14,7 @@ These recipes start with the result you want and walk through the minimal steps 
 
 1. Register the HTML adapter as usual:
    ```typescript
-   Aurelia.register(ValidationHtmlConfiguration);
+   Aurelia.register(ValidationHtmlConfiguration).app(MyApp).start();
    ```
 2. In your form component, define rules for the model:
    ```typescript
@@ -54,13 +54,15 @@ These recipes start with the result you want and walk through the minimal steps 
        </label>
        <p class="error" repeat.for="error of emailErrors">${error.result.message}</p>
      </div>
+
+     <button>Sign up</button>
    </form>
    ```
 
 ### Checklist
 
 - Typing and blurring a field shows validation messages immediately.
-- Submitting runs `controller.validate()` and prevents submission when `result.valid` is false.
+- Submitting runs `controller.validate()`. Send the data only if its result has `valid: true`.
 - Removing the `validation-errors` attribute stops error collections, confirming the bindings are wired correctly.
 
 ## 2. Step-by-step wizard gating
@@ -69,9 +71,14 @@ These recipes start with the result you want and walk through the minimal steps 
 
 ### Steps
 
-1. Model each step separately and register them with the controller:
+1. Model each step separately and define its rules:
    ```typescript
+   import { IValidationRules } from '@aurelia/validation';
+   import { IValidationController } from '@aurelia/validation-html';
+   import { newInstanceForScope, resolve } from '@aurelia/kernel';
+
    export class CheckoutWizard {
+     currentStep: 'shipping' | 'payment' = 'shipping';
      shipping = { street: '', city: '' };
      payment = { cardNumber: '', expiry: '' };
      controller = resolve(newInstanceForScope(IValidationController));
@@ -87,15 +94,16 @@ These recipes start with the result you want and walk through the minimal steps 
      }
 
      async goTo(step: 'shipping' | 'payment') {
-       const target = step === 'payment' ? this.shipping : this.payment;
-       const { valid } = await this.controller.validate({ object: target });
-       if (!valid) return;
+       if (step === 'payment') {
+         const { valid } = await this.controller.validate({ object: this.shipping });
+         if (!valid) return;
+       }
        this.currentStep = step;
      }
    }
    ```
 2. Bind each step’s inputs to the respective object and call `goTo('payment')` on the “Continue” button.
-3. Use `controller.reset({ object: this.payment })` when users move backward so stale errors disappear.
+3. Use `controller.reset(new ValidateInstruction<IValidateable>(this.payment))` (import both names from `@aurelia/validation`) when users move backward so stale errors disappear.
 
 ### Checklist
 
@@ -130,7 +138,7 @@ These recipes start with the result you want and walk through the minimal steps 
 
 - When the API returns `{ errors: [{ property: 'email', message: 'Email already used' }] }`, the message appears under the email input without reloading.
 - Editing the field and re-validating removes the manual error via `removeError`.
-- Server-only properties (like `paymentToken`) can still be surfaced by passing a `propertyName` even if there is no binding.
+- Server-only properties (like `paymentToken`) can still be surfaced by passing a `propertyName` even if there is no binding. `validation-errors` only collects errors of bound inputs, so show these from `controller.results`.
 
 ## 4. Validate only changed fields on large forms
 
@@ -145,8 +153,8 @@ These recipes start with the result you want and walk through the minimal steps 
 ### Checklist
 
 - Fields marked with `validate:'manual'` don’t show inline errors until submit.
-- Calling `validate({ propertyName })` updates only the specified property’s errors.
-- The controller’s `results` array stays small even on big forms.
+- Calling `validate({ object, propertyName })` updates only the specified property’s errors.
+- Until submit, the controller’s `results` array only contains the results of the fields that were validated.
 
 ## 5. Cross-field confirmation (password + confirm password)
 
@@ -156,6 +164,10 @@ These recipes start with the result you want and walk through the minimal steps 
 
 1. Define both rules within the same `on(this.account)` chain so the validator has access to the whole object:
    ```typescript
+   import { IValidationRules } from '@aurelia/validation';
+   import { IValidationController } from '@aurelia/validation-html';
+   import { newInstanceForScope, resolve } from '@aurelia/kernel';
+
    export class AccountForm {
      account = { password: '', confirmPassword: '' };
      controller = resolve(newInstanceForScope(IValidationController));
@@ -189,6 +201,11 @@ These recipes start with the result you want and walk through the minimal steps 
 
 1. Create an async rule that calls your service and returns `true` or `false`:
    ```typescript
+   import { IValidationRules } from '@aurelia/validation';
+   import { IValidationController } from '@aurelia/validation-html';
+   import { newInstanceForScope, resolve } from '@aurelia/kernel';
+   import { UserService } from './user-service';
+
    export class UsernameForm {
      model = { username: '' };
      controller = resolve(newInstanceForScope(IValidationController));
@@ -198,7 +215,7 @@ These recipes start with the result you want and walk through the minimal steps 
          .ensure('username')
            .required()
            .satisfies(async value => {
-             if (!value) return false;
+             if (!value) return true; // required() reports the empty field
              return await this.users.isAvailable(value);
            })
            .withMessage('That username is already taken');
@@ -209,14 +226,14 @@ These recipes start with the result you want and walk through the minimal steps 
      }
    }
    ```
-2. Trigger `checkAvailability` from a blur handler or a debounced input event to limit API calls.
+2. Bind the input with `& validate:'manual'`, so that the default trigger doesn't call the API a second time. Trigger `checkAvailability` from a blur handler or a debounced input event to limit API calls.
 3. Display errors with `validation-errors` or `validation-container` as in earlier recipes.
 
 ### Checklist
 
 - Valid values resolve quickly and remove the error state.
-- The API only executes when the field changes or loses focus (thanks to the explicit call).
-- Network errors can be translated to user-friendly messages by catching exceptions inside `satisfies`.
+- The API only executes on your explicit call, and when `controller.validate()` validates the whole form.
+- A network error can have a message of its own: catch the exception inside [`satisfiesState`](./state-based-validation.md) and return a separate state.
 
 ## Validation flow cheat sheet
 

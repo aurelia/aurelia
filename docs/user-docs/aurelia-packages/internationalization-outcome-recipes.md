@@ -39,7 +39,7 @@ description: Outcome-oriented scenarios for @aurelia/i18n covering locale switch
 
 - Reloading the page restores the last selected locale.
 - Changing the locale triggers translations everywhere without manual refresh (thanks to the `i18n:locale:changed` event).
-- The UI defaults to the browser locale when no preference is stored.
+- The UI starts in the locale of `lng` in your `initOptions` when no preference is stored, or in `en` without `lng`.
 
 ## 2. Number and date formatting per locale
 
@@ -68,16 +68,25 @@ description: Outcome-oriented scenarios for @aurelia/i18n covering locale switch
 
 1. Configure the validation message provider to delegate to i18n using `ValidationI18nConfiguration`:
    ```typescript
+   import { I18nConfiguration } from '@aurelia/i18n';
    import { ValidationI18nConfiguration } from '@aurelia/validation-i18n';
+   import Aurelia from 'aurelia';
+   import { MyApp } from './my-app';
 
-   Aurelia.register(
-     ValidationI18nConfiguration.customize(options => {
-       options.DefaultNamespace = 'validation';
-       options.DefaultKeyPrefix = 'errors';
-     })
-   );
+   Aurelia
+     .register(
+       I18nConfiguration.customize(options => {
+         // your locales, as shown in the main guide
+       }),
+       ValidationI18nConfiguration.customize(options => {
+         options.DefaultNamespace = 'validation';
+         options.DefaultKeyPrefix = 'errors';
+       })
+     )
+     .app(MyApp)
+     .start();
    ```
-2. Provide translations for the built-in validation keys (for example, `validation.required`).
+2. Provide translations for the built-in validation keys and for the property names. With the options above, they are in the namespace `validation`, for example `errors.required`, and `errors.name` for a property `name`. If a Backend plugin loads them, add the namespace to `initOptions`: `ns: ['translation', 'validation']`.
 3. When the locale service changes languages, validation errors re-render with the translated message.
 
 ### Checklist
@@ -121,7 +130,7 @@ description: Outcome-oriented scenarios for @aurelia/i18n covering locale switch
 
 ### Steps
 
-1. Enable the relative-time formatter in the i18n options (it is on by default when using `@aurelia/i18n`).
+1. Register `@aurelia/i18n`. Relative-time formatting needs no option.
 2. In templates, use the `rt` value converter:
    ```html
    <!-- Past dates show "X ago" -->
@@ -131,12 +140,12 @@ description: Outcome-oriented scenarios for @aurelia/i18n covering locale switch
    <!-- Optional: customize style -->
    <p>${someDate | rt:{ style: 'narrow' }}</p>
    ```
-3. Customize thresholds and language by providing translations for `relativeTime` in each locale file if the defaults are insufficient.
+3. The phrases come from `Intl.RelativeTimeFormat`, so translation files can't change them. If the defaults are insufficient, write your own value converter with `I18N#createRelativeTimeFormat`.
 
 ### Checklist
 
-- Switching locale changes phrases like "just now" or "5 minutes ago" automatically.
-- Past dates render as "X ago" and future dates render as "in X" automatically based on the date value.
+- Switching locale changes phrases like "in 5 seconds" or "5 minutes ago" automatically.
+- Past dates render as "X ago" and future dates render as "in X" automatically based on the date value. A date that is less than a second in the past renders as "in 1 second".
 - Dates in the past or future render correctly without manual math.
 
 ## Reference material

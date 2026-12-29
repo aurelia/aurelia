@@ -62,6 +62,7 @@ The state function can also be asynchronous, allowing you to perform server-side
 ```typescript
 import { resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
+import { IUserService } from './user-service';
 
 export class AccountSettings {
   private validationRules = resolve(IValidationRules);
@@ -140,6 +141,7 @@ Here's a comprehensive example showing state-based validation in a user registra
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
+import { IUserService } from './user-service';
 
 export class UserRegistration {
   private validationController = resolve(newInstanceForScope(IValidationController));
@@ -229,7 +231,7 @@ export class UserRegistration {
 
 - **Serialization**: `StateRule` instances cannot be serialized to JSON. If you attempt to serialize a state rule, you'll receive a warning in development mode.
 - **Message Keys**: The state returned by your function becomes the message key. Ensure all possible states have corresponding messages in the messages object.
-- **Valid State**: Any state value can be used as the valid state - it doesn't have to be the string `'valid'`. You could use numbers, symbols, or any other `PropertyKey` value.
+- **Valid State**: Any state value can be used as the valid state - it doesn't have to be the string `'valid'`. You could use numbers, symbols, or any other `PropertyKey` value. The states that have a message have to be strings. For other states, the default message appears.
 - **Dynamic Messages**: The messages are evaluated at runtime, so you can include interpolation expressions in them just like standard validation rules.
 
 ## When to Use State-Based Validation

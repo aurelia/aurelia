@@ -11,7 +11,7 @@ This guide explains how to validate the user input for your app using the valida
 * How to apply model-based validation rules
 {% endhint %}
 
-> Note If you have already used the `aurelia-validation` plugin previously and are migrating your existing Aurelia app to Aurelia vNext then [jump straight to the migration guide](../../developer-guides/migrating-to-aurelia-2/).
+> Note If you have already used the `aurelia-validation` plugin previously and are migrating your existing Aurelia app to Aurelia vNext then [jump straight to the migration guide](migration-guide.md).
 
 ### Install and register the plugin
 
@@ -28,10 +28,11 @@ npm i @aurelia/validation @aurelia/validation-html
 ```typescript
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(ValidationHtmlConfiguration)
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 
@@ -114,6 +115,7 @@ Inside our HTML, we use the `validate` binding behavior to signal to Aurelia tha
 <form submit.trigger="submit()">
   <input value.bind="person.name & validate">
   <input value.bind="person.age & validate">
+  <button>Submit</button>
 </form>
 ```
 

@@ -70,7 +70,19 @@ validationRules
 {% endtab %}
 {% endtabs %}
 
-Specifying the target serves two purposes. Firstly, this initiates an empty collection of rules (ruleset) for the target. Secondly, this helps providing the typing information from the target to the subsequent methods which in turn provides with intellisense for the property names (see next section).
+Specifying the target serves two purposes. Firstly, this selects the target’s ruleset, creating one if needed. Secondly, this helps providing the typing information from the target to the subsequent methods which in turn provides with intellisense for the property names (see next section).
+
+Rules stay on their target. If a form defines them each time it opens, and it opens for the same object again, each message appears once more. If the form adds its own rules in `attaching()`, remove them with `validationRules.off()` in `detaching()`. Define the rules of a class only once, not in the constructor of a component.
+
+A field looks for its rules on a single object:
+
+- For `value.bind="person.address.line1 & validate"`, that's `person`, the first object in the path. Write `.on(this.person).ensure((p) => p.address.line1)`.
+- For `value.bind="name & validate"`, it's the component. Write `.on(this).ensure('name')`.
+
+A rule on `this.person.address` alone won't run for `person.address.line1 & validate`. The field can look valid even though validating `this.person.address` directly would fail. Watch out for two cases:
+
+- **The object is replaced.** Before you assign another person, for example one from the server, remove the old rules and messages with `validationRules.off(this.person)` and `validationController.reset()`. If you used `addObject` and no longer want to validate the old person, call `removeObject` for that person and register the new one. Define the rules for the new person. Rules on the class `Person` apply to all of its objects, but not to plain JSON.
+- **A property of the component is bound inside a `repeat`, a `promise`, or a `with`.** The field doesn't find its rules there. For radio buttons or checkboxes from a list, bind `order.color` instead of `color`, and write `.on(this.order).ensure('color')`.
 
 ## Specifying target property for validation using `.ensure`
 
@@ -97,7 +109,7 @@ After selecting a property with `.ensure` the next step is to associate rules. T
 
 **`required`**
 
-Considers the property to be valid if the value is not `null`, and not `undefined`. In case of string, it must not be empty.
+Considers the property to be valid if the value is not `null`, and not `undefined`. In case of string, it must contain at least one character that isn't white space.
 
 ```typescript
 validationRules
@@ -125,7 +137,7 @@ This instantiates a `RegexRule` for the property.
 
 **`email`**
 
-This also instantiates a `RegexRule` for the property, but with a specific regex for matching emails.
+This also instantiates a `RegexRule` for the property, but with a specific regex for matching emails. The rule is deprecated and writes a warning to the console in development, because the regex doesn't cover all valid email addresses. For full support, use an email parser in a [custom rule](defining-rules.md#associating-validation-rules-with-property).
 
 ```typescript
 validationRules
@@ -180,7 +192,7 @@ validationRules
 
 **`min`**
 
-Considers the numeric property to be valid if the value is greater than or equal to the given lower bound. Under the hood, it instantiates a `RangeRule` with `[min,]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is greater than or equal to the given lower bound. Under the hood, it instantiates a `RangeRule` with `[min,]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -191,7 +203,7 @@ validationRules
 
 **`max`**
 
-Considers the numeric property to be valid if the value is less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -202,7 +214,7 @@ validationRules
 
 **`range`**
 
-Considers the numeric property to be valid if the value is greater than or equal to the given lower bound and less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[min,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is greater than or equal to the given lower bound and less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[min,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -213,7 +225,7 @@ validationRules
 
 **`between`**
 
-Considers the numeric property to be valid if the value is strictly greater than the given lower bound and strictly less than the given upper bound. If the value matches any of the boundary value, it is considered invalid. Under the hood, it instantiates a `RangeRule` with `(min,max)` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is strictly greater than the given lower bound and strictly less than the given upper bound. If the value matches any of the boundary value, it is considered invalid. Under the hood, it instantiates a `RangeRule` with `(min,max)` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -266,7 +278,7 @@ There are two ways custom rules can be defined.
 
 *   `satisfiesRule`
 
-    This lets reuse a rule implementation. For this we need to remember two things. Firstly, as mentioned before at the [start of this section](defining-rules.md#associating-validation-rules-with-property) any rule can be applied on a property just by instantiating the rule, and associating with the property. Secondly, every rule needs to be a subtype of `BaseValidationRule`, as discussed earlier in this guide.
+    This lets reuse a rule implementation. For this we need to remember two things. Firstly, as mentioned before at the [start of this section](defining-rules.md#associating-validation-rules-with-property) any rule can be applied on a property just by instantiating the rule, and associating with the property. Secondly, every rule needs to be a subtype of `BaseValidationRule`.
 
     The method `satisfiesRule` accepts such an instance of a rule implementation and associates it with the property. It can be used as follows.
 
@@ -362,11 +374,11 @@ validationRules
   .ensure('certificate')
     .satisfiesState(
       /* valid state                 */'ok',
-      /* state (validation) function */ (value) => validateCertificate(value),
+      /* state (validation) function */ (value: string) => validateCertificate(value),
       /* state to message lookup     */ {
         expired: 'The certificate was expired.',
         revoked: 'The certificate was revoked.',
-        not-yet-valid: 'The certificate is not yet valid.',
+        'not-yet-valid': 'The certificate is not yet valid.',
         // no message for 'ok' state, as it is the valid state
       }
     );
@@ -385,7 +397,7 @@ The method takes an array of string property names (or property accessors in the
 To demonstrate the usage, let us consider a `Flight` class with properties `direction`, `departureDate`, and `returnDate` and the following rules:
 - The direction must be either 'one-way' or 'round-trip'.
 - For 'one-way' flights, `returnDate` must not be set.
-- For 'round-trip', `returnDate` must be after `departureDate`.
+- For 'round-trip', `returnDate` must not be before `departureDate`.
 
 You can use `.ensureGroup` as follows:
 
@@ -407,7 +419,6 @@ validationRules
             ? { property: 'departureDate', message: 'Not possible to go back in time' }
             : true;
         case 'one-way':
-          if ($departureDate < currentDate) return { property: 'departureDate', message: 'No time travel possible' };
           if ($returnDate) return { property: 'returnDate', message: 'One way flight has no return' };
           return true;
         default:
@@ -500,7 +511,7 @@ The above examples shows usage of string literal as custom message. A message te
 * `$displayName`: The display name of the property.
 * `$propertyName`: The name of the property.
 * `$rule`: The associated rule instance. This is useful to access the properties of the rule instance. For example, you have a custom validation rule, and you want to access the value of some of your rule property in the validation message, this property is what you need to use. This is used in the messages of `RangeRule` to access the "min", and "max" values of the rule instance.
-* `$getDisplayName`: It is a function that returns the display name of another given property. This is useful if you want to create a message associating another property.
+* `$getDisplayName`: It is a function that returns the display name of another given property. It computes the name from the property name and doesn't know a name that was set with `.displayName`. This is useful if you want to create a message associating another property.
 
 Let us look at the following example, to understand these better. Its first field has the two messages from above.
 
@@ -516,6 +527,7 @@ The messages can be customized globally during registering the plugin, using the
 import { ICustomMessage, RequiredRule, RangeRule, } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 const customMessages: ICustomMessage[] = [
   {
@@ -543,7 +555,7 @@ Aurelia
         options.CustomMessages = customMessages;
       })
   )
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 {% endtab %}
@@ -600,6 +612,7 @@ Note that a new key can also be added to any out of the box rule, and can be ref
 import { RequiredRule, ICustomMessage } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 const customMessages: ICustomMessage[] = [
   {
@@ -617,7 +630,7 @@ Aurelia
         options.CustomMessages = customMessages;
       })
   )
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 {% endtab %}
@@ -695,8 +708,13 @@ So far we have seen how to define validation rules on properties. Validation rul
 validationRules
   .on(person)
     .ensureObject()
-      .satisfies((p: any) => p.name === 'Foo' && p.age === 42);
+      .satisfies((p: any) => p.name === 'Foo' && p.age === 42)
+        .withMessage('The person must be Foo and 42 years old.'); // the default message needs a property name
 ```
+
+To check this rule when you call `validationController.validate()` without an argument, [register the same object](validation-controller.md#addobject-and-removeobject) with `validationController.addObject(person)`. Binding `person.name & validate` registers the field, not the whole person.
+
+The demo uses `value-as-number.bind="person.age"` on a number input so the rule compares numbers. Submit Bar and 41 to see the message in `validationController.results`, then try Foo and 42.
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/object-rule?file=src/my-app.ts" %}
 
@@ -717,6 +735,10 @@ It has only a single method called `validate`, which accepts an instruction that
 The plugin ships a standard implementation of the `IValidator` interface. This can be injected to manually perform the validation on objects. Note that validator is the core component that executes the validation rules without any connection with the view. This is the main difference between validator and validation controller. The following example shows how to use it.
 
 ```typescript
+import { resolve } from 'aurelia';
+import { IValidationRules, IValidator, ValidateInstruction } from '@aurelia/validation';
+import { Person } from './person';
+
 export class AwesomeComponent {
 
   private person: Person;
@@ -726,7 +748,7 @@ export class AwesomeComponent {
      private validator: IValidator = resolve(IValidator),
      validationRules: IValidationRules = resolve(IValidationRules)
   ) {
-      this.person = new Person();
+      this.person = new Person('', 42, '', [], { line1: '', city: '', pin: 1234 });
       validationRules
         .on(this.person)
           .ensure("name")

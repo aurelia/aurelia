@@ -38,24 +38,27 @@ There is an important point to note about the `changeOrEVENT` triggers. The chan
 
 Note the distinction made between incomplete and invalid input. With these triggers, the event-triggered validation is ineffective until the property is dirty, i.e. any changes were made. This prevents showing a validation failure message when there is a `blur` or `focusout` event without changing the property. This behavior delays bugging the user and "reward"s eagerly. The `blur` and `focusout` triggers validate the property on every such event, even without a change.
 
+With `blur` and `focusout`, the message of a corrected field stays until the user leaves the field. If they leave it by clicking a button below it, the message disappears while the mouse button is still down, the button moves up, and the browser doesn't count the click. The user has to click again. With `changeOrBlur` and `changeOrFocusout`, the message disappears while they type, so the first click works.
+
 The examples above show an explicit usage of trigger. However, this is an optional value; when used, it overrides the default trigger configured. The default trigger is used for that instance when the value is omitted. The default validation trigger is `focusout`, although it can be changed using the `DefaultTrigger` registration customization option.
 
 ```typescript
 import { ValidationHtmlConfiguration, ValidationTrigger } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(ValidationHtmlConfiguration.customize((options) => {
     // customization callback
     options.DefaultTrigger = ValidationTrigger.changeOrFocusout;
   }))
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 
 ## Explicit validation controller
 
-The binding behavior, by default, registers the binding to the closest (in terms of dependency injection container) available instance of the validation controller. Note that the validation controller instance can be made available for the scope using the `newInstanceForScope` resolver (refer [Injecting a controller instance](validation-controller.md#injecting-a-controller-instance) for more details). If no instance of validation controller is available, it throws an error.
+The binding behavior, by default, registers the binding to the closest (in terms of dependency injection container) available instance of the validation controller. Note that the validation controller instance can be made available for the scope using the `newInstanceForScope` resolver (refer [Injecting a controller instance](validation-controller.md#injecting-a-controller-instance) for more details). If no instance of validation controller is available, the property isn't validated, and an error appears in the console when the trigger fires.
 
 However, an instance of validation can be explicitly bound to the binding behavior, using the positional argument. This is useful when you use multiple instances of validation controllers to perform a different validation set.&#x20;
 

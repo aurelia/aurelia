@@ -1975,8 +1975,8 @@ describe('2-runtime/expression-parser.spec.ts', function () {
       });
     }
 
-    for (const input of [`import`, `import()`, `import('foo')`, `import(foo)`, `import.foo`, `import.meta.url`]) {
-      it(`throw 'Unexpected keyword "import"' on "${input} of"`, function () {
+    for (const input of [`import`, `import()`, `import('foo')`, `import(foo)`, `import.foo`, `import.meta.url`, `void import('foo')`]) {
+      it(`throw 'Unexpected keyword "import"' on "${input}"`, function () {
         verifyResultOrError(input, null, 'AUR0162');
       });
     }

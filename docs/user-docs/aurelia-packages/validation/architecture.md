@@ -10,7 +10,11 @@ description: >-
 
 There are three different interrelated packages for validation. The relation between the packages are depicted in the following diagram.
 
-![Architecture](<../../.gitbook/assets/architecture (1) (1) (1) (1) (1) (1) (1).svg>)
+```mermaid
+flowchart LR
+  I18N["@aurelia/validation-i18n"] -->|wraps| HTML["@aurelia/validation-html"]
+  HTML -->|wraps| CORE["@aurelia/validation"]
+```
 
 * `@aurelia/validation`: Provides the core validation functionality. Hosts the validator, out-of-the-box rule implementations, and the validation message provider.
 * `@aurelia/validation-html`: Provides the view-specific functionalities such as validation controller, `validate` binding behavior, and subscribers. It wraps the `@aurelia/validation` package so that you do not need to register both packages.
@@ -62,7 +66,7 @@ classDiagram
   }
 ```
 
-* The validator (`IValidator` instance) allows you to execute a [validate instruction](defining-rules.md#validateinstruction), which instructs which object and property needs to be validated. The validator gets the matching rules from the RulesRegistry (see the diagram above), and executes those.
+* The validator (`IValidator` instance) allows you to execute a [validate instruction](defining-rules.md#validator-and-validate-instruction), which instructs which object and property needs to be validated. The validator gets the matching rules from the RulesRegistry (see the diagram above), and executes those.
 
 ```mermaid
 sequenceDiagram

@@ -15,7 +15,7 @@ This keeps changelogs accurate and automates the tedious parts of releasing.
 
 | Term | Meaning |
 |------|---------|
-| **Changeset** | A markdown file in `.changeset/` that describes a change (created by running `npx changeset`) |
+| **Changeset** | A Markdown file in `.changeset/` that describes a change, created with `npx changeset` or by hand |
 | **Pre-mode** | When the repo is configured to release prereleases like `2.0.0-beta.27` instead of stable versions |
 | **Version PR** | A pull request automatically created by the release workflow that bumps all package versions and updates changelogs |
 | **dist-tag** | npm's way of labeling versions (e.g., `latest` for stable, `beta` for prereleases) |
@@ -48,11 +48,11 @@ npx changeset
 ```
 
 The wizard asks three questions:
-1. **Which packages?** → Select `aurelia` (all 30+ packages release together as one version)
-2. **Bump type?** → `patch` for fixes, `minor` for features, `major` for breaking changes
-3. **Summary?** → One line describing the change (this goes in the changelog)
+1. **Which packages?** → Select the published packages you changed directly. The packages are versioned together, but this list tells readers which ones changed.
+2. **Bump type?** → Use `patch` for a fix or `minor` for a feature. For a breaking change, agree on the bump with a maintainer first and explain the break in both the changeset and the PR.
+3. **Summary?** → Describe what changes for someone upgrading. You can edit the generated file to add migration advice or an example.
 
-This creates a file like `.changeset/friendly-words-here.md`. Commit it with your PR.
+This creates a file like `.changeset/friendly-words-here.md`. You can also [write the file by hand](../.changeset/README.md). Stage the new file explicitly and commit it with your changes.
 
 **When to skip:** Docs-only changes, test-only changes, examples, and e2e tests don't need changesets.
 
@@ -189,7 +189,7 @@ Contributors                          Release Managers
 ### "No packages changed" error
 No changeset files exist. Either:
 - Merge a PR that includes a changeset, or
-- Create one manually: `npx changeset` → select `aurelia` → commit and push
+- Create one with `npx changeset` or [by hand](../.changeset/README.md), then stage, commit and push the file.
 
 ### Version PR shows wrong versions
 Close the PR, fix the changesets, and re-run the workflow with `dry_run: true`.

@@ -19,6 +19,7 @@
 * [Browser without a build step](getting-started/browser-no-build.md)
 * [Aurelia for New Developers](getting-started/aurelia-for-new-developers.md)
 * [Hello World Tutorial](getting-started/quick-start-guide/README.md)
+  * [Inspect a binding in VS Code](getting-started/quick-start-guide/inspect-a-binding.md)
 * [Intermediate Tutorial](getting-started/intermediate-tutorial.md)
 * [Extended Tutorial](getting-started/extended-tutorial/README.md)
   * [Step 1: Project setup + app shell](getting-started/extended-tutorial/step-1-project-setup.md)

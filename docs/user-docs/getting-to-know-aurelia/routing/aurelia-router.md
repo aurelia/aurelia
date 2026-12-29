@@ -44,7 +44,7 @@ Work through the topics in this order when you are new to the router:
    - [Testing guide](../../router/testing-guide.md)
    - [Troubleshooting](../../router/troubleshooting.md)
 
-Keep the [live StackBlitz examples](https://stackblitz.com/@Sayan751/collections/router-lite) handy while you read; most topics embed a runnable demo.
+Keep the [live StackBlitz examples](https://github.com/aurelia/docs-demos/tree/main/examples/router) handy while you read; most topics embed a runnable demo.
 
 ## Feature map
 

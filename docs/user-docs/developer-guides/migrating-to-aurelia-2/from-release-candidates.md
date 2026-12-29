@@ -4,9 +4,11 @@ description: What can change in your application when you upgrade from an Aureli
 
 # Upgrading from a release candidate
 
-This page is for applications that run on a release candidate of Aurelia 2. Most of them need only a few changes. The page covers what an ordinary application can run into. The [changelog](https://github.com/aurelia/aurelia/blob/master/docs/CHANGELOG.md) has the rest.
+This page is for applications that run on a release candidate of Aurelia 2. The [changelog](https://github.com/aurelia/aurelia/blob/master/docs/CHANGELOG.md) lists changes by release.
 
-You can go to 2.0 directly from any release candidate or beta. If you aren't on RC.2 yet, also read [From an older version](#from-an-older-version). Update all Aurelia packages together: `npm ls @aurelia/runtime-html` must show a single version.
+**Check the version first.** “Now” means 2.0.0, not 2.0.0-rc.2. If `npm view aurelia version` still shows a release candidate, installing `latest` won't give you these changes. If you aren't on RC.2 yet, also read [From an older version](#from-an-older-version). It covers some changes from the betas, not every step from an early beta.
+
+Keep a working copy of the application and its lockfile. Update `aurelia` and the `@aurelia/*` packages you use together, including the build and test packages in `devDependencies`. Check the versions your plugins support. With npm, run `npm ls aurelia @aurelia/kernel @aurelia/runtime-html --all` and look for more than one version of the same package. Even one installed version can [load twice](../error-messages/0001-to-0023/aur0016.md). Test the production build, including any HTML-only components you import from scripts. To go back, restore the application, `package.json` and the lockfile together and run `npm ci`.
 
 ## Does this concern you?
 
@@ -14,7 +16,7 @@ You can go to 2.0 directly from any release candidate or beta. If you aren't on 
 | --- | --- |
 | uses the router | Some links need a different path or a route id, and URLs that your users have saved can stop working. The router has [a page of its own](router-from-release-candidates.md). |
 | loads data in a component behind an `if` | [A failed request can keep the whole page from opening.](#components-behind-if-that-fail-to-load) |
-| has a `repeat` or a `with` inside an `if` or a `switch` | [The components inside keep their state.](#lists-and-with-keep-their-components) |
+| has a `repeat` or a `with` inside an `if` or a `switch` | [The components inside can keep their state.](#lists-and-with-keep-their-components) |
 | has HTML in its translations | [The tags show up as text.](#html-in-translations) |
 | passes `t-params` values to a component that renders HTML | [The values are no longer escaped.](#values-in-translations) |
 | sends errors to a tracker, or has no logging set up in production | [Failed link clicks now go to Aurelia's log. In production, that log writes nothing until you set it up.](#errors-in-the-console-and-in-your-error-tracker) |
@@ -47,6 +49,7 @@ export class UserPanel {
   private readonly api = resolve(IUserApi);
 
   async binding(): Promise<void> {
+    this.error = null;
     try {
       this.user = await this.api.loadUser();
     } catch (error) {
@@ -74,7 +77,7 @@ rg -n "\b(binding|bound|attaching|attached)\(" src
 
 **Before.** When an `if` or a `switch` hid its content, the components inside a `repeat` or a `with` were thrown away. Each time the content was shown again, they were created from scratch.
 
-**Now.** They are kept, just like a component that sits directly inside an `if`. `binding` and `attached` run again, but the constructor and `created` don't.
+**Now.** A `with` keeps its components even if you open it for another record. A `repeat` keeps a row if the same item is at the same position when you reopen the list. For an object, the same id isn't enough. On a component that's kept, `binding` and `attached` run again, but the constructor and `created` don't.
 
 So a form that you open for one record can still contain the text that somebody typed for another. A row that loads its data in the constructor still shows the old data. Nothing is logged.
 
@@ -208,7 +211,7 @@ rg -n "withRetry|doRetry" src
 
 ## Building your application
 
-**`vite build` now uses Aurelia's production build,** unless your `vite.config.ts` says `useDev: true`. Projects that were created with the Vite starter have that line, so look there first and remove it. Otherwise you keep shipping the development build, and its warnings now appear in your visitors' consoles. Before, `vite build` bundled the development build unless you set `useDev: false` or passed `--mode production`.
+**`vite build` now uses Aurelia's production build,** unless your `vite.config.ts` says `useDev: true`. Check for that line in projects created with the Vite starter and remove it. Otherwise you keep shipping the development build and its warnings. On RC.2, after removing it, run `vite build --mode production` or set `useDev: false`. Plain `vite build` can still bundle the development files there.
 
 With the production build, the bundle gets smaller, and errors from the deployed application show only a code and a value, such as `AUR0713:delegate`. [Error messages](../error-messages/README.md) explains the codes. A build with a different mode, such as `vite build --mode staging`, still gets the development build. Set `useDev: false` to change that.
 
@@ -230,7 +233,7 @@ rg -n "^(abstract )?class \w+(ValueConverter|BindingBehavior|BindingCommand|Cust
 rg -nU "@(valueConverter|bindingBehavior|bindingCommand|customAttribute|templateController)\(.*\)\s+class " src
 ```
 
-**Vite bundles files with a relative path in a template.** `<img src="./logo.svg">` now works for a file next to the template. For a file in `public/`, start the path with a slash: `src="/images/hero.svg"`. Without the slash, Vite warns that it can't find the file, and the path stays as you wrote it. If your `vite.config.ts` sets a `base`, don't add the slash, because the path would then leave out the `base`. Keep the path without it, and add `au-vite-ignore` to the element. [Asset Handling](../bundlers/README.md#asset-handling) has the details.
+**Vite bundles files with a relative path in a template.** `<img src="./logo.svg">` now works for a file next to the template. For a file in `public/`, start the path with a slash: `src="/images/hero.svg"`. Without the slash, Vite warns that it can't find the file, and the path stays as you wrote it. If your site is under `/shop/`, include it: `src="/shop/images/hero.svg"`. With `au-vite-ignore`, the browser resolves a relative path such as `images/hero.svg` against the document's base URL, not Vite's `base`. Check it on a nested page. [Asset Handling](../bundlers/README.md#asset-handling) has the details.
 
 ## Smaller changes
 
@@ -241,7 +244,7 @@ rg -nU "@(valueConverter|bindingBehavior|bindingCommand|customAttribute|template
 | A getter that is used in a template and calls `reduce()` without an initial value | On an empty array, it now throws, as it does everywhere else in JavaScript. If the array is empty at the start, the page stays blank. If it becomes empty later, the old value stays on the page. | Pass an initial value, or check the length first. |
 | A component behind an `if` that creates something in `attached()` and cleans it up in `detaching()` | If the `if` closes while the component is still loading, `detaching()` can now run without `attached()`. If it throws, the component stays on the page or doesn't open again. | Check before you clean up: `this.chart?.destroy()`. |
 | A `dispose()` method in a component that a `repeat`, an `<au-compose>`, or an `if` with `cache: false` removes | It didn't run when the component was removed. Now it does. | Don't close anything there that others still use, such as a shared connection. |
-| A component that extends another one, with `@watch` in the base class | The subclass now always inherits the `@watch`. Before, it often didn't. If you repeated it in the subclass, both run. | Keep one of them. If the subclass overrides the method, name the method above the base class, as in `@watch('value', 'valueChanged')`. Then the method of the subclass runs. |
+| A component that extends another one, with `@watch` in the base class | The subclass now always inherits the `@watch`. Before, it often didn't. If you repeated it in the subclass, both run. | Keep one of them. If the subclass overrides the method, name the method above the base class, as in `@watch('value', 'onValue')`. Then the subclass's `onValue` runs. For a bindable, `valueChanged` already runs without a watch. |
 | A `catch` around `start()` that calls `stop()` or `dispose()` | After a failed start, both went through. Now they throw, and nothing after them runs. | Show your error page before these calls, or leave them out. |
 
 The first search finds the handlers. The second finds every `reduce()`: check whether each has a second argument. The third finds the methods that clean up, every `@watch`, and the start of the application:
@@ -260,10 +263,10 @@ These changes come on top of the rest of this page. Every row that includes your
 | --- | --- | --- |
 | RC.1 or older | In a layout or a page, a link that starts with `/` starts at the root of the application. Before, `load="/members"` in a layout opened its child route. | `load="members"`, or the whole path: `load="/users/members"` |
 | RC.1 or older | `<let order_id.bind="...">` now creates `order_id` instead of `orderId`. A template that reads `orderId` shows nothing. | `<let order-id.bind="...">` |
-| RC.1 or older | The Vite plugin now uses the version of Vite that your project installs. | Vite 7 or 8 in your `package.json` |
+| RC.1 or older | The Vite plugin now uses the version of Vite that your project installs. | Vite 7 (7.0.2 or later) or 8 in your `package.json` |
 | beta.27 or older | `my-attr="red"` sets the property `value`. Before, it set the bindable with `primary`, or else the first bindable. `primary` and the `defaultBindingMode` of a custom attribute are ignored. Nothing is logged. | [`defaultProperty`](../../components/bindable-properties.md) on every custom attribute whose main property isn't called `value`, and `mode` on the bindable |
 | beta.26 or older | `platform.taskQueue` and `platform.domQueue` are gone. | [`queueAsyncTask`, `queueRecurringTask`, and `tasksSettled`](../../getting-to-know-aurelia/task-queue.md) |
-| beta.24 or older | `@aurelia/router-lite` is now `@aurelia/router`. The router that had this name is now `@aurelia/router-direct`. | The new name in your `package.json` and in your imports |
+| beta.24 or older | `@aurelia/router-lite` is now `@aurelia/router`. The router that had this name is now `@aurelia/router-direct`. | For `@aurelia/router-lite`, change the name to `@aurelia/router` in `package.json` and your imports. Moving from the old `@aurelia/router` to the current one takes more than a rename. |
 | beta.24 or older | `DialogDefaultConfiguration` is now `DialogConfigurationClassic`. Settings such as `lock` and `keyboard` are ignored outside of `options`. | `open({ component, options: { lock: false } })` |
 
 If `npm ls @aurelia/runtime-html` shows a second version, it usually comes from a package that you haven't replaced, such as `@aurelia/router-lite`, which ends at beta.24.

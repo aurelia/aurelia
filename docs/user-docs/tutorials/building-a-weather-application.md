@@ -24,7 +24,7 @@ Run the following command to scaffold a new Aurelia 2 project using **Vite**:
 npx makes aurelia
 ```
 
-Select **"Default TypeScript App"** and **"Vite"** as the bundler when prompted. When you're asked for a name, make something up or use `weather-app`.
+Select **"Default TypeScript Aurelia 2 App"** when prompted. It uses **Vite** as the bundler. When you're asked for a name, make something up or use `weather-app`.
 
 ### Navigate to Your Project Directory
 
@@ -55,13 +55,17 @@ import aurelia from '@aurelia/vite-plugin';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
+  server: {
+    open: !process.env.CI,
+    port: 9000,
+  },
   plugins: [aurelia(), tailwindcss()],
 });
 ```
 
 ### Include Tailwind in Your CSS
 
-In your scaffolded project, you'll see a `my-app.css` file. Open it and add the following:
+Create the file `src/my-app.css` with the following content:
 
 ```css
 /* src/my-app.css */
@@ -96,8 +100,10 @@ export class WeatherService {
     );
     if (response.ok) {
       return response.json();
-    } else {
+    } else if (response.status === 404) {
       throw new Error('City not found');
+    } else {
+      throw new Error(`Request failed with status ${response.status}`);
     }
   }
 }
@@ -191,6 +197,8 @@ Include the **Weather Dashboard** component in your **main app**:
 
 ```html
 <!-- src/my-app.html -->
+<import from="./components/weather-dashboard"></import>
+
 <weather-dashboard></weather-dashboard>
 ```
 
@@ -212,7 +220,7 @@ The browser will open automatically to the Aurelia app.
 
 - **Dark Mode Support**: Configure Tailwind to support dark mode and apply corresponding styles.
 - **Responsive Design**: Utilize Tailwind’s responsive utilities for mobile-friendly UI.
-- **Custom Themes**: Extend Tailwind’s theme in tailwind.config.js for custom branding.
+- **Custom Themes**: Extend Tailwind’s theme with `@theme` in `src/my-app.css` for custom branding.
 - **Hourly Forecast**: Fetch and display hourly or weekly weather forecasts.
 
 ---

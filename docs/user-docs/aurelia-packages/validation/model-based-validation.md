@@ -8,9 +8,9 @@ It is a commonly known best practice to perform data validation both on the serv
 
 On the other hand, client-side validation is equally important to ensure a better user experience so that the client can quickly provide feedback to the end users without making a round trip to the server. For this reason, it is often the case that the validation rules are defined on the server, and the client ends up duplicating those definitions.
 
-With the support of model-based validation, `@aurelia/validation` plugin tries to reduce duplication. We assume the server can communicate the validation rules with the client in JSON data. The plugin uses an implementation of `IValidationHydrator` to adapt the JSON data to Aurelia validation rules. Let us see an example of this.
+With the support of model-based validation, `@aurelia/validation` plugin tries to reduce duplication. We assume the server can communicate the validation rules with the client in JSON data. The plugin uses an implementation of `IValidationExpressionHydrator` to adapt the JSON data to Aurelia validation rules. Let us see an example of this.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-model-based-validation" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/model-based-rules?file=src/model-based-rules.ts" %}
 
 ```typescript
 import { ModelBasedRule } from "@aurelia/validation";
@@ -51,11 +51,11 @@ export class ModelBasedRule {
 }
 ```
 
-The constructor of the class, as shown above, takes 2 arguments. The first is the ruleset. The second is an optional object tag (refer to the [validate instruction](validate-binding-behavior.md)). The ruleset, although typically a plain javascript object, can take any shape that is supported by the implementation of `IValidationHydrator`.
+The constructor of the class, as shown above, takes 2 arguments. The first is the ruleset. The second is an optional object tag (refer to the [validate instruction](defining-rules.md#validator-and-validate-instruction)). The ruleset, although typically a plain javascript object, can take any shape that is supported by the implementation of `IValidationExpressionHydrator`.
 
 ## Default model-based ruleset schema
 
-The out-of-the-box implementation of `IValidationHydrator` supports plain javascript objects with a specific schema. The expected schema is explained below.
+The out-of-the-box implementation of `IValidationExpressionHydrator` supports plain javascript objects with a specific schema. The expected schema is explained below.
 
 ```javascript
 {
@@ -69,7 +69,7 @@ The out-of-the-box implementation of `IValidationHydrator` supports plain javasc
           // common properties
           "messageKey": "optional message key",
           "tag": "optional tag",
-          "when": "boolean > expression"|function() { return boolean; }, // see later
+          "when": "boolean expression"|function() { return boolean; }, // see later; `regex` ignores it
 
           // rule specific properties, see later
         },
@@ -94,18 +94,18 @@ The out-of-the-box implementation of `IValidationHydrator` supports plain javasc
 }
 ```
 
-The default implementation also supports defining all the out-of-the-box rules.
+The default implementation also supports defining the following out-of-the-box rules.
 
 | Rule                    | Key         | Rule-specific properties                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Required                | `required`  | None. Example: `{ required: { } }`                                                                                                                                                                                                                                                                                                                        |
-| Regex                   | `regex`     | `pattern`: object describing a `RegExp`. Example: `{ regex: { pattern: { source: 'foo\\d', flag: 'gi' } } }` is equivalent to `/foo\d/gi`                                                                                                                                                                                                                 |
+| Regex                   | `regex`     | `pattern`: object describing a `RegExp`. Example: `{ regex: { pattern: { source: 'foo\\d', flags: 'i' } } }` is equivalent to `/foo\d/i`                                                                                                                                                                                                                 |
 | Maximum length          | `maxLength` | `length`: numeric; maximum length constraint. Example: `{ maxLength: { length: 42 } }`.                                                                                                                                                                                                                                                                   |
 | Minimum length          | `minLength` | `length`: numeric; minimum length constraint. Example: `{ minLength: { length: 42 } }`.                                                                                                                                                                                                                                                                   |
 | Maximum size            | `maxItems`  | `count`: numeric; maximum size constraint. Example: `{ maxItems: { count: 42 } }`.                                                                                                                                                                                                                                                                        |
 | Minimum size            | `minItems`  | `count`: numeric; minimum size constraint. Example: `{ minItems: { count: 42 } }`.                                                                                                                                                                                                                                                                        |
-| Inclusive numeric range | `range`     | `min`: numeric; lower boundary, optional. `max`: numeric; upper boundary, optional. `isInclusive`: boolean; whether it is an inclusive or exclusive range, defaults to exclusive. Note that either of the `min` or `max` is required. Examples: `{ range: { isInclusive: true, min: 42 } }`, `{ range: { max: 42 } }`, `{ range: { min: 42, max: 84 } }`. |
-| Exclusive numeric range | `between`   | Same as `range`. Examples: `{ between: { isInclusive: true, min: 42 } }`, `{ between: { max: 42 } }`, `{ between: { min: 42, max: 84 } }`.                                                                                                                                                                                                                |
+| Inclusive numeric range | `range`     | `min`: numeric; lower boundary, optional. `max`: numeric; upper boundary, optional. Both boundaries are allowed values. Note that either of the `min` or `max` is required. Examples: `{ range: { min: 42 } }`, `{ range: { max: 42 } }`, `{ range: { min: 42, max: 84 } }`. |
+| Exclusive numeric range | `between`   | Same as `range`, but the boundaries themselves aren't allowed values. Examples: `{ between: { min: 42 } }`, `{ between: { max: 42 } }`, `{ between: { min: 42, max: 84 } }`.                                                                                                                                                                                                                |
 | Equality                | `equals`    | `expectedValue`: any. Examples: `{ equals: { expectedValue: 42 } }`.                                                                                                                                                                                                                                                                                      |
 
 Specifying a conditional rule by using a string value representing a boolean expression is also possible.
@@ -117,7 +117,7 @@ Specifying a conditional rule by using a string value representing a boolean exp
 Loosely speaking, the expression in `when` will be hydrated to this function expression: `($object) => $object.age > 18`. Alternatively, if the ruleset is not a plain JSON but rather a javascript object, a function can be used as well.
 
 ```javascript
-{ ruleKey: { when: function(person) { return object.age > 18; } } }
+{ ruleKey: { when: function(person) { return person.age > 18; } } }
 ```
 
 ## Custom rule hydrator
@@ -130,7 +130,7 @@ If you have either use-case, you would want to create a custom rule hydrator.
 Implementing a custom hydrator ends up implementing the following interface.
 
 ```typescript
-export interface IValidationHydrator {
+export interface IValidationExpressionHydrator {
   readonly astDeserializer: Deserializer;
   readonly parser: IExpressionParser;
   readonly messageProvider: IValidationMessageProvider;
@@ -143,12 +143,12 @@ Additionally, you need to register your custom hydrator implementation using the
 
 ```typescript
 import Aurelia from 'aurelia';
-import { ValidationConfiguration } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { CustomModelValidationHydrator } from './custom-model-validation-hydrator';
 
 Aurelia
   .register(
-    ValidationConfiguration.customize((options) => {
+    ValidationHtmlConfiguration.customize((options) => {
       options.HydratorType = CustomModelValidationHydrator; // <-- register the hydrator
     })
   )
@@ -176,9 +176,10 @@ export const personRules = [
 
 {% tab title="custom-model-validation-hydrator.ts" %}
 ```typescript
-import { ModelValidationHydrator } from "@aurelia/validation";
+import { IValidationRule, ModelValidationExpressionHydrator } from "@aurelia/validation";
+import { CustomRule1 } from './custom-rule-1';
 
-export class CustomModelValidationHydrator extends ModelValidationHydrator {
+export class CustomModelValidationHydrator extends ModelValidationExpressionHydrator {
 
   protected hydrateRule(ruleName: string, ruleConfig: any): IValidationRule {
     switch (ruleName) {
@@ -204,13 +205,13 @@ export class CustomModelValidationHydrator extends ModelValidationHydrator {
 {% tab title="main.ts" %}
 ```typescript
 import Aurelia from 'aurelia';
-import { ValidationConfiguration } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { MyApp } from './my-app';
 import { CustomModelValidationHydrator } from './custom-model-validation-hydrator';
 
 Aurelia
   .register(
-    ValidationConfiguration.customize((options) => {
+    ValidationHtmlConfiguration.customize((options) => {
       options.HydratorType = CustomModelValidationHydrator; // <-- register the hydrator
     })
   )
@@ -220,4 +221,4 @@ Aurelia
 {% endtab %}
 {% endtabs %}
 
-{% embed url="https://stackblitz.com/edit/au2-validation-model-based-validation-custom-rule-hydration?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/custom-rule-hydrator?file=src/custom-model-validation-hydrator.ts" %}

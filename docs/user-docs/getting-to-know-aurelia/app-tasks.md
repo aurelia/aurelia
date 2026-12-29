@@ -78,7 +78,8 @@ Return a Promise when a task must finish asynchronous work, such as a dynamic im
 
 ```typescript
 import { IContainer } from '@aurelia/kernel';
-import { AppTask, DI, Registration } from 'aurelia';
+import Aurelia, { AppTask, DI, Registration } from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia.register(
   AppTask.hydrating(IContainer, async container => {
@@ -89,7 +90,7 @@ Aurelia.register(
     }
     Registration.instance(IBootstrapV5Options, config).register(container);
   })
-);
+).app(MyApp).start();
 ```
 
 In this example, the hydrating task waits for an asynchronous import and registers the result with the DI container before the application proceeds.
@@ -134,7 +135,7 @@ export const GoogleAnalyticsTask = AppTask.activating(IGoogleAnalytics, (ga) => 
 Register the task in `main.ts`:
 
 ```typescript
-Aurelia.register(GoogleAnalyticsTask);
+Aurelia.register(GoogleAnalyticsTask).app(MyApp).start();
 ```
 
 The Google Analytics SDK is initialized and attached during the activating phase of the application lifecycle.
@@ -149,27 +150,27 @@ This app task dynamically loads features based on the current user’s roles, id
 
 ```typescript
 import { IUserService, UserRoles } from './../services/user-service';
-import { AppTask } from 'aurelia';
+import { AppTask, IContainer } from 'aurelia';
 
-export const DynamicFeatureLoadingTask = AppTask.activating(IUserService, async (userService) => {
-  const userRoles = await userService.getCurrentUserRoles();
+export const DynamicFeatureLoadingTask = AppTask.hydrating(IContainer, async (container) => {
+  const userRoles = await container.get(IUserService).getCurrentUserRoles();
 
   if (userRoles.includes(UserRoles.Admin)) {
-    await import('./features/admin-feature');
+    container.register(await import('./features/admin-feature'));
   }
 
   if (userRoles.includes(UserRoles.User)) {
-    await import('./features/user-feature');
+    container.register(await import('./features/user-feature'));
   }
 });
 
 // Register in main.ts:
-Aurelia.register(DynamicFeatureLoadingTask);
+Aurelia.register(DynamicFeatureLoadingTask).app(MyApp).start();
 ```
 
 ### Global Error Handling Setup
 
-Set up a global error handler during the `creating` phase to catch any uncaught errors.
+Set up a global error handler during the `creating` phase to catch uncaught errors, such as those from event handlers. `window.onerror` does not receive rejected Promises, for example from an `async` method. Listen for `unhandledrejection` to handle those as well.
 
 ```typescript
 import { AppTask, ILogger } from 'aurelia';
@@ -184,12 +185,12 @@ export const GlobalErrorHandlingTask = AppTask.creating(ILogger, logger => {
 });
 
 // Register in main.ts:
-Aurelia.register(GlobalErrorHandlingTask);
+Aurelia.register(GlobalErrorHandlingTask).app(MyApp).start();
 ```
 
 ### Application Telemetry Setup
 
-Initialize and start a telemetry session after the application is hydrated.
+Initialize and start a telemetry session after the root component is hydrated.
 
 ```typescript
 import { AppTask } from 'aurelia';
@@ -201,7 +202,7 @@ export const TelemetrySetupTask = AppTask.hydrated(TelemetryService, telemetrySe
 });
 
 // Register in main.ts:
-Aurelia.register(TelemetrySetupTask);
+Aurelia.register(TelemetrySetupTask).app(MyApp).start();
 ```
 
 ---

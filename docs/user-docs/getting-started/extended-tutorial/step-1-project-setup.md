@@ -11,9 +11,9 @@ In this step you will create the project, enable the router, and build a shared 
 ```bash
 npx makes aurelia
 # Name: project-pulse
-# Select TypeScript
+# Choose Default TypeScript Aurelia 2 App and Yes, use npm
 cd project-pulse
-npm run dev
+npm start
 ```
 
 ## 2. Enable the router and active link styling
@@ -31,7 +31,7 @@ Aurelia
   .start();
 ```
 
-Any `<a load="...">` link will now get the `is-active` class when the route is active.
+This tells the router which class to add to active `load` links.
 
 ## 3. Create the app shell
 

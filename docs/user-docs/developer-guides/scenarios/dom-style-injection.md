@@ -6,7 +6,7 @@ Some users may want to inject their styles into the DOM like v1. There is no equ
 // inject-style.ts
 
 function caseConverter(str: string): string {
-  if (str.length === 0) return str;
+  if (str.length === 0 || str.startsWith("--")) return str;
   const isUppercase = str[0] === str[0].toUpperCase();
   const result = str
     .split(/(?=[A-Z])/)
@@ -42,12 +42,13 @@ export function injectStyle(
   textOrObject: string | object,
   id?: string,
   overridable = true,
-  hostElement: HTMLElement = document.head
+  hostElement: HTMLElement | ShadowRoot = document.head
 ) {
   if (!textOrObject || Array.isArray(textOrObject)) return;
   if (typeof textOrObject === 'string' && textOrObject.length === 0) return;
   if (id) {
-    let oldStyle = document.getElementById(id);
+    const root = hostElement instanceof ShadowRoot ? hostElement : document;
+    let oldStyle = root.getElementById(id);
     if (oldStyle) {
       let isStyleTag = oldStyle.tagName.toLowerCase() === "style";
       if (!isStyleTag) {
@@ -78,6 +79,7 @@ A very simple object-to-css converter.
 
 ```javascript
 // css-object-style.ts
+import { toCss } from './inject-style';
 
 export const cssObj = {
   ".main-wrapper": { flexDirection: "row", display: "flex", flex: "1" },
@@ -129,8 +131,8 @@ A functionality to inject your text or object-based style to the html document e
 | hostElement | To set your host element to inject your style into it. Useful for shadow DOM. | Yes | document.head |
 
 ```javascript
-import { injectStyle } from 'inject-style';
-import { cssObj } from 'css-object-style';
+import { injectStyle } from './inject-style';
+import { cssObj } from './css-object-style';
 
 // Object
 injectStyle(cssObj, 'my-style-tag', false);

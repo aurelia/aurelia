@@ -254,7 +254,7 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rcResolveNullishContext]: 'The given context is nullish (%s); resolving to root RouteContext',
   [Events.rcResolveInstance]: 'The given context (%s) is an instance of RouteContext; resolving to it',
   [Events.rcResolveNode]: 'The given context is a node (nodeName:%s); resolving RouteContext from controller\'s RenderContext',
-  [Events.rcResolveNodeFailed]: 'Failed to resolve RouteContext from node %s; error: %s',
+  [Events.rcResolveNodeFailed]: 'Failed to resolve RouteContext from node %s; error:',
   [Events.rcResolveCe]: 'The given context is a custom element viewmodel (name:%s); resolving RouteContext from controller\'s RenderContext',
   [Events.rcResolveCtrl]: 'The given context is a custom element controller (name:%s); resolving RouteContext from controller\'s RenderContext',
   [Events.rcResolveVpa]: 'Resolving viewport agent for the request: %s',
@@ -316,7 +316,8 @@ const eventMessageMap: Record<Events, string> = {
   [Events.rtrCancelNavigationStart]: 'navigation %s',
   [Events.rtrCancelNavigationCompleted]: 'navigation %s; finished.',
   [Events.rtrNextTr]: 'scheduling next transition: %s',
-  [Events.rtrTrFailed]: 'Transition %s failed with error: %s',
+  // A %s for the error would turn it into text and lose the stack in the console.
+  [Events.rtrTrFailed]: 'Transition %s failed with error:',
   [Events.rtrNoCtx]: 'Root RouteContext is not set. Did you forget to register RouteConfiguration, or try to navigate before calling Aurelia.start()?',
   // The transition, and what kept the URL from resolving: a route or a viewport that is not there.
   [Events.rtrReadingAddressPlainly]: 'The URL, as the legacy URL syntax reads it, does not resolve in transition %s (%s); reading the URL as a plain path instead',
@@ -520,12 +521,12 @@ export function warn(logger: ILogger, event: Events, ...optionalParameters: unkn
 }
 
 /** @internal */
-export function error(logger: ILogger, event: Events, ...optionalParameters: unknown[]): void {
+export function error(logger: ILogger, event: Events, context: unknown, err: unknown): void {
   if (__DEV__) {
     const message = eventMessageMap[event];
-    logger.error(`AUR${event}: ${message}`, ...optionalParameters);
+    logger.error(`AUR${event}: ${message}`, context, err);
   } else {
-    logger.error(`AUR${event}`, ...optionalParameters.map(p => String(p)));
+    logger.error(`AUR${event}`, String(context), err);
   }
 }
 

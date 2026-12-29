@@ -14,7 +14,7 @@ As of November 17, 2025 the current stable Vue release is 3.5 "Tengen Toppa Gurr
    npm install vue@^3.5 pinia
    ```
 
-   - `vue@^3.5` pulls the latest 3.5.x patch (currently 3.5.17) with the reworked reactivity engine.
+   - `vue@^3.5` pulls the latest 3.5.x patch with the reworked reactivity engine.
    - `pinia` is Vue's official state management library and is easier to adopt than legacy Vuex.
 
 2. **Tooling for Aurelia + Vue single-file components (SFCs)**
@@ -37,18 +37,20 @@ import vue from '@vitejs/plugin-vue';
 import vueJsx from '@vitejs/plugin-vue-jsx';
 
 export default defineConfig(({ mode }) => ({
+  esbuild: {
+    target: 'es2022'
+  },
   plugins: [
     aurelia(),
     vue({
       script: {
         defineModel: true
       },
-      template: {
-        compilerOptions: {
-          // Vue 3.5 props destructuring is stable, no extra flags needed,
-          // but keep the switch for teams that want to forbid it.
-          propsDestructure: mode === 'strict' ? 'error' : true
-        }
+      features: {
+        // Vue 3.5 props destructuring is stable, no extra flags needed,
+        // but keep the switch for teams that want to forbid it.
+        // @ts-expect-error: the types of the plugin only allow true and false
+        propsDestructure: mode === 'strict' ? 'error' : true
       }
     }),
     vueJsx()
@@ -149,7 +151,6 @@ const increment = () => {
 const emitCustom = () => {
   const payload = { message: `Hi ${name} from Vue`, current: count.value };
   emit('custom-event', payload);
-  onCustomEvent?.(payload);
 };
 </script>
 
@@ -171,7 +172,7 @@ button {
 ```typescript
 // src/resources/elements/vue-wrapper.ts
 import { customElement, bindable } from '@aurelia/runtime-html';
-import { App, Component, createApp, markRaw, reactive, shallowReactive } from 'vue';
+import { type App, type Component, createApp, h, markRaw, reactive, shallowReactive } from 'vue';
 
 @customElement({ name: 'vue-wrapper', template: '<div ref="host"></div>' })
 export class VueWrapper {
@@ -188,14 +189,13 @@ export class VueWrapper {
       return;
     }
 
-    this.app = createApp(markRaw(this.vueComponent), this.reactiveProps);
+    const component = markRaw(this.vueComponent);
+    this.syncProps();
+    this.app = createApp({ render: () => h(component, this.reactiveProps) });
     this.configureApp?.(this.app);
 
     this.app.config.errorHandler = (err, instance, info) => {
       console.error('Vue error', err, info);
-      if (this.app) {
-        this.app.config.throwUnhandledErrorInProduction = true;
-      }
     };
     this.app.config.warnRecursiveComputed = true;
 
@@ -225,6 +225,7 @@ export class VueWrapper {
 - `markRaw` prevents Vue from proxy-wrapping the component class stored on the Aurelia instance.
 - `shallowReactive` + `Object.assign` lets Aurelia push new props without remounting, so Vue state (`ref`s, Pinia stores, Teleports, Suspense trees) stay intact.
 - The optional `configureApp` bindable gives callers a hook to register plugins, Pinia stores, or global properties before mounting.
+- The wrapper mounts the component once, in `attached()`. If you load the component with `import()`, add `if.bind="myVueComponent"` to `<vue-wrapper>`, so that the wrapper only appears once the component is loaded.
 
 ## Register and Use the Wrapper
 
@@ -275,11 +276,11 @@ export class MyView {
 
 ### Forward Vue Events into Aurelia
 
-Instead of wiring custom DOM events manually, pass callback props (`onCustomEvent`) from Aurelia to Vue. Vue's emitters can call them alongside standard emits, keeping data in Aurelia land without extra DOM listeners.
+Instead of wiring custom DOM events manually, pass callback props (`onCustomEvent`) from Aurelia to Vue. Vue calls `onCustomEvent` when the component emits `custom-event`, keeping data in Aurelia land without extra DOM listeners.
 
 ### Share Global State with Pinia
 
-Create stores once per wrapper instance to avoid cross-request leakage:
+To share state between wrappers, create one Pinia instance in a module and pass it to `app.use()` in each `configureVue`. A Pinia instance that is created inside `configureVue`, as here, belongs to one wrapper:
 
 ```typescript
 import { createPinia, defineStore } from 'pinia';
@@ -299,15 +300,15 @@ Pinia is the officially recommended state manager, so this approach stays aligne
 
 ### Trusted Types, Teleport, and Suspense
 
-Vue 3.5 automatically generates `TrustedHTML` for compiler output, so you can embed the wrapper inside strict Content Security Policy contexts. Features like deferred Teleport and Suspense now work even when their targets are rendered in the same tick—great for overlay widgets inside Aurelia layouts.
+Vue 3.5 automatically generates `TrustedHTML` for compiler output. Aurelia itself assigns plain strings to `innerHTML`, so a page with `require-trusted-types-for 'script'` also needs a default Trusted Types policy. Features like deferred Teleport and Suspense now work even when their targets are rendered in the same tick—great for overlay widgets inside Aurelia layouts.
 
 ### Error Visibility in Production
 
-Use the new `throwUnhandledErrorInProduction` flag plus Aurelia's own logging to bubble up silent Vue runtime errors, especially when third-party Vue widgets swallow exceptions by default.
+The `errorHandler` of the wrapper receives the Vue runtime errors, so pass them on to Aurelia's own logging from there. The new `throwUnhandledErrorInProduction` flag only works in an app without an `errorHandler`. There, Vue throws the error in production instead of only writing it to the console.
 
 ### Performance Tips
 
-- Pass stable object references from Aurelia (`this.vueProps`) instead of inline literal objects, so `Object.assign` only runs when the data actually changes.
+- Pass stable object references from Aurelia (`this.vueProps`) instead of inline literal objects, so `Object.assign` only runs when you assign a new object. Changing a property of the same object does not reach Vue.
 - For rapid prop churn, move hot data into a Pinia store or `reactive` object inside Vue and only pass IDs or primitives from Aurelia.
 - Keep Vue components `markRaw` when stored on Aurelia classes to avoid unintended reactivity tracking and memory pressure.
 

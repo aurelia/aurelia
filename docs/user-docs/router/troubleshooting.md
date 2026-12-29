@@ -204,7 +204,7 @@ export class StepNavigator {
 
 **Why it happens**: A relative path starts at the component that owns it, never at the current URL. The link in `Profile` belongs to `Profile`, and `billing` is a route of `Settings`, one level above the page. `billing` is looked up among the child routes of `Profile`, which has none and no `<au-viewport>`, and no `fallback` is asked for it. In a development build the message of AUR3401 names `../billing`. Each `../` at the start goes up one level before the lookup begins.
 
-**Fix**: Write `../billing` to name the route next to the page, or write a path from the root.
+**Fix**: Write `../billing` to name the route next to the page, or write a path from the root. [Moving a link from a layout into a page](./route-expression-syntax.md#moving-a-link-from-a-layout-into-a-page) shows how to find out which route a link opens.
 
 ```typescript
 // my-app.ts

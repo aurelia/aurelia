@@ -363,9 +363,10 @@ export class ConsoleSink implements ISink {
   public readonly handleEvent: (event: ILogEvent) => void;
 
   public constructor(
-    p = resolve(IPlatform),
+    p = resolve(optional(IPlatform)),
   ) {
-    const $console = p.console as {
+    // A container can use ILogger before it has a platform.
+    const $console = (p?.console ?? globalThis.console) as {
       debug(...args: unknown[]): void;
       info(...args: unknown[]): void;
       warn(...args: unknown[]): void;
@@ -387,6 +388,15 @@ export class ConsoleSink implements ISink {
       }
     };
   }
+}
+
+function resolveSinks(): ISink[] {
+  const sinks = resolve(all(ISink));
+  if (__DEV__ && sinks.length === 0) {
+    const fallback = resolve(optional(ConsoleSink));
+    if (fallback !== void 0) return [fallback];
+  }
+  return sinks;
 }
 
 export class DefaultLogger {
@@ -432,7 +442,7 @@ export class DefaultLogger {
      */
     config = resolve(ILogConfig),
     factory = resolve(ILogEventFactory),
-    sinks = resolve(all(ISink)),
+    sinks = resolveSinks(),
     /**
      * The scopes that this logger was created for, if any.
      */
@@ -701,25 +711,20 @@ export class DefaultLogger {
 }
 
 /**
- * A basic `ILogger` configuration that configures a single `console` sink based on provided options.
- *
- * NOTE: You *must* register the return value of `.create` with the container / au instance, not this `LoggerConfiguration` object itself.
- *
- * @example
- * ```ts
- * container.register(LoggerConfiguration.create());
- *
- * container.register(LoggerConfiguration.create({sinks: [ConsoleSink]}))
- *
- * container.register(LoggerConfiguration.create({sinks: [ConsoleSink], level: LogLevel.debug}))
- *
- * ```
+ * Register the result of `LoggerConfiguration.create()` before `ILogger` is first resolved.
+ * Only development builds of `StandardConfiguration` provide console output
+ * without a registered sink.
  */
 export const LoggerConfiguration = /*@__PURE__*/ toLookup({
   /**
-   * @param $console - The `console` object to use. Can be the native `window.console` / `global.console`, but can also be a wrapper or mock that implements the same interface.
-   * @param level - The global `LogLevel` to configure. Defaults to `warn` or higher.
-   * @param colorOptions - Whether to use colors or not. Defaults to `noColors`. Colors are especially nice in nodejs environments but don't necessarily work (well) in all environments, such as browsers.
+   * The minimum level defaults to `LogLevel.warn`. Registered sinks replace the
+   * development fallback. Include `ConsoleSink` for console output in both builds.
+   * To silence logging, use `LogLevel.none`, not `sinks: []`.
+   *
+   * @example
+   * ```ts
+   * container.register(LoggerConfiguration.create({ sinks: [ConsoleSink] }));
+   * ```
    */
   create(
     {

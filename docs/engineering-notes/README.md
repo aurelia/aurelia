@@ -10,14 +10,13 @@ These docs cover more detailed aspects of Aurelia which are useful for those imp
 
 ## Building and testing
 
-In order to build Aurelia, ensure that you have [Git](https://git-scm.com/downloads), [Node.js](https://nodejs.org/) `v15.4.0` or higher, and `npm@7.0.0` or higher installed.
+In order to build Aurelia, ensure that you have [Git](https://git-scm.com/downloads), and [Node.js](https://nodejs.org/) and npm in the versions that the root `package.json` names.
 
-The tests for core packages are setup to run in 3 environments: browser (Chrome) / browser (Firefox) / Jsdom (Node). To target any of those environment specifically, do the following respectively from the `packages/__tests__` folder:
+The tests for core packages run in Chrome and in Node. Build them first with `npm run build` in the `packages/__tests__` folder. Then run one of these there:
 
 ```
 npm run test-chrome
-npm run test-firefox
-npm run test-node
+node z-scripts/run-node-tests.cjs "*"
 ```
 
 This documentation will be expanded upon in the future.

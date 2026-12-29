@@ -1,5 +1,5 @@
-import { emptyArray, kebabCase, isFunction, isString } from '@aurelia/kernel';
-import { atLayout, atNode, hasOwnProperty } from '../utilities';
+import { emptyArray, kebabCase, isFunction, isNumber, isString } from '@aurelia/kernel';
+import { atLayout, atNode, hasOwnProperty, safeString } from '../utilities';
 import type { AccessorType, IAccessor } from '@aurelia/runtime';
 import { mixinNoopSubscribable } from './observation-utils';
 
@@ -80,6 +80,9 @@ export class StyleAttributeAccessor implements IAccessor {
       value = currentValue[property];
       if (value == null) {
         continue;
+      }
+      if (isNumber(value)) {
+        value = safeString(value);
       }
       if (isString(value)) {
         // Custom properties should not be tampered with

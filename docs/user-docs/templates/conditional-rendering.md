@@ -109,7 +109,7 @@ In practice:
 
 - the current branch begins leaving first
 - the replacement branch starts only after the previous branch has finished its async leave work
-- a branch superseded during async attachment begins leaving immediately, with later branch work queued behind its teardown
+- a branch superseded during async attachment stays in the DOM until its running `attaching()` or `attached()` promise has settled and its teardown is done. Later branch work is queued behind that teardown
 - once the replacement branch starts attaching, its DOM may already be present before the async `attaching()` promise resolves
 
 If you assert intermediate DOM state in tests, account for those lifecycle phases rather than assuming the entire swap happens in a single microtask.
@@ -125,7 +125,7 @@ By default, `if.bind` caches views and view models for performance. Disable cach
 With caching disabled, Aurelia deactivates and disposes a branch when a conditional change removes it. Returning to that branch creates a new view and view model.
 
 {% hint style="warning" %}
-**When to Use:** Use `if.bind` when elements change infrequently and you want to completely remove them from the DOM to save memory and improve performance.
+**When to Use:** Use `if.bind` when elements change infrequently and you want to completely remove them from the DOM to improve performance. A removed view stays in memory for reuse, unless you set `cache: false`.
 {% endhint %}
 
 ## Using `show.bind`
@@ -187,14 +187,16 @@ enum OrderStatus {
 
 ```html
 <!-- order-status.html -->
-<template switch.bind="orderStatus">
+<div switch.bind="orderStatus">
   <span case="received">Order received</span>
   <span case="processing">Processing your order</span>
   <span case="dispatched">On the way</span>
   <span case="delivered">Delivered</span>
   <span default-case>Unknown status</span>
-</template>
+</div>
 ```
+
+If a view consists of a single `<template>`, Aurelia takes it as the root of the view, and `switch.bind` or `repeat.for` on it causes [AUR0703](../developer-guides/error-messages/0088-to-0723/aur0703.md). Use another element there, such as the `<div>` above.
 
 ### Grouping Cases
 
@@ -216,13 +218,13 @@ Enable fall-through to show multiple cases:
 
 ```html
 <template switch.bind="orderStatus">
-  <span case="received" fall-through="true">Order received</span>
+  <span case="value: received; fall-through: true">Order received</span>
   <span case="processing">Processing your order</span>
 </template>
 ```
 
 {% hint style="info" %}
-Fall-through is `false` by default. Set `fall-through="true"` or `fall-through.bind="true"` to enable it.
+Fall-through is `false` by default. Set `fall-through: true` or `fall-through.bind: true` inside the `case` attribute to enable it, next to `value`.
 {% endhint %}
 
 ## Advanced Techniques
@@ -241,6 +243,8 @@ Use computed expressions with `switch.bind`:
   </template>
 </template>
 ```
+
+Use this form only if the result of a case doesn't change while it is shown, as here, where each row keeps its number. If the active case becomes `false`, the switch doesn't look for another case that is already `true`, and it doesn't show the `default-case`. For conditions that change, use `if.bind` with `else if.bind`.
 
 ### Conditional Slot Projection
 
@@ -283,7 +287,7 @@ Handle complex conditional logic with nested switches:
 ### Choosing the Right Directive
 
 - **Frequent toggles**: Use `show.bind` to avoid DOM manipulation overhead
-- **Infrequent changes**: Use `if.bind` to remove elements and save memory
+- **Infrequent changes**: Use `if.bind` to remove elements from the DOM
 - **Multiple conditions**: Use `switch.bind` for cleaner, more maintainable code
 
 ### Optimization Tips

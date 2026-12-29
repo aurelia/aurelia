@@ -40,6 +40,7 @@ Use `AppTask.creating` to register mappings before Aurelia instantiates the root
 
 ```typescript
 import Aurelia, { AppTask, IAttrMapper } from 'aurelia';
+import { App } from './app';
 
 Aurelia.register(
   AppTask.creating(IAttrMapper, attrMapper => {
@@ -51,7 +52,7 @@ Aurelia.register(
       'foo-bar': 'FooBar',
     });
   })
-);
+).app(App).start();
 ```
 
 Keys inside `useMapping` must match the element's `tagName` (uppercase). The destination values must match the actual DOM property names exactly (`formNoValidate`, not `formnovalidate`).
@@ -65,11 +66,13 @@ With the mapping above in place, templates stay clean:
 
 ```typescript
 export class App {
-  private input!: HTMLInputElement;
+  private userLimit = 10;
+  private hint = 'Enter a number';
+  private input!: HTMLInputElement & { fizzbuzz?: number; FooBar?: string };
   private myCe!: HTMLElement & { FizzBuzz?: number; FooBar?: number };
 
   public attached() {
-    console.log(this.input.fizzbuzz); //  userLimit
+    console.log(this.input.fizzbuzz); //  10
     console.log(this.myCe.FizzBuzz);  //  42
   }
 }
@@ -80,25 +83,30 @@ export class App {
 Some controls should default to two-way binding even when authors write `.bind`. Use `useTwoWay` to register a predicate `(element, attrName) => boolean`:
 
 ```typescript
-import Aurelia, { AppTask, IAttrMapper } from 'aurelia';
+import Aurelia, { AppTask, IAttrMapper, NodeObserverLocator } from 'aurelia';
+import { App } from './app';
 
 Aurelia.register(
   AppTask.creating(IAttrMapper, attrMapper => {
     attrMapper.useTwoWay((element, attrName) =>
       element.tagName === 'MY-CE' && attrName === 'fizz-buzz');
+  }),
+  // FizzBuzz is the property from the mapping above. Aurelia reads it when the element sends this event.
+  AppTask.creating(NodeObserverLocator, locator => {
+    locator.useConfig('MY-CE', 'FizzBuzz', { events: ['change'] });
   })
-);
+).app(App).start();
 ```
 
-Predicates receive the live element, so you can inspect classes, attributes, or even dataset values before opting into two-way. Keep the logic lightweight—these predicates run for every `*.bind` attribute Aurelia encounters.
+Predicates receive the element from the template while it is compiled, so you can inspect the classes, attributes, or even dataset values that are written there before opting into two-way. Keep the logic lightweight—these predicates run for every `*.bind` attribute Aurelia encounters.
 
 ## Troubleshooting and best practices
 
 - **Uppercase tag names** – Browsers expose `element.tagName` in uppercase; use the same casing in `useMapping`.
 - **Avoid duplicates** – Registering the same tag/attribute combination twice throws. Remove or consolidate old mappings before adding new ones.
-- **Destination accuracy** – Mistyped destination properties silently fall back to camelCase conversion. Inspect the element in devtools and read `Object.keys(element)` if unsure.
-- **Predicate order matters** – `useTwoWay` predicates run in registration order. Put the most specific check first.
-- **Verify manually** – Toggle the DOM property in devtools. If the UI updates but Aurelia does not, revisit the observer configuration. If neither updates, revisit the mapping.
-- **Pair with observers** – Mapping alone does not teach Aurelia how to observe custom properties. Follow up with `INodeObserverLocator.useConfig` so bindings know which events to listen to.
+- **Destination accuracy** – Mistyped destination properties fail silently: Aurelia sets a property with the mistyped name that the element never reads. Inspect the element with `console.dir(element)` in devtools if unsure.
+- **Predicates add up** – `useTwoWay` predicates run in registration order until one returns `true`. A predicate can't take back what another one allows.
+- **Verify manually** – Change the value in the UI. If the DOM property changes but Aurelia does not, revisit the observer configuration. If the DOM property doesn't get the value from Aurelia in the first place, revisit the mapping.
+- **Pair with observers** – Mapping alone does not teach Aurelia how to observe custom properties. Follow up with `NodeObserverLocator.useConfig` so bindings know which events to listen to.
 
 With the mapper tailored to your components, you can keep templates expressive while relying on the full power of Aurelia's binding system.

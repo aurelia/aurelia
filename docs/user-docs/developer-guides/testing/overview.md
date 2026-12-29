@@ -89,7 +89,7 @@ bootstrapTestEnvironment();
 ```
 {% endcode %}
 
-Configure Jest to use this setup file in your `jest.config.js`:
+Install `jest-environment-jsdom`, and configure Jest to use this setup file in your `jest.config.js`:
 
 ```javascript
 module.exports = {
@@ -166,7 +166,7 @@ describe('MyComponent', () => {
 
 ### Troubleshooting Common Issues
 
-**"Platform not set" error:**
+**"AUR0012" error for `IPlatform`:**
 ```typescript
 // Ensure bootstrapTestEnvironment() is called before createFixture
 bootstrapTestEnvironment();
@@ -229,7 +229,7 @@ describe('MyComponent', () => {
 
   it('should render correctly', async () => {
     // Arrange: Create the fixture
-    const { component, startPromise, stop } = createFixture(
+    const { appHost, startPromise, stop } = createFixture(
       '<my-component value.bind="testValue"></my-component>',
       class App { testValue = 'Hello World'; },
       [MyComponent] // Dependencies
@@ -239,7 +239,7 @@ describe('MyComponent', () => {
     await startPromise;
 
     // Assert: Verify the results
-    expect(component.textContent).toContain('Hello World');
+    expect(appHost.textContent).toContain('Hello World');
 
     // Cleanup: Always dispose of the fixture
     await stop(true);

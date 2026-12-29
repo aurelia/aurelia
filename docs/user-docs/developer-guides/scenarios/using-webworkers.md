@@ -1,6 +1,6 @@
 # Integrating Web Workers with Vite + Aurelia 2
 
-Web Workers keep expensive computations off Aurelia’s main thread. The current Aurelia starter uses Vite, which natively supports bundling workers via the [`new Worker(new URL(...), { type: 'module' })`](https://vitejs.dev/guide/features.html#importing-workers) pattern. The following steps show how to add a TypeScript worker, exchange messages safely, and keep TypeScript aware of worker modules.
+Web Workers keep expensive computations off Aurelia’s main thread. The current Aurelia starter uses Vite, which natively supports bundling workers via the [`new Worker(new URL(...), { type: 'module' })`](https://vitejs.dev/guide/features.html#web-workers) pattern. The following steps show how to add a TypeScript worker, exchange messages safely, and keep TypeScript aware of worker modules.
 
 ## 1. Ensure TypeScript knows about worker APIs
 
@@ -101,7 +101,7 @@ export class MyComponent implements ICustomElementViewModel {
 ```html
 <!-- src/components/my-component.html -->
 <template>
-  <input type="number" value.bind="userInput" debounce="200">
+  <input type="number" value.bind="userInput">
   <button click.trigger="startWorker(+userInput || 0)">Calculate Fibonacci</button>
   <p if.bind="result !== null">Worker result: ${result}</p>
 </template>

@@ -8,8 +8,8 @@ A complete, production-ready data table with sorting, filtering, pagination, row
 - **Computed properties** - Filtered, sorted, and paginated data
 - **`repeat.for` with keys** - Efficient list rendering with tracking
 - **Event handling** - Sort, filter, pagination clicks
-- **Conditional rendering** - Empty states, loading states
-- **Value converters** - Date and number formatting
+- **Conditional rendering** - Empty state, pagination
+- **Value converters** - Date formatting
 - **CSS class binding** - Active sort, selected rows
 - **Debouncing** - Optimize search performance
 
@@ -18,6 +18,8 @@ A complete, production-ready data table with sorting, filtering, pagination, row
 ### View Model (data-table.ts)
 
 ```typescript
+import { observable } from 'aurelia';
+
 interface User {
   id: number;
   name: string;
@@ -128,9 +130,9 @@ export class DataTable {
   ];
 
   // Filter state
-  searchQuery = '';
-  selectedRole: string = 'all';
-  selectedStatus: string = 'all';
+  @observable searchQuery = '';
+  @observable selectedRole: string = 'all';
+  @observable selectedStatus: string = 'all';
 
   // Sort state
   sortColumn: SortColumn = 'name';
@@ -138,7 +140,7 @@ export class DataTable {
 
   // Pagination state
   currentPage = 1;
-  pageSize = 5;
+  @observable pageSize = 5;
 
   // Selection state
   selectedRows = new Set<number>();
@@ -341,9 +343,26 @@ export class DataTable {
 }
 ```
 
+### Date Value Converter (date-format-value-converter.ts)
+
+```typescript
+import { valueConverter } from 'aurelia';
+
+@valueConverter('dateFormat')
+export class DateFormatValueConverter {
+  toView(value: Date | string): string {
+    if (!value) return '';
+
+    return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(new Date(value));
+  }
+}
+```
+
 ### Template (data-table.html)
 
 ```html
+<import from="./date-format-value-converter"></import>
+
 <div class="data-table">
   <!-- Header with filters -->
   <div class="table-header">
@@ -394,10 +413,10 @@ export class DataTable {
       <div class="filter-group">
         <label for="pageSize">Per Page</label>
         <select id="pageSize" value.bind="pageSize">
-          <option value="5">5</option>
-          <option value="10">10</option>
-          <option value="25">25</option>
-          <option value="50">50</option>
+          <option model.bind="5">5</option>
+          <option model.bind="10">10</option>
+          <option model.bind="25">25</option>
+          <option model.bind="50">50</option>
         </select>
       </div>
 
@@ -425,7 +444,7 @@ export class DataTable {
             <th class="col-checkbox">
               <input
                 type="checkbox"
-                checked.bind="allPageSelected"
+                checked.to-view="allPageSelected"
                 indeterminate.bind="somePageSelected"
                 change.trigger="toggleAllPageSelection()"
                 aria-label="Select all on page">
@@ -481,9 +500,10 @@ export class DataTable {
           </tr>
         </thead>
         <tbody>
+          <!-- has() alone is not observed, so the class also reads size -->
           <tr
-            repeat.for="user of paginatedUsers"
-            class="${selectedRows.has(user.id) ? 'selected' : ''}">
+            repeat.for="user of paginatedUsers; key: id"
+            class="${selectedRows.size > 0 && selectedRows.has(user.id) ? 'selected' : ''}">
             <td class="col-checkbox">
               <input
                 type="checkbox"
@@ -503,7 +523,7 @@ export class DataTable {
                 ${user.status}
               </span>
             </td>
-            <td>${user.lastLogin | dateFormat:'MMM d, yyyy'}</td>
+            <td>${user.lastLogin | dateFormat}</td>
             <td class="col-number">${user.tasksCompleted}</td>
           </tr>
         </tbody>
@@ -548,7 +568,7 @@ export class DataTable {
           click.trigger="goToPage(page)"
           class="btn btn-page ${page === currentPage ? 'active' : ''}"
           aria-label="Page ${page}"
-          aria-current="${page === currentPage ? 'page' : undefined}">
+          aria-current.bind="page === currentPage ? 'page' : null">
           ${page}
         </button>
 
@@ -653,12 +673,12 @@ export class DataTable {
   font-size: 0.75rem;
 }
 
-.col-checkbox {
+.table .col-checkbox {
   width: 40px;
   text-align: center;
 }
 
-.col-number {
+.table .col-number {
   text-align: right;
 }
 
@@ -774,7 +794,7 @@ Each computed property builds on the previous one, keeping the logic clean and t
 
 ### Sorting
 
-Click column headers to sort. The first click sorts ascending, the second descending, and subsequent clicks toggle between the two. The active sort column is highlighted.
+Click column headers to sort. The first click on another column sorts ascending, the second descending, and subsequent clicks toggle between the two. The active sort column is highlighted.
 
 ### Pagination
 
@@ -797,9 +817,19 @@ Smart pagination shows up to 5 page numbers with ellipsis for gaps. Always shows
 
 ### Server-Side Pagination
 
-For large datasets, move filtering/sorting to the server:
+For large datasets, move filtering/sorting to the server. The server then returns only the rows of the current page, so remove `filteredUsers` and `sortedUsers`, and replace `paginatedUsers`, `totalPages`, and `totalResults`. Call `loadUsers()` in `binding()` and whenever the page, the page size, a filter, or the sorting changes:
 
 ```typescript
+totalResults = 0;
+
+get paginatedUsers(): User[] {
+  return this.allUsers;
+}
+
+get totalPages(): number {
+  return Math.ceil(this.totalResults / this.pageSize);
+}
+
 async loadUsers() {
   this.isLoading = true;
 
@@ -815,6 +845,8 @@ async loadUsers() {
 
   try {
     const response = await fetch(`/api/users?${params}`);
+    if (!response.ok) throw new Error('Failed to load users');
+
     const data = await response.json();
 
     this.allUsers = data.users;
@@ -837,10 +869,12 @@ startEdit(userId: number) {
 }
 
 async saveEdit(user: User) {
-  await fetch(`/api/users/${user.id}`, {
+  const response = await fetch(`/api/users/${user.id}`, {
     method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(user)
   });
+  if (!response.ok) throw new Error('Failed to save user');
 
   this.editingRow = null;
 }
@@ -867,7 +901,11 @@ visibleColumns = {
 ```
 
 ```html
+<!-- In the header row -->
 <th if.bind="visibleColumns.email">Email</th>
+
+<!-- In the user row -->
+<td if.bind="visibleColumns.email">${user.email}</td>
 ```
 
 ## Related

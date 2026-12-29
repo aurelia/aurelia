@@ -1,7 +1,7 @@
 # i18n Internationalization
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 ## Introduction
@@ -14,7 +14,7 @@ If you are already familiar with `i18next` you would know that a key and options
 
 ## Getting Started
 
-> Note If you have already used the `aurelia-i18n` plugin previously and are migrating your existing Aurelia app to Aurelia vNext then [jump straight to the migration guide](internationalization.md#migration-guide--breaking-changes).
+> Note If you have already used the `aurelia-i18n` plugin previously and are migrating your existing Aurelia app to Aurelia vNext then [jump straight to the migration guide](internationalization.md#migration-guide-and-breaking-changes).
 
 Install the plugin.
 
@@ -27,6 +27,7 @@ Register the plugin in your app.
 ```typescript
 import { I18nConfiguration } from '@aurelia/i18n';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -39,7 +40,7 @@ Aurelia
       };
     })
   )
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 
@@ -154,8 +155,8 @@ A typical practice is to externalize the JSON resources to separate files. Two a
 The straightforward approach is to import the JSON resources to the app (depending on your build system) and use those in the `customize` function. The example below shows how to do that.
 
 ```typescript
-import * as de from 'path_to_locales/de/translation.json';
-import * as en from 'path_to_locales/en/translation.json';
+import de from 'path_to_locales/de/translation.json';
+import en from 'path_to_locales/en/translation.json';
 
 new Aurelia()
   .register(
@@ -202,7 +203,7 @@ This section shows some recipes to make resources available for Backend plugins.
 
 ### Webpack dev server
 
-&#x20;Use `copy-webpack-plugin` to copy the `locales` src directory to the distribution directory. Then set the `devServer.contentBase` to the distribution directory.
+&#x20;Use `copy-webpack-plugin` to copy the `locales` src directory to the distribution directory. Then set `devServer.static` to the distribution directory.
 
 ```javascript
 const path = require('path');
@@ -211,7 +212,7 @@ const CopyPlugin = require('copy-webpack-plugin');
 module.exports = function() {
   return {
     devServer: {
-      contentBase: path.join(__dirname, "dist"),
+      static: path.join(__dirname, "dist"),
     },
     plugins: [
       new CopyPlugin({
@@ -281,23 +282,17 @@ The translation service provided by this plugin can be used both in view and vie
 
 #### Translation in view
 
-Aurelia uses an attribute pattern to replace the content or attribute values. (The default pattern is `t`, which can be customized by [registering aliases](internationalization.md#customize-translation-attribute-alias)). For this discussion, the default attribute name is assumed.
+Aurelia uses an attribute pattern to replace the content or attribute values. (The default pattern is `t`, which can be customized by [registering aliases](internationalization.md#configuring-translation-attribute-aliases)). For this discussion, the default attribute name is assumed.
 
 **Syntax**
 
 ```html
-<element
-  t="
-    [optional-attribute-list1]translation-key;
-    [optional-attribute-list2]optional-translation-key
-  "></element>
+<element t="[optional-attribute-list1]translation-key;[optional-attribute-list2]optional-translation-key"></element>
 
-<element
-  t="
-    [title,alt]translation-key;
-    [placeholder]another-translation-key
-  "></element>
+<element t="[title,alt]translation-key;[placeholder]another-translation-key"></element>
 ```
+
+Don't put white space around the keys or the attribute names. It becomes part of them, and the translation doesn't appear.
 
 At a minimum, a `translation-key` needs to be used as the value for `t` attribute. A bracket-enclosed and comma-separated list of attributes can precede the key. When specified, the value of those attributes is replaced with the value of the translation key. Moreover, a subsequent attribute list and key pairs can also be used in the same `t` attribute. The following examples explain this in more detail.
 
@@ -367,6 +362,8 @@ Therefore, in the above example, the HTML tags will be escaped, and the output w
 
 This will set the `innerHTML` of the element instead of the `textContent` property, so HTML-markup won't be escaped.
 
+On 2.0.0-rc.2, both examples render the bold text. Keep markup out of translation strings you want to display as plain text in that release.
+
 **\[append] or \[prepend] translations**
 
 So far, we have seen that the contents are replaced. There are two special attributes, `[append]`, and `[prepend]` which can be used to append or prepend content to the element's existing content. These also support HTML content.
@@ -374,7 +371,7 @@ So far, we have seen that the contents are replaced. There are two special attri
 ```javascript
 {
   "pre": "tic ",
-  "post": " toe",
+  "post": " toe"
 }
 ```
 
@@ -454,9 +451,9 @@ The above results in `<span>i18next is great</span>`.
 
 ```javascript
 {
-  "status": "unknown'",
+  "status": "unknown",
   "status_dispatched": "Your order has been dispatched",
-  "status_delivered": "Your order has been delivered",
+  "status_delivered": "Your order has been delivered"
 }
 ```
 
@@ -471,7 +468,7 @@ The above results in `<span>Your order has been dispatched</span>`.
 ```javascript
 {
   "itemWithCount": "{{count}} item",
-  "itemWithCount_plural": "{{count}} items"
+  "itemWithCount_other": "{{count}} items"
 }
 ```
 
@@ -496,8 +493,8 @@ Sometimes, simple plural contexts are not enough, and another translation is req
 ```javascript
 {
   "itemWithCount": "{{count}} item",
-  "itemWithCount_plural": "{{count}} items",
-  "itemWithCount_interval": "(0)$t(itemWithCount_plural);(1)$t(itemWithCount);(2-7)$t(itemWithCount_plural);(7-inf){a lot of items};",
+  "itemWithCount_other": "{{count}} items",
+  "itemWithCount_interval": "(0)$t(itemWithCount_other);(1)$t(itemWithCount);(2-7)$t(itemWithCount_other);(7-inf){a lot of items};"
 }
 ```
 
@@ -545,7 +542,7 @@ To do translations in a more declarative way from within your HTML markup, you c
 <span> ${'itemWithCount' & t : {count: 10}} </span>
 ```
 
-Combined with appropriate translation resources, the correct value will be rendered. Note that the options object that follows `t` is the same one we discussed [earlier](internationalization.md#manipulate-translations-with-t-params-attribute). Naturally, this value is optional. As you would expect, both the ValueConverter and BindingBehavior will update translations when the active locale changes.
+Combined with appropriate translation resources, the correct value will be rendered. Note that the options object that follows `t` is the same one we discussed [earlier](internationalization.md#translation-in-view). Naturally, this value is optional. As you would expect, both the ValueConverter and BindingBehavior will update translations when the active locale changes.
 
 #### Translation via code
 
@@ -564,6 +561,10 @@ export class MyDemoVm {
 }
 ```
 
+{% hint style="info" %}
+If a Backend plugin loads the resources, they aren't there yet when the root component and the components in its template are constructed. `tr` returns the key, and `getLocale` returns `undefined`. Call them in `binding()` or later in these components.
+{% endhint %}
+
 #### Handling missing keys
 
 If a key is missing in the translation resources, by default, the key's name will be rendered instead of the value. This is a sensible default as it immediately shows that a translation is missing for certain keys when inspecting the app.&#x20;
@@ -579,7 +580,7 @@ new Aurelia()
   }));
 ```
 
-Setting `skipTranslationOnMissingKey` to `true` instructs the plugin to return empty strings for missing keys.
+Setting `skipTranslationOnMissingKey` to `true` instructs the `t` attribute to leave the element as it is when a key is missing, and to write a warning to the console. `I18N#tr` and the `t` ValueConverter and BindingBehavior still return the key.
 
 ### Formatting numbers
 
@@ -596,7 +597,7 @@ The `@aurelia/i18n` plugin provides number formatting using [`Intl` API](https:/
 
 The `nf` ValueConverter and BindingBehavior can format numbers in a declarative way from the view. Both take two optional arguments, apart from the number being formatted, which are options, and locale, respectively. The number is formatted using the default number formatting options and the currently active locale if these are omitted. A specific locale can be passed on to format the number as per that locale. If the input is not a number, then the original value is returned from these as-is.
 
-The formatting options are used to affect how the number is formatted. A prominent use case for that is to format the number as currency. For a full list of options, look [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global\_Objects/NumberFormat#Parameters).
+The formatting options are used to affect how the number is formatted. A prominent use case for that is to format the number as currency. For a full list of options, look [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat/NumberFormat#parameters).
 
 {% hint style="info" %}
 Both ValueConverter and BindingBehavior update the formatted value when the active locale is changed.
@@ -675,7 +676,7 @@ export class MyDemoVm {
 
 ```html
 <span> ${ date | df } </span> <!-- 8/20/2019 -->
-<span> ${ '2019-08-10T13:42:35.209Z' | df } </span> <!-- 8/20/2019 -->
+<span> ${ '2019-08-10T13:42:35.209Z' | df } </span> <!-- 8/10/2019 -->
 <span> ${ 0 | df } </span> <!-- 1/1/1970 -->
 <span> ${ '0' | df } </span> <!-- 1/1/1970 -->
 
@@ -686,9 +687,9 @@ The `df` ValueConverter and BindingBehavior can format dates in a declarative wa
 
 If these are omitted, the date is formatted using the default date formatting options and the currently active locale. A specific locale can be passed on to format the date as per that locale.
 
-The formatting options are used to affect how the date is formatted. For a full list of options, look [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global\_Objects/DateTimeFormat#Parameters).
+The formatting options are used to affect how the date is formatted. For a full list of options, look [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DateTimeFormat/DateTimeFormat#parameters).
 
-The value being formatted does not strictly need to be a date object. Apart from `Date` instance, both the ValueConverter and the BindingBehavior support integer, integer strings, and ISO 8601 date string as input. In case the input cannot be converted reliably to an instance of `Date`, the original input is returned as-is. Integer strings or an integer input are considered as the number of milliseconds since the Unix epoch (for more details, look [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global\_Objects/Date#Syntax)).
+The value being formatted does not strictly need to be a date object. Apart from `Date` instance, both the ValueConverter and the BindingBehavior support integer, integer strings, and ISO 8601 date string as input. In case the input cannot be converted reliably to an instance of `Date`, the original input is returned as-is. An invalid `Date` object throws a `RangeError` instead. Integer strings or an integer input are considered as the number of milliseconds since the Unix epoch (for more details, look [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/Date#parameters)).
 
 > Note that both ValueConverter and BindingBehavior update the formatted value when the active locale is changed.
 
@@ -742,7 +743,7 @@ export class MyDemoVm {
   private readonly date: Date;
   constructor() {
     this.date = new Date();
-    this.date.setSeconds(input.getSeconds() - 5);
+    this.date.setSeconds(this.date.getSeconds() - 5);
   }
 }
 ```
@@ -754,7 +755,7 @@ export class MyDemoVm {
 
 The `rt` ValueConverter and BindingBehavior can format dates in a declarative way from the view. Both take two optional arguments, `options` and `locale`, respectively. If these are omitted, the date is formatted using the default formatting options and the currently active locale. A specific locale can be passed on to format the date as per that locale.
 
-The formatting options are used to affect how the date is formatted. For a full list of options, look [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global\_Objects/RelativeTimeFormat#Syntax). The value being formatted must be an instance of `Date`, otherwise, the original value is returned as-is.
+The formatting options are used to affect how the date is formatted. For a full list of options, look [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/RelativeTimeFormat/RelativeTimeFormat#parameters). The value being formatted must be an instance of `Date`, otherwise, the original value is returned as-is.
 
 {% hint style="info" %}
 Both ValueConverter and BindingBehavior update the formatted value when the active locale is changed.
@@ -791,7 +792,7 @@ import { I18N } from '@aurelia/i18n';
 export class MyDemoVm {
   constructor(private readonly i18n: I18N = resolve(I18N)) {
     const date = new Date();
-    date.setSeconds(input.getSeconds() + 5);
+    date.setSeconds(date.getSeconds() + 5);
 
     const rt1 = this.i18n.rt(date); // 'in 5 seconds'
   }
@@ -808,9 +809,9 @@ export class MyDemoVm {
 
   constructor(private readonly i18n: I18N = resolve(I18N)) {
     const date = new Date();
-    date.setSeconds(input.getSeconds() - 5);
+    date.setSeconds(date.getSeconds() - 5);
 
-    const df = this.i18n.createDateTimeFormat({ style: 'short' }, 'de');
+    const df = this.i18n.createRelativeTimeFormat({ style: 'short' }, 'de');
     const formatted = df.format(-5, "second"); // vor 5 Sek.
   }
 }
@@ -838,11 +839,11 @@ However, there is a small number of breaking changes in the API which will be ex
 
 ### The version of i18next has changed
 
-`aurelia-i18n` used `i18next@14.x.x`, whereas `@aurelia/i18n` uses `i18next@17.x.x`. Therefore all/any of the breaking changes from `i18next` also apply here.
+`aurelia-i18n` used `i18next@14.x.x`, whereas `@aurelia/i18n` accepts `i18next` 17.3.1 and later, and npm installs the newest version. Therefore all/any of the breaking changes from `i18next` also apply here.
 
 ### Formatting methods return formatted numbers and strings
 
-The formatting methods such as `nf`, and `df` return formatted numbers and date strings in the new version of the plugin. In the previous version of Aurelia, these methods returned an instance of `Intl.NumberFormat`, and `Intl.DateFormat` respectively, which would then be used to format the number or date. However, in the new plugin the methods return the formated number or date. In case you required the old methods, those are still available under the names `createNumberFormat`, and `createDateTimeFormat` respectively. For more details, see the section on [number](internationalization.md#formatting-numbers), and [date](internationalization.md#formatting-dates) formatting.
+The formatting methods such as `nf`, and `df` return formatted numbers and date strings in the new version of the plugin. In the previous version of Aurelia, these methods returned an instance of `Intl.NumberFormat`, and `Intl.DateTimeFormat` respectively, which would then be used to format the number or date. However, in the new plugin the methods return the formated number or date. In case you required the old methods, those are still available under the names `createNumberFormat`, and `createDateTimeFormat` respectively. For more details, see the section on [number](internationalization.md#formatting-numbers), and [date](internationalization.md#formatting-dates) formatting.
 
 ### All value converters are now signalable
 

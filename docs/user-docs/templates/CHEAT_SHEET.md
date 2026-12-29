@@ -8,7 +8,7 @@ Quick reference guide for Aurelia 2 templating syntax and common patterns.
 
 | Syntax | Direction | Use Case |
 |--------|-----------|----------|
-| `.bind` | Auto (two-way for form elements, to-view otherwise) | Default choice for most scenarios |
+| `.bind` | Auto (two-way for `value` on a text input, textarea or select, or for `checked` on a checkbox or radio button; to-view by default on a component property) | Default choice for most scenarios |
 | `.to-view` | View Model → View | Display-only data (performance) |
 | `.two-way` | View Model ↔ View | Form inputs requiring sync |
 | `.from-view` | View → View Model | Capture user input only |
@@ -40,7 +40,7 @@ Quick reference guide for Aurelia 2 templating syntax and common patterns.
 
 <!-- Select -->
 <select value.bind="selectedValue">
-  <option repeat.for="opt of options" value.bind="opt.id">${opt.name}</option>
+  <option repeat.for="opt of options" model.bind="opt.id">${opt.name}</option>
 </select>
 ```
 
@@ -91,8 +91,8 @@ Quick reference guide for Aurelia 2 templating syntax and common patterns.
 
 <!-- Mouse Button Modifiers -->
 <button click.trigger:left="onLeftClick()">
-<button click.trigger:middle="onMiddleClick()">
-<button click.trigger:right="onRightClick()">
+<button mousedown.trigger:middle="onMiddleClick()">
+<button contextmenu.trigger:right="onRightClick()">
 
 <!-- Event Control -->
 <a click.trigger:prevent="navigate()">Link</a>
@@ -123,11 +123,11 @@ Combine with `+`: `keydown.trigger:ctrl+shift+enter="handler()"`
 
 <!-- Update trigger - control when binding updates -->
 <input value.bind="name & updateTrigger:'blur'">
-<input value.bind="name & updateTrigger:'blur':'paste'">
+<input value.bind="name & updateTrigger:'blur':'keyup'">
 
 <!-- Signal - manual update triggering -->
 <span>${expensiveComputation | format & signal:'refresh'}</span>
-<!-- Then in code: signaler.dispatchSignal('refresh') -->
+<!-- Then in code, with signaler = resolve(ISignaler): signaler.dispatchSignal('refresh') -->
 
 <!-- Self - only handle events from the element itself -->
 <div click.trigger="onClick() & self">
@@ -185,7 +185,7 @@ Combine with `+`: `keydown.trigger:ctrl+shift+enter="handler()"`
 
 <!-- Fall-through -->
 <template switch.bind="level">
-  <span case="high" fall-through.bind="true">High priority</span>
+  <span case="value: high; fall-through: true">High priority</span>
   <span case="medium">Medium priority</span>
   <span default-case>Low priority</span>
 </template>
@@ -201,7 +201,7 @@ Combine with `+`: `keydown.trigger:ctrl+shift+enter="handler()"`
   <li repeat.for="item of items">${item.name}</li>
 </ul>
 
-<!-- With Keys (recommended for dynamic lists) -->
+<!-- With Keys (when a refresh creates new objects) -->
 <div repeat.for="user of users; key: id">
   ${user.name}
 </div>
@@ -285,7 +285,7 @@ nested patterns, defaults, rest properties, or other complex access.
 
 <!-- With Parameters -->
 <p>${date | dateFormat:'MM/DD/YYYY'}</p>
-<p>${text | truncate:50:true}</p>
+<p>${text | truncate:50:'...'}</p>
 
 <!-- Chaining -->
 <p>${input | sanitize | capitalize | truncate:100}</p>
@@ -294,7 +294,9 @@ nested patterns, defaults, rest properties, or other complex access.
 <input value.bind="searchTerm | normalize">
 ```
 
-### Common Built-in Patterns
+Of these converters, only `sanitize` is built in, and it needs your own `ISanitizer`. You write the others yourself, such as `currency` below. See [Value Converters](value-converters.md).
+
+### Creating a Value Converter
 
 ```typescript
 // Create a value converter
@@ -375,8 +377,8 @@ By default, `<let>` creates template-local variables. Add `to-binding-context` t
 
 <!-- Style Binding -->
 <div style.bind="{ color: textColor, 'font-size': fontSize + 'px' }"></div>
-<div style.background-color.bind="bgColor"></div>
-<div style.width.bind="width + 'px'"></div>
+<div background-color.style="bgColor"></div>
+<div width.style="width + 'px'"></div>
 ```
 
 ## Attribute Binding
@@ -445,10 +447,10 @@ Spread binding is always one-way (to-view). Only properties that exist in the ob
 ```html
 <!-- Import -->
 <import from="./my-component"></import>
-<import from="./utils/helpers" as="helpers"></import>
+<import from="./user-card" as="profile-card"></import>
 
 <!-- Usage -->
-<my-component title.bind="pageTitle" on-save.bind="handleSave"></my-component>
+<my-component title.bind="pageTitle" on-save.bind="() => handleSave()"></my-component>
 
 <!-- Inline Component -->
 <template as-custom-element="inline-component">
@@ -466,13 +468,13 @@ Spread binding is always one-way (to-view). Only properties that exist in the ob
 <au-compose component.bind="MyComponent"></au-compose>
 
 <!-- Compose with view model and view -->
-<au-compose view-model.bind="dynamicViewModel" view.bind="dynamicView"></au-compose>
+<au-compose component.bind="dynamicViewModel" template.bind="dynamicView"></au-compose>
 
 <!-- Compose with model data -->
 <au-compose component.bind="CardComponent" model.bind="{ title: 'Hello', content: cardContent }"></au-compose>
 
-<!-- Compose with string path -->
-<au-compose view-model="./components/dynamic-panel"></au-compose>
+<!-- Compose with the name of a registered component -->
+<au-compose component="dynamic-panel"></au-compose>
 ```
 
 ## Focus Management
@@ -498,13 +500,13 @@ Need to toggle visibility?
 ├─ Toggles frequently (e.g., dropdown, tab content)
 │  └─ Use show.bind (faster, preserves state)
 └─ Toggles infrequently (e.g., admin panel, authenticated content)
-   └─ Use if.bind (saves memory, cleans up resources)
+   └─ Use if.bind (removes it from the DOM; frees memory only with cache: false)
 ```
 
 ### Which binding mode?
 
 ```
-Binding to form input?
+Binding a native field's value (checked for a checkbox or radio button)?
 ├─ YES → Use .bind (auto two-way)
 └─ NO  → Displaying data only?
          ├─ YES → Use .to-view (better performance)
@@ -518,10 +520,10 @@ Binding to form input?
 
 ```
 Using repeat.for with dynamic list?
-├─ List items can be added/removed/reordered?
-│  └─ YES → Always use keys (key.bind or key:)
-└─ List is static or append-only?
-   └─ Keys optional (but recommended)
+├─ A refresh creates new objects for the same items (e.g., data from a server)?
+│  └─ YES → Use keys (key.bind or key:)
+└─ The objects stay the same, or the items are primitives?
+   └─ Keys not needed, even when items are added/removed/reordered
 ```
 
 ## Common Patterns
@@ -604,9 +606,9 @@ export class MyComponent {
 ## Performance Tips
 
 1. **Use appropriate binding modes**: `.to-view` for display-only data
-2. **Add keys to repeat.for**: Enables efficient DOM reuse
+2. **Add keys to repeat.for when a refresh creates new objects**: The DOM of the rows is reused
 3. **Use show.bind for frequent toggles**: Avoids DOM manipulation overhead
-4. **Use if.bind for infrequent changes**: Saves memory and resources
+4. **Use if.bind for infrequent changes**: Hidden content isn't in the DOM and has no active bindings. It stays in memory unless `cache: false` is set
 5. **Debounce/throttle rapid events**: Prevents excessive handler calls
 6. **Keep expressions simple**: Move complex logic to view model
 7. **Use value converters**: Separate formatting from view model logic
@@ -615,11 +617,11 @@ export class MyComponent {
 
 | Issue | Problem | Solution |
 |-------|---------|----------|
-| Binding not updating | Object/array mutation | Use `splice()`, reassign, or use observable |
+| Binding not updating | Array changed by index or `length` | Use `splice()` or assign a new array |
 | Event not firing | Wrong event name | Check: `click.trigger` not `onclick.trigger` |
 | Style not applied | CSS property name | Use kebab-case: `background-color` not `backgroundColor` |
 | Async data undefined | Template renders before data | Use `promise.bind` or `if.bind="data"` |
-| `$parent` undefined | Not in a repeat | Only available inside `repeat.for` |
+| `$parent` undefined | No parent scope | Available inside `repeat.for`, `with.bind`, and `promise.bind`, and in child components, except in routed ones |
 
 ## Accessibility Reminders
 

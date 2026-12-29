@@ -8,6 +8,7 @@ import {
   assert,
   createFixture,
 } from '@aurelia/testing';
+import { observeUnhandledRejections, waitForUnhandledRejection } from '../util.js';
 
 class Deferred {
   public readonly promise: Promise<void>;
@@ -289,33 +290,6 @@ describe('3-runtime-html/controller.descendant-rejection.spec.ts', function () {
   });
 });
 
-function observeUnhandledRejections(): { readonly reasons: unknown[]; readonly dispose: () => void } {
-  const reasons: unknown[] = [];
-  let dispose: () => void;
-
-  if (typeof process !== 'undefined' && typeof process.on === 'function') {
-    // Mocha re-emits the same Promise. Distinct rejections with the same reason still count.
-    const seen = new Set<Promise<unknown>>();
-    const handler = (reason: unknown, promise: Promise<unknown>): void => {
-      if (!seen.has(promise)) {
-        seen.add(promise);
-        reasons.push(reason);
-      }
-    };
-    process.on('unhandledRejection', handler);
-    dispose = () => { process.off('unhandledRejection', handler); };
-  } else {
-    const handler = (event: PromiseRejectionEvent): void => {
-      reasons.push(event.reason);
-      event.preventDefault();
-    };
-    addEventListener('unhandledrejection', handler);
-    dispose = () => { removeEventListener('unhandledrejection', handler); };
-  }
-
-  return { reasons, dispose };
-}
-
 async function captureRejection(promise: Promise<void>): Promise<unknown> {
   try {
     await promise;
@@ -330,9 +304,4 @@ async function waitForMicrotasks(predicate: () => boolean): Promise<boolean> {
     await Promise.resolve();
   }
   return predicate();
-}
-
-function waitForUnhandledRejection(): Promise<void> {
-  // Chrome reports unhandled rejections on a later host turn than Node.
-  return new Promise(resolve => setTimeout(resolve, 50));
 }

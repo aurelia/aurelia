@@ -258,7 +258,8 @@ export class AuthHook {
   canLoad(viewModel: IRouteViewModel, params: Params, next: RouteNode) {
     const isLoggedIn = !!localStorage.getItem('authToken');
 
-    if (!isLoggedIn) {
+    // Every page needs a signed-in user, unless its route has data: { public: true }
+    if (!next.data?.public && !isLoggedIn) {
       return '/login';  // Redirect to the path /login
     }
 
@@ -266,6 +267,8 @@ export class AuthHook {
   }
 }
 ```
+Mark the login page as public, or it redirects to itself forever: `{ path: 'login', component: Login, data: { public: true } }`. If it's inside a layout, mark the route of the layout as well, because the hook runs for both.
+
 A string that a hook returns is a path and never a route id ([Redirect from canLoad](./routing-lifecycle.md#redirect-to-another-view-from-canload)).
 
 [Router hooks →](./router-hooks.md)

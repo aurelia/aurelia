@@ -1,6 +1,6 @@
 # Strongly-typed Template
 
-Many users may be familiar with libraries such as [FAST Element](https://www.fast.design/docs/fast-element/declaring-templates) or [lit-html ](https://lit-html.polymer-project.org/). They want to know how to write strongly-typed templates with Aurelia.
+Many users may be familiar with libraries such as [FAST Element](https://fast.design/docs/1.x/fast-element/declaring-templates/) or [lit-html ](https://lit-html.polymer-project.org/). They want to know how to write strongly-typed templates with Aurelia.
 
 In the following, we will see how to write a template as follows and introduce it to Aurelia.
 
@@ -18,19 +18,19 @@ To do this, we need two simple pieces of functionality so, create a `strongly-ty
 ```typescript
 type TemplateValue<T> = { [P in keyof T]: T[P] extends Function ? never : P }[keyof T] | ((val: T) => unknown);;
 
-function parse(val: any) {
-    const variable = val?.toString();
-    const isFunc = variable.indexOf("f") > -1;
-    if (!variable) return "";
-    const firstParanthesis = variable.indexOf("(") + 1;
-    const secondParanthesis = variable.indexOf(")");
-    const variableName = variable.substring(firstParanthesis, secondParanthesis) || variable[0];
-    const regex = new RegExp(`${variableName}\\.`, "g");
+function parse(val: Function) {
+    const variable = val.toString();
+    const arrow = variable.indexOf("=>");
+    const variableName = variable.substring(0, arrow).replace(/[()\s]/g, "");
+    const regex = new RegExp(`(?<![\\w$.])${variableName}\\.`, "g");
     return variable
-        .substring(
-            isFunc ? variable.indexOf("return") + 7 : variable.indexOf("=>") + 3
-        )
-        .replace(regex, "");
+        .substring(arrow + 2)
+        .trim()
+        .replace(regex, "")
+        // the result becomes part of the HTML, also inside of attributes
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;");
 }
 
 export const html = <TSource = any>(
@@ -47,7 +47,7 @@ export const html = <TSource = any>(
             html += `\${${parsed}}`;
             continue;
         }
-        html += `\${${value}}`;
+        html += `\${${String(value)}}`;
     }
 
     html += strings[strings.length - 1];
@@ -83,6 +83,7 @@ The generic parameter in this function is actually your **view-model**.
 {% code title="bs-button-template.ts" %}
 ```typescript
 import { html } from './strongly-typed-template';
+import type { BootstrapButton } from './bs-button';
 
 // BootstrapButton is my view-model
 export const buttonTemplate = html<BootstrapButton>`
@@ -97,7 +98,8 @@ Now, we have to introduce this strongly-typed template to Aurelia via `template`
 
 {% code title="bs-button.ts" %}
 ```typescript
-import { buttonTemplate } from "./bs-button-temlate";
+import { bindable, BindingMode, customElement } from "aurelia";
+import { buttonTemplate } from "./bs-button-template";
 
 @customElement({ name: "bs-button", template: buttonTemplate /* HERE */ })
 export class BootstrapButton /* view-model */ {

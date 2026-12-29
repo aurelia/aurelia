@@ -102,6 +102,7 @@ export class FilePreviewComponent {
   detaching() {
     if (this.previewUrl) {
       URL.revokeObjectURL(this.previewUrl);
+      this.previewUrl = null;
     }
   }
 }
@@ -128,6 +129,7 @@ export class ValidatedFileUpload {
 
   handleFileSelect(event: Event) {
     this.error = null;
+    this.selectedFile = null;
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
 
@@ -156,6 +158,14 @@ export class ValidatedFileUpload {
 export class FileUploadWithProgress {
   uploadProgress = 0;
   isUploading = false;
+
+  handleFileSelect(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    this.uploadWithProgress(file).catch(error => console.error('Error uploading file:', error));
+  }
 
   async uploadWithProgress(file: File) {
     this.isUploading = true;
@@ -224,4 +234,4 @@ export class FileUploadWithProgress {
 
 - [Form Basics](README.md)
 - [Form Submission](submission.md)
-- [Form Examples](examples.md)
+- [Advanced Form Patterns](advanced-patterns.md)

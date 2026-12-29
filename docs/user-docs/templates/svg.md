@@ -14,6 +14,7 @@ By default, Aurelia won't work with SVG elements since SVG elements and their at
 ```typescript
 import { SVGAnalyzer } from '@aurelia/runtime-html';
 import { Aurelia } from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(SVGAnalyzer) // <-- add this line
@@ -67,13 +68,13 @@ Create reactive charts with data binding:
   <line x1="50" y1="250" x2="390" y2="250" stroke="#333" />
 
   <!-- Dynamic bars -->
-  <g repeat.for="item of chartData; let i = $index">
-    <rect x.bind="60 + i * 70"
+  <g repeat.for="item of chartData">
+    <rect x.bind="60 + $index * 70"
           y.bind="250 - item.value * 2"
           width="50"
           height.bind="item.value * 2"
           fill.bind="item.color" />
-    <text x.bind="85 + i * 70"
+    <text x.bind="85 + $index * 70"
           y="270"
           text-anchor="middle"
           font-size="12">
@@ -181,7 +182,7 @@ Create dynamic gradients:
 
 ## Supported SVG Elements
 
-The `SVGAnalyzer` supports all standard SVG elements including:
+The `SVGAnalyzer` supports the elements of SVG 1.1, including:
 
 - Basic shapes: `circle`, `rect`, `ellipse`, `line`, `polyline`, `polygon`, `path`
 - Text: `text`, `tspan`, `textPath`
@@ -193,7 +194,7 @@ The `SVGAnalyzer` supports all standard SVG elements including:
 ## Important Notes
 
 - **Always register `SVGAnalyzer`** before using SVG bindings
-- SVG attributes are case-sensitive (e.g., `viewBox`, not `viewbox`)
+- SVG attributes are case-sensitive (e.g., `viewBox`, not `viewbox`). With a binding command, write them in kebab-case (`view-box.bind`): the browser changes `viewBox.bind` to lowercase, and the binding has no effect
 - Use `xlink:href` for older SVG references, or just `href` for modern browsers
 - For better performance with many SVG elements, consider using `one-time` bindings for static values
 

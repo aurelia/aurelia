@@ -18,11 +18,11 @@ If your team uses several agents, keep the rules in [`AGENTS.md`](agents-md-temp
 Notes that only apply to Claude Code go here.
 ```
 
-The `@AGENTS.md` line pulls the whole file into context. This works on every Claude Code version, and it keeps working after someone adds a `CLAUDE.md` for Claude-specific notes. Without the import, adding that `CLAUDE.md` would stop Claude from reading `AGENTS.md`.
+The `@AGENTS.md` line pulls the whole file into context. This works on every Claude Code version, and it keeps working after someone adds a `CLAUDE.md` for Claude-specific notes. Without the import, adding that `CLAUDE.md` would stop Claude from reading `AGENTS.md`. For the same reason, Claude doesn't load an `AGENTS.md` in a subfolder by itself once there is a `CLAUDE.md`. Name those files in the root file, or put a `CLAUDE.md` with an import next to each one.
 
 If Claude Code is the only agent on the project, put everything in `CLAUDE.md` instead. Running `/init` drafts one from your codebase. Review it before committing, because it may describe your app's current patterns rather than the ones you want.
 
-Keep personal preferences, such as a local API URL, in `CLAUDE.local.md` and add that file to `.gitignore`.
+Keep personal preferences, such as a local API URL, in `CLAUDE.local.md` and add that file to `.gitignore`. It counts as a `CLAUDE.md`: if no `CLAUDE.md` imports `AGENTS.md`, Claude stops reading `AGENTS.md` for you.
 
 ## Path-scoped rules
 
@@ -61,7 +61,7 @@ Claude loads a skill when its description matches the task, or you can run it wi
 
 ## Docs MCP server
 
-Add the Aurelia docs MCP server for your user:
+Add the Aurelia docs MCP server for yourself in this project:
 
 ```bash
 claude mcp add --transport http aurelia-docs https://docs.aurelia.io/~gitbook/mcp
@@ -84,4 +84,4 @@ The `type` field is required. Claude Code treats an entry with a `url` and no `t
 
 ## Check the setup
 
-Run `/context` and check the **Memory files** list to see which instruction files loaded, and `/mcp` to confirm `aurelia-docs` is connected. Then ask Claude how this project defines routes. The answer should mention `@route` or `static routes`, not Aurelia 1's `configureRouter`.
+Run `/context all` and check the **Memory files** list to see which instruction files loaded, and `/mcp` to confirm `aurelia-docs` is connected. Then ask Claude how this project defines routes. The answer should mention `@route` or `static routes`, not Aurelia 1's `configureRouter`.

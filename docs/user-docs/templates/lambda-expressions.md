@@ -67,7 +67,7 @@ Lambda expressions work in multiple binding contexts:
 ${items.filter(item => item.active).length}
 
 <!-- Repeat bindings -->
-<div repeat.for="user of users.sort((a, b) => a.name.localeCompare(b.name))">
+<div repeat.for="user of users.slice().sort((a, b) => a.name.localeCompare(b.name))">
   ${user.name}
 </div>
 
@@ -110,7 +110,7 @@ When you attempt to use unsupported features, you'll receive these specific erro
 
 ## Array Operations
 
-Lambda expressions work with all standard JavaScript array methods. Aurelia automatically observes array changes and property access within lambda expressions.
+Lambda expressions work with all standard JavaScript array methods. Aurelia automatically observes property access within lambda expressions, and array changes for the methods that are listed in [Array Mutation Handling](#array-mutation-handling).
 
 ### Basic Array Operations
 
@@ -123,7 +123,7 @@ Lambda expressions work with all standard JavaScript array methods:
 </div>
 
 <!-- Sorting numbers -->
-<div repeat.for="num of numbers.sort((a, b) => a - b)">
+<div repeat.for="num of numbers.slice().sort((a, b) => a - b)">
   ${num}
 </div>
 
@@ -142,7 +142,7 @@ ${items.at(-1)} <!-- Last item -->
 
 <!-- Aggregation -->
 ${cartItems.reduce((total, item) => total + item.price, 0)}
-${cartItems.reduceRight((acc, item) => acc + item.value)}
+${cartItems.reduceRight((acc, item) => acc + item.value, 0)}
 
 <!-- Array tests -->
 ${items.every(item => item.valid)}
@@ -272,8 +272,8 @@ Process complex nested data structures with proper scope handling:
 <div repeat.for="item of categories.flatMap(category => 
   category.products
     .filter(p => p.active)
-    .map(product => ({ ...product, categoryName: category.name })))">
-  ${item.name} (${item.categoryName})
+    .map(product => ({ product, categoryName: category.name })))">
+  ${item.product.name} (${item.categoryName})
 </div>
 ```
 
@@ -342,7 +342,7 @@ Aurelia automatically observes properties accessed within lambda expressions:
 
 ### Array Mutation Handling
 
-Aurelia observes array mutations for most methods:
+Aurelia observes array mutations for `at`, `map`, `filter`, `includes`, `indexOf`, `lastIndexOf`, `findIndex`, `find`, `flat`, `flatMap`, `join`, `reduce`, `reduceRight`, `slice`, `every`, `some`, and `sort`. With other methods, such as `toSorted()` or `concat()`, the view doesn't update when the array is mutated. The same goes for an array that is passed to `concat()`.
 
 ```html
 <!-- These will automatically update when arrays change -->
@@ -411,7 +411,7 @@ ${getAvailableItems(items, categories)}
 - **Use intermediate variables:** Break complex chains into steps in your view model
 - **Check property names:** Ensure referenced properties exist and are observable
 - **Verify data structure:** Confirm arrays and objects have expected shape
-- **Parser state corruption:** If experiencing strange errors, check for syntax issues in other expressions that might corrupt the parser state
+- **Read the error message:** The error of the parser contains the expression that it couldn't parse
 
 ### Framework Implementation Notes
 

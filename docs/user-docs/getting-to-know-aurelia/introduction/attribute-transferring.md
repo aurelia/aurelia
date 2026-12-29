@@ -43,7 +43,7 @@ And the usage of such element may look like this
 <form-input
   label.bind="label"
   value.bind="message"
-  tooltip.bind="Did you know Aurelia syntax comes from an idea of an Angular community member? We greatly appreciate Angular and its community for this."
+  tooltip="Did you know Aurelia syntax comes from an idea of an Angular community member? We greatly appreciate Angular and its community for this."
   validation.bind="...">
 ```
 
@@ -160,9 +160,10 @@ You can combine multiple spread operators and explicit bindings on the same elem
 ```
 
 **Binding Priority (last wins):**
-1. `...$bindables` / `...expression` (first)
-2. `...$attrs` (second) 
-3. Explicit bindings (last, highest priority)
+1. `...$bindables` / `...expression`, and explicit bindings to bindable properties, in the order they are written
+2. `...$attrs`, and all other explicit bindings, in the order they are written
+
+So on a custom element, a transferred binding wins over an explicit binding to the same bindable property. A plain attribute such as `value="text"` is set before all bindings, so a binding to the same property wins.
 
 Note: According to the existing documentation, `...$attrs` will always result in bindings after `...$bindables`/`$bindables.spread`/`...expression`, regardless of their order in the template.
 
@@ -173,7 +174,7 @@ Note: According to the existing documentation, `...$attrs` will always result in
 
 ### Complex Member Access
 
-Spread operators support complex expressions:
+`...$bindables="..."` supports complex expressions. The shorthand `...expression` is part of an attribute name. HTML converts it to lowercase and ends it at a space, so use it only for lowercase expressions without spaces:
 
 ```html
 <!-- Deep property access -->
@@ -181,8 +182,8 @@ Spread operators support complex expressions:
 <user-card ...user.addresses[0]>
 
 <!-- Method calls and computed properties -->
-<user-card ...user.getDetails()>
-<user-card ...user.details | processUser>
+<user-card ...$bindables="user.getDetails()">
+<user-card ...$bindables="user.details | processUser">
 
 <!-- For complex expressions, use the full syntax -->
 <user-card ...$bindables="user.addresses.find(addr => addr.primary)">
@@ -229,10 +230,10 @@ Aurelia can automatically infer property names in certain binding scenarios:
 
 ### Inference Rules
 
-- Property name must match the attribute name exactly
+- The property name is the camelCase form of the attribute name
 - Only works with simple property access (no expressions)
-- Works with all binding commands (`.bind`, `.two-way`, `.one-way`, etc.)
-- Case-sensitive: `firstName.bind` infers `firstName`, not `firstname`
+- Works with `.bind`, `.two-way`, `.to-view`, `.from-view`, `.one-time`, and `.attr`, but not with `.class`, `.style`, or `.trigger`
+- HTML converts attribute names to lowercase: `first-name.bind` infers `firstName`, but `firstName.bind` infers `firstname`
 
 ## Performance Considerations
 
@@ -249,7 +250,7 @@ class UserCard {
     // If the same object reference is returned, bindings aren't recreated
     this.user = this.user; // No rebinding
     
-    // New object reference triggers binding recreation
+    // The same bindings now read from the new object
     this.user = { ...this.user, age: 31 }; // Rebinding occurs
   }
 }
@@ -266,8 +267,8 @@ Spread operations are optimized to prevent unnecessary binding updates:
 
 ### Memory Usage Guidelines
 
-- Spread operators create bindings for each property accessed
-- Large objects with many properties create many bindings
+- Spreading an object creates one binding for each bindable property of the component whose name is also a key of the object
+- Other properties of the object create no bindings, so a large object costs no more than a small one
 - Consider using specific bindable properties for frequently changing data
 - Use spreading primarily for configuration and setup data
 
@@ -297,7 +298,7 @@ Spread operators handle null and undefined values gracefully:
 
 ### Type Safety with TypeScript
 
-TypeScript provides compile-time validation for spread operations:
+By default, TypeScript does not check templates. At runtime, only the bindable properties of the component are bound:
 
 ```typescript
 interface User {
@@ -327,24 +328,26 @@ const user: User = { name: 'John', email: 'john@example.com', age: 30 };
 Filter which attributes are captured using a function:
 
 ```typescript
+import { customElement } from 'aurelia';
+
 @customElement({
   name: 'secure-input',
   template: '<input ...$attrs>',
-  capture: attr => !attr.startsWith('on') // Exclude event handlers
+  capture: attr => !attr.startsWith('on') // Exclude inline handlers such as onclick. For click.trigger, attr is 'click'
 })
-export class SecureInput {
-  @bindable value: string;
-}
+export class SecureInput {}
 ```
 
 ```typescript
+import { bindable, BindingMode, customElement } from 'aurelia';
+
 @customElement({
   name: 'styled-input',
-  template: '<input ...$attrs>',
+  template: '<input value.bind="value" ...$attrs>',
   capture: attr => ['class', 'style', 'disabled'].includes(attr) // Only style-related
 })
 export class StyledInput {
-  @bindable value: string;
+  @bindable({ mode: BindingMode.twoWay }) value: string;
 }
 ```
 
@@ -352,13 +355,13 @@ export class StyledInput {
 
 ```html
 <!-- Level 1: App uses form-group -->
-<form-group title="User Info" ...validation>
-  <!-- Level 2: form-group uses input-field -->
-  <input-field label="Email" ...validation>
-    <!-- Level 3: input-field uses input -->
-    <input ...$attrs>
-  </input-field>
-</form-group>
+<form-group title="User Info" value.bind="email"></form-group>
+
+<!-- Level 2: the template of form-group uses input-field -->
+<input-field label="Email" ...$attrs></input-field>
+
+<!-- Level 3: the template of input-field uses input -->
+<input ...$attrs>
 ```
 
 {% hint style="warning" %}
@@ -371,7 +374,7 @@ Spread operators work with template controllers:
 
 ```html
 <!-- Template controllers are not captured -->
-<input-field if.bind="showField" ...fieldProps>
+<input-field if.bind="showField" ...$bindables="fieldProps">
 
 <!-- Multiple template controllers -->
 <input-field if.bind="showField" repeat.for="field of fields" ...field>
@@ -382,9 +385,12 @@ Spread operators work with template controllers:
 ### Component Composition
 
 ```typescript
+import { bindable, BindingMode, customElement } from 'aurelia';
+
 // Base input component
 export class BaseInput {
-  @bindable value: string;
+  @bindable({ mode: BindingMode.twoWay }) value: string;
+  @bindable type: string;
   @bindable placeholder: string;
   @bindable disabled: boolean;
 }
@@ -404,9 +410,9 @@ export class EmailInput {}
     <div class="form-field">
       <label if.bind="label">\${label}</label>
       <div class="input-wrapper">
-        <div class="content-replaceable" replaceable part="input">
+        <au-slot name="input">
           <input ...$attrs>
-        </div>
+        </au-slot>
       </div>
       <div class="error" if.bind="error">\${error}</div>
     </div>
@@ -430,20 +436,22 @@ Usage:
 ### Working with Third-party Components
 
 ```typescript
+import { customElement } from 'aurelia';
+
 // Wrapper for third-party component
 @customElement({
   name: 'material-input',
   template: '<mat-input ...$attrs>',
   capture: attr => !attr.startsWith('au-') // Exclude Aurelia-specific attributes
 })
-export class MaterialInput {
-  @bindable value: string;
-}
+export class MaterialInput {}
 ```
 
 ### Dynamic Component Creation
 
 ```typescript
+import { bindable } from 'aurelia';
+
 export class DynamicForm {
   @bindable fieldConfigs: FieldConfig[];
   
@@ -458,12 +466,14 @@ export class DynamicForm {
 
 ```html
 <div repeat.for="config of fieldConfigs">
-  <compose 
-    view-model.bind="config.component"
-    ...$bindables="config.props">
-  </compose>
+  <au-compose
+    component.bind="config.component"
+    model.bind="config.props">
+  </au-compose>
 </div>
 ```
+
+`<au-compose>` passes the model to the `activate(model)` method of the component, not to its bindable properties. To set a bindable property, bind it on `<au-compose>`, as in `label.bind="config.props.label"`.
 
 ## Common Patterns and Best Practices
 
@@ -485,7 +495,7 @@ const submitConfig: ButtonConfig = {
 ```
 
 ```html
-<custom-button ...submitConfig>Submit</custom-button>
+<custom-button ...$bindables="submitConfig">Submit</custom-button>
 ```
 
 ### 2. Conditional Properties
@@ -495,14 +505,16 @@ const submitConfig: ButtonConfig = {
 const inputProps = {
   value: userInput,
   ...(isRequired && { required: true }),
-  ...(hasError && { 'aria-invalid': true }),
+  ...(hasError && { ariaInvalid: true }),
   ...(isDisabled && { disabled: true })
 };
 ```
 
 ```html
-<input ...$bindables="inputProps">
+<my-input ...$bindables="inputProps">
 ```
+
+If the object can change later, give every key a value, as in `disabled: isDisabled`. If a key is missing in the new object, the component keeps the last value.
 
 ### 3. Proxy Objects for Transformation
 
@@ -516,7 +528,7 @@ const transformedUser = {
 ```
 
 ```html
-<user-card ...transformedUser>
+<user-card ...$bindables="transformedUser">
 ```
 
 ### 4. Default Values with Spreading

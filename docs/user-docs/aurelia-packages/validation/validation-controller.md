@@ -13,14 +13,15 @@ An instance of the validation controller can be injected using `resolve(newInsta
 import { customElement } from '@aurelia/runtime-html';
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationController } from '@aurelia/validation-html';
+import { ChildCe } from './child-ce';
 
-@customElement({name:'parent-ce', template:`<child-ce></child-ce>`})
+@customElement({name:'parent-ce', template:`<child-ce></child-ce>`, dependencies: [ChildCe]})
 export class ParentCe {
   // new instance of validation controller; let us name it c1
   private controller = resolve(newInstanceForScope(IValidationController));
 }
 
-// child-ce.ts
+// child-ce.ts, with its template in child-ce.html
 import { resolve } from '@aurelia/kernel';
 import { IValidationController } from '@aurelia/validation-html';
 
@@ -33,12 +34,12 @@ export class ChildCe {
 {% hint style="info" %}
 The design decision is made keeping the following frequent use case in mind. The manual/final validation happens in the "root"/"parent" component/custom element. The child components, such as other custom elements, define the necessary validation rules at the custom element level, as well as uses the `validate` binding behavior to mark the validation targets in the view/markup. This helps show the validation messages near the validation targets.\
 \
-Creating a new instance of the validation controller and registering the instance with the dependency injection container makes the same instance available to the child components level. The instance can then be used for registering the validation targets (see [`validate` binding behavior](validate-binding-behavior.md)), which makes it possible to execute all the validation rules defined in the children with a single instance of the controller.
+Creating a new instance of the validation controller and registering the instance with the dependency injection container makes the same instance available to the child components level. The instance can then be used for registering the validation targets (see [`validate` binding behavior](validate-binding-behavior.md)), so a single controller can validate the registered fields and objects.
 {% endhint %}
 
 A new instance of validation controller can always be injected using the `newInstanceOf(IValidationController)` resolver. See this action in the demo below.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-injecting-validation-controller" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/controller-injection?file=src/child-ce.ts" %}
 
 ## `validate` and `reset`
 
@@ -53,11 +54,11 @@ await validationController.validate(new ValidateInstruction(person));
 await validationController.validate(new ValidateInstruction(person, 'name'));
 ```
 
-> This method is in essence similar to the `validate` method in validator. However, there are some differences. If the method is called with an instruction, the instruction is executed. Otherwise all the [registered objects](#addobject-and-removeobject), as well as the [registered bindings](validate-binding-behavior.md) are validated. After the validation, all the [registered subscribers](#addsubscriber-and-removesubscriber) are notified of the change. Refer to the workflow diagram in the [architecture overview](architecture.md) to understand it better. To know more about `ValidateInstruction` refer [the dedicated section](defining-rules.md#validateinstruction).
+> This method is in essence similar to the `validate` method in validator. However, there are some differences. If the method is called with an instruction, the instruction is executed. Otherwise all the [registered objects](#addobject-and-removeobject), as well as the [registered bindings](validate-binding-behavior.md) are validated. After the validation, all the [registered subscribers](#addsubscriber-and-removesubscriber) are notified of the change. Refer to the workflow diagram in the [architecture overview](architecture.md) to understand it better. To know more about `ValidateInstruction` refer [the dedicated section](defining-rules.md#validator-and-validate-instruction).
 
-The `reset` method on the other hand removes the errors from the validation controller. It also has an optional argument of type `ValidateInstruction` which when provided instructs the controller to remove errors for specific object, and/or properties. Note that other properties of the instruction object has no effect on resetting the errors.
+The `reset` method on the other hand removes the errors from the validation controller. It also has an optional argument of type `ValidateInstruction` which when provided instructs the controller to remove errors for specific object, and/or properties. If the instruction contains rules, only the errors of those rules are removed. The tags have no effect on resetting the errors.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-validate-reset?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/validate-and-reset?file=src/my-app.ts" %}
 
 ### `revalidateErrors`
 
@@ -67,11 +68,11 @@ With the `revalidateErrors` method, verifying whether the current errors are sti
 await validationController.revalidateErrors();
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-revalidateerrors?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/revalidate-errors?file=src/my-app.ts" %}
 
 ## `addObject` and `removeObject`
 
-The method `addObject` registers an object explicitly to the validation controller. The validation controller automatically validates the object every time the `validate` method is called. This is useful when you can validate some object in your view model that does not have any direct reference to the view.
+The method `addObject` registers an object explicitly to the validation controller. Calling `validate()` without an argument checks all registered objects, even those without a field in the view. Passing `new ValidateInstruction(person, 'name')` checks just that property.
 
 The object can be unregistered by calling the `removeObject` method. This also removes the associated errors of the object.
 
@@ -83,7 +84,7 @@ validationController.addObject(person);
 validationController.removeObject(person);
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-addobject-removeobject?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/add-object?file=src/my-app.ts" %}
 
 ## `addError` and `removeError`
 
@@ -103,9 +104,9 @@ const result= validationController.addError("Some critical error", person);
 validationController.removeError(result);
 ```
 
-Note that the errors added by the `addError` method, never gets revalidated when `revalidateErrors` is called. If the error needs to be removed, it must be done using `removeError` method.
+Note that the errors added by the `addError` method, never gets revalidated when `revalidateErrors` is called. To remove such an error, use the `removeError` method. Calling `validate()` or `reset()` without an instruction removes it as well.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-adderror-removeerror?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/add-error?file=src/my-app.ts" %}
 
 ## `addSubscriber` and `removeSubscriber`
 
@@ -136,8 +137,8 @@ class ValidationResultTarget {
 class ValidationResult<TRule extends IValidationRule = IValidationRule> {
     public valid: boolean;
     public message: string | undefined;
-    public propertyName: string | undefined;
-    public object: any;
+    public propertyName: string | number | undefined;
+    public object: IValidateable | undefined;
     public rule: TRule | undefined;
     public propertyRule: PropertyRule | undefined;
     // `true` if the validation result is added manually.
@@ -147,7 +148,7 @@ class ValidationResult<TRule extends IValidationRule = IValidationRule> {
 
 What the subscribers do with the event data depends on the subscribers. An obvious use case is to present the errors to the end users. In fact, the out-of-the-box subscribers are used for that purpose only. Below is one example of how you can create a custom subscriber.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validationcontroller-add-remove-subscriber" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/custom-subscriber?file=src/result-subscriber.ts" %}
 
 ## Advanced Controller Methods
 
@@ -159,10 +160,10 @@ Validates a specific binding that was registered using the `& validate` binding 
 
 ```typescript
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
-import { IValidationController } from '@aurelia/validation-html';
+import { IValidationController, ValidationController } from '@aurelia/validation-html';
 
 export class AdvancedForm {
-  private validationController = resolve(newInstanceForScope(IValidationController));
+  private validationController = resolve(newInstanceForScope(IValidationController)) as ValidationController;
 
   public async validateSpecificField(binding: any): Promise<void> {
     // Validate only this specific binding
@@ -221,10 +222,10 @@ Here's an example showing how to use these advanced methods to implement custom 
 ```typescript
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
-import { IValidationController } from '@aurelia/validation-html';
+import { IValidationController, ValidationController } from '@aurelia/validation-html';
 
 export class CustomValidationForm {
-  private validationController = resolve(newInstanceForScope(IValidationController));
+  private validationController = resolve(newInstanceForScope(IValidationController)) as ValidationController;
   private validationRules = resolve(IValidationRules);
 
   public username: string = '';
@@ -245,12 +246,14 @@ export class CustomValidationForm {
       .email();
   }
 
-  // Store binding references when they're created
-  public registerBinding(propertyName: string, binding: any): void {
-    if (propertyName === 'username') {
-      this.usernameBinding = binding;
-    } else if (propertyName === 'email') {
-      this.emailBinding = binding;
+  // Store the bindings of the inputs with the ids `username` and `email`
+  public attached(): void {
+    for (const [binding, info] of this.validationController.bindings) {
+      if (info.target.id === 'username') {
+        this.usernameBinding = binding;
+      } else if (info.target.id === 'email') {
+        this.emailBinding = binding;
+      }
     }
   }
 
@@ -315,7 +318,7 @@ export class CustomValidationForm {
 
 - **Internal Methods**: `validateBinding` and `resetBinding` are primarily used internally by the validation system. The validate binding behavior handles calling these methods automatically.
 
-- **Binding References**: To use these methods, you need a reference to the actual binding instance. This is not commonly available in typical application code.
+- **Binding References**: To use these methods, you need a reference to the actual binding instance. The keys of the controller's `bindings` map are the registered bindings.
 
 - **Validation Triggers**: For most scenarios, configuring the validation trigger (via `ValidationTrigger` enum) is a better approach than manually calling these methods.
 

@@ -20,10 +20,10 @@ Testing provides several benefits:
 
 ### 1. Install Testing Dependencies
 
-Most Aurelia projects come with testing dependencies already installed. If not, install them:
+This page uses Jest. If the starter has set up Jest for you, skip to [Your First Test](#your-first-test), put the spec files in the `test` folder, and adjust their imports. For a Vite project, the starter offers [Vitest](../developer-guides/testing/overview.md#mocha-vitest-setup) instead. If your project has no tests yet, install Jest:
 
 ```bash
-npm install --save-dev @aurelia/testing jest @types/jest
+npm install --save-dev @aurelia/testing @aurelia/ts-jest jest jest-environment-jsdom @types/jest
 ```
 
 ### 2. Configure Your Test Environment
@@ -56,7 +56,7 @@ module.exports = {
   setupFilesAfterEnv: ['<rootDir>/test-setup.ts'],
   testEnvironment: 'jsdom',
   transform: {
-    '^.+\\.(ts|tsx)$': 'ts-jest'
+    '\\.(ts|html)$': '@aurelia/ts-jest'
   },
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json']
 };
@@ -86,7 +86,7 @@ Create `greeting.html`:
 
 ```html
 <div class="greeting">
-  <h1>\${message}</h1>
+  <h1>${message}</h1>
   <p>Welcome to Aurelia!</p>
 </div>
 ```
@@ -96,6 +96,7 @@ Create `greeting.html`:
 Create `greeting.spec.ts`:
 
 ```typescript
+import { tasksSettled } from '@aurelia/runtime';
 import { createFixture } from '@aurelia/testing';
 import { Greeting } from './greeting';
 
@@ -107,7 +108,7 @@ describe('Greeting component', () => {
       .build()
       .started;
 
-    assertText('Hello, World!');
+    assertText('h1', 'Hello, World!');
 
     await stop(true);
   });
@@ -119,7 +120,7 @@ describe('Greeting component', () => {
       .build()
       .started;
 
-    assertText('Hello, Alice!');
+    assertText('h1', 'Hello, Alice!');
 
     await stop(true);
   });
@@ -132,11 +133,12 @@ describe('Greeting component', () => {
       .build()
       .started;
 
-    assertText('Hello, Bob!');
+    assertText('h1', 'Hello, Bob!');
 
     // Change the name
     component.userName = 'Charlie';
-    assertText('Hello, Charlie!');
+    await tasksSettled(); // Wait for the update
+    assertText('h1', 'Hello, Charlie!');
 
     await stop(true);
   });
@@ -146,7 +148,7 @@ describe('Greeting component', () => {
 ### Run Your Tests
 
 ```bash
-npm test
+npx jest
 ```
 
 You should see all three tests pass!
@@ -173,8 +175,11 @@ const fixture = await createFixture
 The fixture provides assertion helpers:
 
 ```typescript
-// Check text content
+// Check the whole text of the fixture
 assertText('Expected text');
+
+// Check that the text contains something
+assertTextContain('Expected');
 
 // Check HTML structure
 assertHtml('<h1>Expected HTML</h1>');
@@ -225,20 +230,27 @@ export class TodoInput {
   <input type="text" value.bind="newTodo">
   <button click.trigger="addTodo()">Add</button>
   <ul>
-    <li repeat.for="todo of todos">\${todo}</li>
+    <li repeat.for="todo of todos">${todo}</li>
   </ul>
 </div>
 ```
 
 ```typescript
 // todo-input.spec.ts
+import { CustomElement } from 'aurelia';
+import { createFixture } from '@aurelia/testing';
+import { TodoInput } from './todo-input';
+
 describe('TodoInput', () => {
   it('adds todos when button clicked', async () => {
-    const { component, type, trigger, assertText, stop } = await createFixture
+    const { getBy, type, trigger, assertText, stop } = await createFixture
       .html`<todo-input></todo-input>`
       .deps(TodoInput)
       .build()
       .started;
+
+    // The fixture's own `component` is the parent, so get the one of <todo-input>
+    const component = CustomElement.for<TodoInput>(getBy('todo-input')).viewModel;
 
     // Type into the input
     type('input', 'Buy milk');
@@ -247,7 +259,7 @@ describe('TodoInput', () => {
     trigger.click('button');
 
     // Verify todo was added
-    assertText('Buy milk');
+    assertText('li', 'Buy milk');
     expect(component.todos).toEqual(['Buy milk']);
     expect(component.newTodo).toBe(''); // Input cleared
 
@@ -283,19 +295,25 @@ export class LoginForm {
   <input type="text" value.bind="username" placeholder="Username">
   <input type="password" value.bind="password" placeholder="Password">
   <button type="submit">Login</button>
-  <p if.bind="isLoggedIn">Welcome, \${username}!</p>
+  <p if.bind="isLoggedIn">Welcome, ${username}!</p>
 </form>
 ```
 
 ```typescript
 // login-form.spec.ts
+import { CustomElement } from 'aurelia';
+import { createFixture } from '@aurelia/testing';
+import { LoginForm } from './login-form';
+
 describe('LoginForm', () => {
   it('logs in with valid credentials', async () => {
-    const { component, type, trigger, assertText, stop } = await createFixture
+    const { getBy, type, trigger, assertText, stop } = await createFixture
       .html`<login-form></login-form>`
       .deps(LoginForm)
       .build()
       .started;
+
+    const component = CustomElement.for<LoginForm>(getBy('login-form')).viewModel;
 
     // Fill in the form
     type('input[type="text"]', 'alice');
@@ -306,7 +324,7 @@ describe('LoginForm', () => {
 
     // Verify login
     expect(component.isLoggedIn).toBe(true);
-    assertText('Welcome, alice!');
+    assertText('p', 'Welcome, alice!');
 
     await stop(true);
   });
@@ -340,18 +358,23 @@ export class UserList {
 <!-- user-list.html -->
 <ul class="user-list">
   <li repeat.for="user of users" class="${user.active ? 'active' : 'inactive'}">
-    \${user.name}
+    ${user.name}
     <button click.trigger="toggleActive(user)">Toggle</button>
   </li>
 </ul>
-<p>Active users: \${activeUsers.length}</p>
+<p>Active users: ${activeUsers.length}</p>
 ```
 
 ```typescript
 // user-list.spec.ts
+import { CustomElement } from 'aurelia';
+import { tasksSettled } from '@aurelia/runtime';
+import { createFixture } from '@aurelia/testing';
+import { UserList } from './user-list';
+
 describe('UserList', () => {
   it('displays all users', async () => {
-    const { getAllBy, assertText, stop } = await createFixture
+    const { getAllBy, assertTextContain, stop } = await createFixture
       .html`<user-list></user-list>`
       .deps(UserList)
       .build()
@@ -360,20 +383,22 @@ describe('UserList', () => {
     const items = getAllBy('li');
     expect(items.length).toBe(3);
 
-    assertText('Alice');
-    assertText('Bob');
-    assertText('Charlie');
-    assertText('Active users: 2');
+    assertTextContain('Alice');
+    assertTextContain('Bob');
+    assertTextContain('Charlie');
+    assertTextContain('Active users: 2');
 
     await stop(true);
   });
 
   it('toggles user active status', async () => {
-    const { component, getAllBy, trigger, assertText, stop } = await createFixture
+    const { getBy, trigger, assertTextContain, stop } = await createFixture
       .html`<user-list></user-list>`
       .deps(UserList)
       .build()
       .started;
+
+    const component = CustomElement.for<UserList>(getBy('user-list')).viewModel;
 
     // Initially 2 active
     expect(component.activeUsers.length).toBe(2);
@@ -383,7 +408,8 @@ describe('UserList', () => {
 
     // Now 3 active
     expect(component.activeUsers.length).toBe(3);
-    assertText('Active users: 3');
+    await tasksSettled(); // Wait for the update
+    assertTextContain('Active users: 3');
 
     await stop(true);
   });
@@ -422,21 +448,27 @@ export class StatusMessage {
 <!-- status-message.html -->
 <div class="status">
   <p if.bind="loading">Loading...</p>
-  <p if.bind="error" class="error">\${error}</p>
-  <p if.bind="data" class="success">\${data}</p>
+  <p if.bind="error" class="error">${error}</p>
+  <p if.bind="data" class="success">${data}</p>
   <button click.trigger="loadData()" if.bind="!loading">Load Data</button>
 </div>
 ```
 
 ```typescript
 // status-message.spec.ts
+import { CustomElement } from 'aurelia';
+import { createFixture } from '@aurelia/testing';
+import { StatusMessage } from './status-message';
+
 describe('StatusMessage', () => {
   it('shows loading state', async () => {
-    const { component, trigger, assertText, stop } = await createFixture
+    const { getBy, assertText, stop } = await createFixture
       .html`<status-message></status-message>`
       .deps(StatusMessage)
       .build()
       .started;
+
+    const component = CustomElement.for<StatusMessage>(getBy('status-message')).viewModel;
 
     // Initially not loading
     expect(component.loading).toBe(false);
@@ -446,14 +478,14 @@ describe('StatusMessage', () => {
 
     // Check loading state
     expect(component.loading).toBe(true);
-    assertText('Loading...');
+    assertText('p', 'Loading...');
 
     // Wait for completion
     await loadPromise;
 
     // Check success state
     expect(component.loading).toBe(false);
-    assertText('Data loaded successfully');
+    assertText('p', 'Data loaded successfully');
 
     await stop(true);
   });
@@ -487,6 +519,11 @@ export class UserDetail {
 
   private userService = resolve(UserService);
 
+  binding() {
+    // userIdChanged isn't called for the first value
+    this.userIdChanged(this.userId);
+  }
+
   async userIdChanged(newId: number) {
     if (!newId) return;
 
@@ -497,9 +534,19 @@ export class UserDetail {
 }
 ```
 
+```html
+<!-- user-detail.html -->
+<p if.bind="loading">Loading...</p>
+<div if.bind="user">
+  <h2>${user.name}</h2>
+  <p>${user.email}</p>
+</div>
+```
+
 ### Testing with Mocks
 
 ```typescript
+import { CustomElement } from 'aurelia';
 import { Registration } from '@aurelia/kernel';
 import { createFixture } from '@aurelia/testing';
 import { UserDetail } from './user-detail';
@@ -516,14 +563,16 @@ describe('UserDetail with mocked service', () => {
       })
     };
 
-    const { component, assertText, stop } = await createFixture
-      .html`<user-detail user-id="1"></user-detail>`
+    const { getBy, assertText, stop } = await createFixture
+      .html`<user-detail user-id.bind="1"></user-detail>`
       .deps(
         UserDetail,
         Registration.instance(UserService, mockUserService)
       )
       .build()
       .started;
+
+    const component = CustomElement.for<UserDetail>(getBy('user-detail')).viewModel;
 
     // Wait for data to load
     await new Promise(resolve => setTimeout(resolve, 10));
@@ -539,8 +588,8 @@ describe('UserDetail with mocked service', () => {
     });
 
     // Verify rendering
-    assertText('Alice');
-    assertText('alice@example.com');
+    assertText('h2', 'Alice');
+    assertText('p', 'alice@example.com');
 
     await stop(true);
   });
@@ -565,7 +614,7 @@ it('works correctly', ...)
 // ✅ Good: Tests the outcome
 it('adds item to list when button clicked', async () => {
   trigger.click('button');
-  assertText('New item');
+  assertTextContain('New item');
 });
 
 // ❌ Bad: Tests internal details
@@ -584,9 +633,11 @@ Each test should work on its own:
 describe('Counter', () => {
   // ✅ Good: Each test is independent
   it('increments count', async () => {
-    const { component } = await createFixture
+    const { getBy, stop } = await createFixture
       .html`<counter></counter>`
+      .deps(Counter)
       .build().started;
+    const component = CustomElement.for<Counter>(getBy('counter')).viewModel;
 
     component.increment();
     expect(component.count).toBe(1);
@@ -594,9 +645,11 @@ describe('Counter', () => {
   });
 
   it('decrements count', async () => {
-    const { component } = await createFixture
+    const { getBy, stop } = await createFixture
       .html`<counter></counter>`
+      .deps(Counter)
       .build().started;
+    const component = CustomElement.for<Counter>(getBy('counter')).viewModel;
 
     component.decrement();
     expect(component.count).toBe(-1);
@@ -612,9 +665,11 @@ Organize tests with Arrange, Act, Assert:
 ```typescript
 it('adds todo to list', async () => {
   // Arrange: Set up the test
-  const { component, type, trigger } = await createFixture
+  const { getBy, type, trigger, stop } = await createFixture
     .html`<todo-list></todo-list>`
+    .deps(TodoList)
     .build().started;
+  const component = CustomElement.for<TodoList>(getBy('todo-list')).viewModel;
 
   // Act: Perform the action
   type('input', 'Buy milk');
@@ -632,9 +687,11 @@ it('adds todo to list', async () => {
 ```typescript
 describe('Calculator', () => {
   it('handles division by zero', async () => {
-    const { component } = await createFixture
+    const { getBy, stop } = await createFixture
       .html`<calculator></calculator>`
+      .deps(Calculator)
       .build().started;
+    const component = CustomElement.for<Calculator>(getBy('calculator')).viewModel;
 
     component.divide(10, 0);
     expect(component.result).toBe(Infinity);
@@ -644,9 +701,11 @@ describe('Calculator', () => {
   });
 
   it('handles very large numbers', async () => {
-    const { component } = await createFixture
+    const { getBy, stop } = await createFixture
       .html`<calculator></calculator>`
+      .deps(Calculator)
       .build().started;
+    const component = CustomElement.for<Calculator>(getBy('calculator')).viewModel;
 
     component.multiply(Number.MAX_SAFE_INTEGER, 2);
     expect(component.overflow).toBe(true);
@@ -692,11 +751,12 @@ describe('MyComponent', () => {
 
 ```typescript
 it('loads data asynchronously', async () => {
-  const { component, assertText, stop } = await createFixture
+  const { getBy, assertText, stop } = await createFixture
     .html`<data-loader></data-loader>`
     .deps(DataLoader)
     .build()
     .started;
+  const component = CustomElement.for<DataLoader>(getBy('data-loader')).viewModel;
 
   // Trigger async operation
   const loadPromise = component.loadData();
@@ -735,7 +795,7 @@ it('matches snapshot', async () => {
 
 ## Troubleshooting
 
-### "Platform not set" Error
+### "Attempted to jitRegister an interface: IPlatform" (AUR0012)
 
 **Solution**: Call `bootstrapTestEnvironment()` before creating fixtures:
 
@@ -755,7 +815,7 @@ beforeAll(() => {
 import { tasksSettled } from '@aurelia/runtime';
 import { IPlatform } from '@aurelia/runtime-html';
 
-const { component, platform } = fixture;
+const { component, assertText } = fixture;
 
 component.value = 'new value';
 await tasksSettled(); // Wait for updates

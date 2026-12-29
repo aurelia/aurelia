@@ -1,7 +1,7 @@
 import { Constructable } from '@aurelia/kernel';
 import { INavigationModel, IRouteContext, IRouter, IRouterEvents, route, RouteType } from '@aurelia/router';
 import { tasksSettled } from '@aurelia/runtime';
-import { customElement, ILocation } from '@aurelia/runtime-html';
+import { AppTask, customElement, IHistory, ILocation } from '@aurelia/runtime-html';
 import { assert, MockBrowserHistoryLocation } from '@aurelia/testing';
 
 import { start } from './_shared/create-fixture.js';
@@ -54,6 +54,132 @@ describe('router/lazy-routes.spec.ts', function () {
     }
     return errors;
   }
+
+  describe('a lazy route with the empty path', function () {
+    @customElement({ name: 'not-found', template: 'not found' })
+    class NotFound { }
+
+    function at(path: string) {
+      return AppTask.creating(IHistory, history => history.replaceState({}, '', path));
+    }
+
+    for (const useEagerLoading of [false, true]) {
+      for (const [kind, fallback] of [
+        ['class', NotFound],
+        ['path', 'missing'],
+        ['route id', 'missing-id'],
+        ['function', () => NotFound],
+      ] as const) {
+        it(`shows the fallback (${kind}) at startup and on navigation, useEagerLoading: ${useEagerLoading}`, async function () {
+          @route({
+            routes: [
+              { path: ['', 'home'], component: lazyFactory(() => Promise.resolve({ default: Home })) },
+              { path: 'missing', id: 'missing-id', component: NotFound },
+            ],
+            fallback,
+          })
+          @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+          class Root { }
+
+          const { au, host, container } = await start({ appRoot: Root, useEagerLoading, registrations: [at('/unknown')] });
+          const router = container.get(IRouter);
+          assert.html.textContent(host, 'not found');
+          await router.load('home');
+          assert.html.textContent(host, 'home');
+          await router.load('unlisted');
+          assert.html.textContent(host, 'not found');
+          await au.stop(true);
+        });
+      }
+    }
+
+    for (const factory of [false, true]) {
+      it(`uses the fallback of the enclosing layout, factory: ${factory}`, async function () {
+        const load = () => Promise.resolve({ default: Home });
+        @route({
+          routes: [{ path: '', component: factory ? lazyFactory(load) : load() }],
+          fallback: NotFound,
+        })
+        @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
+        class Workspace { }
+
+        @route({ routes: [{ path: 'workspace', component: Workspace }] })
+        @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { au, host, container } = await start({ appRoot: Root, registrations: [at('/workspace/unknown')] });
+        assert.html.textContent(host, 'workspace not found');
+        const router = container.get(IRouter);
+        await router.load('workspace');
+        assert.html.textContent(host, 'workspace home');
+        await router.load('workspace/unlisted');
+        assert.html.textContent(host, 'workspace not found');
+        await au.stop(true);
+      });
+
+      it(`opens a child of the empty-path route instead of the fallback, factory: ${factory}`, async function () {
+        @route({ routes: [{ path: 'overview', component: Home }] })
+        @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
+        class Workspace { }
+
+        const load = () => Promise.resolve({ default: Workspace });
+        @route({
+          routes: [{ path: '', component: factory ? lazyFactory(load) : load() }],
+          fallback: NotFound,
+        })
+        @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+        class Root { }
+
+        const { au, host } = await start({ appRoot: Root, registrations: [at('/overview')] });
+        assert.html.textContent(host, 'workspace home');
+        await au.stop(true);
+      });
+    }
+
+    it('opens a child supplied by the getRouteConfig hook of the lazy component', async function () {
+      @customElement({ name: 'workspace-layout', template: 'workspace <au-viewport></au-viewport>' })
+      class Workspace {
+        public getRouteConfig() {
+          return { routes: [{ path: 'overview', component: Home }] };
+        }
+      }
+
+      @route({
+        routes: [{ path: '', component: lazyFactory(() => Promise.resolve({ default: Workspace })) }],
+        fallback: NotFound,
+      })
+      @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { au, host } = await start({ appRoot: Root, registrations: [at('/overview')] });
+      assert.html.textContent(host, 'workspace home');
+      await au.stop(true);
+    });
+
+    it('skips the import for another route and propagates its failure for an unknown path', async function () {
+      const error = new Error('failed to load chunk');
+      let calls = 0;
+      @route({
+        routes: [
+          { path: '', component: lazyFactory(() => ++calls === 1 ? Promise.reject(error) : Promise.resolve({ default: Home })) },
+          { path: 'other', component: Home },
+        ],
+        fallback: NotFound,
+      })
+      @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+      class Root { }
+
+      const { au, host, container } = await start({ appRoot: Root, registrations: [at('/other')] });
+      const router = container.get(IRouter);
+      assert.strictEqual(calls, 0);
+      assert.strictEqual(await router.load('unknown').catch(err => err), error);
+      assert.html.textContent(host, 'home');
+      await router.load('unknown');
+      assert.strictEqual(calls, 2);
+      assert.html.textContent(host, 'not found');
+      await au.stop(true);
+    });
+  });
 
   it('does not call lazy factories at startup and loads them on first match #2553', async function () {
     @customElement({ name: 'ad-min', template: 'admin' })

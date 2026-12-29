@@ -222,6 +222,8 @@ Aurelia
 
 ## Legacy URL syntax
 
+In 2.0.0-rc.2 this is the built-in URL syntax. That release doesn't export `LegacyUrlSyntax`. The registration below is for the newer router.
+
 By default, the router reads and writes the URL as a plain path, such as `/users/42/settings`. The URL names no viewport, and `+`, `@` and parentheses are ordinary characters in it.
 
 `LegacyUrlSyntax` reads and writes URLs in the legacy URL syntax, in which a URL can name viewports and list the routes of sibling viewports. It is a supported part of the router, not a deprecated one. It is exported from `@aurelia/router`, and `RouterConfiguration` has no option for it; register it next to `RouterConfiguration`:

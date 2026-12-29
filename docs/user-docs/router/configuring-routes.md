@@ -5,7 +5,7 @@ description: Learn about configuring routes in Router.
 # Configuring Routes
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** When an example imports a template as a string, it uses `?raw` for Vite. Don't add `?raw` to an HTML-only component. Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so those template imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 The router takes your routing instructions and matches the URL to one of the configured Routes to determine which components to render.
@@ -374,7 +374,7 @@ Directly assigning `document.title` is outside the router pipeline. The router m
 
 ## Redirect to another path
 
-By specifying the `redirectTo` property on our route, we can create route aliases.
+By specifying the `redirectTo` property on our route, we can create route aliases. Give it a path, not a URL with a query or fragment. A suffix such as `?tab=info` can become part of the id. A redirect from the empty path with a query can even prevent startup. See [the upgrade checks](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md#other-changes).
 These allow us to redirect to other routes.
 In the following example, we redirect our default route to the `home` page and the `about-us` to `about` page.
 
@@ -448,10 +448,10 @@ You can see this action below, together with the redirects of the first example.
 
 ## Fallback: redirecting the unknown path
 
-We can instruct the router to redirect the users to a different configured path, whenever it sees any unknown/un-configured paths.
+A `fallback` lets the router show another component for an unknown path. Unlike `redirectTo`, it doesn't replace the requested path with the fallback component's path.
 To this end, we can use the `fallback` configuration option.
 A path that starts with a name and is written in a page, a routed component that has no child routes and no `<au-viewport>`, is the exception: no `fallback` is asked for it, not the page's own and not one inherited from a component above it, and the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md).
-The same applies to the rest of a URL below such a page, for example `x` in `/about/x`.
+The same applies to the rest of a URL below such a page, for example `x` in `/about/x`. On 2.0.0-rc.2 this can give AUR3174 instead.
 Following example shows how to use this configuration option.
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/fallback?file=src/my-app.ts" %}
@@ -502,7 +502,7 @@ The name of the custom element, meant to be displayed for any un-configured rout
 For example, `not-found`, the name of custom element `NotFound`, can be used to refer to the route.
 
 An important point to note here is that when you are using the custom element name as fallback, you need to ensure that the custom element is registered to the DI container.
-Note that in the example below, the `NotFound` component is registered to the DI container in `main.ts`.
+Note that in the example below, the `NotFound` component is registered to the DI container in `main.ts`. A route such as `:slug` can match a registered element's name as a path. If the name is ambiguous, pass the component class itself.
 
 A `fallback` defined on parent is inherited by the children (to know more about hierarchical routing configuration, refer the [documentation](./viewports.md#hierarchical-routing)).
 This works if the fallback is a class, the name of a registered custom element, or a function that returns one of them.
@@ -525,7 +525,7 @@ fallback(viewportInstruction: IViewportInstruction, routeNode: RouteNode, contex
 
 An example can look like below, where the example redirects the user to `NF1` component if an attempt to load a path `/foo` is made.
 Every other attempt to load an unknown path is results loading the `NF2` component.
-The function gets the whole path that matched no route as one value: for `/foo/x`, `vi.component.value` in the example below is `'foo/x'`, so that path loads `NF2` as well.
+The function gets the whole path that matched no route as one value: for `/foo/x`, `vi.component.value` in the example below is `'foo/x'`, so that path loads `NF2` as well. On 2.0.0-rc.2 the function sees only `'foo'` for that URL and loads `NF1`.
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
@@ -625,6 +625,8 @@ A route has a route path and can have a route id:
 ```typescript
 { id: 'order', path: 'orders/:orderId', component: OrderLayout }
 ```
+
+The examples below use the newer router. On 2.0.0-rc.2, `router.load({ route: 'order', params: { orderId: '42' } })` gives AUR3400. Use `router.load('orders/42')` for this route on either version.
 
 The **route path** is what stands in the URL. A path that you navigate with is matched against route paths, level
 by level: `orders/42` matches `orders/:orderId`. A string is always such a path. It is never a route id:
@@ -962,7 +964,9 @@ You can see this configuration in action below.
 
 ### Using conventional HTML-only custom element
 
-When using HTML-only custom elements, facilitated via the convention, the custom element can be directly used while configuring routes.
+You can use an HTML-only custom element as a route component.
+
+**Vite:** With the default Aurelia conventions, the next two imports work in development but can fail at startup in the built app, including on RC.2 (AUR3554 for `import * as`, AUR3175 for `import()`). For both builds, use the third example: put `<require>` in the conventional `my-app.html` and use the component names in the routes.
 
 ```diff
   import { customElement } from '@aurelia/runtime-html';
@@ -1409,7 +1413,7 @@ export class MyComponent {
   // In `attached()`, the values are still those of the previous page.
   logCurrentRoute() {
     console.log('Current path:', this.currentRoute.path);
-    console.log('Query params:', this.currentRoute.url.split('?')[1] ?? 'no query');
+    console.log('Query params:', this.currentRoute.query.toString() || 'no query');
     // Or, to see them as a structured object:
     console.log('Parsed query:', Object.fromEntries(this.currentRoute.query));
   }

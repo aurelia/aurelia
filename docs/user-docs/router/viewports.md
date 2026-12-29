@@ -344,6 +344,8 @@ To this end, we use the [`viewport` option](#specifying-a-viewport-name-on-a-rou
 ```
 {% endcode %}
 
+**On RC.2**, use `load="../details/${item.id}"` for these numeric ids, as in the live demo. A named link in `Products` can't find the parent route on RC.2. The diff below uses the lookup in 2.0.0.
+
 Lastly, we need to use the [`load` attribute](./navigating.md#using-the-load-custom-attribute) in the `Products` component to link every product to its details.
 
 {% code title="products.html" %}
@@ -380,6 +382,8 @@ With the plain paths described below, the URL is `/details/2`. It names neither 
 When you reload the page or open that URL directly, the `viewport` option of the `details` route puts the product details back into the `details` viewport, and the `list` viewport shows the products' list by `default`.
 
 ## Sibling viewports and the URL
+
+This section describes 2.0.0. RC.2 already writes the older URL syntax, including viewport names. It has no `LegacyUrlSyntax` export. [Compare the saved URL with the clicked link](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md#old-urls) before you migrate.
 
 By default, the URL that the router writes after a navigation is a plain path.
 It contains no viewport name and no `+`, and of the routes that are loaded side by side in the viewports of one component, it names at most one.
@@ -462,6 +466,8 @@ In the following example, we have the `main` viewport for our main content and t
 
 ### Using viewport name for routing instructions
 
+The `path` instruction below is for 2.0.0. **On RC.2**, use the form in the live demo, for example `load.bind="{ component: 'details', params: { id }, viewport: 'details' }"`. It names the route by id. RC.2 rejects the `path` object with AUR3400.
+
 The names can be used to instruct the router to load a specific component to a specific named viewport.
 To this end, the instruction is an object with the path and the name of the viewport:
 
@@ -469,11 +475,11 @@ To this end, the instruction is an object with the path and the name of the view
 { path: 'details/42', viewport: 'details' }
 ```
 
-The live example below shows this.
+The live example below uses the same viewports.
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/named-viewports?file=src/my-app.html" %}
 
-Note the `load` attributes in the `anchor` elements.
+In 2.0.0 you can write these two links with paths:
 
 ```html
 <a load.bind="[{ path: 'products', viewport: 'list' }, { path: `details/${id}`, viewport: 'details' }]">Load products and details/${id}</a>
@@ -697,7 +703,9 @@ You can also see this in action below.
 
 ### Multi-Panel Dashboard Layout
 
-Create complex dashboard layouts with multiple independent content areas:
+The following layouts are separate root components. Register the router and supply the components named by the imports. The URLs shown here use 2.0.0’s plain paths.
+
+For a dashboard with several content areas:
 
 ```typescript
 // dashboard.ts
@@ -785,7 +793,7 @@ Refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url).
 
 ### Conditional Viewport Rendering
 
-Show different viewport configurations based on user permissions or application state:
+Show different viewport configurations based on application state. Register your service under the `UserService` key below and supply a `currentUser` value and a `hasPermission` method:
 
 ```typescript
 import { DI, resolve } from '@aurelia/kernel';

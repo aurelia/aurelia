@@ -87,7 +87,7 @@ unloading() {
 }
 ```
 
-If a [transition plan](./transition-plans.md) keeps the page while only the company changes, `loading()` of the page doesn't run again. [`ICurrentRoute`](./current-route.md) is right in both hooks even then.
+If a [transition plan](./transition-plans.md) keeps the project page while only the company changes, `loading()` of the page may not run again. The field can then still hold company 10 when the user leaves company 20. In that case, resolve [`ICurrentRoute`](./current-route.md) in a field of the project page and read its `parameterInformation` in `canUnload` or `unloading`. It describes the last completed navigation.
 
 Callers can opt in to query parameters too:
 
@@ -99,7 +99,9 @@ this.routeContext.getRouteParameters({ includeQueryParams: true });
 
 Even though query parameters are not part of the path definition, you can treat them as a cohesive set.
 
-A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
+On RC.2 a query-only call from a layout or the root can leave the page. For a single path, use the example with `queryParams` below.
+
+In the newer router, a string that starts with `?` names no route. It keeps the page that is open and replaces its query:
 
 ```typescript
 import { IContextRouter } from '@aurelia/router';
@@ -144,11 +146,13 @@ Use `ICurrentRoute` to observe query changes reactively (see [Router state manag
 
 ## 4. Generate links with parameters
 
+On RC.2 a route id is not looked up in the parent and the call below with `route: ProjectDetail` throws AUR3400. From `UserEditor`, write `load="../users/42"` for the profile and `this.router.load('../companies/10/projects/17')` for the project.
+
 The `load` attribute on `<a>` elements handles interpolation for you. Bind `params` to an object so that the router formats the URL consistently. When you use `route: ...` with `params.bind`, the value must be a **route id** (not a path pattern).
 
 ```html
 <a load="route: user-detail; params.bind: { id: user.id }">Open profile</a>
-<a load="route: company-project-detail; params.bind: { companyId, projectId }"></a>
+<a load="route: company-project-detail; params.bind: { companyId, projectId }">Open project</a>
 ```
 
 The router writes the URL from the route path of that route, so the link and the call keep working when you change the route path. The values end up in the URL as text, and in TypeScript `params` is typed with string values. A template may bind a number: `params.bind: { id: 42 }` writes `42` into the URL, and the component receives the string `'42'`. A value in `params` that no parameter of the route path takes goes into the query: `{ route: 'user-detail', params: { id: '42', tab: 'notes' } }` ends in `users/42?tab=notes`.

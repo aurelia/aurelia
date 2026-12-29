@@ -1144,6 +1144,8 @@ router.load(
 
 To change only the query, use a query-only string. The examples use the routes of [Navigate by route id](#navigate-by-route-id).
 
+On RC.2 a query-only string can leave the page when the call starts in a layout or at the root. For a single path, pass the path with the new query instead: `this.router.load('/orders/42/items', { queryParams: { page: '2' } })`.
+
 A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
 
 ```html
@@ -1434,7 +1436,7 @@ export class MyApp {
 
   public logParams() {
     // For example, you might want the existing query:
-    console.log('Query string is:', this.currentRoute.url.split('?')[1]);
+    console.log('Query string is:', this.currentRoute.query.toString());
   }
 }
 ```

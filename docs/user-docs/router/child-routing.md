@@ -194,7 +194,7 @@ import { route } from '@aurelia/router';
 export class AdminLayout {}
 ```
 
-This works at every level of the tree, so you pay the cost only when users actually navigate there.
+With the default configuration the router can wait until the first visit to load this module. Looking up a component by its class can also start the import. On RC.2 the import starts when the parent's routes are set up.
 
 ## 7. Test nested layouts in isolation
 

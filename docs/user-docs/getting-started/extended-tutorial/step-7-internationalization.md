@@ -8,6 +8,12 @@ In this step you will add internationalization to Project Pulse. You will create
 
 ## 1. Register the i18n plugin
 
+Install the plugin:
+
+```bash
+npm install @aurelia/i18n
+```
+
 Update `src/main.ts` to register the i18n configuration:
 
 ```typescript
@@ -78,7 +84,7 @@ export const enGB = {
     openProject: 'Open project',
     remove: 'Remove',
     tasks: '{{count}} task',
-    tasks_plural: '{{count}} tasks',
+    tasks_other: '{{count}} tasks',
     recentActivity: 'Recent activity',
     activitySummary: 'Activity Summary',
     totalProjects: 'Total projects',
@@ -152,7 +158,7 @@ export const enUS = {
     openProject: 'Open project',
     remove: 'Remove',
     tasks: '{{count}} task',
-    tasks_plural: '{{count}} tasks',
+    tasks_other: '{{count}} tasks',
     recentActivity: 'Recent activity',
     activitySummary: 'Activity Summary',
     totalProjects: 'Total projects',
@@ -278,7 +284,7 @@ Update `src/pages/dashboard-page.html`:
 </app-shell>
 ```
 
-The `t` attribute replaces the element's text content with the translated string. The original text serves as a fallback if the translation is missing.
+The `t` attribute replaces the element's text content with the translated string. If neither the current locale nor `fallbackLng` has the key, the element shows the key itself.
 
 ## 6. Update the auth status component
 
@@ -357,7 +363,7 @@ export const PROJECTS: Project[] = [
       { id: 'alpha-1', title: 'Create welcome pack', done: false },
       { id: 'alpha-2', title: 'Schedule kickoff', done: false }
     ],
-    createdAt: new Date('2024-06-15'),
+    createdAt: new Date('2024-06-15T00:00'),
     budget: 15000
   },
   {
@@ -367,10 +373,19 @@ export const PROJECTS: Project[] = [
       { id: 'beta-1', title: 'Finalize changelog', done: true },
       { id: 'beta-2', title: 'QA smoke test', done: false }
     ],
-    createdAt: new Date('2024-09-01'),
+    createdAt: new Date('2024-09-01T00:00'),
     budget: 42500.50
   }
 ];
+```
+
+`addProject()` in `src/pages/projects-overview-page.ts` has to set the two new fields as well:
+
+```typescript
+    this.projects = [
+      ...this.projects,
+      { id, name, tasks: [], createdAt: new Date(), budget: 0 }
+    ];
 ```
 
 Update `src/components/project-card.html`:
@@ -389,13 +404,13 @@ Update `src/components/project-card.html`:
   <div class="project-card__meta">
     <span t="projects.createdOn">Created on</span>: ${project.createdAt | df}
     <br />
-    <span t="projects.budget">Budget</span>: ${project.budget | nf:'currency'}
+    <span t="projects.budget">Budget</span>: ${project.budget | nf:{ style: 'currency', currency: 'USD' }}
   </div>
 
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: project-detail; params.bind: { id: project.id }" t="projects.openProject">
+    <a load="../detail/${project.id}" t="projects.openProject">
       Open project
     </a>
     <button class="project-card__remove" click.trigger="remove()" t="projects.remove">
@@ -405,19 +420,30 @@ Update `src/components/project-card.html`:
 </section>
 ```
 
-The `df` value converter formats dates according to the current locale. British English displays "15/06/2024" while American English displays "6/15/2024". The `nf` value converter with the `'currency'` option formats numbers as currency, using the locale's default currency symbol and formatting.
+The `df` value converter formats dates according to the current locale. British English displays "15/06/2024" while American English displays "6/15/2024". The `nf` value converter with the options `{ style: 'currency', currency: 'USD' }` formats numbers as US dollars. British English displays "US$15,000.00" while American English displays "$15,000.00".
 
 ## 8. Update remaining pages
 
 Update `src/pages/projects-page.html`:
 
 ```html
-<nav class="sub-nav">
-  <a load="overview" t="projects.overview">Overview</a>
-  <a load="activity" t="projects.activity">Activity</a>
-</nav>
+<import from="../components/app-shell"></import>
 
-<au-viewport></au-viewport>
+<app-shell>
+  <h1 au-slot="title" t="projects.title">Projects</h1>
+  <a au-slot="actions" load="../dashboard" t="admin.backToDashboard">Back to Dashboard</a>
+
+  <nav class="projects-subnav">
+    <a load="overview" t="projects.overview">Overview</a>
+    <a load="activity" t="projects.activity">Activity</a>
+  </nav>
+
+  <p class="nav-meta" if.bind="lastNavigation">
+    Last navigation: ${lastNavigation}
+  </p>
+
+  <au-viewport></au-viewport>
+</app-shell>
 ```
 
 Update `src/pages/projects-overview-page.html`:
@@ -521,6 +547,11 @@ export class ProjectDetailPage implements IRouteViewModel {
   notes = '';
   savedNotes = '';
 
+  canLoad(params: Params): boolean | string {
+    const candidate = PROJECTS.find(item => item.id === params.id);
+    return candidate ? true : 'projects';
+  }
+
   loading(params: Params): void {
     this.project = PROJECTS.find(item => item.id === params.id);
     this.notes = '';
@@ -556,9 +587,9 @@ Update `src/pages/project-detail-page.html`:
 
   <template if.bind="project">
     <div class="project-meta">
-      <span t="projects.createdOn">Created on</span>: ${project.createdAt | df:'long'}
+      <span t="projects.createdOn">Created on</span>: ${project.createdAt | df:{ dateStyle: 'long' }}
       <br />
-      <span t="projects.budget">Budget</span>: ${project.budget | nf:'currency'}
+      <span t="projects.budget">Budget</span>: ${project.budget | nf:{ style: 'currency', currency: 'USD' }}
     </div>
 
     <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
@@ -569,8 +600,7 @@ Update `src/pages/project-detail-page.html`:
         value.bind="notes"
         rows="4"
         t="[placeholder]detail.notesPlaceholder"
-        placeholder="Add notes about this project...">
-      </textarea>
+        placeholder="Add notes about this project..."></textarea>
       <button click.trigger="save()" t="detail.save">Save</button>
     </section>
   </template>
@@ -579,7 +609,7 @@ Update `src/pages/project-detail-page.html`:
 </app-shell>
 ```
 
-The `df:'long'` option uses the long date format. In British English this displays "15 June 2024", while American English shows "June 15, 2024".
+The `{ dateStyle: 'long' }` option uses the long date format. In British English this displays "15 June 2024", while American English shows "June 15, 2024".
 
 ## Recap
 
@@ -587,7 +617,7 @@ The `df:'long'` option uses the long date format. In British English this displa
 - Translation resources use a nested object structure with keys like `dashboard.title`.
 - The `t` attribute translates text content; `t="[attr]key"` translates attributes.
 - The `df` and `nf` value converters format dates and numbers according to locale.
-- `I18N.setLocale()` changes the locale at runtime; all translations update automatically.
+- `I18N.setLocale()` changes the locale at runtime; the `t` attribute and the value converters update automatically. A string from `tr()` does not.
 - `I18N.tr()` translates strings programmatically with interpolation support.
 
 Next step: [Step 8: Form validation with i18n](step-8-form-validation.md)

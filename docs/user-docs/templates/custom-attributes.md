@@ -16,8 +16,8 @@ Custom attributes in Aurelia empower you to extend and decorate standard HTML el
 2. [Creating a Basic Custom Attribute](#creating-a-basic-custom-attribute)
 3. [Custom Attribute Definition Approaches](#custom-attribute-definition-approaches)
    - [Convention-Based Approach](#convention-based-approach)
-   - [Decorator-Based Approach](#decorator-based-approach)
-   - [Static Definition Approach](#static-definition-approach)
+   - [Decorator-Based Approach](#decorator-based-approach-recommended)
+   - [Static Definition Approach](#static-definition-approach-framework-internal)
 4. [Explicit Custom Attributes](#explicit-custom-attributes)
    - [Explicit Attribute Naming](#explicit-attribute-naming)
    - [Attribute Aliases](#attribute-aliases)
@@ -25,7 +25,7 @@ Custom attributes in Aurelia empower you to extend and decorate standard HTML el
 6. [Bindable Properties and Change Detection](#bindable-properties-and-change-detection)
    - [Binding Modes](#binding-modes)
    - [Default Property](#default-property)
-   - [Bindable Interceptors](#bindable-interceptors)
+   - [Bindable Interceptors](#bindable-interceptors-and-type-coercion)
    - [Custom Change Callbacks](#custom-change-callbacks)
 7. [Options Binding for Multiple Properties](#options-binding-for-multiple-properties)
 8. [Advanced Bindable Configuration](#advanced-bindable-configuration)
@@ -407,7 +407,7 @@ export class ValidatedInputCustomAttribute {
   // Explicit coercion with nullable handling
   @bindable({ 
     type: Number, 
-    nullable: false  // Won't coerce null/undefined to 0
+    nullable: false  // Also coerces null to 0 and undefined to NaN
   }) public price: number;
 
   // Custom coercer function
@@ -424,10 +424,12 @@ export class ValidatedInputCustomAttribute {
 - `String`: Converts values to strings (`123` → `"123"`)  
 - `Boolean`: Converts values to booleans (`"true"` → `true`, `""` → `false`)
 - `BigInt`: Converts to BigInt values
-- Custom functions: Any function that accepts a value and returns a transformed value
+- Custom functions: Any function that accepts a value and returns a transformed value, passed as `set` instead of `type`
 
 **Advanced Coercion Example:**
 ```typescript
+import { bindable, customAttribute } from '@aurelia/runtime-html';
+
 @customAttribute('typed-inputs')
 export class TypedInputsCustomAttribute {
   // Date parsing coercion
@@ -490,10 +492,9 @@ When you have more than one bindable property, you can use options binding synta
 <div color-square="color.bind: myColor; size.bind: mySize;"></div>
 
 <!-- Mix of binding modes -->
-<div advanced-input="
-  value.two-way: inputValue; 
+<div advanced-input="value.two-way: inputValue; 
   placeholder.to-view: placeholderText; 
-  maxLength.one-time: 50;
+  validation.one-time: validationRules;
 "></div>
 ```
 
@@ -501,22 +502,19 @@ When you have more than one bindable property, you can use options binding synta
 
 ```html
 <!-- Value converters and binding behaviors -->
-<div chart-widget="
-  data.bind: chartData | sortBy:'date' & debounce:500;
+<div chart-widget="data.bind: chartData | sortBy:'date' & debounce:500;
   config.bind: chartConfig;
   theme.bind: currentTheme;
 "></div>
 
 <!-- Complex expressions -->
-<div validator="
-  rules.bind: validationRules;
-  isEnabled.bind: userRole === 'admin' || isOwner;
-  onError.bind: errors => handleValidationErrors(errors);
+<div validator="rules.bind: validationRules;
+  is-enabled.bind: userRole === 'admin' || isOwner;
+  on-error.bind: errors => handleValidationErrors(errors);
 "></div>
 
 <!-- Object literals and arrays -->
-<div data-table="
-  columns.bind: [
+<div data-table="columns.bind: [
     { field: 'name', title: 'Name' },
     { field: 'email', title: 'Email' }
   ];
@@ -530,14 +528,14 @@ When you have more than one bindable property, you can use options binding synta
 
 ### Escaping Special Characters
 
-Use backslashes to escape colons in URLs or other values:
+In each option, only the first colon separates the name from the value. The other colons need no backslash, and a backslash would stay in the value:
 
 ```html
-<!-- Escape colons in URLs -->
-<div url-handler="baseUrl: http\://example.com\:8080/api;"></div>
+<!-- Colons in URLs -->
+<div url-handler="base-url: http://example.com:8080/api;"></div>
 
 <!-- Alternative: use binding for complex values -->
-<div url-handler="baseUrl.bind: apiBaseUrl;"></div>
+<div url-handler="base-url.bind: apiBaseUrl;"></div>
 ```
 
 ### Disabling Multi-Binding Parsing
@@ -545,6 +543,8 @@ Use backslashes to escape colons in URLs or other values:
 For attributes that need to handle complex strings without parsing:
 
 ```typescript
+import { customAttribute } from '@aurelia/runtime-html';
+
 @customAttribute({
   name: 'sql-query',
   noMultiBindings: true  // Treats entire value as single string
@@ -572,7 +572,7 @@ import { resolve } from '@aurelia/kernel';
 @customAttribute({
   name: 'advanced-input',
   bindables: {
-    value: { mode: BindingMode.twoWay, primary: true },
+    value: { mode: BindingMode.twoWay },
     placeholder: { mode: BindingMode.toView },
     validation: { callback: 'validateInput' }
   }
@@ -601,7 +601,7 @@ export class AdvancedInput {
     type: 'custom-attribute',
     name: 'advanced-input',
     bindables: {
-      value: { mode: BindingMode.twoWay, primary: true },
+      value: { mode: BindingMode.twoWay },
       placeholder: { mode: BindingMode.toView },
       validation: { callback: 'validateInput' }
     }
@@ -662,8 +662,8 @@ export class LifecycleDemoCustomAttribute {
   }
 
   attaching(initiator: IHydratedController, parent: IHydratedController) {
-    // Called before DOM attachment
-    console.log('About to attach to DOM');
+    // Called after the element has entered the DOM
+    console.log('Element is in the DOM');
   }
 
   attached(initiator: IHydratedController) {
@@ -807,7 +807,7 @@ export class Bar {
 
   binding() {
     // Find the closest ancestor that has the 'foo' custom attribute
-    const closestFoo = CustomAttribute.closest(this.host, 'foo');
+    const closestFoo = CustomAttribute.closest<{ value: string }>(this.host, 'foo');
     if (closestFoo) {
       console.log('Found foo attribute:', closestFoo.viewModel);
       // Access the attribute's value
@@ -845,6 +845,9 @@ export class Bar {
 ### Practical Use Case: Coordinated Form Validation
 
 ```typescript
+import { bindable, CustomAttribute, customAttribute, INode } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+
 @customAttribute('form-section')
 export class FormSectionCustomAttribute {
   @bindable() public sectionName: string;
@@ -903,7 +906,7 @@ export class FormFieldCustomAttribute {
 
 ### Important Notes
 
-- **DOM Traversal**: `closest()` walks up the DOM tree, checking each ancestor element
+- **DOM Traversal**: `closest()` checks the element that you pass, then walks up the DOM tree and checks each ancestor element
 - **Multiple Matches**: Returns the **first** (closest) matching attribute found
 - **Error Handling**: Throws an error if searching by constructor for a class without an attribute definition
 - **Performance**: Efficient DOM traversal, but cache results if called frequently
@@ -918,7 +921,7 @@ Custom attributes can also function as template controllers, which control the r
 ### Creating a Template Controller
 
 ```typescript
-import { templateController, IViewFactory, ISyntheticView, IRenderLocation, bindable, ICustomAttributeController } from '@aurelia/runtime-html';
+import { templateController, IViewFactory, ISyntheticView, IRenderLocation, bindable, ICustomAttributeController, IHydratedController } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
 
 @templateController('permission')
@@ -965,9 +968,9 @@ export class PermissionTemplateController {
     }
   }
 
-  unbinding() {
+  detaching(initiator: IHydratedController) {
     if (this.view?.isActive) {
-      this.view.deactivate(this.view, this.$controller);
+      void this.view.deactivate(initiator, this.$controller);
     }
   }
 }
@@ -985,10 +988,10 @@ Usage:
 You can also use the static definition approach:
 
 ```typescript
-import { IViewFactory, ISyntheticView, IRenderLocation, type CustomAttributeStaticAuDefinition } from '@aurelia/runtime-html';
+import { IViewFactory, ISyntheticView, IRenderLocation, ICustomAttributeController, IHydratedController, type CustomAttributeStaticAuDefinition } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
 
-export class PermissionTemplateController {
+export class Permission {
   public static readonly $au: CustomAttributeStaticAuDefinition = {
     type: 'custom-attribute',
     name: 'permission',
@@ -1040,7 +1043,8 @@ import { SomeService } from './some-service';
   dependencies: [SomeService]
 })
 export class DependentAttributeCustomAttribute {
-  // SomeService will be registered when this attribute is used
+  // SomeService is registered in the attribute's own container after the class has been constructed.
+  // A field such as `service = resolve(SomeService)` doesn't use this registration
 }
 ```
 
@@ -1049,7 +1053,7 @@ export class DependentAttributeCustomAttribute {
 For template controller custom attributes, you can specify the container strategy to control service isolation:
 
 ```typescript
-import { templateController, IViewFactory, bindable } from '@aurelia/runtime-html';
+import { templateController, IViewFactory, ISyntheticView, IRenderLocation, ICustomAttributeController, IHydratedController, bindable } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
 
 @templateController({
@@ -1058,15 +1062,22 @@ import { resolve } from '@aurelia/kernel';
 })
 export class IsolatedScopeTemplateController {
   @bindable() public isolatedServices: boolean = true;
-  
+
+  public readonly $controller!: ICustomAttributeController<this>;
+
+  private view: ISyntheticView;
   private readonly factory = resolve(IViewFactory);
   private readonly location = resolve(IRenderLocation);
   
   bound() {
-    // Views created by this template controller will have their own container
-    // allowing for isolated service instances
-    const view = this.factory.create().setLocation(this.location);
-    // Services registered in child views won't interfere with parent
+    // Views created by this template controller share one container of their own.
+    // Services registered in `this.factory.container` won't interfere with the parent
+    this.view = this.factory.create().setLocation(this.location);
+    return this.view.activate(this.view, this.$controller, this.$controller.scope);
+  }
+
+  detaching(initiator: IHydratedController) {
+    void this.view.deactivate(initiator, this.$controller);
   }
 }
 
@@ -1088,13 +1099,13 @@ export class SharedScopeTemplateController {
 
 - **`'new'`**: Creates a new container for child views
   - Provides service isolation
-  - Each child view gets its own service instances  
+  - All child views of one template controller share it, with the services that you register in it
   - Useful for plugin systems or complex nested scenarios
 
 **When to Use Container Isolation:**
 ```typescript
 // Good candidate for 'new' container strategy
-@templateController('plugin-host')
+@templateController({ name: 'plugin-host', containerStrategy: 'new' })
 export class PluginHostTemplateController {
   @bindable() public pluginConfig: PluginConfiguration;
   
@@ -1118,24 +1129,24 @@ Decorators and conventions eventually funnel into a `PartialCustomAttributeDefin
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | The canonical attribute name. When omitted, Aurelia infers it from the class name. |
-| `aliases` | `string[]` | Additional attribute names that should map to the same implementation. Use when you need both `awesome-slider` and `awesomeSlider`. |
+| `name` | `string` | The canonical attribute name. Required, except with the convention-based approach, which infers it from the class name. |
+| `aliases` | `string[]` | Additional attribute names that should map to the same implementation. Use when you need both `awesome-slider` and `slider`. |
 | `bindables` | `Record<string, PartialBindableDefinition>` or array | Declares bindable inputs. You can mix shorthand strings with full objects `{ name, mode, callback, attribute }`. |
 | `defaultProperty` | `string` | The name of the property that receives the value when using shorthand syntax (e.g., `my-attr="value"`). Defaults to `'value'`. |
 | `isTemplateController` | `boolean` | Marks the attribute as a template controller so Aurelia replaces the host element with the controller's view. |
 | `noMultiBindings` | `boolean` | Treats the attribute value as a single literal string instead of `prop: value` pairs. Useful for URLs and DSL-like syntaxes. |
-| `watches` | `IWatchDefinition[]` | Registers `@watch` entries without decorators—great for framework-level attributes or generated code. |
-| `dependencies` | `Key[]` | Additional registrations to install when the attribute definition is added to a container (for example, helper services). |
+| `watches` | `IWatchDefinition[]` | Registers `@watch` entries without decorators—great for framework-level attributes or generated code. Set them as a static `watches` property on the class; in the definition object, they are ignored. |
+| `dependencies` | `Key[]` | Additional registrations to install in the attribute's own container when an instance is created (for example, helper services). |
 | `containerStrategy` | `'reuse' \| 'new'` | Controls whether template controllers reuse the parent container or spin up an isolated child container. |
 
 ### Inspecting definitions at runtime
 
-`CustomAttributeDefinition.getDefinition(MyAttribute)` returns the normalized definition object—including inferred defaults and decorator metadata. That makes it simple to write tooling or plugin code that reacts to attribute settings:
+`CustomAttribute.getDefinition(MyAttribute)` returns the normalized definition object—including inferred defaults and decorator metadata. That makes it simple to write tooling or plugin code that reacts to attribute settings:
 
 ```typescript
-import { CustomAttributeDefinition } from '@aurelia/runtime-html';
+import { CustomAttribute } from '@aurelia/runtime-html';
 
-const def = CustomAttributeDefinition.getDefinition(PluginHostCustomAttribute);
+const def = CustomAttribute.getDefinition(PluginHostTemplateController);
 if (def.containerStrategy === 'new') {
   console.debug('PluginHost will isolate services per instance.');
 }
@@ -1148,18 +1159,21 @@ When you need to generate attributes dynamically (for example, inside a plugin) 
 ```typescript
 import { BindingMode, CustomAttribute } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
+import Aurelia from 'aurelia';
+import { AnalyticsService } from './analytics-service';
+import { MyApp } from './my-app';
 
 const TrackingAttribute = CustomAttribute.define({
   name: 'tracking',
   bindables: {
     category: { mode: BindingMode.oneTime },
     data: { mode: BindingMode.twoWay }
-  },
-  watches: [
-    { expression: 'data.total', callback: 'logChange' }
-  ],
-  dependencies: [AnalyticsService]
+  }
 }, class {
+  public static readonly watches = [
+    { expression: 'data.total', callback: 'logChange' }
+  ];
+
   private readonly analytics = resolve(AnalyticsService);
 
   public logChange(newValue: unknown) {
@@ -1167,7 +1181,7 @@ const TrackingAttribute = CustomAttribute.define({
   }
 });
 
-Aurelia.register(TrackingAttribute);
+Aurelia.register(TrackingAttribute).app(MyApp).start();
 ```
 
 Because all of these options live on the definition, you keep your constructor and lifecycle hooks focused on runtime behavior while the metadata decides how the attribute integrates with the templating pipeline.
@@ -1186,10 +1200,10 @@ export class DataProcessorCustomAttribute {
   @bindable() public data: any[];
   @bindable() public config: any;
 
-  @watch('data', { immediate: true })
+  @watch('data')
   @watch('config')
-  onDataOrConfigChange(newValue: any, oldValue: any, propertyName: string) {
-    console.log(`${propertyName} changed from`, oldValue, 'to', newValue);
+  onDataOrConfigChange(newValue: any, oldValue: any) {
+    console.log('Changed from', oldValue, 'to', newValue);
     this.reprocessData();
   }
 
@@ -1300,11 +1314,23 @@ export class TooltipCustomAttribute {
   - `detaching()`: Cleanup before DOM removal
 
 ```typescript
+import { bindable, customAttribute, INode } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+
 @customAttribute('performance-optimized')
 export class PerformanceOptimizedCustomAttribute {
   @bindable() public width: string;
   @bindable() public height: string;
   @bindable() public color: string;
+
+  private readonly element = resolve(INode) as HTMLElement;
+
+  bound() {
+    // The initial values don't call propertiesChanged
+    this.element.style.width = this.width;
+    this.element.style.height = this.height;
+    this.element.style.backgroundColor = this.color;
+  }
 
   // ✅ Batch multiple property changes
   propertiesChanged(changes: Record<string, any>) {
@@ -1322,8 +1348,12 @@ export class PerformanceOptimizedCustomAttribute {
 - **Weak references**: Use WeakMap/WeakSet for object references when appropriate
 
 ```typescript
+import { customAttribute, INode } from '@aurelia/runtime-html';
+import { resolve } from '@aurelia/kernel';
+
 @customAttribute('event-handler')
 export class EventHandlerCustomAttribute {
+  private readonly element = resolve(INode) as HTMLElement;
   private eventListener: EventListener;
   private thirdPartyInstance: any;
 
@@ -1349,9 +1379,13 @@ export class EventHandlerCustomAttribute {
 - **Logging**: Use Aurelia's logging system for debugging
 
 ```typescript
+import { bindable, customAttribute, INode } from '@aurelia/runtime-html';
+import { ILogger, resolve } from '@aurelia/kernel';
+
 @customAttribute('robust-attribute')
 export class RobustCustomAttribute {
   @bindable() public config: any;
+  private readonly element = resolve(INode) as HTMLElement;
   private readonly logger = resolve(ILogger);
 
   attached() {
@@ -1395,6 +1429,8 @@ describe('MyCustomAttribute', () => {
 
 ### Type Safety Best Practices
 ```typescript
+import { bindable, customAttribute } from '@aurelia/runtime-html';
+
 // ✅ Strong typing with interfaces
 interface ChartConfiguration {
   readonly type: 'line' | 'bar' | 'pie';
@@ -1417,6 +1453,8 @@ export class ChartCustomAttribute {
 ```
 
 ```typescript
+import { bindable, customAttribute } from '@aurelia/runtime-html';
+
 interface SliderOptions {
   min: number;
   max: number;
@@ -1441,6 +1479,8 @@ export class TypedSliderCustomAttribute {
 Custom attributes support getter-based bindables for computed properties:
 
 ```typescript
+import { bindable, customAttribute, watch } from '@aurelia/runtime-html';
+
 @customAttribute('computed-display')
 export class ComputedDisplayCustomAttribute {
   @bindable() public firstName: string = '';
@@ -1459,7 +1499,8 @@ export class ComputedDisplayCustomAttribute {
     this.lastName = parts.slice(1).join(' ') || '';
   }
 
-  fullNameChanged(newName: string) {
+  @watch('fullName')
+  onFullNameChange(newName: string) {
     // Responds to computed property changes
     this.updateDisplay(newName);
   }
@@ -1471,10 +1512,16 @@ export class ComputedDisplayCustomAttribute {
 Bindable properties properly inherit from parent classes:
 
 ```typescript
+import { bindable, customAttribute } from '@aurelia/runtime-html';
+
 @customAttribute('base-widget')
 export class BaseWidgetCustomAttribute {
   @bindable() public theme: string = 'default';
   @bindable() public size: 'small' | 'medium' | 'large' = 'medium';
+
+  themeChanged(newTheme: string, oldTheme: string) {
+    // Shared behavior
+  }
 }
 
 @customAttribute('advanced-widget')
@@ -1494,6 +1541,9 @@ export class AdvancedWidgetCustomAttribute extends BaseWidgetCustomAttribute {
 ### Error Handling and Lifecycle Management
 
 ```typescript
+import { customAttribute, ICustomAttributeController } from '@aurelia/runtime-html';
+import { ILogger, resolve } from '@aurelia/kernel';
+
 @customAttribute('robust-widget')
 export class RobustWidgetCustomAttribute {
   private disposables: Array<() => void> = [];
@@ -1528,3 +1578,4 @@ export class RobustWidgetCustomAttribute {
     this.disposables.push(dispose);
   }
 }
+```

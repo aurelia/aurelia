@@ -14,13 +14,14 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 1. Define state shape with loading/error tracking:
    ```typescript
-   interface User {
+   // user-state.ts
+   export interface User {
      id: string;
      name: string;
      email: string;
    }
 
-   interface AppState {
+   export interface AppState {
      users: {
        data: User[];
        loading: boolean;
@@ -33,7 +34,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      };
    }
 
-   const initialState: AppState = {
+   export const initialState: AppState = {
      users: { data: [], loading: false, error: null },
      currentUser: { data: null, loading: false, error: null }
    };
@@ -41,8 +42,10 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 2. Create action handlers for request/success/failure pattern:
    ```typescript
+   // user-actions.ts
    import { IHttpClient } from '@aurelia/fetch-client';
-   import { resolve } from '@aurelia/kernel';
+   import { IStore } from '@aurelia/state';
+   import { AppState, User } from './user-state';
 
    // Request action - sets loading state
    export const fetchUsersRequest = (state: AppState) => ({
@@ -62,12 +65,24 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      users: { ...state.users, loading: false, error }
    });
 
-   // Async thunk - orchestrates the flow
-   export async function fetchUsers(state: AppState): Promise<AppState> {
-     const http = resolve(IHttpClient);
+   // Action handler - picks the update that fits the action
+   export const usersHandler = (state: AppState, action: any): AppState => {
+     switch (action.type) {
+       case 'fetchUsersRequest':
+         return fetchUsersRequest(state);
+       case 'fetchUsersSuccess':
+         return fetchUsersSuccess(state, action.users);
+       case 'fetchUsersFailure':
+         return fetchUsersFailure(state, action.error);
+       default:
+         return state;
+     }
+   };
 
+   // Async function - orchestrates the flow
+   export async function fetchUsers(store: IStore<AppState>, http: IHttpClient): Promise<void> {
      // Start loading
-     let newState = fetchUsersRequest(state);
+     store.dispatch({ type: 'fetchUsersRequest' });
 
      try {
        const response = await http.fetch('/api/users');
@@ -77,10 +92,10 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        const users = await response.json();
 
        // Success
-       return fetchUsersSuccess(newState, users);
+       store.dispatch({ type: 'fetchUsersSuccess', users });
      } catch (error) {
        // Failure
-       return fetchUsersFailure(newState, error.message);
+       store.dispatch({ type: 'fetchUsersFailure', error: error.message });
      }
    }
    ```
@@ -89,16 +104,16 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    ```typescript
    import Aurelia from 'aurelia';
    import { StateDefaultConfiguration } from '@aurelia/state';
+   import { MyApp } from './my-app';
+   import { usersHandler } from './user-actions';
+   import { initialState } from './user-state';
 
    Aurelia
      .register(
        StateDefaultConfiguration.init(
          initialState,
          {},
-         fetchUsersRequest,
-         fetchUsersSuccess,
-         fetchUsersFailure,
-         fetchUsers
+         usersHandler
        )
      )
      .app(MyApp)
@@ -109,25 +124,29 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    import { IStore } from '@aurelia/state';
    import { resolve } from '@aurelia/kernel';
    import { fromState } from '@aurelia/state';
+   import { IHttpClient } from '@aurelia/fetch-client';
+   import { fetchUsers } from './user-actions';
+   import { AppState, User } from './user-state';
 
    export class UserList {
-     private store = resolve(IStore<AppState>);
+     private store = resolve(IStore) as IStore<AppState>;
+     private http = resolve(IHttpClient);
 
-     @fromState(s => s.users.data)
+     @fromState((s: AppState) => s.users.data)
      users: User[];
 
-     @fromState(s => s.users.loading)
+     @fromState((s: AppState) => s.users.loading)
      loading: boolean;
 
-     @fromState(s => s.users.error)
+     @fromState((s: AppState) => s.users.error)
      error: string | null;
 
      async attached() {
-       await this.store.dispatch(fetchUsers);
+       await fetchUsers(this.store, this.http);
      }
 
      async refresh() {
-       await this.store.dispatch(fetchUsers);
+       await fetchUsers(this.store, this.http);
      }
    }
    ```
@@ -163,7 +182,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 - Success updates data and clears loading/error
 - Failure shows error message with retry option
 - Component uses `@fromState` for reactive updates
-- Async action handlers return Promise
+- The async function dispatches an action for each step
 - State transitions are tracked (request → success/failure)
 
 ## 2. Form state management with validation
@@ -174,20 +193,21 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 1. Define form state structure:
    ```typescript
+   // registration-state.ts
    interface FormField<T> {
      value: T;
      error: string | null;
      touched: boolean;
    }
 
-   interface RegistrationForm {
+   export interface RegistrationForm {
      email: FormField<string>;
      password: FormField<string>;
      confirmPassword: FormField<string>;
      agreedToTerms: FormField<boolean>;
    }
 
-   interface AppState {
+   export interface AppState {
      registrationForm: {
        fields: RegistrationForm;
        submitting: boolean;
@@ -195,7 +215,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      };
    }
 
-   const initialState: AppState = {
+   export const initialState: AppState = {
      registrationForm: {
        fields: {
          email: { value: '', error: null, touched: false },
@@ -211,6 +231,11 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 2. Create field update and validation actions:
    ```typescript
+   // registration-actions.ts
+   import { IHttpClient } from '@aurelia/fetch-client';
+   import { IStore } from '@aurelia/state';
+   import { AppState, RegistrationForm, initialState } from './registration-state';
+
    type FieldName = keyof RegistrationForm;
 
    // Update field value
@@ -276,7 +301,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
          ...state.registrationForm,
          fields: {
            ...fields,
-           [field]: { ...fields[field], error }
+           [field]: { ...fields[field], touched: true, error }
          }
        }
      };
@@ -294,36 +319,51 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      return newState;
    };
 
+   // Action handler - register it with StateDefaultConfiguration.init(initialState, registrationHandler)
+   export const registrationHandler = (state: AppState, action: any): AppState => {
+     const form = state.registrationForm;
+
+     switch (action.type) {
+       case 'updateField':
+         return updateField(state, action);
+       case 'validateField':
+         return validateField(state, action.field);
+       case 'validateAllFields':
+         return validateAllFields(state);
+       case 'submitStarted':
+         return { ...state, registrationForm: { ...form, submitting: true, submitError: null } };
+       case 'submitSucceeded':
+         return { ...state, registrationForm: initialState.registrationForm };
+       case 'submitFailed':
+         return { ...state, registrationForm: { ...form, submitting: false, submitError: action.error } };
+       default:
+         return state;
+     }
+   };
+
    // Submit form
-   export async function submitRegistration(state: AppState): Promise<AppState> {
+   export async function submitRegistration(store: IStore<AppState>, http: IHttpClient): Promise<void> {
      // Validate all fields first
-     let newState = validateAllFields(state);
+     store.dispatch({ type: 'validateAllFields' });
 
      // Check if any errors
-     const hasErrors = Object.values(newState.registrationForm.fields)
+     const { fields } = store.getState().registrationForm;
+     const hasErrors = Object.values(fields)
        .some(field => field.error !== null);
 
      if (hasErrors) {
-       return newState;
+       return;
      }
 
      // Set submitting
-     newState = {
-       ...newState,
-       registrationForm: {
-         ...newState.registrationForm,
-         submitting: true,
-         submitError: null
-       }
-     };
+     store.dispatch({ type: 'submitStarted' });
 
      try {
-       const http = resolve(IHttpClient);
        const response = await http.fetch('/api/register', {
          method: 'POST',
          body: JSON.stringify({
-           email: newState.registrationForm.fields.email.value,
-           password: newState.registrationForm.fields.password.value
+           email: fields.email.value,
+           password: fields.password.value
          })
        });
 
@@ -332,22 +372,9 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        }
 
        // Success - could navigate or reset form
-       return {
-         ...newState,
-         registrationForm: {
-           ...initialState.registrationForm,
-           submitting: false
-         }
-       };
+       store.dispatch({ type: 'submitSucceeded' });
      } catch (error) {
-       return {
-         ...newState,
-         registrationForm: {
-           ...newState.registrationForm,
-           submitting: false,
-           submitError: error.message
-         }
-       };
+       store.dispatch({ type: 'submitFailed', error: error.message });
      }
    }
    ```
@@ -356,9 +383,13 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    ```typescript
    import { IStore } from '@aurelia/state';
    import { resolve } from '@aurelia/kernel';
+   import { IHttpClient } from '@aurelia/fetch-client';
+   import { submitRegistration } from './registration-actions';
+   import { AppState } from './registration-state';
 
    export class RegistrationForm {
-     private store = resolve(IStore<AppState>);
+     private store = resolve(IStore) as IStore<AppState>;
+     private http = resolve(IHttpClient);
 
      get email() {
        return this.store.getState().registrationForm.fields.email;
@@ -385,35 +416,35 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      }
 
      updateEmail(value: string) {
-       this.store.dispatch(updateField, { field: 'email', value });
+       this.store.dispatch({ type: 'updateField', field: 'email', value });
      }
 
      updatePassword(value: string) {
-       this.store.dispatch(updateField, { field: 'password', value });
+       this.store.dispatch({ type: 'updateField', field: 'password', value });
      }
 
      updateConfirmPassword(value: string) {
-       this.store.dispatch(updateField, { field: 'confirmPassword', value });
+       this.store.dispatch({ type: 'updateField', field: 'confirmPassword', value });
      }
 
      updateAgreedToTerms(value: boolean) {
-       this.store.dispatch(updateField, { field: 'agreedToTerms', value });
+       this.store.dispatch({ type: 'updateField', field: 'agreedToTerms', value });
      }
 
      validateEmailField() {
-       this.store.dispatch(validateField, 'email');
+       this.store.dispatch({ type: 'validateField', field: 'email' });
      }
 
      validatePasswordField() {
-       this.store.dispatch(validateField, 'password');
+       this.store.dispatch({ type: 'validateField', field: 'password' });
      }
 
      validateConfirmPasswordField() {
-       this.store.dispatch(validateField, 'confirmPassword');
+       this.store.dispatch({ type: 'validateField', field: 'confirmPassword' });
      }
 
      async submit() {
-       await this.store.dispatch(submitRegistration);
+       await submitRegistration(this.store, this.http);
      }
    }
    ```
@@ -428,7 +459,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        <input
          id="email"
          type="email"
-         value.bind="email.value"
+         value.to-view="email.value"
          input.trigger="updateEmail($event.target.value)"
          blur.trigger="validateEmailField()"
          class="${email.error ? 'error' : ''}"
@@ -443,7 +474,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        <input
          id="password"
          type="password"
-         value.bind="password.value"
+         value.to-view="password.value"
          input.trigger="updatePassword($event.target.value)"
          blur.trigger="validatePasswordField()"
          class="${password.error ? 'error' : ''}"
@@ -458,7 +489,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        <input
          id="confirmPassword"
          type="password"
-         value.bind="confirmPassword.value"
+         value.to-view="confirmPassword.value"
          input.trigger="updateConfirmPassword($event.target.value)"
          blur.trigger="validateConfirmPasswordField()"
          class="${confirmPassword.error ? 'error' : ''}"
@@ -472,7 +503,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        <label>
          <input
            type="checkbox"
-           checked.bind="agreedToTerms.value"
+           checked.to-view="agreedToTerms.value"
            change.trigger="updateAgreedToTerms($event.target.checked)"
          >
          I agree to the terms
@@ -506,7 +537,8 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 1. Define state with complex relationships:
    ```typescript
-   interface Product {
+   // product-state.ts
+   export interface Product {
      id: string;
      name: string;
      price: number;
@@ -519,7 +551,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      name: string;
    }
 
-   interface AppState {
+   export interface AppState {
      products: Product[];
      categories: Category[];
      filters: {
@@ -529,11 +561,19 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        sortBy: 'name' | 'price';
      };
    }
+
+   // Action handler - register it with StateDefaultConfiguration.init(initialState, productsHandler)
+   export const productsHandler = (state: AppState, action: any): AppState =>
+     action.type === 'updateFilters'
+       ? { ...state, filters: { ...state.filters, ...action.filters } }
+       : state;
    ```
 
 2. Create memoized selectors:
    ```typescript
+   // product-selectors.ts
    import { createStateMemoizer } from '@aurelia/state';
+   import { AppState } from './product-state';
 
    // Simple selectors (direct state access)
    const selectProducts = (state: AppState) => state.products;
@@ -622,9 +662,11 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    import { IStore } from '@aurelia/state';
    import { resolve } from '@aurelia/kernel';
    import { observable } from '@aurelia/runtime';
+   import { selectFilteredProducts, selectProductStats } from './product-selectors';
+   import { AppState, Product } from './product-state';
 
    export class ProductList {
-     private store = resolve(IStore<AppState>);
+     private store = resolve(IStore) as IStore<AppState>;
 
      @observable
      filteredProducts: Product[] = [];
@@ -632,32 +674,40 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      @observable
      stats: ReturnType<typeof selectProductStats> = null!;
 
-     constructor() {
-       // Subscribe to state changes
+     categoryId: string | null = null;
+
+     binding() {
+       // Subscribe to state changes, and read the current state
        this.store.subscribe(this);
+       this.handleStateChange(this.store.getState());
+     }
+
+     unbinding() {
+       this.store.unsubscribe(this);
      }
 
      handleStateChange(state: AppState) {
        // Selectors only recompute if dependencies changed
        this.filteredProducts = selectFilteredProducts(state);
        this.stats = selectProductStats(state);
+       this.categoryId = state.filters.categoryId;
      }
 
      updateSearch(search: string) {
-       this.store.dispatch(updateFilters, { search });
+       this.store.dispatch({ type: 'updateFilters', filters: { search } });
      }
 
      updateCategory(categoryId: string | null) {
-       this.store.dispatch(updateFilters, { categoryId });
+       this.store.dispatch({ type: 'updateFilters', filters: { categoryId } });
      }
 
      toggleShowOutOfStock() {
        const current = this.store.getState().filters.showOutOfStock;
-       this.store.dispatch(updateFilters, { showOutOfStock: !current });
+       this.store.dispatch({ type: 'updateFilters', filters: { showOutOfStock: !current } });
      }
 
      updateSortBy(sortBy: 'name' | 'price') {
-       this.store.dispatch(updateFilters, { sortBy });
+       this.store.dispatch({ type: 'updateFilters', filters: { sortBy } });
      }
    }
    ```
@@ -669,16 +719,16 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        <input
          type="text"
          placeholder="Search..."
-         value.bind="store.getState().filters.search"
+         value.state="filters.search"
          input.trigger="updateSearch($event.target.value) & debounce:300"
        >
 
        <select
-         value.bind="store.getState().filters.categoryId"
+         value.bind="categoryId"
          change.trigger="updateCategory($event.target.value || null)"
        >
          <option value="">All Categories</option>
-         <option repeat.for="cat of store.getState().categories" value="${cat.id}">
+         <option repeat.for="cat of categories & state" value="${cat.id}">
            ${cat.name}
          </option>
        </select>
@@ -686,14 +736,14 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        <label>
          <input
            type="checkbox"
-           checked.bind="store.getState().filters.showOutOfStock"
+           checked.state="filters.showOutOfStock"
            change.trigger="toggleShowOutOfStock()"
          >
          Show out of stock
        </label>
 
        <select
-         value.bind="store.getState().filters.sortBy"
+         value.state="filters.sortBy"
          change.trigger="updateSortBy($event.target.value)"
        >
          <option value="name">Sort by Name</option>
@@ -734,26 +784,25 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 ### Steps
 
-1. Set up test environment with mock store:
+1. Set up test environment with mock store, on top of the [test setup](../../developer-guides/testing/README.md#how-do-i-set-up-my-test-environment):
    ```typescript
    // test-helpers.ts
    import { StateDefaultConfiguration, IStore } from '@aurelia/state';
-   import { DI } from '@aurelia/kernel';
+   import { createFixture } from '@aurelia/testing';
 
-   export function createTestStore<T>(
+   export function createTestStore<T extends object>(
      initialState: T,
      ...handlers: any[]
    ): IStore<T> {
-     const container = DI.createContainer();
-
-     container.register(
+     // The store is created when an application starts
+     const { container } = createFixture('', class App {}, [
        StateDefaultConfiguration.init(initialState, {}, ...handlers)
-     );
+     ]);
 
      return container.get(IStore) as IStore<T>;
    }
 
-   export function getStoreState<T>(store: IStore<T>): T {
+   export function getStoreState<T extends object>(store: IStore<T>): T {
      return store.getState();
    }
    ```
@@ -768,25 +817,31 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        count: number;
      }
 
-     const increment = (state: CounterState) => ({
-       ...state,
-       count: state.count + 1
-     });
+     type CounterAction =
+       | { type: 'increment' }
+       | { type: 'decrement' }
+       | { type: 'incrementBy'; amount: number };
 
-     const decrement = (state: CounterState) => ({
-       ...state,
-       count: state.count - 1
-     });
+     // Every handler receives every action, so each one checks the type
+     const increment = (state: CounterState, action: CounterAction) =>
+       action.type === 'increment'
+         ? { ...state, count: state.count + 1 }
+         : state;
 
-     const incrementBy = (state: CounterState, amount: number) => ({
-       ...state,
-       count: state.count + amount
-     });
+     const decrement = (state: CounterState, action: CounterAction) =>
+       action.type === 'decrement'
+         ? { ...state, count: state.count - 1 }
+         : state;
+
+     const incrementBy = (state: CounterState, action: CounterAction) =>
+       action.type === 'incrementBy'
+         ? { ...state, count: state.count + action.amount }
+         : state;
 
      it('should increment count', () => {
        const store = createTestStore({ count: 0 }, increment);
 
-       store.dispatch(increment);
+       store.dispatch({ type: 'increment' });
 
        expect(store.getState().count).toBe(1);
      });
@@ -794,7 +849,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      it('should decrement count', () => {
        const store = createTestStore({ count: 5 }, decrement);
 
-       store.dispatch(decrement);
+       store.dispatch({ type: 'decrement' });
 
        expect(store.getState().count).toBe(4);
      });
@@ -802,7 +857,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      it('should increment by amount', () => {
        const store = createTestStore({ count: 0 }, incrementBy);
 
-       store.dispatch(incrementBy, 5);
+       store.dispatch({ type: 'incrementBy', amount: 5 });
 
        expect(store.getState().count).toBe(5);
      });
@@ -810,20 +865,20 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      it('should handle multiple dispatches', () => {
        const store = createTestStore({ count: 0 }, increment, decrement);
 
-       store.dispatch(increment);
-       store.dispatch(increment);
-       store.dispatch(decrement);
+       store.dispatch({ type: 'increment' });
+       store.dispatch({ type: 'increment' });
+       store.dispatch({ type: 'decrement' });
 
        expect(store.getState().count).toBe(1);
      });
    });
    ```
 
-3. Test async action handlers:
+3. Test async actions:
    ```typescript
    import { describe, it, expect, jest, beforeEach } from '@jest/globals';
    import { IHttpClient } from '@aurelia/fetch-client';
-   import { Registration } from '@aurelia/kernel';
+   import { IStore } from '@aurelia/state';
    import { createTestStore } from './test-helpers';
 
    describe('Async user actions', () => {
@@ -857,16 +912,31 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        error
      });
 
-     async function fetchUsers(state: UserState): Promise<UserState> {
-       const http = resolve(IHttpClient);
-       let newState = fetchUsersRequest(state);
+     const usersHandler = (state: UserState, action: any): UserState => {
+       switch (action.type) {
+         case 'fetchUsersRequest':
+           return fetchUsersRequest(state);
+         case 'fetchUsersSuccess':
+           return fetchUsersSuccess(state, action.users);
+         case 'fetchUsersFailure':
+           return fetchUsersFailure(state, action.error);
+         default:
+           return state;
+       }
+     };
+
+     async function fetchUsers(store: IStore<UserState>, http: IHttpClient): Promise<void> {
+       store.dispatch({ type: 'fetchUsersRequest' });
 
        try {
          const response = await http.fetch('/api/users');
+         if (!response.ok) {
+           throw new Error(`HTTP ${response.status}`);
+         }
          const users = await response.json();
-         return fetchUsersSuccess(newState, users);
+         store.dispatch({ type: 'fetchUsersSuccess', users });
        } catch (error) {
-         return fetchUsersFailure(newState, error.message);
+         store.dispatch({ type: 'fetchUsersFailure', error: error.message });
        }
      }
 
@@ -900,23 +970,13 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        ];
        mockHttp.mockResponse = users;
 
-       const container = DI.createContainer();
-       container.register(Registration.instance(IHttpClient, mockHttp));
-       container.register(
-         StateDefaultConfiguration.init(
-           { users: [], loading: false, error: null },
-           {},
-           fetchUsersRequest,
-           fetchUsersSuccess,
-           fetchUsersFailure,
-           fetchUsers
-         )
+       const store = createTestStore<UserState>(
+         { users: [], loading: false, error: null },
+         usersHandler
        );
 
-       const store = container.get(IStore) as IStore<UserState>;
-
        // Dispatch and wait
-       await store.dispatch(fetchUsers);
+       await fetchUsers(store, mockHttp as unknown as IHttpClient);
 
        const state = store.getState();
        expect(state.loading).toBe(false);
@@ -927,22 +987,12 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      it('should handle fetch errors', async () => {
        mockHttp.mockError = new Error('Network error');
 
-       const container = DI.createContainer();
-       container.register(Registration.instance(IHttpClient, mockHttp));
-       container.register(
-         StateDefaultConfiguration.init(
-           { users: [], loading: false, error: null },
-           {},
-           fetchUsersRequest,
-           fetchUsersSuccess,
-           fetchUsersFailure,
-           fetchUsers
-         )
+       const store = createTestStore<UserState>(
+         { users: [], loading: false, error: null },
+         usersHandler
        );
 
-       const store = container.get(IStore) as IStore<UserState>;
-
-       await store.dispatch(fetchUsers);
+       await fetchUsers(store, mockHttp as unknown as IHttpClient);
 
        const state = store.getState();
        expect(state.loading).toBe(false);
@@ -955,7 +1005,8 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 4. Test middleware:
    ```typescript
    import { describe, it, expect, jest } from '@jest/globals';
-   import { IStateMiddleware, MiddlewarePlacement } from '@aurelia/state';
+   import { IStateMiddleware, IStore, StateDefaultConfiguration } from '@aurelia/state';
+   import { createFixture } from '@aurelia/testing';
 
    describe('Middleware', () => {
      interface TestState {
@@ -976,22 +1027,21 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
          return state;
        };
 
-       const container = DI.createContainer();
-       container.register(
+       const { container } = createFixture('', class App {}, [
          StateDefaultConfiguration.init(
            { count: 0, history: [] },
            {
              middlewares: [
-               { middleware: beforeMiddleware, placement: MiddlewarePlacement.Before }
+               { middleware: beforeMiddleware, placement: 'before' }
              ]
            },
            increment
          )
-       );
+       ]);
 
        const store = container.get(IStore) as IStore<TestState>;
 
-       store.dispatch(increment);
+       store.dispatch({ type: 'increment' });
 
        expect(calls).toEqual(['before']);
        expect(store.getState().count).toBe(1);
@@ -1005,23 +1055,22 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
          };
        };
 
-       const container = DI.createContainer();
-       container.register(
+       const { container } = createFixture('', class App {}, [
          StateDefaultConfiguration.init(
            { count: 0, history: [] },
            {
              middlewares: [
-               { middleware: afterMiddleware, placement: MiddlewarePlacement.After }
+               { middleware: afterMiddleware, placement: 'after' }
              ]
            },
            increment
          )
-       );
+       ]);
 
        const store = container.get(IStore) as IStore<TestState>;
 
-       store.dispatch(increment);
-       store.dispatch(increment);
+       store.dispatch({ type: 'increment' });
+       store.dispatch({ type: 'increment' });
 
        const state = store.getState();
        expect(state.count).toBe(2);
@@ -1036,22 +1085,21 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
          return state;
        };
 
-       const container = DI.createContainer();
-       container.register(
+       const { container } = createFixture('', class App {}, [
          StateDefaultConfiguration.init(
            { count: 5, history: [] },
            {
              middlewares: [
-               { middleware: blockingMiddleware, placement: MiddlewarePlacement.Before }
+               { middleware: blockingMiddleware, placement: 'before' }
              ]
            },
            increment
          )
-       );
+       ]);
 
        const store = container.get(IStore) as IStore<TestState>;
 
-       store.dispatch(increment);
+       store.dispatch({ type: 'increment' });
 
        // Should not increment because middleware blocked it
        expect(store.getState().count).toBe(5);
@@ -1065,7 +1113,8 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    import { tasksSettled } from '@aurelia/runtime';
    import { createFixture } from '@aurelia/testing';
    import { StateDefaultConfiguration, IStore } from '@aurelia/state';
-   import { Registration } from '@aurelia/kernel';
+   import { resolve } from '@aurelia/kernel';
+   import { customElement } from '@aurelia/runtime-html';
 
    describe('Component with Store', () => {
      interface CounterState {
@@ -1078,33 +1127,36 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      });
 
      it('should update when store changes', async () => {
+       @customElement({
+         name: 'counter-component',
+         template: `
+           <div>
+             <span id="count">\${count}</span>
+             <button click.trigger="increment()">Increment</button>
+           </div>
+         `
+       })
        class CounterComponent {
-         private store = resolve(IStore<CounterState>);
+         private store = resolve(IStore) as IStore<CounterState>;
 
          get count() {
            return this.store.getState().count;
          }
 
          increment() {
-           this.store.dispatch(increment);
+           this.store.dispatch({ type: 'increment' });
          }
        }
 
        const initialState = { count: 0 };
-       const container = DI.createContainer();
-       container.register(
-         StateDefaultConfiguration.init(initialState, {}, increment)
-       );
 
-       const { component, trigger, assertText, platform } = await createFixture
-         .component(CounterComponent)
-         .html`
-           <div>
-             <span id="count">\${count}</span>
-             <button click.trigger="increment()">Increment</button>
-           </div>
-         `
-         .deps(Registration.instance(DI.Container, container))
+       // The store is created after the root of the fixture, so the component is a child
+       const { trigger, assertText, stop } = await createFixture
+         .html`<counter-component></counter-component>`
+         .deps(
+           CounterComponent,
+           StateDefaultConfiguration.init(initialState, {}, increment)
+         )
          .build()
          .started;
 
@@ -1118,7 +1170,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        // Verify state updated
        assertText('#count', '1');
 
-       await fixture.stop(true);
+       await stop(true);
      });
    });
    ```
@@ -1141,6 +1193,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 1. Define action types as discriminated union:
    ```typescript
+   // counter-actions.ts
    // Action type definitions
    interface IncrementAction {
      type: 'INCREMENT';
@@ -1165,7 +1218,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    }
 
    // Union of all action types
-   type CounterAction =
+   export type CounterAction =
      | IncrementAction
      | DecrementAction
      | IncrementByAction
@@ -1190,12 +1243,15 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 2. Create type-safe reducer with exhaustiveness checking:
    ```typescript
-   interface CounterState {
+   // counter-reducer.ts
+   import { CounterAction } from './counter-actions';
+
+   export interface CounterState {
      count: number;
      history: number[];
    }
 
-   const initialState: CounterState = {
+   export const initialState: CounterState = {
      count: 0,
      history: []
    };
@@ -1249,6 +1305,8 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    ```typescript
    import Aurelia from 'aurelia';
    import { StateDefaultConfiguration } from '@aurelia/state';
+   import { counterReducer, initialState } from './counter-reducer';
+   import { MyApp } from './my-app';
 
    Aurelia
      .register(
@@ -1261,10 +1319,11 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    ```typescript
    import { IStore } from '@aurelia/state';
    import { resolve } from '@aurelia/kernel';
-   import { CounterActions } from './counter-actions';
+   import { CounterAction, CounterActions } from './counter-actions';
+   import { CounterState } from './counter-reducer';
 
    export class Counter {
-     private store = resolve(IStore<CounterState>);
+     private store = resolve(IStore) as IStore<CounterState, CounterAction>;
 
      get count() {
        return this.store.getState().count;
@@ -1276,23 +1335,23 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
      // Type-safe action dispatching
      increment() {
-       this.store.dispatch(counterReducer, CounterActions.increment());
+       this.store.dispatch(CounterActions.increment());
      }
 
      decrement() {
-       this.store.dispatch(counterReducer, CounterActions.decrement());
+       this.store.dispatch(CounterActions.decrement());
      }
 
      incrementBy(amount: number) {
-       this.store.dispatch(counterReducer, CounterActions.incrementBy(amount));
+       this.store.dispatch(CounterActions.incrementBy(amount));
      }
 
      setCount(count: number) {
-       this.store.dispatch(counterReducer, CounterActions.setCount(count));
+       this.store.dispatch(CounterActions.setCount(count));
      }
 
      reset() {
-       this.store.dispatch(counterReducer, CounterActions.reset());
+       this.store.dispatch(CounterActions.reset());
      }
    }
    ```
@@ -1336,6 +1395,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 1. Create batch action wrapper:
    ```typescript
+   // batch-action.ts
    interface BatchAction<T> {
      type: 'BATCH';
      actions: Array<(state: T) => T>;
@@ -1364,7 +1424,18 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 2. Use batch actions in complex operations:
    ```typescript
-   interface TodoState {
+   // todo-list.ts
+   import { resolve } from '@aurelia/kernel';
+   import { IStore } from '@aurelia/state';
+   import { createBatchAction } from './batch-action';
+
+   interface Todo {
+     id: string;
+     title: string;
+     completed: boolean;
+   }
+
+   export interface TodoState {
      todos: Todo[];
      filter: 'all' | 'active' | 'completed';
      selectedIds: string[];
@@ -1385,11 +1456,26 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
      selectedIds: [...state.selectedIds, id]
    });
 
+   // Action handler - register it together with batchReducer:
+   // StateDefaultConfiguration.init(initialState, todoHandler, batchReducer)
+   export const todoHandler = (state: TodoState, action: any): TodoState => {
+     switch (action.type) {
+       case 'addTodo':
+         return addTodo(state, action.todo);
+       case 'selectTodo':
+         return selectTodo(state, action.id);
+       case 'setFilter':
+         return setFilter(state, action.filter);
+       default:
+         return state;
+     }
+   };
+
    // Component
    export class TodoList {
-     private store = resolve(IStore<TodoState>);
+     private store = resolve(IStore) as IStore<TodoState>;
 
-     // Without batching - 3 separate renders
+     // Without batching - 3 separate state changes
      addTodoSlowly(title: string) {
        const newTodo: Todo = {
          id: crypto.randomUUID(),
@@ -1397,13 +1483,13 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
          completed: false
        };
 
-       this.store.dispatch(addTodo, newTodo);
-       this.store.dispatch(selectTodo, newTodo.id);
-       this.store.dispatch(setFilter, 'all');
-       // Component re-renders 3 times!
+       this.store.dispatch({ type: 'addTodo', todo: newTodo });
+       this.store.dispatch({ type: 'selectTodo', id: newTodo.id });
+       this.store.dispatch({ type: 'setFilter', filter: 'all' });
+       // The store notifies its subscribers 3 times!
      }
 
-     // With batching - 1 render
+     // With batching - 1 state change
      addTodoFast(title: string) {
        const newTodo: Todo = {
          id: crypto.randomUUID(),
@@ -1417,27 +1503,34 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
          state => setFilter(state, 'all')
        );
 
-       this.store.dispatch(batchReducer, batchAction);
-       // Component re-renders only once!
+       this.store.dispatch(batchAction);
+       // The store notifies its subscribers only once!
      }
    }
    ```
 
 3. Create batch middleware for automatic batching:
    ```typescript
-   import { IStateMiddleware, MiddlewarePlacement } from '@aurelia/state';
+   // batch-middleware.ts
+   import { IStateMiddleware, IStore } from '@aurelia/state';
+   import { createBatchAction } from './batch-action';
 
    interface QueuedAction<T> {
      handler: (state: T, action: any) => T;
      action: any;
    }
 
-   export function createBatchMiddleware<T>(
+   interface BatchSettings<T extends object> {
+     store: IStore<T>;
+     handler: (state: T, action: any) => T;
+   }
+
+   export function createBatchMiddleware<T extends object>(
      flushDelayMs: number = 0
-   ): IStateMiddleware<T> {
+   ): IStateMiddleware<T, BatchSettings<T>> {
      let queue: QueuedAction<T>[] = [];
      let timeoutId: number | null = null;
-     let currentStore: any = null;
+     let currentStore: IStore<T>;
 
      const flush = () => {
        if (queue.length === 0) return;
@@ -1445,26 +1538,23 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
        const actionsToProcess = [...queue];
        queue = [];
 
-       // Process all queued actions in one batch
-       const batchedState = actionsToProcess.reduce((state, { handler, action }) => {
-         return handler(state, action);
-       }, currentStore.getState());
-
-       // Update state once
-       currentStore['_state'] = batchedState;
-       currentStore['_notify']();
+       // Process all queued actions in one batch, which updates the state once
+       currentStore.dispatch(createBatchAction<T>(
+         ...actionsToProcess.map(({ handler, action }) => (state: T) => handler(state, action))
+       ));
 
        timeoutId = null;
      };
 
-     return (state, action, settings) => {
+     return (state, action: any, settings) => {
        // Skip if this is already a batch operation
        if (action?.type === 'BATCH') {
          return state;
        }
 
        // Queue the action
-       queue.push({ handler: settings?.handler || ((s) => s), action });
+       currentStore = settings.store;
+       queue.push({ handler: settings.handler, action });
 
        // Set up flush
        if (timeoutId !== null) {
@@ -1485,11 +1575,31 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
    }
    ```
 
+   Register it with the store and the handler of your actions, for example in the root component:
+   ```typescript
+   // my-app.ts
+   import { resolve } from '@aurelia/kernel';
+   import { IStore } from '@aurelia/state';
+   import { createBatchMiddleware } from './batch-middleware';
+   import { todoHandler, TodoState } from './todo-list';
+
+   export class MyApp {
+     private store = resolve(IStore) as IStore<TodoState>;
+
+     constructor() {
+       this.store.registerMiddleware(createBatchMiddleware<TodoState>(), 'before', {
+         store: this.store,
+         handler: todoHandler
+       });
+     }
+   }
+   ```
+
 ### Checklist
 
 - Batch action combines multiple updates
 - Only one state emission for batched actions
-- Components re-render once instead of N times
+- Subscribers are notified once instead of N times
 - Batch middleware can auto-batch within time window
 - Complex operations remain atomic
 - State consistency maintained throughout batch
@@ -1498,7 +1608,7 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 
 | Pattern | Key API | Use When |
 | --- | --- | --- |
-| Async workflows | Async action handlers + loading state | Making API calls, handling loading/error states |
+| Async workflows | Async functions that dispatch + loading state | Making API calls, handling loading/error states |
 | Form management | Nested state with validation | Complex forms with validation logic |
 | Memoized selectors | `createStateMemoizer` | Deriving computed values, optimizing performance |
 | Testing | Test helpers + mocks | Writing unit/integration tests for store |
@@ -1516,12 +1626,12 @@ These recipes complement the [State Outcome Recipes](../state-outcome-recipes.md
 7. **Memoize expensive computations**: Use `createStateMemoizer` for derived state
 8. **Batch related updates**: Use batch actions for complex operations
 9. **Structure by feature**: Group related actions/state together
-10. **Subscribe in constructors, unsubscribe in dispose**: Prevent memory leaks
+10. **Subscribe in `binding()`, unsubscribe in `unbinding()`**: Prevent memory leaks
 
 ## See also
 
 - [State plugin guide](../state.md) - Complete state API reference
 - [State outcome recipes](../state-outcome-recipes.md) - Persistence & sync patterns
-- [Store configuration](./configuration-and-setup.md) - Plugin setup
+- [State configuration](../state.md#configuration) - Plugin setup
 - [Store middleware](./middleware.md) - Middleware deep dive
 - [Testing outcome recipes](../../developer-guides/testing/outcome-recipes.md) - Component testing patterns

@@ -37,7 +37,7 @@ npm install graphql-request graphql
 Install GraphQL Code Generator for type safety:
 
 ```bash
-npm install -D @graphql-codegen/cli @graphql-codegen/client-preset @graphql-typed-document-node/core
+npm install -D @graphql-codegen/cli @graphql-codegen/client-preset @graphql-typed-document-node/core @parcel/watcher
 ```
 
 Create `codegen.ts`:
@@ -79,7 +79,7 @@ Add to `package.json`:
 // src/environment.ts
 export const environment = {
   graphql: {
-    endpoint: process.env.GRAPHQL_ENDPOINT || 'http://localhost:4000/graphql',
+    endpoint: import.meta.env.VITE_GRAPHQL_ENDPOINT || 'http://localhost:4000/graphql',
     headers: {
       'Content-Type': 'application/json'
     }
@@ -87,35 +87,35 @@ export const environment = {
 };
 ```
 
+For TypeScript to know `import.meta.env`, add the line `/// <reference types="vite/client" />` to a `.d.ts` file in `src`, such as `src/env.d.ts`.
+
 ### Apollo Client Service
 
 ```typescript
 // src/services/graphql.ts
 import { DI, Registration } from '@aurelia/kernel';
-import { ApolloClient, InMemoryCache, HttpLink, from, ApolloError } from '@apollo/client/core';
+import { ApolloClient, InMemoryCache, HttpLink, from, CombinedGraphQLErrors } from '@apollo/client/core';
 import { onError } from '@apollo/client/link/error';
 import { environment } from '../environment';
 
 export interface IGraphQLService {
-  readonly client: ApolloClient<any>;
+  readonly client: ApolloClient;
   query<T = any>(options: any): Promise<T>;
   mutate<T = any>(options: any): Promise<T>;
 }
 
 export class GraphQLService implements IGraphQLService {
-  readonly client: ApolloClient<any>;
+  readonly client: ApolloClient;
 
   constructor() {
     // Error handling link
-    const errorLink = onError(({ graphQLErrors, networkError, operation, forward }) => {
-      if (graphQLErrors) {
-        graphQLErrors.forEach(({ message, locations, path }) =>
-          console.error(`GraphQL error: Message: ${message}, Location: ${locations}, Path: ${path}`)
+    const errorLink = onError(({ error }) => {
+      if (CombinedGraphQLErrors.is(error)) {
+        error.errors.forEach(({ message, locations, path }) =>
+          console.error(`GraphQL error: Message: ${message}, Location: ${JSON.stringify(locations)}, Path: ${path}`)
         );
-      }
-
-      if (networkError) {
-        console.error(`Network error: ${networkError}`);
+      } else {
+        console.error(`Network error: ${error}`);
       }
     });
 
@@ -131,21 +131,13 @@ export class GraphQLService implements IGraphQLService {
         typePolicies: {
           // Add type policies for better caching
         }
-      }),
-      defaultOptions: {
-        watchQuery: {
-          errorPolicy: 'all'
-        },
-        query: {
-          errorPolicy: 'all'
-        }
-      }
+      })
     });
   }
 
   async query<T = any>(options: any): Promise<T> {
     try {
-      const result = await this.client.query(options);
+      const result = await this.client.query<T>(options);
       return result.data;
     } catch (error) {
       throw this.handleError(error);
@@ -154,7 +146,7 @@ export class GraphQLService implements IGraphQLService {
 
   async mutate<T = any>(options: any): Promise<T> {
     try {
-      const result = await this.client.mutate(options);
+      const result = await this.client.mutate<T>(options);
       return result.data;
     } catch (error) {
       throw this.handleError(error);
@@ -162,7 +154,7 @@ export class GraphQLService implements IGraphQLService {
   }
 
   private handleError(error: any): Error {
-    if (error instanceof ApolloError) {
+    if (CombinedGraphQLErrors.is(error)) {
       return new Error(error.message);
     }
     return error;
@@ -177,7 +169,7 @@ export const IGraphQLService = DI.createInterface<IGraphQLService>('IGraphQLServ
 ```typescript
 // src/main.ts
 import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
-import './services/graphql'; // Import to register the service
+import './services/graphql'; // Optional: the service is created when something resolves IGraphQLService
 import { MyApp } from './my-app';
 
 const au = new Aurelia();
@@ -207,6 +199,7 @@ mutation CreateUser($input: CreateUserInput!) {
     id
     name
     email
+    avatar
   }
 }
 ```
@@ -226,7 +219,7 @@ import { resolve } from '@aurelia/kernel';
 import { IGraphQLService } from '../services/graphql';
 import { graphql } from '../gql';
 
-// Generated types from codegen
+// Generated types from codegen. Run `npm run codegen` again when you add or change a query here
 const GET_USERS = graphql(`
   query GetUsers($limit: Int) {
     users(limit: $limit) {
@@ -244,6 +237,7 @@ const CREATE_USER = graphql(`
       id
       name
       email
+      avatar
     }
   }
 `);
@@ -288,10 +282,11 @@ export class UserList {
         // Update cache after mutation
         update: (cache, { data }) => {
           if (data?.createUser) {
-            // Update local cache
-            const existingUsers = cache.readQuery({ query: GET_USERS });
+            // Update local cache, with the variables of the query that loaded the list
+            const usersQuery = { query: GET_USERS, variables: { limit: 10 } };
+            const existingUsers = cache.readQuery(usersQuery);
             cache.writeQuery({
-              query: GET_USERS,
+              ...usersQuery,
               data: {
                 users: [data.createUser, ...(existingUsers?.users || [])]
               }
@@ -413,7 +408,8 @@ export const IGraphQLRequest = DI.createInterface<IGraphQLRequest>('IGraphQLRequ
 # Start codegen in watch mode during development
 npm run codegen:watch
 
-# Build with type checking
+# Check the types, then build
+npx tsc --noEmit
 npm run build
 ```
 

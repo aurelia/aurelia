@@ -29,6 +29,6 @@ Understand how Aurelia's observation system automatically tracks changes and upd
 
 ## Next Steps
 
-Ready to build something? Try our [Quick Start Guide](../getting-started/quick-start-guide/) to create your first Aurelia application. For comprehensive coverage of all features, explore the full documentation sections on [Templates](../templates/template-syntax/overview.md), [Components](../components/components.md), and [Getting to Know Aurelia](../getting-to-know-aurelia/introduction/).
+Ready to build something? Try our [Quick Start Guide](../getting-started/quick-start-guide/) to create your first Aurelia application. For comprehensive coverage of all features, explore the full documentation sections on [Templates](../templates/template-syntax/overview.md), [Components](../components/components.md), and [Getting to Know Aurelia](../getting-to-know-aurelia/README.md).
 
-The [Tutorials](../tutorials/) section contains step-by-step guides for building real applications, while [Developer Guides](../developer-guides/) covers advanced topics and best practices.
+The [Tutorials](../tutorials/building-a-todo-application.md) section contains step-by-step guides for building real applications, while [Developer Guides](../developer-guides/bundlers/README.md) covers advanced topics and best practices.

@@ -34,8 +34,8 @@ Every article should include the following elements:
 
 - **Title:** A clear and concise title that appears at the top of the article, within the Table of Contents (ToC), and in search results. It's also embedded in the page metadata for SEO.
 - **Description:** A brief sentence or fragment to let readers know what the article covers.
-- **Introduction:** A short overview (3–5 sentences) providing context and outlining the article's content.
-- **Headers:** Articles should be divided into sections using level-1 headers (H1) with optional level-2 and level-3 subheaders for additional structure.
+- **Introduction:** One or two sentences about what the reader can do afterwards. Don't describe the page itself.
+- **Headers:** Articles should be divided into sections using level-2 headers (H2) with optional level-3 and level-4 subheaders for additional structure.
 - **Additional Resources (Optional):** When applicable, include a list of resources (e.g., links to HTML specifications, related articles, API references, code examples, sandboxes, etc.) within an info hint block for clarity. For example:
 
 {% hint style="info" %}
@@ -54,7 +54,7 @@ These syntaxes allow you to include interactive components (like dynamic code ex
 
 ### API Reference
 
-The API Reference provides descriptive documentation for each class, method, or property in the framework. Its main goal is to show users how to correctly utilize a specific API, often complemented by an inline example using the `@example` tag. API reference documentation is integrated directly into the source code via [TSDoc](https://github.com/Microsoft/tsdoc) syntax.
+Each class, method, or property is described directly in the source code via [TSDoc](https://github.com/Microsoft/tsdoc) syntax, and editors show that text. The main goal of these descriptions is to show users how to correctly utilize a specific API, often complemented by an inline example using the `@example` tag. The docs have no generated API reference.
 
 ### Code Examples
 
@@ -62,15 +62,21 @@ These documents are code-focused guides that demonstrate solutions to specific t
 
 ## Docs Organization
 
-The documentation is organized into seven main sections, accessible via the `Docs` link in the main navigation:
+The documentation is organized into these main sections, accessible via the `Docs` link in the main navigation:
 
+- **Introduction:** What Aurelia is and where to begin.
 - **Getting Started:** Guides and tutorials for newcomers covering essential topics to kickstart your Aurelia experience.
-- **App Basics:** Detailed guides for building production applications, addressing more advanced challenges beyond the basics.
+- **Templates:** Bindings, attributes, conditionals, lists, and forms.
+- **Components:** Custom elements, bindable properties, slots, and styling.
+- **Getting to know Aurelia:** The features behind an application, such as routing, dependency injection, observation, and composition.
+- **Developer Guides:** Testing, debugging, error messages, bundlers, and specific scenarios.
+- **Aurelia packages:** The official packages, such as validation, i18n, and state.
+- **Tutorials:** Step-by-step projects.
+- **Recipes:** Solutions to specific tasks.
 - **Advanced Scenarios:** In-depth guides covering complex topics such as application architecture, extensibility, and performance optimization. These docs are meant to be used as needed.
-- **API:** A comprehensive list of every class, function, and constant grouped by package. The content is generated directly from the source code.
-- **Examples:** A categorized collection of code examples (e.g., routing, templating) that offer rapid, task-specific solutions.
-- **Community Contribution:** Includes our contribution guidelines, code of conduct, and supplementary engineering notes to help you start contributing quickly and confidently.
-- **Resources:** A collection of articles addressing common questions and providing further insight into the project.
+- **Migrating to Aurelia 2:** Guides for applications and plugins that move to Aurelia 2, and a cheat sheet.
+- **Examples:** A categorized collection of code examples that offer rapid, task-specific solutions.
+- **Community contribution:** Includes our contribution guidelines and code of conduct to help you start contributing quickly and confidently.
 
 ## GitBook Tags and Best Practices
 

@@ -29,7 +29,7 @@ import { IValidationRules } from '@aurelia/validation';
 constructor(
   validationRules: IValidationRules = resolve(IValidationRules)
 ) {
-  ValidationRules
+  validationRules
     .on(this.person)
     .ensure('firstName')
       .required();
@@ -68,7 +68,7 @@ validationRules
 
 ### The validator interface only has one method
 
-The validator interface has been changed to have only one `validate` method equipped with validation instructions. Refer to the [Validator and validate instruction](validate-binding-behavior.md) section for the details.
+The validator interface has been changed to have only one `validate` method equipped with validation instructions. Refer to the [Validator and validate instruction](defining-rules.md#validator-and-validate-instruction) section for the details.
 
 ### Validation controller factory usage changed
 

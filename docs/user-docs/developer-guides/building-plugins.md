@@ -8,7 +8,7 @@ description: >-
 # Building Plugins
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 Aurelia plugins allow you to encapsulate functionality that can be reused across multiple applications. They can include custom elements, value converters, binding behaviors, and other resources. The goal is to create packaged, easily shared, ready-to-use functionalities that integrate seamlessly with Aurelia applications.
@@ -38,6 +38,7 @@ export const MySimplePlugin = {
 ```typescript
 // main.ts
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 import { MySimplePlugin } from './my-simple-plugin';
 
 await Aurelia
@@ -84,6 +85,7 @@ The modern approach uses a `.customize()` method that follows the same pattern a
 ```typescript
 // my-configurable-plugin.ts
 import { DI, IContainer, Registration } from '@aurelia/kernel';
+import { HelloWorld } from './hello-world';
 
 export interface MyPluginOptions {
   greeting?: string;
@@ -124,13 +126,18 @@ export const MyConfigurablePlugin = createConfiguration(() => {
 
 ### Using the Configurable Plugin
 
+Here the application also registers the `Greeting` element defined below. Put `<greeting></greeting>` in `my-app.html` to see **Bonjour, World!** with the class `theme-dark`. The earlier `HelloWorld` element doesn't read these options.
+
 ```typescript
 // main.ts
 import Aurelia from 'aurelia';
+import { Greeting } from './greeting';
+import { MyApp } from './my-app';
 import { MyConfigurablePlugin } from './my-configurable-plugin';
 
 await Aurelia
   .register(
+    Greeting,
     MyConfigurablePlugin.customize(options => {
       options.greeting = 'Bonjour';
       options.debug = true;
@@ -224,11 +231,12 @@ App tasks can be asynchronous and can inject dependencies:
 import { AppTask } from '@aurelia/runtime-html';
 import { IContainer, Registration } from '@aurelia/kernel';
 import { ILogger } from '@aurelia/kernel';
+import { IDataService } from './data-service';
 
 export const DataLoadingPlugin = {
   register(container: IContainer): void {
     container.register(
-      AppTask.hydrating(IContainer, async (container) => {
+      AppTask.creating(IContainer, async (container) => {
         const logger = container.get(ILogger);
         logger.info('Loading initial data...');
 
@@ -256,7 +264,7 @@ Here's how a plugin similar to Aurelia's router might be structured:
 
 ```typescript
 // my-router-plugin.ts
-import { IContainer, Registration } from '@aurelia/kernel';
+import { DI, IContainer, Registration } from '@aurelia/kernel';
 import { AppTask } from '@aurelia/runtime-html';
 
 export interface IRouterOptions {
@@ -382,7 +390,7 @@ export class MyButton {
     class="btn btn-${variant}"
     disabled.bind="disabled"
     click.trigger="handleClick()">
-    <slot></slot>
+    <au-slot></au-slot>
   </button>
 </template>
 ```
@@ -414,9 +422,11 @@ The explicit import approach gives you full control over dependencies and is ide
 
 ```typescript
 import { customElement, bindable, shadowCSS } from '@aurelia/runtime-html';
+// With Shadow DOM, this template uses <slot> in place of <au-slot>
 import template from './my-button.html?raw';
-import styles from './my-button.css';
-import sharedStyles from '../shared/variables.css';
+// In Vite, `?inline` imports the CSS as a string
+import styles from './my-button.css?inline';
+import sharedStyles from '../shared/variables.css?inline';
 
 @customElement({
   name: 'my-button',
@@ -442,6 +452,7 @@ export class MyButton {
 Regular CSS injection into the document head:
 
 ```typescript
+import { customElement } from '@aurelia/runtime-html';
 import './my-button.css'; // Injected globally
 
 @customElement({
@@ -455,8 +466,8 @@ export class MyButton {}
 Encapsulated styles using Shadow DOM:
 
 ```typescript
-import { shadowCSS } from '@aurelia/runtime-html';
-import styles from './my-button.css';
+import { customElement, shadowCSS } from '@aurelia/runtime-html';
+import styles from './my-button.css?inline';
 
 @customElement({
   name: 'my-button',
@@ -471,12 +482,12 @@ export class MyButton {}
 Scoped class names for style isolation:
 
 ```typescript
-import { cssModules } from '@aurelia/runtime-html';
+import { cssModules, customElement } from '@aurelia/runtime-html';
 import styles from './my-button.module.css';
 
 @customElement({
   name: 'my-button',
-  template: '<button class="button"><slot></slot></button>',
+  template: '<button class="button"><au-slot></au-slot></button>',
   dependencies: [cssModules(styles)]
 })
 export class MyButton {}
@@ -487,7 +498,9 @@ export class MyButton {}
 For components with different template variants:
 
 ```typescript
-import { customElement } from '@aurelia/runtime-html';
+import { IContainer } from '@aurelia/kernel';
+import { CustomElement } from '@aurelia/runtime-html';
+import { MyButton } from './my-button';
 import defaultTemplate from './my-button.html';
 import compactTemplate from './my-button-compact.html';
 
@@ -501,10 +514,10 @@ export const MyButtonPlugin = {
 
     return {
       register(container: IContainer): void {
-        const ButtonElement = customElement({
+        const ButtonElement = CustomElement.define({
           name: 'my-button',
           template
-        })(MyButton);
+        }, MyButton);
 
         container.register(ButtonElement);
       }
@@ -528,7 +541,7 @@ import { customElement, bindable } from '@aurelia/runtime-html';
     </span>
   `,
   dependencies: [],
-  // Inline styles for Shadow DOM
+  // <slot> needs Shadow DOM
   shadowOptions: { mode: 'open' }
 })
 export class SimpleBadge {
@@ -539,7 +552,7 @@ export class SimpleBadge {
 Or with CSS-in-JS approach:
 
 ```typescript
-import { customElement, shadowCSS } from '@aurelia/runtime-html';
+import { bindable, customElement, shadowCSS } from '@aurelia/runtime-html';
 
 const styles = `
   .badge {
@@ -589,13 +602,24 @@ declare module '*.html' {
   export default template;
 }
 
-declare module '*.css' {
+declare module '*.html?raw' {
+  const template: string;
+  export default template;
+}
+
+// Before '*.css', because the first match wins
+declare module '*.module.css' {
+  const styles: Record<string, string>;
+  export default styles;
+}
+
+declare module '*.css?inline' {
   const styles: string;
   export default styles;
 }
 
-declare module '*.module.css' {
-  const styles: Record<string, string>;
+declare module '*.css' {
+  const styles: string;
   export default styles;
 }
 ```
@@ -608,7 +632,7 @@ For UI library plugins, structure your components like this:
 // src/components/button/au-button.ts
 import { customElement, bindable, shadowCSS } from '@aurelia/runtime-html';
 import template from './au-button.html?raw';
-import styles from './au-button.css';
+import styles from './au-button.css?inline';
 
 @customElement({
   name: 'au-button',
@@ -774,13 +798,16 @@ export interface IMyPluginBuilder {
 
 ### Unit Testing Plugin Registration
 
+Put the spec next to `my-configurable-plugin.ts`. Use the [Vitest setup](testing/overview.md#mocha-vitest-setup) in `setupFiles` and choose `jsdom` as the environment. Add `@aurelia/testing` and `@aurelia/platform-browser` to your development dependencies at the same version as `aurelia`.
+
 ```typescript
 // plugin.spec.ts
-import { DI } from '@aurelia/kernel';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { IContainer } from '@aurelia/kernel';
 import { TestContext } from '@aurelia/testing';
-import { MyPlugin, IMyPluginOptions } from './my-plugin';
+import { MyConfigurablePlugin, IMyPluginOptions } from './my-configurable-plugin';
 
-describe('MyPlugin', () => {
+describe('MyConfigurablePlugin', () => {
   let container: IContainer;
 
   beforeEach(() => {
@@ -789,7 +816,7 @@ describe('MyPlugin', () => {
   });
 
   it('registers with default options', () => {
-    container.register(MyPlugin);
+    container.register(MyConfigurablePlugin);
 
     const options = container.get(IMyPluginOptions);
     expect(options.greeting).toBe('Hello');
@@ -797,7 +824,7 @@ describe('MyPlugin', () => {
 
   it('registers with custom options', () => {
     container.register(
-      MyPlugin.customize(options => {
+      MyConfigurablePlugin.customize(options => {
         options.greeting = 'Bonjour';
       })
     );
@@ -828,27 +855,37 @@ my-aurelia-plugin/
 
 ### Package.json Configuration
 
+Use the paths your build emits. This package provides ES modules and CommonJS. If you only build ES modules, omit the CommonJS entry and point `main` to your ES module. The ranges below are for stable 2.x. If you also support RC.2, use `>=2.0.0-rc.2 <3` for each Aurelia peer instead.
+
 ```json
 {
   "name": "@my-org/aurelia-plugin",
   "version": "1.0.0",
-  "main": "dist/cjs/index.js",
-  "module": "dist/esm/index.js",
+  "main": "dist/cjs/index.cjs",
+  "module": "dist/esm/index.mjs",
   "types": "dist/types/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/esm/index.js",
-      "require": "./dist/cjs/index.js",
-      "types": "./dist/types/index.d.ts"
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/esm/index.mjs",
+      "require": "./dist/cjs/index.cjs"
     }
   },
   "peerDependencies": {
-    "aurelia": "^2.0.0"
+    "aurelia": "^2.0.0",
+    "@aurelia/kernel": "^2.0.0",
+    "@aurelia/runtime-html": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@aurelia/kernel": { "optional": true },
+    "@aurelia/runtime-html": { "optional": true }
   },
   "keywords": ["aurelia", "plugin", "ui"],
   "files": ["dist"]
 }
 ```
+
+The configurable plugin above imports from `@aurelia/kernel` and `@aurelia/runtime-html`. If you also ship the label command below, include `@aurelia/template-compiler` in the same way. Check the imports in the published JavaScript and type declarations. Marking a peer optional stops npm from installing it for you. It still has to resolve where you use it. If necessary, have the application install it directly at the same version as `aurelia`. [Let the application choose the version](migrating-to-aurelia-2/for-plugin-authors.md#let-the-application-choose-the-version) explains why they are optional.
 
 ### Mono-Repository Setup
 
@@ -951,19 +988,20 @@ In `MyApp`'s template, this displays `Ready`:
 Plugins that generate `PartialCustomElementDefinition` objects at runtime can inject `IRendering` to compile them, create node sequences, or materialize `ViewFactory` instances on demand.
 
 ```typescript
-import { IRendering, CustomElement } from '@aurelia/runtime-html';
-import { resolve } from '@aurelia/kernel';
+import { IRendering } from '@aurelia/runtime-html';
+import { IContainer, resolve } from '@aurelia/kernel';
 
 export class MarkdownBridge {
   private readonly rendering = resolve(IRendering);
+  private readonly container = resolve(IContainer);
 
   compile(template: string) {
-    const definition = CustomElement.define({
+    const definition = {
       name: `markdown-view-${crypto.randomUUID()}`,
       template
-    });
+    };
 
-    return this.rendering.getViewFactory(definition, resolve(IContainer));
+    return this.rendering.getViewFactory(definition, this.container);
   }
 }
 ```
@@ -975,16 +1013,18 @@ export class MarkdownBridge {
 If you hydrate Aurelia components into DOM nodes created by another framework (for example, inside a CMS widget or micro-frontend shell), call `registerHostNode(container, host)` so that DI can resolve `HTMLElement`, `Element`, or `INode` within that scope.
 
 ```typescript
-import { registerHostNode, Aurelia } from '@aurelia/runtime-html';
+import { Aurelia } from 'aurelia';
+import { registerHostNode } from '@aurelia/runtime-html';
+import { WidgetShell } from './widget-shell';
 
-const host = document.querySelector('#cms-slot');
+const host = document.querySelector<HTMLElement>('#cms-slot');
 const au = new Aurelia();
 
 registerHostNode(au.container, host);
 await au.app({ host, component: WidgetShell }).start();
 ```
 
-This mirrors what the runtime does for the default app host and keeps resource lookups such as `resolve(IEventTarget)` or `resolve(IPlatform).HTMLElement` working even when the DOM comes from an embedded document or shadow root.
+The runtime makes the same call for the host that you pass to `app()`, and it also registers that host as `IEventTarget`. This works for a host inside a shadow root too. `IPlatform` stays the same: for a host in an embedded document, `resolve(IPlatform).HTMLElement` is still the class of the outer page.
 
 ## Summary
 

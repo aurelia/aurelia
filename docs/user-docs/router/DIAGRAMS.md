@@ -1,16 +1,16 @@
 # Router Architecture Diagrams
 
-Visual explanations of Aurelia 2's router architecture and concepts.
+These diagrams describe the router after RC.2. On RC.2, calls such as `router.load({ route: 'products' })` give AUR3400. Use a path such as `router.load('/products/42')` instead.
 
 ## Table of Contents
-1. [Route Matching Pipeline](#1-route-matching-pipeline)
-2. [Navigation Flow](#2-navigation-flow)
-3. [Lifecycle Hook Execution Order](#3-lifecycle-hook-execution-order)
-4. [Component vs Router Hooks](#4-component-vs-router-hooks)
-5. [Viewport Hierarchy](#5-viewport-hierarchy)
-6. [History Strategy](#6-history-strategy)
-7. [Transition Plans](#7-transition-plans)
-8. [Route Parameter Flow](#8-route-parameter-flow)
+1. [Route Matching Pipeline](#id-1.-route-matching-pipeline)
+2. [Navigation Flow](#id-2.-navigation-flow)
+3. [Lifecycle Hook Execution Order](#id-3.-lifecycle-hook-execution-order)
+4. [Component vs Router Hooks](#id-4.-component-vs-router-hooks)
+5. [Viewport Hierarchy](#id-5.-viewport-hierarchy)
+6. [History Strategy](#id-6.-history-strategy)
+7. [Transition Plans](#id-7.-transition-plans)
+8. [Route Parameter Flow](#id-8.-route-parameter-flow)
 
 ---
 
@@ -20,7 +20,7 @@ How the router resolves a URL to components:
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ User navigates to: /products/42/reviews                  │
+│ User opens: /products/42/reviews?sort=date#section2      │
 └──────────────────┬───────────────────────────────────────┘
                    ↓
         ┌──────────────────────┐
@@ -47,9 +47,9 @@ How the router resolves a URL to components:
                    ↓
         ┌──────────────────────┐
         │ 4. Execute Hooks     │
+        │ - canUnload (prev)   │
         │ - canLoad (guard)    │
         │ - loading (data)     │
-        │ - canUnload (prev)   │
         └──────────┬───────────┘
                    ↓
         ┌──────────────────────┐
@@ -70,8 +70,8 @@ routes: [
     ]
   },
   {
-    path: 'products/:id{{^\\d+$}}', ✓ Only if :id is numeric
-    component: ProductDetail
+    path: 'orders/:id{{^\\d+$}}',   ✓ Only if :id is numeric
+    component: OrderDetail
   }
 ]
 ```
@@ -171,9 +171,10 @@ contextRouter.load('products/42', {  router.load('/products/42', {
 
 IContextRouter: Bound to the component that resolves it; reads a
                 string like a link in that component's template
-IRouter:        Application-level; a relative string starts at the
-                root component, so write paths with a leading /
-Returns: Promise<boolean> for success/failure
+IRouter:        Without a context option, starts at the root.
+                Use a leading / to make that explicit.
+Returns: Promise<boolean>. A guard refusal resolves to false;
+         a successful redirect resolves to true. A failure rejects.
 
 
 ALL METHODS CONVERGE
@@ -202,7 +203,7 @@ ALL METHODS CONVERGE
 
 ## 3. Lifecycle Hook Execution Order
 
-Complete sequence when navigating from ComponentA to ComponentB:
+This example swaps ComponentA for ComponentB in a single viewport. It shows when each hook starts. A nested layout can attach before the router calls its child’s `canLoad`.
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -242,7 +243,7 @@ ComponentB (next)
 │    - Conditional logic           │
 └─────────────────┬───────────────┘
                   ↓
-         [Navigation Allowed?] ─── No ──→ Show fallback or redirect
+         [Navigation Allowed?] ─── No ──→ Stay on page A or redirect
                   │
                  Yes
                   ↓
@@ -263,11 +264,6 @@ ComponentA (current)
 │    - Save drafts                │
 │    - Cleanup subscriptions      │
 │    - Log analytics              │
-└─────────────────┬───────────────┘
-                  ↓
-┌─────────────────────────────────┐
-│ 6. Component detached           │ ← Standard Aurelia lifecycle
-│    - DOM removal                │
 └─────────────────────────────────┘
 
 
@@ -276,24 +272,29 @@ PHASE 4: LOADING (Next Component)
 ComponentB (next)
   ↓
 ┌─────────────────────────────────┐
-│ 7. Router hooks: loading()      │
+│ 6. Router hooks: loading()      │
 │    - Shared data loading        │
 └─────────────────┬───────────────┘
                   ↓
 ┌─────────────────────────────────┐
-│ 8. Component: loading()         │
+│ 7. Component: loading()         │
 │    - Fetch component data       │
 │    - Initialize state           │
-│    - Show loading UI            │
-└─────────────────┬───────────────┘
-                  ↓
-┌─────────────────────────────────┐
-│ 9. Component attached           │ ← Standard Aurelia lifecycle
-│    - DOM insertion              │
+│    - Page A is still shown      │
 └─────────────────┬───────────────┘
                   ↓
          Swap viewport content
          (ComponentA → ComponentB)
+                  ↓
+┌─────────────────────────────────┐
+│ 8. ComponentA detached          │ ← Standard Aurelia lifecycle
+│    - DOM removal                │
+└─────────────────┬───────────────┘
+                  ↓
+┌─────────────────────────────────┐
+│ 9. ComponentB attached          │ ← Standard Aurelia lifecycle
+│    - DOM insertion              │
+└─────────────────┬───────────────┘
                   ↓
 ┌─────────────────────────────────┐
 │ 10. Component: loaded()         │
@@ -338,10 +339,10 @@ Time  ComponentA              ComponentB
 
 **Important Notes**:
 1. All hooks can be async (return Promise)
-2. Router waits for each hook to complete before proceeding
+2. Router waits for all hooks of a step before it starts the next step. Within `unloading`, `loading`, and `loaded`, the component hook does not wait for an async router hook
 3. Returning `false` from guard hooks stops navigation
 4. Router hooks run before component hooks
-5. `unloading` and `loading` happen in parallel for performance
+5. `loading` of the next component starts when `unloading` of the current one has finished
 
 [Lifecycle hooks documentation →](./routing-lifecycle.md)
 
@@ -390,7 +391,8 @@ Two ways to implement lifecycle logic:
 │  }                                                           │
 │                                                              │
 │  // Register globally                                        │
-│  Aurelia.register(AuthHook);                                 │
+│  Aurelia.register(RouterConfiguration, AuthHook)             │
+│    .app(MyApp).start();                                      │
 │                                                              │
 │  ✓ Share logic across all components                        │
 │  ✓ Centralized cross-cutting concerns                       │
@@ -517,6 +519,7 @@ HIERARCHICAL (NESTED VIEWPORTS)
       <au-viewport></au-viewport>    ← Child viewport
         ↓
         <product-detail>
+          <au-viewport></au-viewport> ← Viewport for the reviews
         </product-detail>
     </products-page>
 </my-app>
@@ -744,7 +747,7 @@ COMPARISON
 Use Case                           | Strategy
 ─────────────────────────────────────────────────────────
 Normal navigation                  | 'push'
-Login redirect                     | 'replace'
+Redirect after login               | 'replace'
 Fixing invalid route               | 'replace'
 Multi-step form (same logical page)| 'replace'
 Modal / overlay content            | 'none'
@@ -758,10 +761,8 @@ REAL-WORLD EXAMPLE: Login Flow
 // User tries to access protected route
 canLoad() {
   if (!isLoggedIn) {
-    // Redirect to login WITH replace
-    // So after login, "back" doesn't go to login page
-    router.load('login', { historyStrategy: 'replace' });
-    return false;
+    // Redirect to login, which adds an entry for /login
+    return 'login';
   }
 }
 
@@ -775,10 +776,10 @@ login() {
 
 History progression:
 1. User at /home
-2. Tries /admin → redirected to /login (replace)
+2. Clicks a link to /admin → redirected to /login
    History: [/home, /login]
-3. After login → /admin (replace)
-   History: [/home, /admin]
+3. After login → /dashboard (replace)
+   History: [/home, /dashboard]
 4. Back button → goes to /home (skips /login)
 
 
@@ -847,30 +848,36 @@ TRANSITION PLAN: 'replace' (default)
 router.load('/users/2')
     ↓
 ┌──────────────────────────────┐
-│ 1. Unload current instance   │
-│    - unloading() called      │
-│    - detaching() called      │
-│    - Component destroyed     │
+│ 1. Check both instances      │
+│    - Old: canUnload() called │
+│    - New component instance  │
+│    - New: canLoad() called   │
 └────────────┬─────────────────┘
              ↓
 ┌──────────────────────────────┐
-│ 2. Create new instance       │
-│    - New component instance  │
-│    - canLoad() called        │
-│    - loading() called        │
-│    - attached() called       │
-│    - loaded() called         │
+│ 2. Prepare the change        │
+│    - Old: unloading() called │
+│    - New: loading() called   │
+└────────────┬─────────────────┘
+             ↓
+┌──────────────────────────────┐
+│ 3. Swap the instances        │
+│    - Old: detaching() called │
+│    - Old component destroyed │
+│    - New: attached() called  │
+│    - New: loaded() called    │
 └────────────┬─────────────────┘
              ↓
 /users/2 (ComponentA, id=2) ← Different instance
 
 Timeline:
 ComponentA(id=1)  ComponentA(id=2)
+  canUnload()
+                  canLoad()
   unloading()
+                  loading()
   detaching()
   [destroyed]
-                  canLoad()
-                  loading()
                   attached()
                   loaded()
 
@@ -896,7 +903,9 @@ router.load('/users/2')
              ↓
 ┌──────────────────────────────┐
 │ 2. Re-invoke hooks           │
+│    - canUnload() called      │
 │    - canLoad() called        │
+│    - unloading() called      │
 │    - loading() called        │
 │    - loaded() called         │
 │    (NO attach/detach)        │
@@ -906,7 +915,9 @@ router.load('/users/2')
 
 Timeline:
 ComponentA(id=1)
+  canUnload()
   canLoad(id=2)
+  unloading()
   loading(id=2)
   loaded(id=2)
 ComponentA(id=2)
@@ -938,7 +949,7 @@ CONFIGURATION
 
 Global configuration:
 @route({
-  transitionPlan: 'invoke-lifecycles',  ← All routes
+  transitionPlan: 'invoke-lifecycles',  ← All routes written as objects
   routes: [...]
 })
 
@@ -964,7 +975,7 @@ class UserProfile implements IRouteViewModel {
   userData: User;
   selectedTab = 'overview';  ← Component state
 
-  loading(params: Params) {
+  async loading(params: Params) {
     if (this.userId !== params.id) {
       // Different user - fetch new data
       this.userId = params.id;
@@ -1018,11 +1029,11 @@ class ProductDetail implements IRouteViewModel {
   }
 }
 
-// ✓ GOOD: Updates on every navigation
+// ✓ Updates when the router invokes loading for the new parameters
 class ProductDetail implements IRouteViewModel {
   product: Product;
 
-  loading(params: Params) {
+  async loading(params: Params) {
     this.product = await fetchProduct(params.id);  ← Correct!
   }
 }
@@ -1120,7 +1131,9 @@ import { resolve } from '@aurelia/kernel';
 class ProductDetail {
   private readonly currentRoute = resolve(ICurrentRoute);
 
-  attached() {
+  // Call this after the navigation, for example when a button is clicked.
+  // In attached(), the values are still those of the previous page.
+  showRoute() {
     // Current path
     console.log(this.currentRoute.path);  // 'products/42/reviews'
 
@@ -1143,7 +1156,7 @@ class NestedComponent {
   private readonly context = resolve(IRouteContext);
 
   attached() {
-    // Get all params from entire route hierarchy
+    // Read this route and its ancestors. Use loading for changes on reuse.
     const allParams = this.context.getRouteParameters<{
       companyId: string;    // From /companies/:companyId
       projectId: string;    // From /projects/:projectId
@@ -1160,18 +1173,20 @@ class NestedComponent {
 PARAMETER TYPES
 ═══════════════════════════════════════════════════════════
 
-All parameters are strings!
+URL parameter values are strings
 ─────────────────────────────────────────
 URL: /products/42?count=10&active=true
 
-params.id      // '42' (string, not number!)
-params.count   // '10' (string, not number!)
-params.active  // 'true' (string, not boolean!)
+const query = next.queryParams;
+
+params.id            // '42' (string, not number!)
+query.get('count')   // '10' (string, not number!)
+query.get('active')  // 'true' (string, not boolean!)
 
 Always convert:
 const id = Number(params.id);
-const count = parseInt(params.count, 10);
-const active = params.active === 'true';
+const count = Number(query.get('count'));
+const active = query.get('active') === 'true';
 
 
 PARAMETER BINDING WITH load
@@ -1221,7 +1236,7 @@ PROGRAMMATIC WITH OPTIONS
 router.load('products/42', {
   queryParams: {
     sort: 'price',
-    page: 1
+    page: '1'
   },
   fragment: 'reviews'
 });
@@ -1255,7 +1270,7 @@ Validate during routing:
 }
 
 URL: /products/42      ✓ Matches
-URL: /products/abc     ✗ Doesn't match, goes to fallback
+URL: /products/abc     ✗ Doesn't match: shows the fallback, or fails if there is none
 
 Custom validation in component:
 canLoad(params: Params) {
@@ -1270,7 +1285,7 @@ canLoad(params: Params) {
 ```
 
 **Key Points**:
-- All parameters are strings
+- Values read from these URL segments and query.get() are strings when present
 - Path params come from URL segments
 - Query params come from `?key=value`
 - Access via lifecycle hooks or ICurrentRoute

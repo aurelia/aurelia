@@ -19,16 +19,18 @@ A plan that you pass with a call, in the `transitionPlan` [navigation option](./
 
 ## How does it work
 
-The child routes inherits the `transitionPlan` from the parent.
+To inherit the parent's `transitionPlan`, list the child as `{ component: Child }`. A class listed directly, as in `routes: [Child]`, doesn't inherit the plan.
 
-When the `transitionPlan` property in the [routing configuration](./configuring-routes.md#advanced-route-configuration-options) is not configured, router uses `replace` when the parameters are changed and `none` otherwise.
+When the `transitionPlan` property in the [routing configuration](./configuring-routes.md#advanced-route-configuration-options) is not configured, router uses `replace` when the route path or the parameters are changed and `none` otherwise.
 
 {% hint style="info" %}
 It might be normal to think that the default selection of the `replace` transition plan when the parameter changes, to be an overkill and the default selection should have been `invoke-lifecycles` instead.
 `replace` is the default because it causes fewer surprises than `invoke-lifecycles`.
 {% endhint %}
 
-A string that starts with `?` names no route. It keeps the page that is open and replaces its query. The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. A configured transition plan is not read for such a navigation. A plan that you pass with the call, in the `transitionPlan` [navigation option](./navigating.md#using-navigation-options), applies to every level of the page: in a page below a layout, `router.load('?page=2', { transitionPlan: 'invoke-lifecycles' })` runs the hooks of the layout and of the page, and `'replace'` creates both again.
+On 2.0.0-rc.2, include the path when changing the query. For example, use `router.load('/shop/c/1?page=2')` at `/shop/c/1`. A call to `IRouter.load('?page=2')` can leave that page.
+
+In the newer router, a string that starts with `?` names no route. It keeps the page that is open and replaces its query. The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. A configured transition plan is not read for such a navigation. A plan that you pass with the call, in the `transitionPlan` [navigation option](./navigating.md#using-navigation-options), applies to every level of the page: in a page below a layout, `router.load('?page=2', { transitionPlan: 'invoke-lifecycles' })` runs the hooks of the layout and of the page, and `'replace'` creates both again.
 
 ## Transition plans are inherited
 
@@ -73,7 +75,7 @@ export class MyApp {}
 
 See this example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-tr-plan-replace-inheritance?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/inherited-transition-plan?file=src/my-app.ts" %}
 
 ## Use a function to dynamically select transition plan
 
@@ -82,7 +84,7 @@ The following example shows that, where for every components, apart from the roo
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
-import { IRouteViewModel, route } from '@aurelia/router';
+import { IRouteViewModel, route, RouteNode } from '@aurelia/router';
 
 @customElement({ name: 'ce-one', template: 'ce1 ${id1} ${id2}' })
 class CeOne implements IRouteViewModel {
@@ -121,7 +123,7 @@ The behavior can be validated by alternatively clicking the links multiple times
 This shows that every attempt to load the `CeOne` only invokes the lifecycle hooks without re-instantiating the component every time.
 You can try out this example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-tr-plan-function?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/transition-plan-function?file=src/my-app.ts" %}
 
 This can be interesting when dealing with [sibling viewports](./viewports.md#sibling-viewports), as you can select different transition plan for different siblings.
 
@@ -188,7 +190,7 @@ The example above selects `invoke-lifecycles` for the `CeTwo` and `replace` for 
 When you alternatively click the links multiple times, you can see that `CeOne` is re-instantiated every time whereas for `CeTwo` only the lifecycles hooks are invoked and the instance is reused.
 You can see the example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-tr-plan-function-sibling?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/transition-plan-siblings?file=src/my-app.ts" %}
 
 {% hint style="info" %}
 Each link loads both viewports in one navigation, with an array that has one instruction for each viewport.

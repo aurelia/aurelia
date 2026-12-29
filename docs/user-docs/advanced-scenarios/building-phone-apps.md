@@ -30,13 +30,11 @@ Advanced topics include:
 
 For comprehensive documentation on building mobile apps with Aurelia, including:
 - Installing and configuring Capacitor
-- Setting up iOS and Android development environments
 - Creating and building native shells
-- Accessing device APIs (camera, GPS, contacts, etc.)
-- Handling platform-specific code
-- Testing on emulators and real devices
+- Accessing device APIs (camera, GPS, network, push notifications)
+- Running the app on a device with live reload
 - Debugging mobile applications
-- App store preparation and deployment workflows
+- A checklist for deployment
 
 **See the complete guide:** [Using Aurelia 2 with Capacitor](../developer-guides/scenarios/capacitor.md)
 
@@ -45,8 +43,8 @@ For comprehensive documentation on building mobile apps with Aurelia, including:
 Capacitor hosts your Aurelia bundle inside native Android and iOS shells while exposing JavaScript access to device APIs:
 - **Web runtime** – ships a WebView that loads `dist/` output from your Aurelia build.
 - **Plugin layer** – official and community plugins expose camera, geolocation, biometrics, network, push, and more via JavaScript modules.
-- **Bridge** – if a plugin does not exist, create one with `npx cap generate plugin` and call native Swift/Kotlin directly.
-- **Tooling** – `npx cap sync` keeps native projects updated; `npx cap run --livereload` connects devices to the Aurelia dev server for rapid iteration.
+- **Bridge** – if a plugin does not exist, create one with `npm init @capacitor/plugin` and call native Swift/Kotlin directly.
+- **Tooling** – `npx cap sync` keeps native projects updated; `npx cap run --url http://<your-ip>:9000` connects devices to the Aurelia dev server for rapid iteration. Start that server with `npm start -- --host` first.
 
 ## Quick Example: Capacitor Setup
 
@@ -76,7 +74,14 @@ npx cap open ios
 
 ## Device API Access
 
-Capacitor provides plugins for native features:
+Capacitor provides plugins for native features. Each one is a package of its own. The examples on this page use these:
+
+```bash
+npm install @capacitor/camera @capacitor/geolocation @capacitor/network @capacitor/app
+npx cap sync
+```
+
+Many plugins also need entries for their permissions in `Info.plist` or `AndroidManifest.xml`. The page of each plugin in the [plugins directory](https://capacitorjs.com/docs/plugins) lists them.
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
@@ -107,14 +112,13 @@ export class MobileFeatures {
 
 The complete Capacitor guide covers:
 
-1. **Environment Setup** - Installing Capacitor, Android Studio, Xcode, and CLI tooling
+1. **Environment Setup** - Installing Capacitor and its CLI
 2. **Project Structure** - Wiring Aurelia's build output into Capacitor's `android/` and `ios/` shells
-3. **Build Configuration** - Vite/Webpack tweaks plus `capacitor.config.ts`
-4. **Plugin APIs** - Camera, GPS, file system, biometrics, push notifications
-5. **Testing** - Emulators, simulators, physical devices, and live reload
-6. **Debugging** - Chrome DevTools, Safari Web Inspector, and native logs
-7. **Performance** - Bundle size control, offline caching, memory considerations
-8. **Deployment** - Automating `npx cap sync`, signing, and publishing to app stores
+3. **Build Configuration** - `capacitor.config.ts`
+4. **Plugin APIs** - Camera, GPS, network, push notifications
+5. **Live Reload** - Running the app on a device from the dev server
+6. **Debugging** - Chrome DevTools and Safari DevTools
+7. **Deployment** - Automating `npx cap sync`, app identifiers, and signing keys
 
 ## Common Mobile Patterns
 
@@ -146,7 +150,7 @@ import { Network } from '@capacitor/network';
 export class OfflineService {
   isOnline = true;
 
-  async attached() {
+  async start() {
     // Check initial status
     const status = await Network.getStatus();
     this.isOnline = status.connected;
@@ -166,15 +170,29 @@ export class OfflineService {
 }
 ```
 
+Aurelia calls lifecycle hooks such as `attached()` on components, not on services. Start the service together with the application, in `src/main.ts`:
+
+```typescript
+import Aurelia, { AppTask } from 'aurelia';
+import { MyApp } from './my-app';
+import { OfflineService } from './offline-service';
+
+Aurelia
+  .register(AppTask.activating(OfflineService, service => service.start()))
+  .app(MyApp)
+  .start();
+```
+
 ### Native Navigation
 ```typescript
+// src/my-app.ts
 import { App } from '@capacitor/app';
 
-export class BackButtonHandler {
+export class MyApp {
   attached() {
-    App.addListener('backButton', () => {
+    App.addListener('backButton', ({ canGoBack }) => {
       // Handle Android back button
-      if (this.canGoBack()) {
+      if (canGoBack) {
         window.history.back();
       } else {
         App.exitApp();

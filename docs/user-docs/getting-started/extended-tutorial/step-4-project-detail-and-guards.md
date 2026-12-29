@@ -26,7 +26,7 @@ import { ProjectsOverviewPage } from './projects-overview-page';
 export class ProjectsPage {}
 ```
 
-We keep `detail` in the URL to keep the child routes explicit and readable. The `id: 'project-detail'` value is the route id that the project card links to.
+The route id is `project-detail`. The project card links to the path `detail/:id`.
 
 Update `src/components/project-card.html` to add the link before the Remove button:
 
@@ -44,7 +44,7 @@ Update `src/components/project-card.html` to add the link before the Remove butt
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: project-detail; params.bind: { id: project.id }">
+    <a load="../detail/${project.id}">
       Open project
     </a>
     <button class="project-card__remove" click.trigger="remove()">
@@ -54,9 +54,9 @@ Update `src/components/project-card.html` to add the link before the Remove butt
 </section>
 ```
 
-The `route:` value is a route id, not a path, and `params` gives the value for the `:id` parameter of its route path. A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first.
+A custom element that no route loads doesn't own a route context. Its links and the `IContextRouter` it injects belong to the nearest routed component, or to the root component when there is none. Here the Overview page owns the card's link. `../` goes up to the Projects layout, where `detail/:id` is defined. For the Onboarding project, `project.id` is `alpha`, so the link opens `/projects/detail/alpha`.
 
-A custom element that no route loads, such as a menu that a layout uses in its template, owns nothing. Its links, and an `IContextRouter` that it injects, belong to the routed component that it sits in, or to the root component when there is none. So the link of the card belongs to the Overview page that renders it. The Overview page has no routes, so the lookup continues in the Projects layout, where `project-detail` is now defined. The link gets its `href`, for example `/projects/detail/alpha`.
+On RC.2, `load="route: project-detail; params.bind: { id: project.id }"` doesn't find the route in the layout from here. See [Moving a link from a layout into a page](../../router/route-expression-syntax.md#moving-a-link-from-a-layout-into-a-page).
 
 ## 2. Build the detail page
 
@@ -123,7 +123,7 @@ Create `src/pages/project-detail-page.html`:
 ```
 
 **Guard recap:**
-- `canLoad` prevents invalid IDs and redirects to `projects`. A string returned from a guard is a path from the root of the application, so `'projects'` means `/projects` whichever page returns it.
+- `canLoad` prevents invalid IDs and redirects to `projects`. A string returned from a guard is a path from the root of the application, so `'projects'` means `/projects` whichever page returns it. A project that you add on the Overview page is not in `PROJECTS`, so its Open project link leads back to `/projects` too.
 - `canUnload` prompts when there is unsaved user input.
 
 Next step: [Step 5: Router events + polish](step-5-router-events-and-polish.md)

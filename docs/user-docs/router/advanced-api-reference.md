@@ -12,6 +12,8 @@ The examples on this page that name `users` use this route, configured in the ro
 { id: 'users', path: 'users/:id?', component: Users }
 ```
 
+**On 2.0.0-rc.2**, `router.generatePath('/users/42')` works, but `{ route: 'users', params: { id: '42' } }` doesn't. For the `isActive` example below, RC.2 needs `{ component: 'users', params: { id: '42' } }`. It doesn't export `LegacyUrlSyntax`.
+
 ## Instruction trees (`ViewportInstructionTree`)
 
 Many advanced APIs revolve around the `ViewportInstructionTree` type (often abbreviated as “VIT”). Router events expose instruction trees, and you can also create them yourself.
@@ -22,9 +24,13 @@ Many advanced APIs revolve around the `ViewportInstructionTree` type (often abbr
 import { IRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
-const router = resolve(IRouter);
+export class InstructionBuilder {
+  private readonly router = resolve(IRouter);
 
-const instructions = router.createViewportInstructions('/users', null, null);
+  public usersInstructions() {
+    return this.router.createViewportInstructions('/users', null, null);
+  }
+}
 ```
 
 ### Convert an instruction tree to a path or URL
@@ -188,7 +194,9 @@ export class HistoryMetadataService {
 }
 ```
 
-On a later Back/Forward navigation, the restored state is surfaced via `NavigationStartEvent.managedState`. With `useUrlFragmentHash` it is `null`.
+On a later Back/Forward navigation, the restored state is surfaced via `NavigationStartEvent.managedState`. With `useUrlFragmentHash` it is `null`, and the navigation removes the data from the entry.
 
-The state also survives a page reload, with or without `useUrlFragmentHash`. When the application starts on an entry that holds such data, the first navigation surfaces it the same way and keeps it in `history.state`.
+**On 2.0.0-rc.2**, `load()` doesn't write the `state` option to the history entry. You can add data with `replaceState` as above, but a reload loses it.
+
+In the newer router the state also survives a page reload, with or without `useUrlFragmentHash`. When the application starts on an entry that holds such data, the first navigation surfaces it the same way and keeps it in `history.state`.
 

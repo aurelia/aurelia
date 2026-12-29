@@ -5,7 +5,7 @@ description: Learn about viewports in Aurelia router and how to create complex l
 # Viewports
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 Viewports are the foundation of Aurelia's routing system. The `<au-viewport>` element serves as the "outlet" where the router renders routed components. Understanding viewports is essential for creating complex application layouts with multiple content areas, nested routing, and dynamic UI structures.
@@ -24,19 +24,24 @@ Viewports are the foundation of Aurelia's routing system. The `<au-viewport>` el
 The `<au-viewport>` element supports several configuration attributes:
 
 ```html
-<au-viewport
-  name="main"                    <!-- Viewport identifier -->
-  used-by="specific-component"   <!-- Reserve for specific component -->
-  default="home-component"       <!-- Default component to load -->
-  fallback="not-found">          <!-- Fallback for unknown routes -->
-</au-viewport>
+<!-- Viewport identifier -->
+<au-viewport name="main"></au-viewport>
+
+<!-- Reserve for specific component -->
+<au-viewport used-by="specific-component"></au-viewport>
+
+<!-- Default route to load -->
+<au-viewport default="home"></au-viewport>
+
+<!-- Fallback for unknown routes -->
+<au-viewport fallback="not-found"></au-viewport>
 ```
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `name` | `string` | Unique identifier for targeting this viewport |
 | `used-by` | `string` | Restricts viewport to specific component type |
-| `default` | `string` | Component to load when viewport is empty |
+| `default` | `string` | Route to load when viewport is empty |
 | `fallback` | `string \| function` | Handles unknown routes or components |
 
 ## Hierarchical routing
@@ -176,10 +181,10 @@ And the extra style is added to display the list and the details side by side.
 And that's pretty much all you need for a simple hierarchical routing configuration.
 You can see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hierarchical-viewport?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/hierarchical-viewport?file=src/my-app.ts" %}
 
-If you open the example in a new tab, you can see how the URL paths are constructed.
-For example, when you click a product link, the URL is `/products/42/details`.
+The address bar above the running example shows how the URL paths are constructed.
+For example, when you click the second product, the URL is `/products/2/details`.
 This also means that when you try to navigate to that URL directly, the product details will be loaded from the start.
 It essentially creates shareable URLs.
 
@@ -270,7 +275,7 @@ Let us get that done.
 
 Even though we are not yet done, you can check out our work so far in the live example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-sibling-viewport-duplicate?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/sibling-viewports-duplicate?file=src/my-app.html" %}
 
 If you run the example, you can immediately see a "problem" that both the viewports are loading the products' list.
 Although it is not an error per se, with natural use-case in mind, you probably like to avoid that.
@@ -295,9 +300,8 @@ To this end, we can bind `null` to the `default` attribute of a viewport, which 
 ```
 {% endcode %}
 
-You can see in the live example below that this fixes the duplication issue.
-
-{% embed url="https://stackblitz.com/edit/router-lite-sibling-viewport-no-duplicate?ctl=1&embed=1&file=src/my-app.html" %}
+This fixes the duplication issue: the products' list is shown once, and the second viewport is empty.
+You can try the change in the live example above.
 
 We still need a way to load the product details on the second viewport.
 Note that till now, the two viewports cannot be referentially differentiated from one another; that is if you want to load a component specifically on the first or on the second viewport, there is no way to do this for now.
@@ -306,7 +310,8 @@ To this end, we need to [name the viewports](#named-viewports).
 {% code title="my-app.html" %}
 ```diff
   <div class="content">
--   <au-viewport></au-viewport>
+-   <!-- instruct the router to load the products component by default -->
+-   <au-viewport default="products"></au-viewport>
 -   <au-viewport default.bind="null"></au-viewport>
 +   <au-viewport name="list" default="products"></au-viewport>
 +   <au-viewport name="details" default.bind="null"></au-viewport>
@@ -339,6 +344,8 @@ To this end, we use the [`viewport` option](#specifying-a-viewport-name-on-a-rou
 ```
 {% endcode %}
 
+**On RC.2**, use `load="../details/${item.id}"` for these numeric ids, as in the live demo. A named link in `Products` can't find the parent route on RC.2. The diff below uses the lookup in 2.0.0.
+
 Lastly, we need to use the [`load` attribute](./navigating.md#using-the-load-custom-attribute) in the `Products` component to link every product to its details.
 
 {% code title="products.html" %}
@@ -361,20 +368,22 @@ The router therefore finds the `details` route among the routes of the root comp
 {% hint style="info" %}
 A path can be used for this link as well.
 A relative path starts at the component that owns it, never at the current URL. Here that is `Products`, and the `details` route is one level up, among the routes of the root component.
-Write `load="../details/${item.id}"`, where `../` moves up to the routes of the root component, or the absolute path `load="/details/${item.id}"`.
+Write `load="../details/${item.id}"`, as the live example below does, where `../` moves up to the routes of the root component, or the absolute path `load="/details/${item.id}"`.
 Refer to [Path syntax](./route-expression-syntax.md) for the rules.
 {% endhint %}
 
 Now, when someone clicks a product link the associated details are loaded in the `details` viewport.
 You can see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-sibling-viewport?ctl=1&embed=1&file=src/products.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/sibling-viewports?file=src/my-app.html" %}
 
-When you click a product link, the URL is `/details/42`.
-The URL names neither a viewport nor the products' list, and it does not need to.
+Click **Notebook** in the live example. Its price is 9. On RC.2 the router writes `/details/2@details+products@list`.
+With the plain paths described below, the URL is `/details/2`. It names neither a viewport nor the products' list.
 When you reload the page or open that URL directly, the `viewport` option of the `details` route puts the product details back into the `details` viewport, and the `list` viewport shows the products' list by `default`.
 
 ## Sibling viewports and the URL
+
+This section describes 2.0.0. RC.2 already writes the older URL syntax, including viewport names. It has no `LegacyUrlSyntax` export. [Compare the saved URL with the clicked link](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md#old-urls) before you migrate.
 
 By default, the URL that the router writes after a navigation is a plain path.
 It contains no viewport name and no `+`, and of the routes that are loaded side by side in the viewports of one component, it names at most one.
@@ -385,8 +394,8 @@ The router leaves out of the URL what the configuration restores:
 - By default, a viewport name is not written. A route from the URL is loaded into the viewport that its [`viewport` option](#specifying-a-viewport-name-on-a-route) names. Without that option, it is loaded into the first viewport that accepts it.
 - A component that the [`default`](#specify-a-default-component-for-a-viewport) of its viewport shows is left out in favor of a sibling that a navigation loaded. The `default` shows it again when the URL is opened.
 
-The URL `/details/42` of the example above relies on both.
-A link in the root component that loads both routes, `<a load.bind="['products', 'details/42']">`, gives the same URL.
+The URL `/details/2` of the example above relies on both.
+A link in the root component that loads both routes, `<a load.bind="['products', 'details/2']">`, gives the same plain path.
 
 A plain path has no room for a second sibling that the configuration does not restore.
 Take two viewports without a `default`, the routes `{ path: 'reports', component: ReportsPage }` and `{ path: 'notes', component: NotesPage }`, which name no viewport, and a link that loads one into each viewport:
@@ -457,6 +466,8 @@ In the following example, we have the `main` viewport for our main content and t
 
 ### Using viewport name for routing instructions
 
+The `path` instruction below is for 2.0.0. **On RC.2**, use the form in the live demo, for example `load.bind="{ component: 'details', params: { id }, viewport: 'details' }"`. It names the route by id. RC.2 rejects the `path` object with AUR3400.
+
 The names can be used to instruct the router to load a specific component to a specific named viewport.
 To this end, the instruction is an object with the path and the name of the viewport:
 
@@ -464,11 +475,11 @@ To this end, the instruction is an object with the path and the name of the view
 { path: 'details/42', viewport: 'details' }
 ```
 
-The live example below shows this.
+The live example below uses the same viewports.
 
-{% embed url="https://stackblitz.com/edit/router-lite-named-viewport?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/named-viewports?file=src/my-app.html" %}
 
-Note the `load` attributes in the `anchor` elements.
+In 2.0.0 you can write these two links with paths:
 
 ```html
 <a load.bind="[{ path: 'products', viewport: 'list' }, { path: `details/${id}`, viewport: 'details' }]">Load products and details/${id}</a>
@@ -524,7 +535,7 @@ In this example, we are specifying that the `Products` component needs to be loa
 A path never tries such a route in another viewport, neither at the start nor in an array: when the component has no free viewport of that name, the navigation fails with [AUR3174](../developer-guides/error-messages/router/aur3174.md); only an instruction that names another viewport, or the `default` of another viewport, puts the route there.
 You can also see this in the live example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-named-viewport-route-config?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-on-route?file=src/my-app.ts" %}
 
 Note the `anchor`s in the example that show that the viewport names can now be dropped from the links.
 
@@ -541,6 +552,7 @@ Note the `anchor`s in the example that show that the viewport names can now be d
 ```
 
 The order of the paths in the array does not matter, as every route names its viewport.
+The example has a third link that shows this: `load.bind="['details/2', 'products']"`.
 
 The second link loads both viewports explicitly, and a URL names only one of them.
 As `list` is the first viewport, the URL is `/products`, and the details of product #3 are gone after a reload (refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url)).
@@ -558,9 +570,7 @@ In other words, you are instructing the router that no other components apart fr
 ```
 
 In this example, we are instructing the router to reserve the first viewport for `ce-two` custom element and the reserve the second viewport for `ce-one` custom element.
-You can see this in the live example below, by clicking the links and observing how the components are loaded into the reserved viewports.
-
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-used-by?ctl=1&embed=1&file=src/my-app.ts" %}
+You can see this in the live example at the end of this section, under "One component", by clicking the links and observing how the components are loaded into the reserved viewports.
 
 You can reserve a viewport for more than one component.
 To this end, you can use comma-separated values for the `used-by` attribute.
@@ -570,15 +580,13 @@ To this end, you can use comma-separated values for the `used-by` attribute.
 <au-viewport used-by="ce-one"></au-viewport>
 ```
 
-The live example below shows this in action
-
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-used-by-multiple-values?ctl=1&embed=1&file=src/my-app.ts" %}
+The live example shows this under "Two components".
 
 Although the `used-by` attribute feels like a markup alternative of the [`viewport` configuration option](#specifying-a-viewport-name-on-a-route) on route configuration, there is a subtle difference.
 Having the `used-by` property on a particular viewport set to `X` component, does not prevent a preceding viewport without any value for the `used-by` property to load the `X` component.
-This is shown in action in the example below.
+This is shown in action in the example below, under "Not reserved".
 
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-used-by-with-default?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-used-by?file=src/one-component.html" %}
 
 Note how clicking the links load the components also in the first viewport without any value for the `used-by`.
 
@@ -617,7 +625,7 @@ These components are loaded into the viewport, by default when the application i
 
 The example below shows this in action.
 
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-default?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-default?file=src/my-app.html" %}
 
 Note that `default` attribute can also be bound to `null`, to instruct the router not to load any component into ths viewport when no component is scheduled (either by explicit instruction of implicit availability check) to be loaded into the viewport.
 This is useful when you have more than one viewports and you want to load the route with the empty route path (assuming it is configured) in a particular viewport.
@@ -633,11 +641,12 @@ If a route cannot be recognized, a fallback route is looked for and loaded (when
 For a path that starts with a name and is written in a page, a routed component that has no child routes and no `<au-viewport>`, no fallback is looked for, also not the `fallback` attribute of the viewport that shows the page: the router reports [AUR3401](../developer-guides/error-messages/router/aur3401.md).
 Such fallback can be configured using the `fallback` property of the [route configuration](./configuring-routes.md#fallback-redirecting-the-unknown-path).
 `au-viewport` also offers a similar `fallback` attribute, using which a fallback component can be configured for a particular viewport.
-The `fallback` attribute is similar to its route configuration counterpart, with only one difference.
-The `fallback` attribute in the `au-viewport`, when configured, always takes precedence over the `fallback` route configuration option.
-This is shown in the live example below.
+The `fallback` attribute is similar to its route configuration counterpart, with two differences.
+The `fallback` attribute in the `au-viewport`, when configured, takes precedence over the `fallback` route configuration option.
+The `fallback` of a viewport that has a `name` is used only for an instruction that names this viewport. For a plain path, the router uses the `fallback` of a viewport without a name, or else that of the route configuration.
+This is shown in the live example below: both of its pages have a `fallback` in the route configuration, and the second one has a `fallback` on its viewport as well.
 
-{% embed url="https://stackblitz.com/edit/router-lite-viewport-fallback?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-fallback?file=src/route-and-viewport.html" %}
 
 A function for the value of `fallback` is also supported.
 An example looks like as follows, where the example redirects the user to `NF1` component if an attempt to load a path `/foo` is made.
@@ -652,7 +661,6 @@ import {
   RouteNode,
   ViewportInstruction,
 } from '@aurelia/router';
-import template from './my-app.html?raw';
 
 @customElement({ name: 'ce-a', template: 'a' })
 class A {}
@@ -689,13 +697,15 @@ export class MyApp {
 
 You can also see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-fallback-using-function-vafyn8?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/viewport-fallback-function?file=src/my-app.ts" %}
 
 ## Advanced Viewport Patterns
 
 ### Multi-Panel Dashboard Layout
 
-Create complex dashboard layouts with multiple independent content areas:
+The following layouts are separate root components. Register the router and supply the components named by the imports. The URLs shown here use 2.0.0’s plain paths.
+
+For a dashboard with several content areas:
 
 ```typescript
 // dashboard.ts
@@ -783,17 +793,18 @@ Refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url).
 
 ### Conditional Viewport Rendering
 
-Show different viewport configurations based on user permissions or application state:
+Show different viewport configurations based on application state. Register your service under the `UserService` key below and supply a `currentUser` value and a `hasPermission` method:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
-import { customElement, observable } from '@aurelia/runtime-html';
+import { DI, resolve } from '@aurelia/kernel';
+import { customElement } from '@aurelia/runtime-html';
 import { route, IRouter } from '@aurelia/router';
 
 interface UserService {
   currentUser: { role: string; permissions: string[] } | null;
   hasPermission(permission: string): boolean;
 }
+const UserService = DI.createInterface<UserService>('UserService');
 
 @route({
   routes: [
@@ -813,15 +824,18 @@ interface UserService {
       </nav>
 
       <!-- Conditional layouts using switch -->
-      <template switch.bind="true">
+      <template switch.bind="layout">
         <!-- Admin layout -->
-        <div case.bind="isAdmin" class="admin-layout">
-          <au-viewport name="admin" fallback="access-denied"></au-viewport>
+        <div case="admin" class="admin-layout">
+          <au-viewport name="admin" default="admin"></au-viewport>
+          <au-viewport name="user" default.bind="null"></au-viewport>
+          <au-viewport name="main" default.bind="null"></au-viewport>
         </div>
 
         <!-- User layout -->
-        <div case.bind="isLoggedIn" class="user-layout">
-          <au-viewport name="user" fallback="user-home"></au-viewport>
+        <div case="user" class="user-layout">
+          <au-viewport name="user" default="user"></au-viewport>
+          <au-viewport name="main" default.bind="null"></au-viewport>
         </div>
 
         <!-- Public layout -->
@@ -843,16 +857,27 @@ export class ConditionalApp {
   get isAdmin(): boolean {
     return this.userService.hasPermission('admin');
   }
+
+  get layout(): string {
+    return this.isAdmin ? 'admin' : this.isLoggedIn ? 'user' : 'public';
+  }
 }
 ```
+
+{% hint style="warning" %}
+A viewport that appears without a navigation, for example in an `if`, a `switch`, or a `repeat`, stays empty until the next navigation, even when it has a `default`.
+When the user signs in or out in this example, the layout changes. Wait until the new layout is in the page, with `await tasksSettled()` from `@aurelia/runtime`, and then load a path, for example `await this.router.load('user')`.
+{% endhint %}
 
 ### Dynamic Viewport Creation
 
 Create viewports dynamically based on configuration or user preferences:
 
 ```typescript
-import { customElement, observable } from '@aurelia/runtime-html';
-import { route } from '@aurelia/router';
+import { resolve } from '@aurelia/kernel';
+import { tasksSettled } from '@aurelia/runtime';
+import { customElement } from '@aurelia/runtime-html';
+import { IRouter, route } from '@aurelia/router';
 
 interface PanelConfig {
   id: string;
@@ -861,6 +886,14 @@ interface PanelConfig {
   defaultSize: number;
 }
 
+@route({
+  routes: [
+    { path: 'main-content', component: import('./main-content'), viewport: 'main' },
+    { path: 'sidebar-content', component: import('./sidebar-content'), viewport: 'sidebar' },
+    { path: 'details-panel', component: import('./details-panel'), viewport: 'details' },
+    { path: 'tools-panel', component: import('./tools-panel'), viewport: 'tools' },
+  ]
+})
 @customElement({
   name: 'dynamic-layout',
   template: `
@@ -886,7 +919,8 @@ interface PanelConfig {
   `
 })
 export class DynamicLayout {
-  @observable activePanels: string[] = ['main'];
+  private readonly router: IRouter = resolve(IRouter);
+  activePanels: string[] = ['main'];
 
   availablePanels: PanelConfig[] = [
     { id: 'main', name: 'Main Content', component: 'main-content', defaultSize: 2 },
@@ -901,13 +935,20 @@ export class DynamicLayout {
       .join(' ');
   }
 
-  togglePanel(config: PanelConfig): void {
+  async togglePanel(config: PanelConfig): Promise<void> {
     const index = this.activePanels.indexOf(config.id);
     if (index === -1) {
       this.activePanels.push(config.id);
     } else if (this.activePanels.length > 1) { // Keep at least one panel
       this.activePanels.splice(index, 1);
     }
+
+    // Load the panels once the new viewport is in the page
+    await tasksSettled();
+    await this.router.load(
+      this.activePanels.map(id => this.getPanelComponent(id)),
+      { context: this, historyStrategy: 'none' } // The open panels are not part of the URL
+    );
   }
 
   getPanelComponent(panelId: string): string {
@@ -926,7 +967,6 @@ Create layouts with auxiliary content areas that can show contextual information
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { observable } from '@aurelia/runtime';
 import { customElement } from '@aurelia/runtime-html';
 import { route, IRouter } from '@aurelia/router';
 
@@ -976,8 +1016,8 @@ import { route, IRouter } from '@aurelia/router';
 export class WorkspaceApp {
   // WorkspaceApp is the root component, so IRouter resolves the paths below among its routes.
   private readonly router: IRouter = resolve(IRouter);
-  @observable showToolsPanel: boolean = false;
-  @observable showSidebarPanel: boolean = false;
+  showToolsPanel = false;
+  showSidebarPanel = false;
 
   async showTools(toolsRoute: string): Promise<void> {
     await this.router.load(toolsRoute);
@@ -1006,48 +1046,12 @@ To keep several of these viewports loaded, pass a path for each of them in one c
 The URL names only one of these routes; refer to [Sibling viewports and the URL](#sibling-viewports-and-the-url).
 {% endhint %}
 
-```css
-/* modal.css */
-.modal-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  transition: opacity 0.3s ease;
-}
-
-.modal-backdrop.hidden {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.modal-backdrop.visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.modal-container {
-  background: white;
-  border-radius: 8px;
-  max-width: 90vw;
-  max-height: 90vh;
-  overflow: auto;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-}
-```
-
 ### Responsive Viewport Layouts
 
 Adapt viewport layouts based on screen size:
 
 ```typescript
-import { customElement, observable } from '@aurelia/runtime-html';
+import { customElement } from '@aurelia/runtime-html';
 import { route } from '@aurelia/router';
 
 @route({
@@ -1061,42 +1065,42 @@ import { route } from '@aurelia/router';
   name: 'responsive-layout',
   template: `
     <div class="responsive-container \${layoutClass}">
-      <!-- Desktop/Tablet Layout -->
-      <div if.bind="!isMobile" class="desktop-layout">
-        <aside class="sidebar">
-          <au-viewport name="sidebar" default="sidebar"></au-viewport>
-        </aside>
-        <main class="main-content">
-          <au-viewport name="main" default="content"></au-viewport>
-        </main>
-      </div>
+      <!-- Desktop/Tablet only -->
+      <aside show.bind="!isMobile" class="sidebar">
+        <au-viewport name="sidebar" default="sidebar"></au-viewport>
+      </aside>
 
-      <!-- Mobile Layout -->
-      <div if.bind="isMobile" class="mobile-layout">
-        <header class="mobile-header">
-          <button click.trigger="toggleMobileMenu()" class="menu-btn">
-            ☰ Menu
-          </button>
-        </header>
+      <!-- Mobile only -->
+      <header show.bind="isMobile" class="mobile-header">
+        <button click.trigger="toggleMobileMenu()" class="menu-btn">
+          ☰ Menu
+        </button>
+      </header>
 
-        <main class="mobile-main">
-          <au-viewport name="main" default="content"></au-viewport>
-        </main>
+      <main class="main-content">
+        <au-viewport name="main" default="content"></au-viewport>
+      </main>
 
-        <div class="mobile-menu \${showMobileMenu ? 'open' : 'closed'}">
-          <au-viewport name="mobile" default="mobile-menu"></au-viewport>
-        </div>
+      <!-- Mobile only -->
+      <div show.bind="isMobile" class="mobile-menu \${showMobileMenu ? 'open' : 'closed'}">
+        <au-viewport name="mobile" default="mobile-menu"></au-viewport>
       </div>
     </div>
   `
 })
 export class ResponsiveLayout {
-  @observable isMobile: boolean = false;
-  @observable showMobileMenu: boolean = false;
+  isMobile = false;
+  showMobileMenu = false;
 
-  constructor() {
+  private readonly onResize = (): void => this.checkScreenSize();
+
+  binding(): void {
     this.checkScreenSize();
-    window.addEventListener('resize', () => this.checkScreenSize());
+    window.addEventListener('resize', this.onResize);
+  }
+
+  unbinding(): void {
+    window.removeEventListener('resize', this.onResize);
   }
 
   get layoutClass(): string {
@@ -1145,8 +1149,8 @@ Use consistent, descriptive names for your viewports:
 
 2. **Limit active viewports** to prevent memory issues:
 ```typescript
-// Use fallback="" for optional viewports
-<au-viewport name="optional-panel" fallback=""></au-viewport>
+// Use default.bind="null" for optional viewports
+<au-viewport name="optional-panel" default.bind="null"></au-viewport>
 ```
 
 3. **Use appropriate transition plans** to control re-rendering:
@@ -1160,25 +1164,32 @@ Use consistent, descriptive names for your viewports:
 Always provide appropriate fallbacks for viewports:
 
 ```typescript
+import { customElement } from '@aurelia/runtime-html';
+import { ITypedNavigationInstruction_string, route, RouteNode, ViewportInstruction } from '@aurelia/router';
+
+@route({
+  routes: [
+    { path: 'home-component', component: import('./home-component') },
+    { path: 'admin-error', component: import('./admin-error') },
+    { path: 'general-error', component: import('./general-error') },
+  ]
+})
 @customElement({
+  name: 'robust-app',
   template: `
-    <au-viewport name="main"
-                 fallback="error-component"
+    <au-viewport fallback.bind="getFallback"
                  default="home-component">
     </au-viewport>
   `
 })
 export class RobustApp {
-  // Fallback function for complex error handling
+  // Fallback function for unknown paths
   getFallback(instruction: ViewportInstruction, node: RouteNode): string {
-    console.error('Failed to load component:', instruction.component);
+    const path = (instruction.component as ITypedNavigationInstruction_string).value;
+    console.error('No route found for:', path);
 
-    // Different fallbacks based on the failed component
-    if (typeof instruction.component === 'string') {
-      return instruction.component.includes('admin') ? 'admin-error' : 'general-error';
-    }
-
-    return 'general-error';
+    // Different fallbacks based on the unknown path
+    return path.includes('admin') ? 'admin-error' : 'general-error';
   }
 }
 ```

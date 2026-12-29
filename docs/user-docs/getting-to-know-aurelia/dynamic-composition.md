@@ -96,13 +96,13 @@ Sometimes you need to render dynamic HTML without a full component. Template-onl
 <au-compose template="<div class='alert'>Message sent successfully!</div>"></au-compose>
 
 <!-- Render dynamic content from parent scope -->
-<au-compose template="<h2>Welcome, ${user.name}!</h2>"></au-compose>
+<au-compose template.bind="'<h2>Welcome, ${user.name}!</h2>'"></au-compose>
 ```
 
 ### Dynamic Templates with Data
 
 ```typescript
-// notification.ts
+// notification-center.ts
 export class NotificationCenter {
   notifications = [
     { type: 'success', message: 'Profile updated', icon: '✓' },
@@ -111,16 +111,17 @@ export class NotificationCenter {
   ];
 
   getTemplate(notification) {
+    // With the backslash, the template itself reads notif from repeat.for
     return `<div class="alert alert-${notification.type}">
-      <span class="icon">${notification.icon}</span>
-      <span class="message">${notification.message}</span>
+      <span class="icon">\${notif.icon}</span>
+      <span class="message">\${notif.message}</span>
     </div>`;
   }
 }
 ```
 
 ```html
-<!-- notification.html -->
+<!-- notification-center.html -->
 <div class="notifications">
   <au-compose
     repeat.for="notif of notifications"
@@ -137,11 +138,7 @@ You can combine a template with a simple object that provides data and methods:
 <!-- Each item gets its own mini-component -->
 <au-compose
   repeat.for="item of products"
-  template="<div class='product'>
-    <h3>${name}</h3>
-    <p>${description}</p>
-    <button click.trigger='addToCart()'>Add to Cart</button>
-  </div>"
+  template.bind="productTemplate"
   component.bind="{
     name: item.name,
     description: item.description,
@@ -149,6 +146,19 @@ You can combine a template with a simple object that provides data and methods:
   }">
 </au-compose>
 ```
+
+```typescript
+// in the view model
+productTemplate = `
+  <div class="product">
+    <h3>\${name}</h3>
+    <p>\${description}</p>
+    <button click.trigger="addToCart()">Add to Cart</button>
+  </div>
+`;
+```
+
+Use `template.bind` for a template that has its own `${...}`. In a `template="..."` attribute without `.bind`, the view around `<au-compose>` fills in `${name}`, not the component object.
 
 ## Controlling the Host Element
 
@@ -197,8 +207,14 @@ export class CardLayout {
     { title: 'Users', content: '1,250 active', theme: 'info' }
   ];
 
+  selectedCard = null;
+
+  selectCard(card) {
+    this.selectedCard = card;
+  }
+
   getCardTemplate(card) {
-    return `<h3>${card.title}</h3><p>${card.content}</p>`;
+    return `<h3>\${card.title}</h3><p>\${card.content}</p>`;
   }
 }
 ```
@@ -393,13 +409,13 @@ For non-custom-element compositions, you can control whether they inherit the pa
 ```html
 <!-- Auto scope (default) - inherits parent properties -->
 <au-compose
-  template="<div>Welcome, ${user.name}!</div>"
+  template.bind="'<div>Welcome, ${user.name}!</div>'"
   scope-behavior="auto">
 </au-compose>
 
 <!-- Scoped - isolated from parent, only uses component object -->
 <au-compose
-  template="<div>Welcome, ${name}!</div>"
+  template.bind="'<div>Welcome, ${name}!</div>'"
   component.bind="{ name: user.name }"
   scope-behavior="scoped">
 </au-compose>
@@ -456,13 +472,15 @@ Use the `composition` property to access the composed component's controller:
 
 ```typescript
 // admin-panel.ts
+import type { ICompositionController } from '@aurelia/runtime-html';
+
 export class AdminPanel {
   composition: ICompositionController;
 
   async refreshWidget() {
     // Access the composed component directly
     if (this.composition?.controller) {
-      const widgetInstance = this.composition.controller.viewModel;
+      const widgetInstance = this.composition.controller.viewModel as { refresh?(): unknown };
       if (widgetInstance.refresh) {
         await widgetInstance.refresh();
       }
@@ -615,14 +633,18 @@ export class PluginHost {
   async loadPlugin(pluginConfig) {
     try {
       // Dynamically import the plugin module
-      const module = await import(pluginConfig.url);
+      // Vite's development server needs the full URL for a file in the public folder
+      const url = new URL(pluginConfig.url, document.baseURI).href;
+      const module = await import(/* @vite-ignore */ url);
       const PluginComponent = module.default;
+
+      const config = await this.loadPluginConfig(pluginConfig.id);
 
       this.activePlugins.push({
         id: pluginConfig.id,
         name: pluginConfig.name,
         component: PluginComponent,
-        config: await this.loadPluginConfig(pluginConfig.id),
+        config,
       });
     } catch (error) {
       console.error('Failed to load plugin:', error);
@@ -795,7 +817,7 @@ If you're upgrading from Aurelia 1, here are the key changes you need to know:
 </button>
 ```
 
-> Note: `component.ref` is forwarded to a composed custom element. Use `composition.bind` when you need the composition controller, or when the composed value might be a plain object, plain class, or template-only composition.
+> Note: `component.ref` is forwarded to a composed custom element. Use `composition.bind` when you need the composition controller, or when the composed value might be a plain object, plain class, or template-only composition. For a plain object or a plain class, `controller.viewModel` is `null`, and `controller.scope.bindingContext` holds the object or the instance.
 
 ### String Handling Changes
 
@@ -814,15 +836,16 @@ If you're upgrading from Aurelia 1, here are the key changes you need to know:
 <!-- Component strings must be registered component names -->
 <au-compose component="my-registered-component"></au-compose>
 
-<!-- For dynamic imports, return the exported component from the import promise -->
-<au-compose component.bind="import('./my-component').then(m => m.MyComponent)"></au-compose>
+<!-- For dynamic imports, bind a property that holds the import promise. In the view model:
+     myComponent = import('./my-component').then(m => m.MyComponent); -->
+<au-compose component.bind="myComponent"></au-compose>
 ```
 
 ### Scope Inheritance Changes
 
 **Aurelia 1:**
 ```html
-<!-- Default was isolated scope -->
+<!-- A view without a view-model used the surrounding scope -->
 <compose view.bind="template" model.bind="data"></compose>
 ```
 
@@ -858,7 +881,7 @@ export class Dashboard {
 
 #### After (Aurelia 2):
 ```typescript
-// aurelia-2-dashboard.ts
+// dashboard.ts
 import { CustomElement } from '@aurelia/runtime-html';
 
 class ChartWidgetViewModel {
@@ -881,7 +904,7 @@ export class Dashboard {
 ```
 
 ```html
-<!-- aurelia-2-dashboard.html -->
+<!-- dashboard.html -->
 <au-compose
   component.bind="selectedComponent"
   model.bind="widgetData">
@@ -905,14 +928,19 @@ export class Dashboard {
 ```typescript
 // ES6 dynamic imports
 export class Dashboard {
+  // widgets/chart-widget.ts has the class ChartWidget, to match its HTML file,
+  // and the line: export { ChartWidget as Widget };
+  selectedWidgetName = 'chart-widget';
+  widgetData = { title: 'Sales Chart' };
+
   async loadWidget(widgetName) {
-    const module = await import(`./widgets/${widgetName}`);
+    const module = await import(`./widgets/${widgetName}.ts`);
     return module.Widget;
   }
 
   // Or use promises directly in template
   get currentWidget() {
-    return import(`./widgets/${this.selectedWidgetName}`).then(m => m.Widget);
+    return import(`./widgets/${this.selectedWidgetName}.ts`).then(m => m.Widget);
   }
 }
 ```

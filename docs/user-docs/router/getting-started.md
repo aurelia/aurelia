@@ -1,7 +1,7 @@
 # Getting started
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 Routing with Aurelia feels like a natural part of the framework. It can easily be implemented into your applications in a way that feels familiar if you have worked with other frameworks and library routers.
@@ -11,14 +11,18 @@ The following getting started guide assumes you have an Aurelia application alre
 
 ## Installation
 
+Use the same version of `@aurelia/router` as `aurelia`. Check with `npm ls aurelia`. If your app uses the latest version, run:
+
 ```bash
 npm i @aurelia/router
 ```
 
+Otherwise specify the version, for example `npm i @aurelia/router@2.0.0-rc.2` for an RC.2 app. If the matching router is already installed, skip this step.
+
 ## Configure the `router`
 
 To use the `router`, we have to register it with Aurelia.
-We do this at the bootstrapping phase.
+Register it before `.app(MyApp)` in `main.ts`. Keep your other registrations.
 
 {% code title="main.ts" %}
 ```typescript
@@ -145,11 +149,11 @@ The `nav>a` elements are added to navigate from one view to another.
 
 See this in action:
 
-{% embed url="https://stackblitz.com/edit/router-lite-getting-started?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/getting-started?file=src/my-app.ts" %}
 
 ## Using pushstate
 
-If you have opened the demo then you can notice that the URL in the address bar or the URLs in the `nav>a` elements contains a `#` (example: `/#home`, `/#about` etc.).
+If you have opened the demo then you can notice that the URL in the address bar or the URLs in the `nav>a` elements contains a `#` (example: `/#/home`, `/#/about` etc.).
 Depending on your project need and esthetics you may want to get rid of the `#`-character.
 To this end, you need set the [`useUrlFragmentHash` to `false`](./router-configuration.md#choose-between-hash-and-pushstate-routing-using-useurlfragmenthash), which is also the default.
 
@@ -157,7 +161,7 @@ To this end, you need set the [`useUrlFragmentHash` to `false`](./router-configu
 
 For the documentation of router, many live examples are prepared.
 It is recommended to use the live examples as you read along the documentation.
-However, if you are feeling adventurous enough to explore the features by yourself, here is the complete [collection of the live examples](https://stackblitz.com/@Sayan751/collections/router-lite) at your disposal.
+However, if you are feeling adventurous enough to explore the features by yourself, here is the complete [collection of the live examples](https://github.com/aurelia/docs-demos/tree/main/examples/router) at your disposal.
 
 {% hint style="info" %}
 The examples are created using StackBlitz.

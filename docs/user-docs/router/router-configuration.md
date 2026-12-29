@@ -5,7 +5,7 @@ description: Learn about configuring the Router.
 # Router configuration
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 The router allows you to configure how it interprets and handles routing in your Aurelia applications. The `customize` method on the `RouterConfiguration` object can be used to configure router settings.
@@ -60,7 +60,7 @@ If you are working with pushState routing, you will need a `<base>` element with
 ```
 
 {% hint style="info" %}
-PushState requires server-side support. This configuration is different depending on your server setup. For example, if you are using Webpack DevServer, you'll want to set the `devServer.historyApiFallback` option to `true`. If you are using ASP.NET Core, you'll want to call `routes.MapSpaFallbackRoute` in your startup code. See your preferred server technology's documentation for more information on how to allow 404s to be handled on the client with push state.
+PushState requires server-side support. This configuration is different depending on your server setup. For example, if you are using Webpack DevServer, you'll want to set the `devServer.historyApiFallback` option to `true`. If you are using ASP.NET Core, you'll want to call `app.MapFallbackToFile("index.html")` in your startup code. See your preferred server technology's documentation for more information on how to allow 404s to be handled on the client with push state.
 {% endhint %}
 
 ## Configuring `basePath`
@@ -84,11 +84,11 @@ In such cases, it is useful to specify a different [`base#href`](https://develop
 
 Run the following example to understand how the value defined in `base#href` is affecting the URLs.
 
-{% embed url="https://stackblitz.com/edit/router-lite-base-href?embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/base-href?file=index.html" %}
 
-When you open the example in a new browser tab, you can note that the URL looks like `HOSTING_PREFIX/app/home` or `HOSTING_PREFIX/app/about`.
+In the example, you can note that the path of the URL looks like `/app/home` or `/app/about`.
 This is also true for the `href` values in the `a` tags.
-This happens because `<base href="/app">` is used in the `index.ejs` (producing the index.html).
+This happens because `<base href="/app">` is used in the `index.html`.
 In this case, the `router` is picking up the `baseURI` information and performing the routing accordingly.
 
 This needs bit more work when you are supporting multi-tenancy for your app.
@@ -97,23 +97,21 @@ You cannot set the `document.baseURI` every time you start the app for a differe
 
 With `router` you can support this by setting the `basePath` value differently for each tenant, while customizing the router configuration, at bootstrapping phase.
 Following is an example that implements the aforementioned URL convention.
-To better understand, open the the example in a new tab and check the URL when you switch tenants as well as the links in the `a` tags.
+To better understand, open the example in a new tab and check the URL when you switch tenants as well as the links in the `a` tags.
 
-{% embed url="https://stackblitz.com/edit/router-lite-base-path?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/base-path?file=src/main.ts" %}
 
 The actual configuration takes place in the `main.ts` while customizing the router configuration in the following lines of code.
 
 ```typescript
-  // this can either be '/', '/app[/+]', or '/TENANT_NAME/app[/+]'
-  let basePath = location.pathname;
+  // this is '/', '/app', or '/TENANT_NAME/app', and the path of a page can follow
+  const path = location.pathname;
   const tenant =
-    (!basePath.startsWith('/app') && basePath != '/'
-      ? basePath.split('/')[1]
+    (!/^\/app(\/|$)/.test(path) && path != '/'
+      ? path.split('/')[1]
       : null) ?? 'none';
-  if (tenant === 'none') {
-    basePath = '/app';
-  }
-  const host = document.querySelector<HTMLElement>('app');
+  const basePath = tenant === 'none' ? '/app' : `/${tenant}/app`;
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
@@ -189,6 +187,7 @@ If your host does not behave like a normal browser history stack (for example, a
 import Aurelia from 'aurelia';
 import { RouterConfiguration, ILocationManager } from '@aurelia/router';
 import { Registration } from '@aurelia/kernel';
+import { MyApp } from './my-app';
 
 class WebViewLocationManager implements ILocationManager {
   constructor(private readonly host = window) {}
@@ -203,53 +202,27 @@ class WebViewLocationManager implements ILocationManager {
     this.host.history.replaceState(state, title, `/app/${url}`);
   }
   getPath() {
-    return this.host.location.pathname.replace('/app/', '');
+    const { pathname, search, hash } = this.host.location;
+    return `${pathname}${search}${hash}`.replace(/^\/app\/?/, '');
   }
   addBaseHref(path: string) { return `/app/${path}`; }
   removeBaseHref(path: string) { return path.replace('/app/', ''); }
 }
 
-Aurelia.register(
-  RouterConfiguration.customize(),
-  Registration.singleton(ILocationManager, WebViewLocationManager),
-);
+Aurelia
+  .register(
+    RouterConfiguration.customize(),
+    Registration.singleton(ILocationManager, WebViewLocationManager),
+  )
+  .app(MyApp)
+  .start();
 ```
 
-Because `RouterConfiguration` registers `BrowserLocationManager` as a singleton, registering your custom implementation afterward replaces it everywhere. Match the method contracts from the linked file so the router keeps receiving normalized URLs and can keep raising `au:router:location-change`.
-
-## Swap the URL parser
-
-`RouterOptions` stores an `_urlParser` instance that is derived from `useUrlFragmentHash`. Advanced apps can replace that parser before any navigation happens. The `_urlParser` field is marked `readonly`, so use `Writable<T>` from `@aurelia/kernel` when mutating:
-
-```typescript
-import Aurelia from 'aurelia';
-import { RouterConfiguration, RouterOptions, IRouterOptions, type IUrlParser } from '@aurelia/router';
-import { AppTask } from '@aurelia/runtime-html';
-import type { Writable } from '@aurelia/kernel';
-
-const createSignedParser = (baseParser: IUrlParser): IUrlParser => ({
-  parse(value) {
-    const raw = value.replace(/;sig=.*$/, '');
-    return baseParser.parse(raw);
-  },
-  stringify(path, query, fragment, isRooted) {
-    const base = baseParser.stringify(path, query, fragment, isRooted);
-    return `${base};sig=${sessionStorage.getItem('signature') ?? ''}`;
-  },
-});
-
-Aurelia.register(
-  RouterConfiguration.customize(),
-  AppTask.creating(IRouterOptions, (options: RouterOptions) => {
-    (options as Writable<RouterOptions>)._urlParser = createSignedParser(options._urlParser);
-  }),
-);
-```
-
-Every call to `ViewportInstruction.toUrl`, `router.load`, or `router.generatePath` now runs through your parser while still using the same API surface as the built-in implementation.
-With [`LegacyUrlSyntax`](#legacy-url-syntax) registered as well, the router writes the URL in the legacy URL syntax and then passes it through your parser, for example `/about+items/42;sig=...`.
+`BrowserLocationManager` is only the default implementation of `ILocationManager`, so registering your custom implementation replaces it everywhere. Match the method contracts of `BrowserLocationManager` so the router keeps receiving normalized URLs and can keep raising `au:router:location-change`.
 
 ## Legacy URL syntax
+
+In 2.0.0-rc.2 this is the built-in URL syntax. That release doesn't export `LegacyUrlSyntax`. The registration below is for the newer router.
 
 By default, the router reads and writes the URL as a plain path, such as `/users/42/settings`. The URL names no viewport, and `+`, `@` and parentheses are ordinary characters in it.
 
@@ -307,9 +280,10 @@ We can use the following `buildTitle` function to use ` - ` as the separator whe
 ```typescript
 // main.ts
 import { RouterConfiguration, Transition } from '@aurelia/router';
-import { Aurelia } from '@aurelia/runtime-html';
+import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
 const au = new Aurelia();
 au.register(
+  StandardConfiguration,
   RouterConfiguration.customize({
     buildTitle(tr: Transition) {
       return tr.routeTree.root.getTitle(' - ') ?? 'Aurelia';
@@ -318,9 +292,9 @@ au.register(
 );
 ```
 
-Check out the following live example. You might need to open the demo in a new tab to observe the title changes.
+Check out the following live example. It also shows the title of the document below the page.
 
-{% embed url="https://stackblitz.com/edit/router-lite-buildtitle?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/build-title?file=src/main.ts" %}
 
 **Translating the title**
 
@@ -357,13 +331,13 @@ import { IEventAggregator } from '@aurelia/kernel';
 import { IRouter, RouterConfiguration, Transition } from '@aurelia/router';
 import { AppTask, Aurelia } from '@aurelia/runtime-html';
 (async function () {
-  const host = document.querySelector<HTMLElement>('app');
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   const container = au.container;
   let i18n: I18N | null = null;
   let router: IRouter | null = null;
   au.register(
-    // other registrations such as the StandardRegistration, I18NRegistrations come here
+    // other registrations such as StandardConfiguration and I18nConfiguration come here
     RouterConfiguration.customize({
       buildTitle(tr: Transition) {
         // Use the I18N to translate the titles using the keys from data.i18n.
@@ -374,7 +348,7 @@ import { AppTask, Aurelia } from '@aurelia/runtime-html';
         return `${baseTitle} - ${i18n.tr(child.data.i18n as string)}`;
       },
     }),
-    AppTask.afterActivate(IEventAggregator, ea => {
+    AppTask.activated(IEventAggregator, ea => {
       // Ensure that the title changes whenever the locale is changed.
       ea.subscribe(Signals.I18N_EA_CHANNEL, () => {
         (router ??= container.get(IRouter)).updateTitle();
@@ -398,7 +372,7 @@ Here we are assuming that the i18n resource for the `de` locale contains the fol
 
 The following example demonstrate the title translation.
 
-{% embed url="https://stackblitz.com/edit/router-lite-translate-title?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/translate-title?file=src/main.ts" %}
 
 ## Enable or disable the usage of the `href` custom attribute using `useHref`
 
@@ -421,6 +395,7 @@ Or, you can set `useHref` to `false` (default is `true`) and only ever use the `
 ```typescript
 import Aurelia from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(RouterConfiguration.customize({
@@ -443,7 +418,7 @@ This enables the end users to use the back and forward buttons of the browser to
 
 Check out the following example to see this in action.
 
-{% embed url="https://stackblitz.com/edit/router-lite-historystrategy-push?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/history-push?file=src/main.ts" %}
 
 The main configuration can be found in the `main.ts`.
 
@@ -453,12 +428,12 @@ import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
 import { MyApp as component } from './my-app';
 
 (async function () {
-  const host = document.querySelector<HTMLElement>('app');
+  const host = document.querySelector<HTMLElement>('my-app');
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
     RouterConfiguration.customize({
-      historyStrategy: 'push', // default value can can be omitted
+      historyStrategy: 'push', // default value can be omitted
     })
   );
   au.app({ host, component });
@@ -493,17 +468,17 @@ This can be used to replace the current state in the history.
 Check out the following example to see this in action.
 Note that the following example is identical with the previous example, with the difference of using the `replace`-value as the history strategy.
 
-{% embed url="https://stackblitz.com/edit/router-lite-historystrategy-replace?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/history-replace?file=src/main.ts" %}
 
 As you interact with this example, you can see that new states are replacing old states, and therefore, unlike the previous example, you don't observe any change in the length of the history.
 
 ### `none`
 
-Use this if you don't want the router to interact with the history at all.
+Use this if you don't want the router to interact with the history at all. The router then doesn't update the title of the document after a navigation either.
 Check out the following example to see this in action.
 Note that the following example is identical with the previous example, with the difference of using the `none`-value as the history strategy.
 
-{% embed url="https://stackblitz.com/edit/router-lite-historystrategy-none?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/history-none?file=src/main.ts" %}
 
 As you interact with this example, you can see that there is absolutely no change in the history information, indicating non-interaction with the history object.
 
@@ -519,7 +494,6 @@ You can use the [navigation options](./navigating.md#using-navigation-options) t
 import {
   RouterConfiguration,
   type HistoryStrategy,
-  type ViewportInstructionTree,
   type ViewportInstruction,
 } from '@aurelia/router';
 
@@ -532,12 +506,14 @@ const touchesViewport = (instruction: ViewportInstruction, name: string): boolea
 };
 
 RouterConfiguration.customize({
-  historyStrategy(instructions: ViewportInstructionTree): HistoryStrategy {
+  historyStrategy(instructions): HistoryStrategy {
     const updatesSettingsPanel = instructions.children.some(child => touchesViewport(child, 'settings'));
     return updatesSettingsPanel ? 'replace' : 'push';
   },
 });
 ```
+
+The instructions name every viewport that shows a route. A viewport that nothing is loaded into shows the route with the empty path, if there is one. With such a route, give the `settings` viewport `default.bind="null"`. Otherwise the function returns `'replace'` for every navigation.
 
 The router invokes your function right before it pushes or replaces browser history inside `router.load`, so every navigation—declarative or programmatic—follows the same rule.
 
@@ -603,7 +579,7 @@ RouterConfiguration.customize({
 })
 ```
 
-With the default `true` setting, if navigation fails (due to guards returning false, component loading errors, etc.), the router will restore the previous working route. Setting this to `false` provides stricter error handling but requires your application to handle error states properly.
+With the default `true` setting, if navigation fails (a hook throws, a component can't be loaded, etc.), the router tries to restore the previous working route. The option makes no difference for a guard that returns `false` or for a path that matches no route. Setting this to `false` provides stricter error handling but requires your application to handle error states properly.
 
 ## Observing navigation state while configuring the router
 
@@ -761,7 +737,7 @@ RouterConfiguration.customize({
 
 ```typescript
 RouterConfiguration.customize({
-  historyStrategy: 'replace',           // Reduce memory usage on mobile
+  historyStrategy: 'push',              // The Back button goes to the previous page
   useNavigationModel: false,            // Disable if using custom mobile navigation
   restorePreviousRouteTreeOnError: true, // Important for unreliable mobile networks
 })
@@ -785,7 +761,7 @@ RouterConfiguration.customize({
 
 The router exposes `start(performInitialNavigation: boolean)` and `stop()`, but when you register `RouterConfiguration` the router is started and stopped automatically via `AppTask`.
 
-- Use `router.stop()` if you temporarily need to suspend routing (for example, while showing a modal flow that should ignore browser back/forward).
+- Use `router.stop()` if the router should temporarily ignore the browser's back and forward buttons (for example, while showing a modal flow). Links and `router.load()` still navigate. If the user goes back or forward while the router is stopped, the URL changes but the page doesn't, and `router.start(false)` doesn't correct that.
 - If you call `router.stop()`, call `router.start(false)` to resume listening without triggering another initial navigation.
 - Delaying the *very first* navigation requires a custom router configuration, because `RouterConfiguration` always starts the router during app activation.
 

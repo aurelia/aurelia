@@ -16,7 +16,7 @@ Before diving into advanced patterns, ensure you're familiar with:
 2. [Registration Patterns](#registration-patterns)
 3. [Resolver Patterns](#resolver-patterns)
 4. [Factory Patterns](#factory-patterns)
-5. [Child Containers & Scoping](#child-containers--scoping)
+5. [Child Containers & Scoping](#child-containers-and-scoping)
 6. [Transformers](#transformers)
 7. [Real-World Recipes](#real-world-recipes)
 
@@ -83,6 +83,7 @@ Replace the default when needed:
 
 ```typescript
 import { Registration } from '@aurelia/kernel';
+import { ILogger } from './services/logger';
 
 export class FileLogger implements ILogger {
   info(message: string): void {
@@ -95,11 +96,14 @@ export class FileLogger implements ILogger {
 }
 
 // In main.ts
+import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
+
 Aurelia
   .register(
     Registration.singleton(ILogger, FileLogger) // Override default
   )
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 
@@ -108,6 +112,8 @@ Aurelia
 From `@aurelia/fetch-client`:
 
 ```typescript
+import { DI, resolve } from '@aurelia/kernel';
+
 export const IFetchFn = DI.createInterface<typeof fetch>('fetch', x => {
   if (typeof fetch !== 'function') {
     throw new Error('fetch function not found');
@@ -120,7 +126,7 @@ export class HttpClient {
   private readonly fetchFn = resolve(IFetchFn);
 
   async request(url: string, options?: RequestInit) {
-    const response = await this.fetchFn(url, options);
+    const response = await this.fetchFn.call(undefined, url, options); // The browser's fetch() fails when `this` is another object
     return response;
   }
 }
@@ -144,7 +150,7 @@ Aurelia provides several registration helpers for different lifecycle needs.
 Register a pre-created instance:
 
 ```typescript
-import { Registration } from '@aurelia/kernel';
+import { Registration, resolve } from '@aurelia/kernel';
 
 const config = {
   apiUrl: 'https://api.example.com',
@@ -158,7 +164,7 @@ container.register(
 
 // Usage
 export class ApiClient {
-  private config = resolve('AppConfig');
+  private config: any = resolve('AppConfig');
 
   async fetch(endpoint: string) {
     const url = `${this.config.apiUrl}${endpoint}`;
@@ -209,7 +215,7 @@ const ctx2 = container.get(RequestContext); // Different instance
 Execute a function each time the key is resolved:
 
 ```typescript
-import { Registration } from '@aurelia/kernel';
+import { IContainer, Registration } from '@aurelia/kernel';
 
 // Random number generator
 container.register(
@@ -224,7 +230,7 @@ container.register(
 // Access container in callback
 container.register(
   Registration.callback('logger', (c: IContainer) => {
-    const config = c.get('AppConfig');
+    const config = c.get<{ debug: boolean }>('AppConfig');
     return config.debug ? new VerboseLogger() : new QuietLogger();
   })
 );
@@ -313,11 +319,11 @@ export class FeatureToggle {
 **Type-safe usage:**
 
 ```typescript
-import { ILazyResolver } from '@aurelia/kernel';
+import { ILazyResolver, lazy, resolve } from '@aurelia/kernel';
 
 export class LazyExample {
   // Explicitly typed lazy resolver
-  private getService = resolve<ILazyResolver<IMyService>>(lazy(IMyService));
+  private getService = resolve<ILazyResolver<typeof IMyService>>(lazy(IMyService));
 
   doSomething() {
     const service = this.getService(); // Returns IMyService
@@ -351,7 +357,7 @@ export class OptionalFeatures {
 Resolve all registered instances of a key:
 
 ```typescript
-import { all, resolve } from '@aurelia/kernel';
+import { all, DI, Registration, resolve } from '@aurelia/kernel';
 
 export interface IPlugin {
   initialize(): void;
@@ -404,13 +410,14 @@ export class CommandProcessor {
 **Type-safe factory:**
 
 ```typescript
-import { IFactoryResolver } from '@aurelia/kernel';
+import { factory, IFactoryResolver, resolve } from '@aurelia/kernel';
 
 export class TaskRunner {
   private createTask = resolve<IFactoryResolver<ITask>>(factory(ITask));
 
   runTask(data: TaskData) {
-    // createTask returns ITask instances
+    // createTask returns ITask instances.
+    // ITask has to be registered first, even if it has a default implementation
     const task = this.createTask(data);
     return task.execute();
   }
@@ -420,6 +427,9 @@ export class TaskRunner {
 **Real example from `@aurelia/fetch-client`:**
 
 ```typescript
+import { factory, resolve } from '@aurelia/kernel';
+import { HttpClientConfiguration } from '@aurelia/fetch-client';
+
 export class HttpClient {
   private readonly createConfiguration = resolve(factory(HttpClientConfiguration));
 
@@ -444,8 +454,8 @@ export class RequestHandler {
   private context = resolve(newInstanceOf(RequestContext));
 
   handle(request: Request) {
-    // Each resolution gets a new RequestContext
-    console.log(this.context.id); // Unique each time
+    // The field is resolved once, so all calls of this handler share one RequestContext
+    console.log(this.context.id); // Unique for each RequestHandler
   }
 }
 ```
@@ -476,7 +486,7 @@ export class UserForm {
 - Validation controllers are scoped to components
 - Each form gets its own controller
 - Child components can inject the same controller
-- Automatic cleanup when component is disposed
+- The service goes away with the component (its own `dispose()` isn't called)
 
 ```typescript
 // Real example from Aurelia's e2e tests
@@ -507,14 +517,19 @@ export class ScopedService {
 Resolve from requestor or root, skipping intermediate containers:
 
 ```typescript
-import { resource, optionalResource, resolve } from '@aurelia/kernel';
+import { IContainer, resource, optionalResource, resolve } from '@aurelia/kernel';
 
 export class ComponentBase {
-  // Check requestor first, fallback to root, skip middle layers
-  private theme = resolve(resource(ITheme));
+  private container = resolve(IContainer);
 
-  // Optional variant
-  private customTheme = resolve(optionalResource(ICustomTheme));
+  // In a lifecycle hook, the container already has the component's own dependencies
+  binding() {
+    // Check requestor first, fallback to root, skip middle layers
+    const theme = this.container.get(resource(ITheme));
+
+    // Optional variant
+    const customTheme = this.container.get(optionalResource(ICustomTheme));
+  }
 }
 ```
 
@@ -553,7 +568,7 @@ export const createDataService = (type: 'rest' | 'graphql'): IDataService => {
 // Register factory
 container.register(
   Registration.callback(IDataService, (c: IContainer) => {
-    const config = c.get('ApiConfig');
+    const config = c.get<{ type: 'rest' | 'graphql' }>('ApiConfig');
     return createDataService(config.type);
   })
 );
@@ -564,6 +579,8 @@ container.register(
 Dynamically register and create plugins:
 
 ```typescript
+import { Constructable, DI, IContainer, resolve } from '@aurelia/kernel';
+
 export interface IPluginFactory {
   create(name: string, options: unknown): IPlugin;
   register(name: string, pluginClass: Constructable<IPlugin>): void;
@@ -602,7 +619,7 @@ Child containers enable hierarchical dependency scoping—perfect for features, 
 ### Creating Child Containers
 
 ```typescript
-import { DI } from '@aurelia/kernel';
+import { DI, Registration } from '@aurelia/kernel';
 
 const rootContainer = DI.createContainer();
 
@@ -635,7 +652,12 @@ const childContainer = parentContainer.createChild({
 **Real example from `@aurelia/router`:**
 
 ```typescript
+import { IContainer, Registration } from '@aurelia/kernel';
+import { IRouteContext } from '@aurelia/router';
+
 export class RouteContext {
+  readonly container: IContainer;
+
   constructor(parentContainer: IContainer) {
     // Create isolated container for this route
     const container = this.container = parentContainer.createChild();
@@ -651,6 +673,8 @@ export class RouteContext {
 ### Scoped Service Pattern
 
 ```typescript
+import { DI, IContainer, Registration, resolve } from '@aurelia/kernel';
+
 export interface IRequestScope {
   requestId: string;
   user: User | null;
@@ -659,7 +683,9 @@ export interface IRequestScope {
 export const IRequestScope = DI.createInterface<IRequestScope>('IRequestScope');
 
 export class RequestHandler {
-  handleRequest(request: Request) {
+  private rootContainer = resolve(IContainer);
+
+  handleRequest(request: Request & { user: User | null }) {
     // Create request-scoped container
     const requestContainer = this.rootContainer.createChild();
 
@@ -668,7 +694,9 @@ export class RequestHandler {
       Registration.instance(IRequestScope, {
         requestId: crypto.randomUUID(),
         user: request.user
-      })
+      }),
+      // Without this, the root container creates one processor, and all requests share the data of the first one
+      Registration.singleton(RequestProcessor, RequestProcessor)
     );
 
     // Process with scoped container
@@ -690,6 +718,8 @@ export class RequestProcessor {
 ### Feature Module Pattern
 
 ```typescript
+import { IContainer, Registration } from '@aurelia/kernel';
+
 export class FeatureModule {
   static register(container: IContainer) {
     // Create feature-scoped container
@@ -753,20 +783,23 @@ service.getUser('123'); // Logs: "Calling getUser", "Result: ..."
 
 ### Multiple Transformers
 
-Transformers execute in registration order:
+Transformers execute in registration order. For a singleton, register them before its first use:
 
 ```typescript
-container.registerTransformer(UserService, (instance) => {
+// A new container, because the one above has already created its UserService
+const newContainer = DI.createContainer();
+
+newContainer.registerTransformer(UserService, (instance) => {
   console.log('Transform 1');
   return instance;
 });
 
-container.registerTransformer(UserService, (instance) => {
+newContainer.registerTransformer(UserService, (instance) => {
   console.log('Transform 2');
   return instance;
 });
 
-container.get(UserService);
+newContainer.get(UserService);
 // Output:
 // Transform 1
 // Transform 2
@@ -776,6 +809,7 @@ container.get(UserService);
 
 ```typescript
 interface IDisposable {
+  onDispose(fn: () => void): void;
   dispose(): void;
 }
 
@@ -795,7 +829,7 @@ function addDisposable<T>(instance: T): T & IDisposable {
 
 container.registerTransformer(DatabaseConnection, addDisposable);
 
-const db = container.get(DatabaseConnection);
+const db = container.get(DatabaseConnection) as DatabaseConnection & IDisposable;
 db.onDispose(() => console.log('Closing connection'));
 db.dispose(); // Logs: "Closing connection"
 ```
@@ -805,6 +839,8 @@ db.dispose(); // Logs: "Closing connection"
 ### Recipe 1: Multi-Tenant Application
 
 ```typescript
+import { DI, IContainer, Registration, resolve } from '@aurelia/kernel';
+
 export interface ITenant {
   id: string;
   name: string;
@@ -853,6 +889,8 @@ export class TenantResolver {
 ### Recipe 2: Environment-Based Configuration
 
 ```typescript
+import { DI, Registration } from '@aurelia/kernel';
+
 type Environment = 'development' | 'staging' | 'production';
 
 export interface IApiConfig {
@@ -881,16 +919,21 @@ const configs: Record<Environment, IApiConfig> = {
   }
 };
 
-// Register based on environment
-const env = (process.env.NODE_ENV as Environment) ?? 'development';
+// Register based on environment. Vite's mode is 'development' on the development server
+// and 'production' in a build. For staging, run `vite build --mode staging`
+const env = import.meta.env.MODE as Environment;
 container.register(
-  Registration.instance(IApiConfig, configs[env])
+  Registration.instance(IApiConfig, configs[env] ?? configs.development)
 );
 ```
+
+For TypeScript to know `import.meta.env`, add the line `/// <reference types="vite/client" />` to a `.d.ts` file in `src`, such as `src/env.d.ts`.
 
 ### Recipe 3: Plugin System with DI
 
 ```typescript
+import { all, DI, IContainer, Registration, resolve } from '@aurelia/kernel';
+
 export interface IPlugin {
   name: string;
   initialize(container: IContainer): void;
@@ -967,9 +1010,13 @@ await pm.initialize();
 ### Recipe 4: Decorator Pattern with Transformers
 
 ```typescript
+import { DI, Registration } from '@aurelia/kernel';
+
 export interface INotificationService {
   send(message: string): Promise<void>;
 }
+
+export const INotificationService = DI.createInterface<INotificationService>('INotificationService');
 
 export class NotificationService implements INotificationService {
   async send(message: string) {
@@ -1009,6 +1056,8 @@ container.registerTransformer(INotificationService, (service) => {
 ### Recipe 5: Context-Aware Services
 
 ```typescript
+import { DI, IContainer, optional, Registration, resolve } from '@aurelia/kernel';
+
 export interface IUserContext {
   userId: string;
   permissions: string[];
@@ -1042,7 +1091,10 @@ export class SecureRoute {
       Registration.instance(IUserContext, {
         userId: user.id,
         permissions: user.permissions
-      })
+      }),
+      // Without these, the root container creates them once, and every user gets the permissions of the first one
+      Registration.singleton(Controller, Controller),
+      Registration.singleton(PermissionGuard, PermissionGuard)
     );
 
     // Process with user context available
@@ -1055,7 +1107,7 @@ export class SecureRoute {
 ## Best Practices
 
 1. **Prefer Interfaces**: Use `DI.createInterface` for public contracts
-2. **Use Appropriate Lifecycles**: Singleton for stateless, transient for stateful
+2. **Use Appropriate Lifecycles**: Singleton for shared state and shared services, transient when each consumer needs its own instance
 3. **Leverage Child Containers**: Isolate feature/route dependencies
 4. **Type Your Resolvers**: Use `resolve<IFactoryResolver<T>>` for type safety
 5. **Document Resolvers**: Explain why you're using lazy, optional, etc.
@@ -1088,16 +1140,17 @@ export class ServiceB {
 }
 ```
 
-### Pitfall 2: Forgetting Child Container Disposal
+### Pitfall 2: Services That Outlive a Child Container
 
 ```typescript
-// BAD: Memory leak
+// BAD: ExpensiveService isn't registered in the child, so the root container creates and keeps it
 const childContainer = parent.createChild();
 const service = childContainer.get(ExpensiveService);
-// Container never disposed, service held in memory
+// Disposing the child doesn't release the service
 
-// GOOD: Dispose when done
+// GOOD: Register it in the child, and dispose when done
 const childContainer = parent.createChild();
+childContainer.register(ExpensiveService);
 try {
   const service = childContainer.get(ExpensiveService);
   // Use service
@@ -1108,10 +1161,10 @@ try {
 
 ### Pitfall 3: Over-using Transformers
 
-Transformers run on every resolution. Don't use them for expensive operations that should run once:
+Transformers run for every instance that the container creates. For a transient, that means on every resolution. Don't use them for expensive operations that should run once:
 
 ```typescript
-// BAD: Expensive operation runs every time
+// BAD for a transient: Expensive operation runs every time
 container.registerTransformer(Service, (instance) => {
   performExpensiveSetup(instance); // Runs on every get()
   return instance;
@@ -1119,13 +1172,14 @@ container.registerTransformer(Service, (instance) => {
 
 // GOOD: Use cachedCallback or singleton setup
 export class Service {
-  private setupDone = false;
+  private setup?: Promise<void>;
 
-  async ensureSetup() {
-    if (!this.setupDone) {
-      await this.performSetup();
-      this.setupDone = true;
-    }
+  ensureSetup() {
+    // Concurrent calls share one promise. After an error, the next call tries again
+    return this.setup ??= this.performSetup().catch(error => {
+      this.setup = undefined;
+      throw error;
+    });
   }
 }
 ```

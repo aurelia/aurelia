@@ -6,6 +6,8 @@ description: Advanced routing patterns for authentication, data preloading, guar
 
 These recipes solve complex routing challenges like authentication flows, data preloading, and navigation state management using `@aurelia/router`. Use them when you need more than basic routing.
 
+Use matching versions of `aurelia` and the packages these examples import, including `@aurelia/router` and, for the data examples, `@aurelia/fetch-client`. Supply your application’s pages, viewports and API endpoints.
+
 ## 1. Global authentication guard for all routes
 
 **Goal:** Implement centralized authentication checks that run automatically for all routes using the `@lifecycleHooks()` decorator.
@@ -14,8 +16,6 @@ These recipes solve complex routing challenges like authentication flows, data p
 
 1. Create an authentication service to track user state:
    ```typescript
-   import { observable } from '@aurelia/runtime';
-
    export interface User {
      id: string;
      name: string;
@@ -24,14 +24,14 @@ These recipes solve complex routing challenges like authentication flows, data p
    }
 
    export class AuthService {
-     @observable isAuthenticated = false;
+     isAuthenticated = false;
      currentUser: User | null = null;
+     // Resolves when the stored token has been checked
+     readonly ready: Promise<void>;
 
      constructor() {
        const token = localStorage.getItem('auth_token');
-       if (token) {
-         this.validateToken(token);
-       }
+       this.ready = token ? this.validateToken(token) : Promise.resolve();
      }
 
      async login(email: string, password: string): Promise<boolean> {
@@ -90,40 +90,27 @@ These recipes solve complex routing challenges like authentication flows, data p
 2. Create a global lifecycle hook with `@lifecycleHooks()` decorator:
    ```typescript
    import { lifecycleHooks } from '@aurelia/runtime-html';
-   import {
-     IRouteViewModel,
-     IRouter,
-     Params,
-     RouteNode,
-     NavigationInstruction
-   } from '@aurelia/router';
+   import type { IRouteViewModel, Params, RouteNode, NavigationInstruction } from '@aurelia/router';
    import { resolve } from '@aurelia/kernel';
    import { AuthService } from './auth-service';
 
    @lifecycleHooks()
    export class GlobalAuthGuard {
      private auth = resolve(AuthService);
-     private router = resolve(IRouter);
 
-     // List of routes that don't require authentication
-     private publicRoutes = ['login', 'register', 'forgot-password', ''];
-
-     canLoad(
+     async canLoad(
        viewModel: IRouteViewModel,
        params: Params,
        next: RouteNode,
        current: RouteNode | null
-     ): boolean | NavigationInstruction {
-       const routePath = next.path;
-
-       // Check if route is public
-       const isPublicRoute = this.publicRoutes.some(path =>
-         routePath === path || routePath?.startsWith(`${path}/`)
-       );
-
-       if (isPublicRoute) {
+     ): Promise<boolean | NavigationInstruction> {
+       // The route of a public page has data: { public: true }, and so has the route of a layout around it
+       if (next.data?.public) {
          return true;
        }
+
+       // Wait until the stored token has been checked. Otherwise, a reload leads to the login page
+       await this.auth.ready;
 
        // Check authentication for protected routes
        if (!this.auth.isAuthenticated) {
@@ -173,12 +160,14 @@ These recipes solve complex routing challenges like authentication flows, data p
        {
          path: '',
          component: () => import('./pages/home'),
-         title: 'Home'
+         title: 'Home',
+         data: { public: true }
        },
        {
          path: 'login',
          component: () => import('./pages/login'),
-         title: 'Login'
+         title: 'Login',
+         data: { public: true }
        },
        {
          path: 'dashboard',
@@ -191,6 +180,11 @@ These recipes solve complex routing challenges like authentication flows, data p
          component: () => import('./pages/admin'),
          title: 'Admin Panel',
          data: { requiredRole: 'admin' }
+       },
+       {
+         path: 'unauthorized',
+         component: () => import('./pages/unauthorized'),
+         title: 'Unauthorized'
        }
      ]
    })
@@ -201,7 +195,7 @@ These recipes solve complex routing challenges like authentication flows, data p
    ```typescript
    import { IContextRouter } from '@aurelia/router';
    import { resolve } from '@aurelia/kernel';
-   import { AuthService } from './auth-service';
+   import { AuthService } from '../auth-service';
 
    export class Login {
      private router = resolve(IContextRouter);
@@ -239,7 +233,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 - Protected routes redirect to login when unauthenticated
 - Role-based access works via route metadata
 - Single source of truth for authentication logic
-- Post-login redirect returns user to intended page
+- After login, check the page and query. If the guard ran on a new layout first, the example stored the layout’s path, not its child’s.
 
 ### When to use this approach
 
@@ -263,10 +257,9 @@ These recipes solve complex routing challenges like authentication flows, data p
 
 1. Create a component with data preloading in `loading` hook:
    ```typescript
-   import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+   import type { IRouteViewModel, Params } from '@aurelia/router';
    import { IHttpClient } from '@aurelia/fetch-client';
    import { resolve } from '@aurelia/kernel';
-   import { observable } from '@aurelia/runtime';
 
    interface Product {
      id: string;
@@ -284,14 +277,16 @@ These recipes solve complex routing challenges like authentication flows, data p
    export class ProductDetail implements IRouteViewModel {
      private http = resolve(IHttpClient);
 
-     @observable loadingState: 'loading' | 'loaded' | 'error' = 'loading';
+     loadingState: 'loading' | 'loaded' | 'error' = 'loading';
      loadError: string | null = null;
 
      product: Product | null = null;
      reviews: Review[] = [];
      relatedProducts: Product[] = [];
+     private params: Params = {};
 
-     async loading(params: Params, next: RouteNode, current: RouteNode | null) {
+     async loading(params: Params) {
+       this.params = params;
        this.loadingState = 'loading';
        this.loadError = null;
 
@@ -313,22 +308,22 @@ These recipes solve complex routing challenges like authentication flows, data p
 
          this.loadingState = 'loaded';
        } catch (error) {
-         this.loadError = error.message || 'Failed to load product details';
+         this.loadError = error instanceof Error ? error.message : 'Failed to load product details';
+         // Don't throw the error again, or the router won't show this page
          this.loadingState = 'error';
-         // Re-throw to prevent navigation
-         throw error;
        }
      }
 
-     async retryLoad(params: Params) {
-       await this.loading(params, null as any, null);
+     retryLoad() {
+       return this.loading(this.params);
      }
    }
    ```
 
-2. Show loading state in the template:
+2. Show loading state in the template. The router shows the page after `loading` has finished, so the overlay below appears only during a retry. For an indicator while the page is being opened, use a [global loading indicator](./router-events.md#global-loading-indicator).
    ```html
    <div class="product-detail">
+     <!-- The product links below assume numeric ids. -->
      <div if.bind="loadingState === 'loading'" class="loading-overlay">
        <div class="spinner"></div>
        <p>Loading product details...</p>
@@ -336,7 +331,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 
      <div if.bind="loadingState === 'error'" class="error">
        <p>${loadError}</p>
-       <button click.trigger="retryLoad({ id: product?.id })">Retry</button>
+       <button click.trigger="retryLoad()">Retry</button>
      </div>
 
      <div if.bind="loadingState === 'loaded'">
@@ -356,7 +351,7 @@ These recipes solve complex routing challenges like authentication flows, data p
          <h2>You May Also Like</h2>
          <div class="product-grid">
            <div repeat.for="item of relatedProducts" class="product-card">
-             <a load="route: product-detail; params.bind: { id: item.id }">
+             <a load="/products/${item.id}">
                ${item.name}
              </a>
            </div>
@@ -382,13 +377,12 @@ These recipes solve complex routing challenges like authentication flows, data p
 
 3. Create a reusable preloading base class for consistency:
    ```typescript
-   import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
-   import { observable } from '@aurelia/runtime';
+   import type { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 
    export type LoadState = 'idle' | 'loading' | 'loaded' | 'error';
 
    export abstract class PreloadingViewModel implements IRouteViewModel {
-     @observable loadState: LoadState = 'idle';
+     loadState: LoadState = 'idle';
      loadError: string | null = null;
 
      // Override this to define what data to preload
@@ -402,9 +396,8 @@ These recipes solve complex routing challenges like authentication flows, data p
          await this.fetchData(params, next);
          this.loadState = 'loaded';
        } catch (error) {
-         this.loadError = error.message || 'Failed to load data';
-         this.loadState = 'error';
-         throw error; // Prevent navigation on error
+         this.loadError = error instanceof Error ? error.message : 'Failed to load data';
+         this.loadState = 'error'; // Don't throw the error again, or the router won't show the page
        }
      }
 
@@ -419,7 +412,7 @@ These recipes solve complex routing challenges like authentication flows, data p
    import { PreloadingViewModel } from './preloading-viewmodel';
    import { resolve } from '@aurelia/kernel';
    import { IHttpClient } from '@aurelia/fetch-client';
-   import { Params, RouteNode } from '@aurelia/router';
+   import type { Params, RouteNode } from '@aurelia/router';
 
    export class Dashboard extends PreloadingViewModel {
      private http = resolve(IHttpClient);
@@ -428,6 +421,9 @@ These recipes solve complex routing challenges like authentication flows, data p
 
      protected async fetchData(params: Params, next: RouteNode) {
        const response = await this.http.fetch('/api/dashboard');
+       if (!response.ok) {
+         throw new Error('Failed to load dashboard data');
+       }
        this.dashboardData = await response.json();
      }
    }
@@ -436,11 +432,11 @@ These recipes solve complex routing challenges like authentication flows, data p
 ### Checklist
 
 - Data loads before route is fully activated
-- Loading indicator shows during data fetch
-- Failed data loads prevent navigation and show errors
+- Loading indicator shows during a retry, and a global one while the page is being opened
+- Failed data loads show the page with the error
 - Users can retry failed loads
 - Multiple data sources can be loaded in parallel
-- Throwing errors in `loading` prevents navigation
+- Throwing errors in `loading` prevents navigation, so the page can't show them
 
 ## 3. Preventing navigation with unsaved changes
 
@@ -448,68 +444,76 @@ These recipes solve complex routing challenges like authentication flows, data p
 
 ### Steps
 
-1. Create a form component with change tracking:
+1. Use one getter for the warning and the guard. Compare the three fields with the last values loaded or saved. Return the load promise so the user can't type into an empty form while the request is in flight. This example assumes the server saves the three strings as submitted.
    ```typescript
-   import { IRouteViewModel, RouteNode } from '@aurelia/router';
-   import { observable } from '@aurelia/runtime';
-   import { resolve } from '@aurelia/kernel';
+   import type { IRouteViewModel } from '@aurelia/router';
+   import { resolve } from 'aurelia';
    import { IHttpClient } from '@aurelia/fetch-client';
 
    export class EditProfile implements IRouteViewModel {
      private http = resolve(IHttpClient);
 
-     @observable hasUnsavedChanges = false;
-     private originalData: any = null;
+     saving = false;
 
      user = {
        name: '',
        email: '',
        bio: ''
      };
+     private originalData = { ...this.user };
 
-     loading(params: any) {
-       // Load user data
-       this.loadUserData();
+     loading() {
+       return this.loadUserData();
      }
 
      private async loadUserData() {
        const response = await this.http.fetch('/api/user/profile');
+       if (!response.ok) throw new Error('Could not load the profile');
        this.user = await response.json();
        this.originalData = { ...this.user };
      }
 
-     // Track changes
-     userChanged() {
-       this.hasUnsavedChanges = JSON.stringify(this.user) !== JSON.stringify(this.originalData);
+     get hasUnsavedChanges(): boolean {
+       const saved = this.originalData;
+       return this.user.name !== saved.name
+         || this.user.email !== saved.email
+         || this.user.bio !== saved.bio;
      }
 
-     canUnload(next: RouteNode, current: RouteNode): boolean | Promise<boolean> {
-       if (this.hasUnsavedChanges) {
-         return confirm('You have unsaved changes. Are you sure you want to leave?');
-       }
-       return true;
+     canUnload(): boolean {
+       return !this.hasUnsavedChanges
+         || confirm('You have unsaved changes. Are you sure you want to leave?');
      }
 
      async save() {
+       if (this.saving) return false;
+       this.saving = true;
        try {
-         await this.http.fetch('/api/user/profile', {
+         const submitted = { ...this.user };
+         const response = await this.http.fetch('/api/user/profile', {
            method: 'PUT',
-           body: JSON.stringify(this.user)
+           headers: { 'Content-Type': 'application/json' },
+           body: JSON.stringify(submitted)
          });
 
-         // Update original data after successful save
-         this.originalData = { ...this.user };
-         this.hasUnsavedChanges = false;
+         if (!response.ok) {
+           return false;
+         }
+
+         // Edits made while the save was in flight are still unsaved.
+         this.originalData = submitted;
 
          return true;
        } catch {
          return false;
+       } finally {
+         this.saving = false;
        }
      }
    }
    ```
 
-2. Bind form inputs to track changes:
+2. Bind the inputs to the fields the getter reads:
    ```html
    <form class="edit-profile">
      <div class="unsaved-indicator" if.bind="hasUnsavedChanges">
@@ -518,39 +522,26 @@ These recipes solve complex routing challenges like authentication flows, data p
 
      <div class="form-group">
        <label for="name">Name</label>
-       <input
-         id="name"
-         value.bind="user.name"
-         input.trigger="userChanged()"
-       >
+       <input id="name" value.bind="user.name">
      </div>
 
      <div class="form-group">
        <label for="email">Email</label>
-       <input
-         id="email"
-         type="email"
-         value.bind="user.email"
-         input.trigger="userChanged()"
-       >
+       <input id="email" type="email" value.bind="user.email">
      </div>
 
      <div class="form-group">
        <label for="bio">Bio</label>
-       <textarea
-         id="bio"
-         value.bind="user.bio"
-         input.trigger="userChanged()"
-       ></textarea>
+       <textarea id="bio" value.bind="user.bio"></textarea>
      </div>
 
-     <button click.trigger="save()">Save Changes</button>
+     <button type="button" disabled.bind="saving" click.trigger="save()">Save Changes</button>
    </form>
    ```
 
-3. Create a reusable mixin for unsaved changes:
+3. **Optional:** To share the check, use this decorator **instead of** the `canUnload` method above. Keeping both would ask twice when the user agrees to leave. Save it as `unsaved-changes-guard.ts`:
    ```typescript
-   import { IRouteViewModel, RouteNode } from '@aurelia/router';
+   import type { IRouteViewModel, RouteNode } from '@aurelia/router';
 
    export interface UnsavedChangesOptions {
      message?: string;
@@ -559,7 +550,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 
    export function withUnsavedChangesGuard(
      options: UnsavedChangesOptions
-   ): ClassDecorator {
+   ) {
      return function <T extends { new(...args: any[]): IRouteViewModel }>(target: T) {
        const originalCanUnload = target.prototype.canUnload;
 
@@ -589,7 +580,9 @@ These recipes solve complex routing challenges like authentication flows, data p
    ```
 
    ```typescript
-   // Use the decorator
+   // Keep the rest of EditProfile, including loading() and the original imports.
+   import { withUnsavedChangesGuard } from './unsaved-changes-guard';
+
    @withUnsavedChangesGuard({
      checkChanges: function(this: EditProfile) {
        return this.hasUnsavedChanges;
@@ -597,18 +590,17 @@ These recipes solve complex routing challenges like authentication flows, data p
      message: 'Discard unsaved changes?'
    })
    export class EditProfile implements IRouteViewModel {
-     hasUnsavedChanges = false;
-     // ... rest of implementation
+     // Keep the hasUnsavedChanges getter and the rest of the form. Omit canUnload().
    }
    ```
 
 ### Checklist
 
 - Users are warned before navigating away with unsaved changes
-- Confirmation dialog is shown on navigation attempt
-- Saving clears the unsaved changes flag
-- Navigation is prevented if user cancels
-- Works with browser back button
+- Change a field, then put the original value back. The warning disappears and you can leave without a prompt.
+- A successful save clears the warning only if there are no newer edits. Try editing while a save is pending and check that a failed save leaves the warning in place.
+- Cancelling a link keeps the form. If the user cancels **Back**, the form can stay while the address shows the previous page.
+- Separately, refuse a link and then press Back to that same destination. [Check both the address and the record on screen](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md#what-the-console-does-not-report): the address can change without another prompt.
 
 ## 4. Query parameter state management
 
@@ -616,7 +608,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 
 ### Steps
 
-1. Create a component that reads and writes query parameters. To update the URL, it loads a [query-only string](./route-expression-syntax.md#query-only-and-fragment-only-strings). A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
+1. Create a component that reads and writes query parameters. This example updates the query from the product list itself. On RC.2, issuing the call from a layout or the root instead can leave that page. To update the URL, it loads a [query-only string](./route-expression-syntax.md#query-only-and-fragment-only-strings). A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
 
    ```html
    <!-- product-list.html, while /products?page=1 is open -->
@@ -624,15 +616,14 @@ These recipes solve complex routing challenges like authentication flows, data p
    <a load="?">All</a>             <!-- /products -->
    ```
 
-   The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or `IContextRouter`: a query belongs to the URL, not to a level.
+   In the newer router, with the default transition plan, the whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or `IContextRouter`: a query belongs to the URL, not to a level.
 
    So `loading` runs once, when the list opens, and `updateFilters` loads the products itself:
 
    ```typescript
-   import { IRouteViewModel, Params, RouteNode, IContextRouter } from '@aurelia/router';
+   import { type IRouteViewModel, type Params, type RouteNode, IContextRouter } from '@aurelia/router';
    import { resolve } from '@aurelia/kernel';
    import { IHttpClient } from '@aurelia/fetch-client';
-   import { observable } from '@aurelia/runtime';
 
    export class ProductList implements IRouteViewModel {
      private router = resolve(IContextRouter);
@@ -640,7 +631,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 
      products: any[] = [];
 
-     @observable filters = {
+     filters = {
        search: '',
        category: 'all',
        minPrice: 0,
@@ -649,14 +640,15 @@ These recipes solve complex routing challenges like authentication flows, data p
        page: 1
      };
 
-     loading(params: Params) {
+     loading(params: Params, next: RouteNode) {
        // Initialize from query parameters
-       this.filters.search = params.q || '';
-       this.filters.category = params.category || 'all';
-       this.filters.minPrice = parseInt(params.minPrice) || 0;
-       this.filters.maxPrice = parseInt(params.maxPrice) || 1000;
-       this.filters.sortBy = params.sortBy || 'name';
-       this.filters.page = parseInt(params.page) || 1;
+       const query = next.queryParams;
+       this.filters.search = query.get('q') || '';
+       this.filters.category = query.get('category') || 'all';
+       this.filters.minPrice = Number(query.get('minPrice')) || 0;
+       this.filters.maxPrice = Number(query.get('maxPrice') ?? 1000);
+       this.filters.sortBy = query.get('sortBy') || 'name';
+       this.filters.page = Number(query.get('page')) || 1;
      }
 
      async attached() {
@@ -797,7 +789,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 | Data preloading | `loading` hook with Promise.all | Data must be ready before showing component |
 | Unsaved changes | `canUnload` hook with confirmation | Preventing data loss from navigation |
 | Relative nested navigation | `router = resolve(IContextRouter)` in a field, then `this.router.load(target)` | Programmatic sibling/parent navigation from a child component; a sibling is `../name` |
-| Restore per-entry UI state | `IRouterEvents` + `window.history.replaceState` | Rehydrate filters/scroll positions when users hit Back |
+| Restore per-entry UI state | `IRouterEvents` + `window.history.replaceState` | Check Back in [history mode](./router-state-management.md). In hash mode, Back and Forward can lose the data |
 | Multi-panel dashboards | Named `<au-viewport>` + `router.load([...])` with one path for each viewport, or `router.load({ path, viewport })` | Keep sidebar, main, and overlay panes in sync. A pane that a plain path cannot express is not written to the URL by default, so it is lost on reload and on Back; see [Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url) |
 | Conditional fallback routing | `fallback()` returning route ids | Redirect unknown/disabled paths to supported components |
 | Route-driven menus | `resolve(IRouteContext).routeConfigContext.navigationModel` | Auto-build nav bars from configured routes |
@@ -807,7 +799,7 @@ These recipes solve complex routing challenges like authentication flows, data p
 
 1. **Use `historyStrategy: 'replace'` for filter updates**: Prevents excessive browser history entries
 2. **Preload in parallel**: Load multiple data sources with `Promise.all` in `loading` hook
-3. **Throw errors to prevent navigation**: In `loading` hook, throw to stop navigation on data load failure
+3. **Throw errors to prevent navigation**: In `loading` hook, throw to stop navigation on data load failure. If the page itself shows the error, don't throw, as in recipe 2
 4. **Return a path from `canLoad`**: Redirect by returning a string path instead of calling `router.load()`; the router resolves it from the root of your application
 5. **Store return URLs**: Use sessionStorage for post-login redirects
 6. **Debounce query parameter updates**: Prevent excessive URL changes from text input

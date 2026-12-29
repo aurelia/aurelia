@@ -22,8 +22,6 @@ These recipes demonstrate:
 
 - **[Dropdown Menu](dropdown-menu.md)**: A fully-featured dropdown with keyboard navigation and accessibility
 - **[Modal Dialog](modal-dialog.md)**: A flexible modal system with backdrop, animations, and focus management
-- **[Tabs Component](tabs-component.md)**: An accessible tab interface with dynamic content
-- **[Tooltip](tooltip.md)**: Position-aware tooltips with smart placement
 - **[Accordion](accordion.md)**: Collapsible content panels with smooth animations
 
 ## How to Use These Recipes

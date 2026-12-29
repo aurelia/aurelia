@@ -127,7 +127,7 @@ export class Spiral {
 - **Phyllotaxis:** Golden angle spiral (sunflower seed pattern)
 - **Grid:** Simple square grid layout
 - **Wave:** Sinusoidal wave pattern
-- **Spiral:** Logarithmic spiral
+- **Spiral:** Archimedean spiral
 
 ## Part 2: Point Data Model
 
@@ -138,7 +138,7 @@ Create the data model that each rendered element uses:
 import { Grid, Wave, Spiral, Phyllotaxis } from './layouts';
 import { interpolateViridis } from 'd3-scale-chromatic';
 
-const LAYOUT_ORDER = [0, 3, 0, 1, 2]; // Grid, Spiral, Grid, Wave, Phyllotaxis
+const LAYOUT_ORDER = [0, 3, 0, 1, 2]; // Phyllotaxis, Spiral, Phyllotaxis, Grid, Wave
 const xForLayout = ['px', 'gx', 'wx', 'sx'];
 const yForLayout = ['py', 'gy', 'wy', 'sy'];
 
@@ -234,25 +234,33 @@ export class Point {
 ## Part 3: Main Application Component
 
 ```typescript
-// src/app.ts
-import { IPlatform, resolve, queueRecurringTask } from 'aurelia';
+// src/my-app.ts
+import { IPlatform, RecurringTask, observable, resolve, queueRecurringTask } from 'aurelia';
 import { Point } from './point';
 import { Phyllotaxis, Grid, Wave, Spiral } from './layouts';
 
-export class App {
+export class MyApp {
   private platform = resolve(IPlatform);
   points: Point[] = [];
-  count = 2700;
+  @observable count = 2700;
+  private task?: RecurringTask;
 
   attaching() {
-    // Schedule RAF updates
-    queueRecurringTask(
+    // The first value of count doesn't call countChanged()
+    this.countChanged(this.count);
+
+    // Update the points about every 16 ms
+    this.task = queueRecurringTask(
       () => {
         Point.update();
         this.points.forEach(point => point.flushRAF());
       },
       { interval: 16 }
     );
+  }
+
+  detaching() {
+    this.task?.cancel();
   }
 
   countChanged(count: number) {
@@ -287,7 +295,7 @@ export class App {
 ```
 
 **Performance Techniques:**
-1. **Persistent RAF** - Single animation loop for all points
+1. **One recurring task** - Single animation loop for all points
 2. **Batch updates** - Update all points together
 3. **Smart array manipulation** - Reuse existing points when possible
 4. **Splice optimization** - Remove from end (faster than shift)
@@ -295,15 +303,15 @@ export class App {
 ## Part 4: Template
 
 ```html
-<!-- src/app.html -->
+<!-- src/my-app.html -->
 <div class="app-wrapper">
   <svg class="demo">
     <g>
       <rect
         repeat.for="point of points"
         class="point"
-        transform.bind="point.transform"
-        fill.bind="point.color"
+        transform.attr="point.transform"
+        fill.attr="point.color"
       />
     </g>
   </svg>
@@ -338,7 +346,7 @@ export class App {
 ## Part 5: Styling
 
 ```css
-/* src/app.css */
+/* src/my-app.css */
 .app-wrapper {
   position: relative;
   width: 100vw;
@@ -424,7 +432,9 @@ class PointPool {
   private pool: Point[] = [];
 
   acquire(i: number, count: number): Point {
-    return this.pool.pop() || new Point(i, count);
+    const point = this.pool.pop();
+    point?.update(i, count);
+    return point ?? new Point(i, count);
   }
 
   release(point: Point) {
@@ -439,7 +449,7 @@ class PointPool {
 // Only render visible points
 get visiblePoints() {
   const start = this.scrollTop / this.itemHeight;
-  const end = start + this.viewportHeight / this.itemHeight;
+  const end = Math.ceil(start + this.viewportHeight / this.itemHeight);
   return this.points.slice(start, end);
 }
 ```
@@ -448,9 +458,10 @@ get visiblePoints() {
 
 ```typescript
 // Offload calculations to worker
-const worker = new Worker('./point-calculator.js');
+const worker = new Worker(new URL('./point-calculator.js', import.meta.url), { type: 'module' });
 worker.postMessage({ count: 10000, layout: 'grid' });
 worker.onmessage = (e) => {
+  // Plain objects arrive here, without methods such as flushRAF()
   this.points = e.data;
 };
 ```
@@ -470,7 +481,11 @@ renderCanvas() {
     this.ctx.fillStyle = point.color;
     this.ctx.fillRect(point.x, point.y, 10, 10);
   });
-  requestAnimationFrame(() => this.renderCanvas());
+  this.frameId = requestAnimationFrame(() => this.renderCanvas());
+}
+
+detaching() {
+  cancelAnimationFrame(this.frameId);
 }
 ```
 
@@ -591,7 +606,7 @@ detaching() {
 - [Example Code](https://github.com/aurelia/aurelia/tree/master/examples/1kcomponents)
 - [Performance Optimization Guide](performance-optimization-techniques.md)
 - [UI Virtualization](virtualizing-large-collections.md)
-- [Chrome DevTools Performance](https://developers.google.com/web/tools/chrome-devtools/evaluate-performance)
+- [Chrome DevTools Performance](https://developer.chrome.com/docs/devtools/performance)
 - [Rendering Performance](https://web.dev/rendering-performance/)
 
 ## Next Steps

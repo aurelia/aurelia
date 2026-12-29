@@ -6,7 +6,7 @@ description: Understand the @aurelia/router package, its core concepts, and how 
 
 Aurelia's primary router gives you a declarative, component-first navigation system with strong type safety, multi-viewport layouts, and deep integration with dependency injection. If you have used Angular's router or the classic Aurelia 1 router, the mental model will feel familiar: define routes, map URLs to components, nest layouts, guard navigation, lazy-load feature areas, and respond to lifecycle events. The Aurelia router stays HTML-friendly and convention-driven, letting you compose navigation without wrapper modules or excessive configuration.
 
-> Still deciding between routers? Start with [Choosing the right Aurelia router](./choosing-a-router.md).
+> Looking for a specific task? Open the [router quick reference](../../router/README.md).
 
 ## Highlights
 
@@ -14,7 +14,7 @@ Aurelia's primary router gives you a declarative, component-first navigation sys
 - **Viewport-first layouts** allow flexible page composition: declare multiple `<au-viewport>` elements, name them, and target them from route definitions. This makes responsive shells and split views straightforward.
 - **Lifecycle hooks and events** mirror the intent of Angular guards (`canLoad`, `canActivate`, etc.) while using Aurelia conventions (`canLoad`, `loading`, `canUnload`, `unloading`). Hooks execute in well-defined order and support async work.
 - **Navigation state management** gives you centralized insight into route activation, title building, and analytics hooks, ideal for larger apps.
-- **Progressive enhancement** via the `load` and `href` attributes keeps markup readable and usable even before hydration.
+- **Links in plain markup** via the `load` and `href` attributes keep templates readable.
 
 If your application uses a release candidate of the router, read [Migrating from the release candidates](../../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md): it lists what changes in your templates and code, and how to find it. The exports of the package are in the [API reference](../../router/api-reference.md).
 
@@ -44,7 +44,7 @@ Work through the topics in this order when you are new to the router:
    - [Testing guide](../../router/testing-guide.md)
    - [Troubleshooting](../../router/troubleshooting.md)
 
-Keep the [live StackBlitz examples](https://stackblitz.com/@Sayan751/collections/router-lite) handy while you read; most topics embed a runnable demo.
+Keep the [live StackBlitz examples](https://github.com/aurelia/docs-demos/tree/main/examples/router) handy while you read; most topics embed a runnable demo.
 
 ## Feature map
 
@@ -60,6 +60,6 @@ Keep the [live StackBlitz examples](https://stackblitz.com/@Sayan751/collections
 
 ## Where to go next
 
-- Explore targeted recipes in the [developer guides](../../developer-guides/routing/configured-routing.md).
+- Try the [router outcome recipes](../../router/outcome-recipes.md).
 - Pair routing with state management via [the store plugin](../../aurelia-packages/store/README.md) or your preferred data layer.
-- Review the [router package CHANGELOG](../../../../packages/router/CHANGELOG.md) when upgrading between versions.
+- Review the [router package CHANGELOG](https://github.com/aurelia/aurelia/blob/master/packages/router/CHANGELOG.md) when upgrading between versions.

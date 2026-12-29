@@ -36,7 +36,8 @@ The callback and its notification flush run synchronously. Property change callb
 Use the built-in memoization system for expensive computations:
 
 ```typescript
-import { createStateMemoizer } from '@aurelia/state';
+import { customElement } from 'aurelia';
+import { createStateMemoizer, fromState } from '@aurelia/state';
 
 // Single selector memoization
 const selectTotal = createStateMemoizer(
@@ -45,7 +46,7 @@ const selectTotal = createStateMemoizer(
 );
 
 // Usage in component
-@customElement({ name: 'dashboard' })
+@customElement('dashboard')
 export class Dashboard {
   @fromState(selectTotal) total: number;
 }
@@ -56,6 +57,9 @@ export class Dashboard {
 Share memoized selectors across components for better performance:
 
 ```typescript
+import { customElement } from 'aurelia';
+import { createStateMemoizer, fromState } from '@aurelia/state';
+
 // Define once, use everywhere
 const selectFilteredItems = createStateMemoizer(
   (state: AppState) => state.items,
@@ -64,12 +68,12 @@ const selectFilteredItems = createStateMemoizer(
 );
 
 // Multiple components share the same computation
-@customElement({ name: 'item-list' })
+@customElement('item-list')
 export class ItemList {
   @fromState(selectFilteredItems) items: Item[];
 }
 
-@customElement({ name: 'item-count' })
+@customElement('item-count')
 export class ItemCount {
   @fromState(selectFilteredItems) items: Item[];
   
@@ -99,7 +103,7 @@ get criticalValue(): number {
 }
 
 // Deep observation - watch nested property changes
-@computed({ deep: true })
+@computed({ deps: ['items'], deep: true })
 get nestedTotal(): number {
   return this.items.reduce((sum, item) => sum + item.value, 0);
 }
@@ -110,24 +114,14 @@ get nestedTotal(): number {
 Optimize computed properties for better performance:
 
 ```typescript
-export class OptimizedComponent {
-  private _memoizedResult: number | null = null;
-  private _lastInputs: [number, number] | null = null;
+import { computed } from 'aurelia';
 
+export class OptimizedComponent {
+  // While it is bound, the result is cached.
+  // It is only calculated again after input1 or input2 has changed.
   @computed()
   get optimizedCalculation(): number {
-    const inputs: [number, number] = [this.input1, this.input2];
-    
-    // Manual memoization for expensive calculations
-    if (this._lastInputs && 
-        this._lastInputs[0] === inputs[0] && 
-        this._lastInputs[1] === inputs[1]) {
-      return this._memoizedResult!;
-    }
-    
-    this._lastInputs = inputs;
-    this._memoizedResult = this.expensiveComputation(inputs[0], inputs[1]);
-    return this._memoizedResult;
+    return this.expensiveComputation(this.input1, this.input2);
   }
 }
 ```
@@ -143,6 +137,8 @@ export class OptimizedComponent {
 Use efficient watch expressions to minimize performance impact:
 
 ```typescript
+import { computed, watch } from 'aurelia';
+
 export class OptimizedWatching {
   // Good: Watch specific properties
   @watch('user.profile.name')
@@ -204,11 +200,11 @@ Limit how often a binding updates, useful for expensive operations triggered by 
 ```
 
 ```typescript
-import { customElement } from 'aurelia';
+import { customElement, observable } from 'aurelia';
 
-@customElement({ name: 'search-box' })
+@customElement('search-box')
 export class SearchBox {
-  searchQuery = '';
+  @observable searchQuery = '';
 
   // This will only be called max once every 300ms
   searchQueryChanged(newValue: string): void {
@@ -236,11 +232,11 @@ Delay binding updates until user stops typing, ideal for search-as-you-type:
 ```
 
 ```typescript
-import { customElement } from 'aurelia';
+import { customElement, observable } from 'aurelia';
 
-@customElement({ name: 'live-search' })
+@customElement('live-search')
 export class LiveSearch {
-  searchTerm = '';
+  @observable searchTerm = '';
   results: any[] = [];
 
   // Only called 500ms after user stops typing
@@ -248,7 +244,10 @@ export class LiveSearch {
     if (newValue.length < 3) return;
 
     // This expensive API call only fires after user stops typing
-    this.results = await this.searchAPI.query(newValue);
+    const results = await this.searchAPI.query(newValue);
+
+    // A late answer must not replace the results of a newer search
+    if (newValue === this.searchTerm) this.results = results;
   }
 }
 ```
@@ -263,42 +262,35 @@ export class LiveSearch {
 
 #### Optimize Virtual Repeat for Large Collections
 
-Configure virtual-repeat inline for optimal performance with large datasets:
+Configure virtual-repeat inline for optimal performance with large datasets. It needs [the UI virtualization plugin](../developer-guides/ui-virtualization.md#installation) and a container with a limited size and `overflow: auto`:
 
 ```html
 <!-- Fixed item height - best performance -->
-<div virtual-repeat.for="item of items"
-     item-height="60"
-     buffer-size="20">
+<div virtual-repeat.for="item of items; item-height: 60; buffer-size: 2">
   <item-view item.bind="item"></item-view>
 </div>
 
-<!-- Horizontal layout -->
-<div virtual-repeat.for="item of items"
-     layout="horizontal"
-     item-width="200"
-     buffer-size="10">
+<!-- Horizontal layout - the container needs white-space: nowrap -->
+<div virtual-repeat.for="item of items; layout: horizontal; item-width: 200; buffer-size: 2"
+     style="display: inline-block; width: 200px;">
   <item-card item.bind="item"></item-card>
 </div>
 
 <!-- Configure minimum views -->
-<div virtual-repeat.for="item of items"
-     item-height="80"
-     min-views="15">
+<div virtual-repeat.for="item of items; item-height: 80; min-views: 15">
   <item-row item.bind="item"></item-row>
 </div>
 ```
 
 #### Virtual Repeat with Variable Heights
 
-For items with varying heights, enable the `variable-height` option:
+For items with varying heights, enable the `variable-height` option. Items that are reached by scrolling aren't measured. They count with the size of the first item, so [items can jump while scrolling](../developer-guides/ui-virtualization.md#variable-sizing):
 
 ```html
-<!-- Variable height support - Aurelia will measure each item -->
-<div virtual-repeat.for="item of items"
-     variable-height="true"
-     buffer-size="20">
-  <div class="item">
+<!-- Variable height support - Aurelia measures the items that are rendered first -->
+<div virtual-repeat.for="item of items; variable-height: true; buffer-size: 2">
+  <!-- flow-root keeps the margins of the content inside, where they are measured -->
+  <div class="item" style="display: flow-root;">
     <h3>${item.title}</h3>
     <p>${item.description}</p>
     <!-- Heights can vary based on content -->
@@ -306,10 +298,8 @@ For items with varying heights, enable the `variable-height` option:
 </div>
 
 <!-- Variable width for horizontal layouts -->
-<div virtual-repeat.for="item of items"
-     layout="horizontal"
-     variable-width="true"
-     buffer-size="15">
+<div virtual-repeat.for="item of items; layout: horizontal; variable-width: true; buffer-size: 2"
+     style="display: inline-block;">
   <item-card item.bind="item"></item-card>
 </div>
 ```
@@ -329,7 +319,7 @@ Configure your bundler for optimal tree shaking:
 module.exports = {
   optimization: {
     usedExports: true,
-    sideEffects: false,
+    sideEffects: true,
     minimize: true,
   },
   resolve: {
@@ -349,9 +339,6 @@ import { observable, computed } from 'aurelia';
 // Better: Import from specific modules
 import { observable } from '@aurelia/runtime';
 import { computed } from '@aurelia/runtime';
-
-// Best: Use direct imports for better tree shaking
-import { observable } from '@aurelia/runtime/dist/esm/observation/observable';
 ```
 
 ### Code Splitting
@@ -361,6 +348,8 @@ import { observable } from '@aurelia/runtime/dist/esm/observation/observable';
 Split your application by routes for better loading performance:
 
 ```typescript
+import { route } from '@aurelia/router';
+
 // Lazy load route components
 @route({
   routes: [
@@ -377,13 +366,19 @@ export class App { }
 Split large components into separate chunks:
 
 ```typescript
+import { customElement } from 'aurelia';
+
 // Dynamic component loading
-@customElement({ name: 'lazy-component' })
+@customElement({
+  name: 'lazy-component',
+  template: '<au-compose component.bind="heavyComponent"></au-compose>'
+})
 export class LazyComponent {
   private heavyComponent: Promise<any>;
   
   binding(): void {
-    this.heavyComponent = import('./heavy-component');
+    // au-compose needs the component class, not the whole module
+    this.heavyComponent = import('./heavy-component').then(m => m.HeavyComponent);
   }
 }
 ```
@@ -396,14 +391,18 @@ Configure production builds for optimal performance:
 
 ```javascript
 // vite.config.js
+import { defineConfig } from 'vite';
+import aurelia from '@aurelia/vite-plugin';
+
 export default defineConfig({
+  plugins: [aurelia()],
   build: {
-    minify: 'terser',
+    minify: 'terser', // needs: npm install --save-dev terser
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['aurelia'],
-          utils: ['lodash', 'date-fns']
+        manualChunks(id) {
+          if (/node_modules\/(@aurelia|aurelia)\//.test(id)) return 'vendor';
+          if (/node_modules\/(lodash|date-fns)\//.test(id)) return 'utils';
         }
       }
     }
@@ -415,21 +414,26 @@ export default defineConfig({
 
 Implement caching strategies for better performance:
 
-```typescript
-// service-worker.ts
+```javascript
+// service-worker.js
 self.addEventListener('fetch', (event) => {
-  if (event.request.url.includes('/api/')) {
-    // Cache API responses
+  if (event.request.method === 'GET' && event.request.url.includes('/api/')) {
+    // Answer from the cache, and refresh the cache for the next request
     event.respondWith(
       caches.open('api-cache').then(cache => {
-        return cache.match(event.request).then(response => {
-          if (response) {
-            return response;
-          }
-          return fetch(event.request).then(response => {
-            cache.put(event.request, response.clone());
+        return cache.match(event.request).then(cached => {
+          const fresh = fetch(event.request).then(response => {
+            if (response.ok) {
+              cache.put(event.request, response.clone());
+            }
             return response;
           });
+          if (cached) {
+            // Keep the worker alive for the refresh. It may fail when offline
+            event.waitUntil(fresh.catch(() => {}));
+            return cached;
+          }
+          return fresh;
         });
       })
     );
@@ -444,7 +448,9 @@ self.addEventListener('fetch', (event) => {
 #### Proper Event Listener Cleanup
 
 ```typescript
-@customElement({ name: 'event-component' })
+import { customElement } from 'aurelia';
+
+@customElement('event-component')
 export class EventComponent {
   private resizeHandler = this.onResize.bind(this);
   
@@ -466,13 +472,13 @@ export class EventComponent {
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IEventAggregator } from '@aurelia/kernel';
+import { IDisposable, IEventAggregator } from '@aurelia/kernel';
 import { customElement } from 'aurelia';
 
-@customElement({ name: 'subscription-component' })
+@customElement('subscription-component')
 export class SubscriptionComponent {
   private eventAggregator = resolve(IEventAggregator);
-  private subscriptions: Subscription[] = [];
+  private subscriptions: IDisposable[] = [];
 
   attached(): void {
     this.subscriptions.push(
@@ -492,35 +498,6 @@ export class SubscriptionComponent {
 ```
 
 ### Memory Leak Prevention
-
-#### Avoid Circular References
-
-```typescript
-// Avoid this pattern
-export class Parent {
-  children: Child[] = [];
-  
-  addChild(child: Child): void {
-    child.parent = this; // Circular reference
-    this.children.push(child);
-  }
-}
-
-// Better approach
-export class Parent {
-  children: Child[] = [];
-  
-  addChild(child: Child): void {
-    child.setParent(this);
-    this.children.push(child);
-  }
-  
-  dispose(): void {
-    this.children.forEach(child => child.setParent(null));
-    this.children = [];
-  }
-}
-```
 
 #### WeakMap for Metadata
 
@@ -550,7 +527,7 @@ When making multiple property changes, use `batch()` to defer change notificatio
 import { batch, observable } from '@aurelia/runtime';
 import { customElement } from 'aurelia';
 
-@customElement({ name: 'user-profile' })
+@customElement('user-profile')
 export class UserProfile {
   @observable firstName = '';
   @observable lastName = '';
@@ -587,7 +564,7 @@ For an array observed by `repeat.for`, batch multiple `push` and `splice` operat
 import { batch, observable } from '@aurelia/runtime';
 import { customElement } from 'aurelia';
 
-@customElement({ name: 'todo-list' })
+@customElement('todo-list')
 export class TodoList {
   @observable items: TodoItem[] = [];
 
@@ -624,7 +601,9 @@ export class TodoList {
 #### Virtual Pagination
 
 ```typescript
-@customElement({ name: 'virtual-pagination' })
+import { customElement } from 'aurelia';
+
+@customElement('virtual-pagination')
 export class VirtualPagination {
   private allItems: Item[] = [];
   private pageSize = 50;
@@ -658,7 +637,7 @@ interface IDataService {
   getItems(offset: number, limit: number): Promise<Item[]>;
 }
 
-@customElement({ name: 'infinite-scroll' })
+@customElement('infinite-scroll')
 export class InfiniteScroll {
   private loadingMore = false;
   private hasMore = true;
@@ -666,12 +645,18 @@ export class InfiniteScroll {
 
   @observable items: Item[] = [];
 
+  private scrollHandler = this.onScroll.bind(this);
+
   attached(): void {
-    this.scrollContainer.addEventListener('scroll', this.onScroll.bind(this));
+    this.scrollContainer.addEventListener('scroll', this.scrollHandler);
+
+    // An empty list can't scroll, so the first items are loaded here.
+    // They have to fill the container. Otherwise, load more than 20 at a time
+    this.onScroll();
   }
 
   detaching(): void {
-    this.scrollContainer.removeEventListener('scroll', this.onScroll.bind(this));
+    this.scrollContainer.removeEventListener('scroll', this.scrollHandler);
   }
 
   private onScroll(): void {
@@ -714,7 +699,7 @@ Process a bounded chunk synchronously, then yield to a later browser task. `batc
 ```typescript
 import { customElement } from 'aurelia';
 
-@customElement({ name: 'data-stream' })
+@customElement('data-stream')
 export class DataStream {
   private items: Item[] = [];
   private processingQueue: Item[] = [];
@@ -799,7 +784,7 @@ class PerformanceMetrics {
 Build a high-performance data grid with 10,000+ rows:
 
 ```typescript
-import { customElement } from 'aurelia';
+import { computed, customElement } from 'aurelia';
 
 @customElement({
   name: 'data-grid',
@@ -811,11 +796,9 @@ import { customElement } from 'aurelia';
                placeholder="Search...">
       </div>
 
-      <div class="grid-body"
-           virtual-repeat.for="row of filteredRows"
-           item-height="40"
-           buffer-size="20">
-        <div class="grid-row">
+      <div class="grid-body" style="height: 500px; overflow: auto;">
+        <div class="grid-row" style="height: 40px;"
+             virtual-repeat.for="row of filteredRows; item-height: 40; buffer-size: 2">
           <span>\${row.id}</span>
           <span>\${row.name}</span>
           <span>\${row.email}</span>
@@ -828,7 +811,7 @@ export class DataGrid {
   rows: DataRow[] = [];
   filterText = '';
 
-  @computed({ deps: ['rows', 'filterText'] })
+  @computed({ deps: ['rows.length', 'filterText'] })
   get filteredRows(): DataRow[] {
     if (!this.filterText) return this.rows;
 
@@ -856,7 +839,7 @@ import { batch, observable, queueRecurringTask } from '@aurelia/runtime';
 import { customElement, resolve } from 'aurelia';
 import { PLATFORM } from 'aurelia';
 
-@customElement({ name: 'live-dashboard' })
+@customElement('live-dashboard')
 export class LiveDashboard {
   @observable metrics: DashboardMetrics = {
     activeUsers: 0,
@@ -909,14 +892,13 @@ Optimize large image galleries:
 
 ```html
 <!-- image-gallery.html -->
-<div class="gallery">
-  <div virtual-repeat.for="image of images"
-       variable-height="true"
-       buffer-size="15"
-       layout="horizontal">
+<div class="gallery" style="overflow: auto; white-space: nowrap;">
+  <div virtual-repeat.for="image of images; layout: horizontal; item-width: 200; buffer-size: 2"
+       style="display: inline-block; width: 200px;">
     <img src.bind="image.thumbnail"
+         style="width: 200px; height: 200px; object-fit: contain;"
          loading="lazy"
-         alt="\${image.title}">
+         alt="${image.title}">
   </div>
 </div>
 ```
@@ -924,7 +906,7 @@ Optimize large image galleries:
 ```typescript
 import { customElement } from 'aurelia';
 
-@customElement({ name: 'image-gallery' })
+@customElement('image-gallery')
 export class ImageGallery {
   images: GalleryImage[] = [];
 
@@ -954,7 +936,7 @@ export class ImageGallery {
 ```
 
 **Performance Features Used:**
-- `variable-height` handles different aspect ratios
+- A fixed `item-width` with `object-fit: contain` handles different aspect ratios
 - Native lazy loading with `loading="lazy"`
 - Yielding between chunks gives other browser work a chance to run
 - Chunked loading limits work per iteration; it does not guarantee a paint between chunks
@@ -964,10 +946,21 @@ export class ImageGallery {
 Optimize forms with many fields:
 
 ```typescript
-import { batch, observable } from '@aurelia/runtime';
+import { batch, computed, observable } from '@aurelia/runtime';
 import { customElement } from 'aurelia';
 
-@customElement({ name: 'complex-form' })
+@customElement({
+  name: 'complex-form',
+  // Debounce validation to avoid excessive checks
+  template: `
+    <form>
+      <input value.bind="formData.personalInfo.firstName & debounce:200">
+      <input value.bind="formData.personalInfo.lastName & debounce:200">
+      <input value.bind="formData.personalInfo.email & debounce:300">
+      <!-- More fields... -->
+    </form>
+  `
+})
 export class ComplexForm {
   @observable formData: FormData = {
     personalInfo: {},
@@ -975,16 +968,6 @@ export class ComplexForm {
     preferences: {},
     settings: {}
   };
-
-  // Debounce validation to avoid excessive checks
-  template = `
-    <form>
-      <input value.bind="formData.personalInfo.firstName & debounce:200">
-      <input value.bind="formData.personalInfo.lastName & debounce:200">
-      <input value.bind="formData.personalInfo.email & debounce:300">
-      <!-- More fields... -->
-    </form>
-  `;
 
   loadFormData(data: FormData): void {
     // Defer change notifications to subscribers while loading the fields
@@ -1028,7 +1011,6 @@ export class ComplexForm {
 ### 2. Memory Management
 - Always clean up event listeners and subscriptions in `detaching()`
 - Use WeakMap for metadata storage that should be garbage collected
-- Avoid circular references or use explicit cleanup
 - Cancel persistent tasks when components detach
 - Monitor memory usage during development
 

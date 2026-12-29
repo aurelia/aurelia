@@ -764,8 +764,7 @@ jobs:
           path: benchmarks/results/report
           destination: benchmark-report
 
-  # on branches that only touches doc
-  # there's no need to run the workflow
+  # Skip documentation-only builds on master.
   check_doc_abort:
     executor: docker_circleci
     environment:
@@ -812,18 +811,12 @@ jobs:
 # # # # # # # # # # # # # # # #
 workflows:
   pr_lite:
-    # Fast workflow for PR branches
+    # GitHub requires these test results even for documentation-only PRs.
     when: << pipeline.parameters.run_pr_lite >>
     jobs:
-      - check_doc_abort:
-          <<: *filter_only_topic
-          name: pr_lite_check_doc
-
       - checkout_install_cache:
           <<: *filter_only_topic
           name: pr_lite_install
-          requires:
-            - pr_lite_check_doc
 
       - build_and_cache:
           <<: *filter_only_topic

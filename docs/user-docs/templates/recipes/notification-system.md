@@ -5,12 +5,11 @@ A complete notification system with auto-dismiss, multiple types, animations, an
 ## Features Demonstrated
 
 - **Dependency Injection** - Singleton service pattern
-- **Event Aggregator** - Global notification triggering
-- **Animations** - CSS transitions for enter/leave
+- **Animations** - CSS animation when a notification appears
 - **Timers** - Auto-dismiss with setTimeout
 - **Array manipulation** - Add/remove notifications
 - **Dynamic CSS classes** - Type-based styling
-- **Conditional rendering** - Show/hide based on array length
+- **Conditional rendering** - Progress bar and close button only where they apply
 
 ## Code
 
@@ -64,7 +63,7 @@ class NotificationService implements INotificationService {
       dismissible: options.dismissible !== undefined ? options.dismissible : true,
       timestamp: new Date(),
       remaining: options.duration ?? 5000,
-      expiresAt: options.duration ? Date.now() + options.duration : undefined
+      expiresAt: options.duration === 0 ? undefined : Date.now() + (options.duration ?? 5000)
     };
 
     // Add to beginning of array (newest first)
@@ -171,10 +170,9 @@ export class NotificationContainer {
     }
   }
 
-  getProgressWidth(notification: any): number {
-    if (notification.duration === 0) return 0;
-    const remaining = notification.remaining ?? notification.duration;
-    return Math.max((remaining / notification.duration) * 100, 0);
+  getProgressWidth(remaining: number, duration: number): number {
+    if (duration === 0) return 0;
+    return Math.max((remaining / duration) * 100, 0);
   }
 }
 ```
@@ -202,7 +200,7 @@ export class NotificationContainer {
           class="notification-progress">
           <div
             class="notification-progress-bar"
-            style.width.bind="getProgressWidth(notification) + '%'">
+            width.style="getProgressWidth(notification.remaining, notification.duration) + '%'">
           </div>
         </div>
       </div>
@@ -396,12 +394,14 @@ export class NotificationContainer {
 ```typescript
 // src/main.ts
 import Aurelia from 'aurelia';
+import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 import { NotificationContainer } from './components/notification-container';
 import { INotificationService } from './services/notification-service';
 
 Aurelia
-  .register(NotificationContainer, INotificationService)
-  .app(component)
+  .register(RouterConfiguration, NotificationContainer, INotificationService)
+  .app(MyApp)
   .start();
 ```
 
@@ -475,13 +475,13 @@ The `notifications` array is a reactive property. When notifications are added o
 
 ### Progress Bar Animation
 
-The progress bar uses a computed property (`getProgressWidth`) that calculates the percentage remaining based on elapsed time. This creates a smooth countdown animation.
+The progress bar uses a method (`getProgressWidth`) that calculates the percentage from the remaining time. This creates a smooth countdown animation.
 
 ## Variations
 
 ### Stacking vs Replacing
 
-Current implementation stacks notifications. For "replacing" behavior (only show one at a time):
+Current implementation stacks notifications. For "replacing" behavior (only show one of each type at a time):
 
 ```typescript
 show(options: Partial<Notification>): string {
@@ -501,10 +501,10 @@ Make position configurable:
 ```
 
 ```css
-.notification-container-top-right { top: 1rem; right: 1rem; }
-.notification-container-top-left { top: 1rem; left: 1rem; }
-.notification-container-bottom-right { bottom: 1rem; right: 1rem; }
-.notification-container-bottom-left { bottom: 1rem; left: 1rem; }
+.notification-container-top-right { top: 1rem; bottom: auto; right: 1rem; }
+.notification-container-top-left { top: 1rem; bottom: auto; left: 1rem; }
+.notification-container-bottom-right { top: auto; bottom: 1rem; right: 1rem; }
+.notification-container-bottom-left { top: auto; bottom: 1rem; left: 1rem; }
 ```
 
 ### Action Buttons
@@ -521,6 +521,9 @@ export interface Notification {
   // ... existing properties
   actions?: NotificationAction[];
 }
+
+// In show(), next to the other properties of the notification
+actions: options.actions,
 ```
 
 ```html
@@ -540,17 +543,18 @@ export interface Notification {
 Pause the auto-dismiss timer when hovering:
 
 ```typescript
-pauseTimer(id: string) {
-  const timer = this.timers.get(id);
+pauseTimer(notification: Notification) {
+  const timer = this.timers.get(notification.id);
   if (timer) {
     clearTimeout(timer);
+    notification.expiresAt = undefined; // Stops the countdown, too
   }
 }
 
 resumeTimer(notification: Notification) {
   if (notification.duration > 0) {
-    const elapsed = Date.now() - notification.timestamp.getTime();
-    const remaining = Math.max(0, notification.duration - elapsed);
+    const remaining = notification.remaining ?? notification.duration;
+    notification.expiresAt = Date.now() + remaining;
 
     const timer = setTimeout(() => {
       this.dismiss(notification.id);
@@ -563,8 +567,8 @@ resumeTimer(notification: Notification) {
 
 ```html
 <div
-  mouseover.trigger="notifications.pauseTimer(notification.id)"
-  mouseout.trigger="notifications.resumeTimer(notification)">
+  mouseover.trigger="notificationService.pauseTimer(notification)"
+  mouseout.trigger="notificationService.resumeTimer(notification)">
   <!-- notification content -->
 </div>
 ```

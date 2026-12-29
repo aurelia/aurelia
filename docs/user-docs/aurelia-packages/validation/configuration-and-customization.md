@@ -61,6 +61,9 @@ Aurelia
 
 ## HTML Configuration Options
 
+Most of the examples below only show the call to `customize()`. It registers nothing by itself, so pass its result to `Aurelia.register()` as shown above.
+
+
 ### DefaultTrigger
 
 Controls when validation automatically runs for inputs using the `& validate` binding behavior.
@@ -139,7 +142,7 @@ ValidationHtmlConfiguration.customize((options) => {
   options.SubscriberCustomElementTemplate = `
     <slot></slot>
     <div class="error-message" repeat.for="error of errors">
-      <i class="icon-warning"></i>
+      <i class="icon-warning">⚠</i>
       <span>\${error.result.message}</span>
     </div>
   `;
@@ -147,7 +150,7 @@ ValidationHtmlConfiguration.customize((options) => {
 ```
 
 **Template Context:**
-The template needs a `<slot></slot>` for the inputs inside the container, and has access to an `errors` array containing the failed validation results. Each item has the following structure:
+The container uses Shadow DOM, so your global CSS doesn't apply to the elements of this template. Put their styles into a `<style>` element in the template. The template needs a `<slot></slot>` for the inputs inside the container, and has access to an `errors` array containing the failed validation results. Each item has the following structure:
 ```typescript
 {
   result: ValidationResult  // Contains: valid, message, propertyName, object, rule, etc.
@@ -170,7 +173,7 @@ Create a custom factory if you need to modify how validation controllers are ins
 
 ```typescript
 import { IFactory, Constructable, IContainer, Key } from '@aurelia/kernel';
-import { IValidationController, ValidationController } from '@aurelia/validation-html';
+import { IValidationController, ValidationController, ValidationHtmlConfiguration } from '@aurelia/validation-html';
 
 export class CustomValidationControllerFactory implements IFactory<Constructable<IValidationController>> {
   public Type: Constructable<IValidationController> = undefined!;
@@ -214,6 +217,7 @@ Create a custom validator if you need to modify core validation behavior or add 
 
 ```typescript
 import { IValidator, StandardValidator, ValidateInstruction, ValidationResult } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 
 export class CustomValidator extends StandardValidator {
   public async validate(instruction: ValidateInstruction): Promise<ValidationResult[]> {
@@ -248,6 +252,7 @@ import {
   ValidationMessageProvider,
   IValidationRule
 } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { Interpolation, PrimitiveLiteralExpression } from '@aurelia/expression-parser';
 
 export class CustomMessageProvider extends ValidationMessageProvider {
@@ -287,6 +292,7 @@ interface ICustomMessage {
 
 ```typescript
 import { BaseValidationRule, LengthRule, RegexRule, RequiredRule } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 
 ValidationHtmlConfiguration.customize((options) => {
   options.CustomMessages = [
@@ -342,6 +348,8 @@ import {
   IValidationRule,
   IValidationRules
 } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
+import { CustomRule } from './custom-rule';
 
 export class CustomHydrator extends ModelValidationExpressionHydrator {
   protected hydrateRule(ruleName: string, ruleConfig: any): IValidationRule {
@@ -378,9 +386,11 @@ Aurelia
       options.DefaultTrigger = ValidationTrigger.changeOrFocusout;
       options.UseSubscriberCustomAttribute = true;
       options.SubscriberCustomElementTemplate = `
+        <style>
+          .alert-danger { color: #b00020; }
+        </style>
         <slot></slot>
         <div class="alert alert-danger" repeat.for="error of errors">
-          <i class="fas fa-exclamation-circle"></i>
           \${error.result.message}
         </div>
       `;

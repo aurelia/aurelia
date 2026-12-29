@@ -8,53 +8,57 @@ Use these patterns when you know the experience you want - resilient API calls, 
 
 ## 1. Token-aware API client with automatic retries
 
-**Goal:** Add an Authorization header to every request, refresh expired tokens, and retry transient 5xx errors with exponential backoff.
+**Goal:** Send the access token with requests to this API. For GET requests, refresh it once if the first attempt returns 401, and retry transient 5xx failures.
+
+The example assumes a `tokenStore` with a `current` access token and an async `refresh()` method that updates it. Use a separate client for the refresh request so it can't trigger another refresh.
 
 ### Steps
 
-1. Configure the shared `IHttpClient` once during app startup:
+1. Register the configuration on the same Aurelia instance you start:
    ```typescript
-   import { IHttpClient } from '@aurelia/fetch-client';
-   import { resolve } from '@aurelia/kernel';
+   import Aurelia, { AppTask } from 'aurelia';
+   import { IHttpClient, RetryStrategy, type IRetryableRequest } from '@aurelia/fetch-client';
+   import { MyApp } from './my-app';
+   import { tokenStore } from './token-store';
 
-   const http = resolve(IHttpClient);
+   const api = 'https://api.example.com';
 
-   http.configure(config => config
-     .withBaseUrl('https://api.example.com/')
-     .withDefaults({
-       headers: {
-         'Content-Type': 'application/json'
-       }
-     })
-     .withRetry({
-       maxRetries: 3,
-       strategy: RetryStrategy.exponential,
-       interval: 2000,
-       doRetry: (error) => error.status >= 500
-     })
-     .withInterceptor({
-       request(request) {
-         request.headers.set('Authorization', `Bearer ${tokenStore.current}`);
-         return request;
-       },
-       async responseError(error, request, client) {
-         if (error.status === 401) {
-           await tokenStore.refresh();
-           return client.fetch(request);
+   Aurelia.register(AppTask.creating(IHttpClient, http => {
+     http.configure(config => config
+       .withBaseUrl(api + '/')
+       .rejectErrorResponses()
+       .withInterceptor({
+         request(request) {
+           if (new URL(request.url).origin === api) {
+             request.headers.set('Authorization', `Bearer ${tokenStore.current}`);
+           }
+           return request;
          }
-         throw error;
-       }
-     })
-     .rejectErrorResponses()
-   );
+       })
+       .withRetry({
+         maxRetries: 3,
+         strategy: RetryStrategy.exponential,
+         interval: 2000,
+         async doRetry(error, request: IRetryableRequest) {
+           if (request.method !== 'GET' || new URL(request.url).origin !== api) return false;
+           if (!(error instanceof Response)) return false;
+           if (error.status === 401 && request.retryConfig?.counter === 0) {
+             await tokenStore.refresh();
+             return true;
+           }
+           return error.status >= 500 && error.status < 600;
+         }
+       })
+     );
+   })).app(MyApp).start();
    ```
-2. Use helper methods (`http.get`, `http.post`, etc.) everywhere else - each call now benefits from the shared interceptors and retry policy.
+2. Resolve `IHttpClient` in your services. For example, `http.get('items')` sends the current token to `https://api.example.com/items`.
 
 ### Checklist
 
-- Expired tokens trigger exactly one refresh and replay of the original request.
-- 5xx responses retry with exponential delays, verified by watching network logs.
-- `http.rejectErrorResponses()` makes failed HTTP status codes reject Promises so callers can `catch` them.
+- Only a 401 on the first GET attempt triggers a token refresh. A later 401 reaches the caller.
+- The GET after a refresh counts toward the same `maxRetries` limit as retries after 5xx responses.
+- Requests using other methods aren't repeated.
 
 ## 2. Stale-while-revalidate dashboards
 

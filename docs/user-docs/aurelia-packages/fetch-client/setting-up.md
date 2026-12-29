@@ -49,17 +49,25 @@ export class UserService {
 ### Creating New Instances
 
 ```typescript
-import { HttpClient } from '@aurelia/fetch-client';
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve, newInstanceOf } from '@aurelia/kernel';
 
-const httpClient = new HttpClient();
+export class UserService {
+  private httpClient = resolve(newInstanceOf(IHttpClient));
 
-httpClient.configure(config => config
-  .withDefaults({ mode: 'cors' })
-  .withBaseUrl('https://api.example.com/')
-);
+  constructor() {
+    this.httpClient.configure(config => config
+      .withDefaults({ mode: 'cors' })
+      .withBaseUrl('https://api.example.com/')
+    );
+  }
 
-const users = await httpClient.get('users')
-  .then(response => response.json());
+  async getUsers() {
+    const users = await this.httpClient.get('users')
+      .then(response => response.json());
+    return users;
+  }
+}
 ```
 
 ### Multiple Configured Instances
@@ -248,17 +256,20 @@ try {
 }
 ```
 
-#### `withRetry(options: IRetryConfiguration)`
-Enables automatic retries for failed requests:
+#### `withRetry(options?: IRetryConfiguration)`
+Register the retry interceptor last. To retry GET requests on 5xx responses, reject HTTP errors first:
 ```typescript
 import { RetryStrategy } from '@aurelia/fetch-client';
 
-config.withRetry({
+config.rejectErrorResponses().withRetry({
   maxRetries: 3,
   strategy: RetryStrategy.exponential,
-  doRetry: (response) => response.status >= 500
+  doRetry: (error, request) =>
+    request.method === 'GET' && error instanceof Response && error.status >= 500 && error.status < 600
 });
 ```
+
+On RC.2, specify an `interval` above 1000 ms for [exponential backoff](#exponential-backoff).
 
 ### Advanced Configuration
 
@@ -313,25 +324,23 @@ await http.delete(`/api/users/${userId}`);
 ```
 
 ### JSON Helper
-The `json()` helper automatically stringifies objects and sets the correct content-type:
+The `json()` helper serializes the object. The fetch client recognizes the JSON body and sets `Content-Type: application/json` unless you've supplied a content type.
 
 ```typescript
 import { IHttpClient, json } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
 
 export class CommentService {
   private http = resolve(IHttpClient);
 
-  async createComment(commentData) {
-    return this.http.post('/api/comments', {
-      body: json(commentData) // Automatically sets Content-Type: application/json
-    });
+  async createComment(commentData: unknown) {
+    return this.http.post('/api/comments', json(commentData));
   }
   
   // Equivalent to the manual approach:
-  async createCommentManual(commentData) {
-    return this.http.post('/api/comments', {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(commentData)
+  async createCommentManual(commentData: unknown) {
+    return this.http.post('/api/comments', JSON.stringify(commentData), {
+      headers: { 'Content-Type': 'application/json' }
     });
   }
 }
@@ -350,9 +359,8 @@ const response = await http.get('/api/data', {
 });
 
 // POST with credentials
-await http.post('/api/secure-endpoint', {
-  credentials: 'include',
-  body: json(data)
+await http.post('/api/secure-endpoint', json(data), {
+  credentials: 'include'
 });
 
 // Request with AbortController
@@ -506,6 +514,8 @@ http.configure(config => config.withRetry({
 }));
 ```
 
+Without `doRetry`, only failed GET, HEAD, OPTIONS, PUT and DELETE requests are eligible for retry. To include HTTP errors such as 503, call `rejectErrorResponses()` before `withRetry()`.
+
 ### Retry Strategies
 
 #### Fixed Interval
@@ -541,6 +551,8 @@ config.withRetry({
 // Retries after: 1s, 2s, 4s
 ```
 
+The default interval is 1000 ms. On RC.2, omitting `interval` or setting it to `1000` throws `AUR5007`. An interval of 2000 ms passes that check, but RC.2 uses a different delay formula.
+
 #### Random Interval
 Random delay within specified bounds:
 ```typescript
@@ -560,28 +572,24 @@ config.withRetry({
   maxRetries: 5,
   strategy: (retryCount) => {
     // Custom backoff: 100ms, 200ms, 400ms, 800ms, 1600ms
-    return Math.min(100 * Math.pow(2, retryCount), 5000);
+    return Math.min(100 * Math.pow(2, retryCount - 1), 5000);
   }
 });
 ```
 
 ### Conditional Retries
-Control which requests should be retried:
+Retry only GET requests that receive a 5xx response. The first retry sends `X-Retry-Count: 1`.
 
 ```typescript
-config.withRetry({
+import { RetryStrategy, type IRetryableRequest } from '@aurelia/fetch-client';
+
+config.rejectErrorResponses().withRetry({
   maxRetries: 3,
   strategy: RetryStrategy.exponential,
-  
-  // Only retry server errors, not client errors
-  doRetry: (response, request) => {
-    return response.status >= 500;
-  },
-  
-  // Modify request before retry
-  beforeRetry: (request, client) => {
-    // Add a retry header
-    request.headers.set('X-Retry-Count', retryCount.toString());
+  doRetry: (error, request) =>
+    request.method === 'GET' && error instanceof Response && error.status >= 500 && error.status < 600,
+  beforeRetry: (request: IRetryableRequest) => {
+    request.headers.set('X-Retry-Count', String(request.retryConfig?.counter));
     return request;
   }
 });
@@ -590,11 +598,15 @@ config.withRetry({
 Without `doRetry`, only the idempotent methods — GET, HEAD, OPTIONS, PUT and DELETE — are retried. POST and PATCH are skipped because the server may already have applied them before the failure surfaced. Supplying `doRetry` replaces that default entirely, so opt non-idempotent methods in deliberately. The first argument is a `Response` when the server replied (with `rejectErrorResponses` configured) or an `Error`, such as a `TypeError`, for network failures. Aborted requests are never retried, so `doRetry` is not consulted for them.
 
 ### Complete Retry Configuration
+The client exports `IRetryConfiguration` from `@aurelia/fetch-client`. These are the options you can set:
+
 ```typescript
+import type { HttpClient } from '@aurelia/fetch-client';
+
 interface IRetryConfiguration {
   maxRetries: number;                                    // Maximum retry attempts
   interval?: number;                                     // Base interval in milliseconds
-  strategy?: RetryStrategy | ((retryCount: number) => number); // Retry timing strategy
+  strategy?: number | ((retryCount: number) => number);   // RetryStrategy constant or custom delay
   minRandomInterval?: number;                            // Min random interval (for random strategy)
   maxRandomInterval?: number;                            // Max random interval (for random strategy)
   doRetry?(response: Response, request: Request): boolean | Promise<boolean>; // Conditional retry logic; defaults to retrying only idempotent methods
@@ -603,22 +615,20 @@ interface IRetryConfiguration {
 ```
 
 ### Real-world Example
+This example assumes your app supplies `refreshTokenIfNeeded()`, which returns the latest access token.
+
 ```typescript
-http.configure(config => config.withRetry({
+import { RetryStrategy } from '@aurelia/fetch-client';
+
+http.configure(config => config.rejectErrorResponses().withRetry({
   maxRetries: 3,
   strategy: RetryStrategy.exponential,
   interval: 1000,
   
-  // Only retry on server errors or network failures
-  doRetry: (response, request) => {
-    // Retry on 5xx server errors
-    if (response.status >= 500) return true;
-    
-    // Don't retry on client errors (4xx)
-    if (response.status >= 400 && response.status < 500) return false;
-    
-    // Retry on network errors (no response)
-    return !response;
+  doRetry: (error, request) => {
+    if (request.method !== 'GET') return false;
+    return error instanceof TypeError ||
+      (error instanceof Response && error.status >= 500 && error.status < 600);
   },
   
   beforeRetry: async (request, client) => {
@@ -635,5 +645,7 @@ http.configure(config => config.withRetry({
   }
 }));
 ```
+
+This example retries GET requests on 5xx responses and `TypeError` failures. A network failure normally reaches `doRetry` as a `TypeError`, not an absent response.
 
 > **Important**: Only one retry interceptor can be configured per client, and it must be the last interceptor in the chain.

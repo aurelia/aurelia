@@ -4,37 +4,45 @@ Interceptors are a powerful feature of Aurelia's Fetch Client, allowing you to m
 
 ## Understanding Interceptors
 
-Interceptors can be attached to the Fetch Client configuration and consist of four optional methods: `request`, `requestError`, `response`, and `responseError`. Here’s how each method operates:
+Interceptors can be attached to the Fetch Client configuration and consist of four optional methods: `request`, `requestError`, `response`, and `responseError`, plus an optional `dispose` that runs when the client is disposed. Here’s how each method operates:
 
 - `request`: Invoked before a request is sent. This method receives the `Request` object and can modify it or return a new one. It can also return a `Response` object to short-circuit the fetch operation.
 - `requestError`: Triggered if an error occurs during the request generation or in a `request` interceptor. This method can handle the error and potentially recover by returning a new `Request` object.
 - `response`: Called after the server responds. This method receives the `Response` object, which can be manipulated or replaced before being returned to the original caller.
 - `responseError`: Invoked when a fetch request fails due to network errors or when a `response` interceptor throws an error. It can handle the error and perform tasks like retrying the request or returning an alternative response.
 
-Each method can return either their respective expected object (`Request` or `Response`) or a `Promise` that resolves to it.
+Request and response hooks can return their result directly or as a `Promise`. Use `dispose()` to release resources when the client is disposed.
 
 ## Example Interceptors
+
+The following services configure the shared client in their constructors. Resolve the service you need through Aurelia's DI before making the first request. For example, use `private logging = resolve(LoggingInterceptorService);` in your root component.
 
 ### Logging Interceptor
 
 The logging interceptor tracks all outgoing requests and incoming responses, which is useful for debugging and monitoring.
 
 ```typescript
-import { HttpClient } from '@aurelia/fetch-client';
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
 
-const http = new HttpClient();
-http.configure(config => {
-    config.withInterceptor({
-        request(request) {
-            console.log(`Requesting: ${request.method} ${request.url}`);
-            return request;
-        },
-        response(response) {
-            console.log(`Received: ${response.status} ${response.url}`);
-            return response;
-        }
+export class LoggingInterceptorService {
+  private http = resolve(IHttpClient);
+
+  constructor() {
+    this.http.configure(config => {
+      config.withInterceptor({
+          request(request) {
+              console.log(`Requesting: ${request.method} ${request.url}`);
+              return request;
+          },
+          response(response) {
+              console.log(`Received: ${response.status} ${response.url}`);
+              return response;
+          }
+      });
     });
-});
+  }
+}
 ```
 
 ### Authentication Interceptor
@@ -42,18 +50,26 @@ http.configure(config => {
 The authentication interceptor appends a bearer token to each request, centralizing the authentication handling for secured API endpoints.
 
 ```typescript
-import { HttpClient } from '@aurelia/fetch-client';
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
 
-const http = new HttpClient();
-http.configure(config => {
-    config.withInterceptor({
-        request(request) {
-            const token = 'YOUR_AUTH_TOKEN';
-            request.headers.append('Authorization', `Bearer ${token}`);
-            return request;
-        }
+export class AuthInterceptorService {
+  private http = resolve(IHttpClient);
+
+  constructor() {
+    this.http.configure(config => {
+      config.withInterceptor({
+          request(request) {
+              if (new URL(request.url).origin === 'https://api.example.com') {
+                  const token = 'YOUR_AUTH_TOKEN';
+                  request.headers.set('Authorization', `Bearer ${token}`);
+              }
+              return request;
+          }
+      });
     });
-});
+  }
+}
 ```
 
 ### Error Handling Interceptor
@@ -61,25 +77,31 @@ http.configure(config => {
 A robust error handling interceptor intercepts responses and response errors to manage API errors centrally.
 
 ```typescript
-import { HttpClient } from '@aurelia/fetch-client';
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
 
-const http = new HttpClient();
-http.configure(config => {
-    config.withInterceptor({
-        response(response) {
-            if (!response.ok) {
-                handleError(response);
-            }
-            return response;
-        },
-        responseError(error) {
-            handleError(error);
-            throw error; // Rethrow error after handling
-        }
+export class ErrorHandlingInterceptorService {
+  private http = resolve(IHttpClient);
+
+  constructor() {
+    this.http.configure(config => {
+      config.withInterceptor({
+          response(response) {
+              if (!response.ok) {
+                  handleError(response);
+              }
+              return response;
+          },
+          responseError(error) {
+              handleError(error);
+              throw error; // Rethrow error after handling
+          }
+      });
     });
-});
+  }
+}
 
-function handleError(error) {
+function handleError(error: unknown) {
     console.error('Fetch Error:', error);
     // Implement error logging, user notifications, etc.
 }
@@ -89,7 +111,7 @@ function handleError(error) {
 
 ### Async Interceptors and Promise Handling
 
-All interceptor methods support async operations and Promise returns:
+The four request and response hooks can return promises. The client calls `dispose()` synchronously.
 
 ```typescript
 export class AsyncInterceptorService {
@@ -532,37 +554,23 @@ export class ManagedInterceptorService implements IDisposable {
 
 ### Interceptor Ordering Strategy
 
+Supply the interceptors from your application. For example, transform the request before the cache and metrics interceptors see it.
+
 ```typescript
-export class OrderedInterceptorService {
-  private http = resolve(IHttpClient);
+import { RetryStrategy } from '@aurelia/fetch-client';
+import { security, auth, transform, cache, metrics } from './interceptors';
 
-  constructor() {
-    this.setupOrderedInterceptors();
-  }
-
-  private setupOrderedInterceptors() {
-    this.http.configure(config => config
-      // 1. Security (first - affects all subsequent requests)
-      .withInterceptor(this.createSecurityInterceptor())
-      
-      // 2. Authentication (needs to run before most other interceptors)
-      .withInterceptor(this.createAuthInterceptor())
-      
-      // 3. Request transformation (modify request before caching/metrics)
-      .withInterceptor(this.createTransformationInterceptor())
-      
-      // 4. Caching (should see final request form)
-      .withInterceptor(this.createCacheInterceptor())
-      
-      // 5. Metrics/Logging (should capture final request state)
-      .withInterceptor(this.createMetricsInterceptor())
-      
-      // 6. Retry (MUST be last - see documentation about retry limitations)
-      .withRetry({ maxRetries: 3, strategy: RetryStrategy.exponential })
-    );
-  }
-}
+http.configure(config => config
+  .withInterceptor(security)
+  .withInterceptor(auth)
+  .withInterceptor(transform)
+  .withInterceptor(cache)
+  .withInterceptor(metrics)
+  .withRetry({ maxRetries: 3, strategy: RetryStrategy.exponential })
+);
 ```
+
+Register `withRetry()` last. Without `doRetry`, the default policy limits retries to idempotent methods. A 5xx response alone doesn't trigger a retry unless an interceptor rejects it. For the interval required on RC.2, see [Exponential Backoff](./setting-up.md#exponential-backoff).
 
 ### Performance Optimization
 

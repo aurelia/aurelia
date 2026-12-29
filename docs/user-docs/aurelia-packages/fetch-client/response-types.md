@@ -131,9 +131,7 @@ export class FileService {
     const formData = new FormData();
     formData.append('image', file);
 
-    const response = await this.http.post('/api/images', {
-      body: formData
-    });
+    const response = await this.http.post('/api/images', formData);
 
     if (!response.ok) {
       throw new Error(`Upload failed: ${response.statusText}`);

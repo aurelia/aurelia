@@ -740,7 +740,8 @@ export class ApiClient {
     if (response.status === 401) {
       // Unauthorized - clear auth and redirect to login
       this.authService.logout();
-      await this.router.load('/login');
+      // No await: a `loading` hook that calls this method has to finish before the router can open the login page
+      void this.router.load('/login');
       throw new Error('Unauthorized');
     }
 
@@ -748,7 +749,8 @@ export class ApiClient {
       throw new Error(`API Error: ${response.statusText}`);
     }
 
-    return response.json();
+    // An answer with the status 204 (No Content) has no body
+    return response.status === 204 ? (undefined as T) : response.json();
   }
 }
 ```
@@ -786,8 +788,8 @@ export class App {
 
   loading = true;
 
-  async binding(): Promise<void> {
-    // Load authentication state before rendering
+  async attached(): Promise<void> {
+    // The router starts after this hook, so the guards know the user
     await this.authService.loadCurrentUser();
     this.loading = false;
   }
@@ -913,7 +915,7 @@ export class App {
 
   loading = true;
 
-  async binding(): Promise<void> {
+  async attached(): Promise<void> {
     await this.authService.loadCurrentUser();
     this.loading = false;
   }
@@ -951,4 +953,4 @@ You now have a complete authentication and authorization system with:
 - Add social login (OAuth)
 - Implement refresh token rotation
 
-For more information on the Aurelia router, see the [official router documentation](https://docs.aurelia.io/router/).
+For more information on the Aurelia router, see the [router documentation](../getting-to-know-aurelia/routing/aurelia-router.md).

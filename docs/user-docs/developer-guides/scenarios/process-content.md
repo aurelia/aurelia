@@ -100,6 +100,8 @@ See [Aurelia slots](../../components/shadow-dom-and-slots.md#au-slot) for how `a
 
 ```html
 <!--app.html-->
+<import from="./tabs"></import>
+
 <tabs>
   <tab header="Tab one">
     <span>content for first tab.</span>

@@ -1,15 +1,17 @@
 ---
-description: Errors 0199 to 0228 are @aurelia/runtime package related errors.
+description: Errors 0117 and 0199 to 0228 are @aurelia/runtime package related errors.
 ---
 
 # 0199 to 0228
 
 Please see below a reference to each [@aurelia/runtime](https://github.com/aurelia/aurelia/tree/master/packages/runtime) package related error with explanations and resources for debugging and solving.
 
-## Runtime Core Errors (0199-0228)
+## Runtime Core Errors (0117, 0199-0228)
 These errors occur in the core runtime functionality including scoping, observation, dirty checking, and computed properties.
 
+* [AUR0117](aur0117.md) - `@astTrack` without a method
 * [AUR0199](aur0199.md) - Observing null/undefined
+* [AUR0200](aur0200.md) - No expression parser
 * [AUR0203](aur0203.md) - Null scope
 * [AUR0204](aur0204.md) - Create scope with null context
 * [AUR0206](aur0206.md) - Switch on null connectable

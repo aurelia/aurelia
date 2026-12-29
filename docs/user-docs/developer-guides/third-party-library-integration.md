@@ -81,6 +81,8 @@ export class ChartComponent {
 ### Working with Multiple Refs
 
 ```typescript
+import { customElement } from 'aurelia';
+
 @customElement({
   name: 'complex-widget',
   template: `
@@ -201,8 +203,9 @@ export class D3BarChart {
 ### 2. Date Pickers and Input Widgets
 
 ```typescript
-import { customElement, bindable } from 'aurelia';
+import { customElement, bindable, BindingMode } from 'aurelia';
 import flatpickr from 'flatpickr';
+import 'flatpickr/dist/flatpickr.min.css';
 import type { Instance as FlatpickrInstance } from 'flatpickr/dist/types/instance';
 
 @customElement({
@@ -218,7 +221,7 @@ import type { Instance as FlatpickrInstance } from 'flatpickr/dist/types/instanc
   `
 })
 export class DatePicker {
-  @bindable public value: Date | null = null;
+  @bindable({ mode: BindingMode.twoWay }) public value: Date | null = null;
   @bindable public format: string = 'Y-m-d';
   @bindable public minDate?: Date;
   @bindable public maxDate?: Date;
@@ -269,8 +272,9 @@ export class DatePicker {
 ### 3. Rich Text Editors
 
 ```typescript
-import { customElement, bindable } from 'aurelia';
+import { customElement, bindable, BindingMode } from 'aurelia';
 import Quill from 'quill';
+import 'quill/dist/quill.snow.css';
 
 @customElement({
   name: 'rich-text-editor',
@@ -281,7 +285,7 @@ import Quill from 'quill';
   `
 })
 export class RichTextEditor {
-  @bindable public content: string = '';
+  @bindable({ mode: BindingMode.twoWay }) public content: string = '';
   @bindable public placeholder: string = 'Start typing...';
   @bindable public readOnly: boolean = false;
   @bindable public onContentChange?: (content: string) => void;
@@ -325,7 +329,8 @@ export class RichTextEditor {
 
     switch (name) {
       case 'content':
-        if (!this.isUpdatingFromProperty) {
+        // Skip changes that come from the editor itself
+        if (this.content !== this.quillInstance.root.innerHTML) {
           this.isUpdatingFromProperty = true;
           this.quillInstance.clipboard.dangerouslyPasteHTML(this.content);
           this.isUpdatingFromProperty = false;
@@ -341,6 +346,8 @@ export class RichTextEditor {
     if (this.quillInstance) {
       this.quillInstance.off('text-change');
       // Quill doesn't have a destroy method, but we can clean up
+      // The toolbar is placed before the container
+      this.editorContainer.previousElementSibling?.remove();
       this.editorContainer.innerHTML = '';
       this.quillInstance = null;
     }
@@ -351,8 +358,10 @@ export class RichTextEditor {
 ### 4. Modal and Overlay Libraries
 
 ```typescript
-import { customElement, bindable } from 'aurelia';
+import { customElement, bindable, BindingMode } from 'aurelia';
 import { Modal } from 'bootstrap';
+// Bootstrap needs its stylesheet too. Import it once, for example in main.ts:
+// import 'bootstrap/dist/css/bootstrap.min.css';
 
 @customElement({
   name: 'bootstrap-modal',
@@ -376,7 +385,7 @@ import { Modal } from 'bootstrap';
               </button>
             </div>
             <div class="modal-body">
-              <slot></slot>
+              <au-slot></au-slot>
             </div>
             <div class="modal-footer" if.bind="showFooter">
               <button 
@@ -393,7 +402,7 @@ import { Modal } from 'bootstrap';
   `
 })
 export class BootstrapModal {
-  @bindable public isOpen: boolean = false;
+  @bindable({ mode: BindingMode.twoWay }) public isOpen: boolean = false;
   @bindable public title?: string;
   @bindable public backdrop: boolean | 'static' = true;
   @bindable public keyboard: boolean = true;
@@ -404,6 +413,17 @@ export class BootstrapModal {
   private modalElement!: HTMLDivElement;
   private modalInstance: Modal | null = null;
 
+  // The same functions each time, so that they are never added twice
+  private readonly handleShown = () => {
+    this.isOpen = true;
+    this.onShow?.();
+  };
+
+  private readonly handleHidden = () => {
+    this.isOpen = false;
+    this.onHide?.();
+  };
+
   public attached(): void {
     this.modalInstance = new Modal(this.modalElement, {
       backdrop: this.backdrop,
@@ -411,15 +431,8 @@ export class BootstrapModal {
     });
 
     // Listen to Bootstrap modal events
-    this.modalElement.addEventListener('shown.bs.modal', () => {
-      this.isOpen = true;
-      this.onShow?.();
-    });
-
-    this.modalElement.addEventListener('hidden.bs.modal', () => {
-      this.isOpen = false;
-      this.onHide?.();
-    });
+    this.modalElement.addEventListener('shown.bs.modal', this.handleShown);
+    this.modalElement.addEventListener('hidden.bs.modal', this.handleHidden);
 
     // Show modal if initially open
     if (this.isOpen) {
@@ -441,6 +454,13 @@ export class BootstrapModal {
     if (this.modalInstance) {
       this.modalInstance.dispose();
       this.modalInstance = null;
+
+      // dispose() leaves the page locked if the modal is still open
+      this.modalElement.classList.remove('show');
+      this.modalElement.style.display = 'none';
+      document.body.classList.remove('modal-open');
+      document.body.style.removeProperty('overflow');
+      document.body.style.removeProperty('padding-right');
     }
   }
 }
@@ -451,16 +471,14 @@ export class BootstrapModal {
 ### Custom Attributes for Third-Party Libraries
 
 ```typescript
-import { customAttribute } from 'aurelia';
+import { bindable, customAttribute, INode, resolve } from 'aurelia';
 
 @customAttribute('tooltip')
 export class TooltipAttribute {
-  private element: Element;
-  private tooltipInstance: any;
+  @bindable public value: string = '';
 
-  constructor(element: Element) {
-    this.element = element;
-  }
+  private readonly element = resolve(INode) as HTMLElement;
+  private tooltipInstance: any;
 
   public attached(): void {
     // Initialize tooltip library
@@ -494,6 +512,8 @@ Usage:
 ### Handling Async Library Loading
 
 ```typescript
+import { customElement, bindable } from 'aurelia';
+
 @customElement({
   name: 'lazy-map',
   template: `
@@ -517,6 +537,10 @@ export class LazyMap {
     try {
       // Dynamically load Google Maps
       await this.loadGoogleMapsAPI();
+      this.loading = false;
+
+      // Wait until the map container is in the DOM
+      await new Promise(resolve => setTimeout(resolve, 0));
       this.initializeMap();
     } catch (err) {
       this.error = err instanceof Error ? err.message : 'Unknown error';
@@ -525,23 +549,28 @@ export class LazyMap {
     }
   }
 
+  // All maps share one script
+  private static apiLoading: Promise<void> | null = null;
+
   private async loadGoogleMapsAPI(): Promise<void> {
     // Check if already loaded
     if (window.google?.maps) {
       return;
     }
 
-    return new Promise((resolve, reject) => {
+    return LazyMap.apiLoading ??= new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = `https://maps.googleapis.com/maps/api/js?key=${this.apiKey}&callback=initGoogleMaps`;
       script.async = true;
       script.defer = true;
 
       (window as any).initGoogleMaps = () => {
+        delete (window as any).initGoogleMaps;
         resolve();
       };
 
       script.onerror = () => {
+        LazyMap.apiLoading = null;
         reject(new Error('Failed to load Google Maps API'));
       };
 
@@ -564,8 +593,7 @@ export class LazyMap {
 
   public detaching(): void {
     // Google Maps doesn't need explicit cleanup
-    // But remove global callback if needed
-    delete (window as any).initGoogleMaps;
+    this.mapInstance = null;
   }
 }
 ```
@@ -575,6 +603,8 @@ export class LazyMap {
 ### Library Loading with Fallbacks
 
 ```typescript
+import { customElement, bindable } from 'aurelia';
+
 @customElement({
   name: 'resilient-chart',
   template: `
@@ -635,6 +665,8 @@ export class ResilientChart {
 ### Intersection Observer for Lazy Loading
 
 ```typescript
+import { customElement, bindable } from 'aurelia';
+
 @customElement({
   name: 'lazy-third-party',
   template: `
@@ -695,6 +727,8 @@ export class LazyThirdParty {
   public detaching(): void {
     this.observer?.disconnect();
     this.thirdPartyInstance?.destroy();
+    // Start with the placeholder again next time
+    this.loaded = false;
   }
 }
 ```

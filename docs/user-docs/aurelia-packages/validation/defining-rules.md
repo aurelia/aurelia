@@ -70,7 +70,19 @@ validationRules
 {% endtab %}
 {% endtabs %}
 
-Specifying the target serves two purposes. Firstly, this initiates an empty collection of rules (ruleset) for the target. Secondly, this helps providing the typing information from the target to the subsequent methods which in turn provides with intellisense for the property names (see next section).
+Specifying the target serves two purposes. Firstly, this selects the target’s ruleset, creating one if needed. Secondly, this helps providing the typing information from the target to the subsequent methods which in turn provides with intellisense for the property names (see next section).
+
+Rules stay on their target. If a form defines them each time it opens, and it opens for the same object again, each message appears once more. If the form adds its own rules in `attaching()`, remove them with `validationRules.off()` in `detaching()`. Define the rules of a class only once, not in the constructor of a component.
+
+A field looks for its rules on a single object:
+
+- For `value.bind="person.address.line1 & validate"`, that's `person`, the first object in the path. Write `.on(this.person).ensure((p) => p.address.line1)`.
+- For `value.bind="name & validate"`, it's the component. Write `.on(this).ensure('name')`.
+
+A rule on `this.person.address` alone won't run for `person.address.line1 & validate`. The field can look valid even though validating `this.person.address` directly would fail. Watch out for two cases:
+
+- **The object is replaced.** Before you assign another person, for example one from the server, remove the old rules and messages with `validationRules.off(this.person)` and `validationController.reset()`. If you used `addObject` and no longer want to validate the old person, call `removeObject` for that person and register the new one. Define the rules for the new person. Rules on the class `Person` apply to all of its objects, but not to plain JSON.
+- **A property of the component is bound inside a `repeat`, a `promise`, or a `with`.** The field doesn't find its rules there. For radio buttons or checkboxes from a list, bind `order.color` instead of `color`, and write `.on(this.order).ensure('color')`.
 
 ## Specifying target property for validation using `.ensure`
 
@@ -97,7 +109,7 @@ After selecting a property with `.ensure` the next step is to associate rules. T
 
 **`required`**
 
-Considers the property to be valid if the value is not `null`, and not `undefined`. In case of string, it must not be empty.
+Considers the property to be valid if the value is not `null`, and not `undefined`. In case of string, it must contain at least one character that isn't white space.
 
 ```typescript
 validationRules
@@ -108,9 +120,7 @@ validationRules
 
 This instantiates a `RequiredRule` for the property.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-required?ctl=1" %}
-
-> Note that this is the only built-in rule that considers `null`, `undefined`, or empty string as invalid value. The other built-in rules purposefully consider `null`, `undefined`, or empty string as valid value. This is done to ensure single responsibility for the built-in rules.
+> Note that this is the only built-in rule that considers `null`, `undefined`, or empty string as invalid value. The other built-in rules purposefully consider `null`, `undefined`, or empty string as valid value. This is done to ensure single responsibility for the built-in rules. The numeric rules (`min`, `max`, `range`, and `between`) are an exception: they compare an empty string as `0`.
 
 **`matches`**
 
@@ -125,11 +135,9 @@ validationRules
 
 This instantiates a `RegexRule` for the property.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-matches?ctl=1" %}
-
 **`email`**
 
-This also instantiates a `RegexRule` for the property, but with a specific regex for matching emails.
+This also instantiates a `RegexRule` for the property, but with a specific regex for matching emails. The rule is deprecated and writes a warning to the console in development, because the regex doesn't cover all valid email addresses. For full support, use an email parser in a [custom rule](defining-rules.md#associating-validation-rules-with-property).
 
 ```typescript
 validationRules
@@ -137,8 +145,6 @@ validationRules
   .ensure('email')
     .email();     // person's email need to be valid
 ```
-
-{% embed url="https://stackblitz.com/edit/au2-validation-email?ctl=1" %}
 
 **`minLength`**
 
@@ -151,8 +157,6 @@ validationRules
     .minLength(42);     // name must be at least 42 characters long
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-minlength?ctl=1" %}
-
 **`maxLength`**
 
 Considers the string property to be valid if the value is at most of the specified length. Under the hood, it instantiates a `LengthRule` with maximum length constraint.
@@ -163,8 +167,6 @@ validationRules
   .ensure('name')
     .maxLength(42);     // name must be at most 42 characters long
 ```
-
-{% embed url="https://stackblitz.com/edit/au2-validation-maxlength?ctl=1" %}
 
 **`minItems`**
 
@@ -177,8 +179,6 @@ validationRules
     .minItems(42);    // a person should have at least 42 pets
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-minitems?ctl=1" %}
-
 **`maxItems`**
 
 Considers the collection (array) property to be valid if the array has at most the number of items specified by the constraint. Under the hood, it instantiates a `SizeRule` with maximum size constraint.
@@ -190,11 +190,9 @@ validationRules
     .maxItems(42);    // a person should have at most 42 pets
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-maxitems?ctl=1" %}
-
 **`min`**
 
-Considers the numeric property to be valid if the value is greater than or equal to the given lower bound. Under the hood, it instantiates a `RangeRule` with `[min,]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is greater than or equal to the given lower bound. Under the hood, it instantiates a `RangeRule` with `[min,]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -203,11 +201,9 @@ validationRules
    .min(42);     // a person should be at least 42 years old
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-min?ctl=1" %}
-
 **`max`**
 
-Considers the numeric property to be valid if the value is less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -216,11 +212,9 @@ validationRules
    .max(42);     // a person should be at most 42 years old
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-max?ctl=1" %}
-
 **`range`**
 
-Considers the numeric property to be valid if the value is greater than or equal to the given lower bound and less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[min,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is greater than or equal to the given lower bound and less than or equal to the given upper bound. Under the hood, it instantiates a `RangeRule` with `[min,max]` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -229,11 +223,9 @@ validationRules
    .range(42, 84);     // a person's age should be between 42 and 84 or equal to these values
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-range?ctl=1" %}
-
 **`between`**
 
-Considers the numeric property to be valid if the value is strictly greater than the given lower bound and strictly less than the given upper bound. If the value matches any of the boundary value, it is considered invalid. Under the hood, it instantiates a `RangeRule` with `(min,max)` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Classification\_of\_intervals).
+Considers the numeric property to be valid if the value is strictly greater than the given lower bound and strictly less than the given upper bound. If the value matches any of the boundary value, it is considered invalid. Under the hood, it instantiates a `RangeRule` with `(min,max)` interval (if your unfamiliar with the interval notation, you can refer [this](https://en.wikipedia.org/wiki/Interval\_\(mathematics\)#Notations\_for\_intervals).
 
 ```typescript
 validationRules
@@ -241,8 +233,6 @@ validationRules
   .ensure('age')
    .between(42, 84);     // a person's age should be between 42 and 84, but cannot be equal to any these values
 ```
-
-{% embed url="https://stackblitz.com/edit/au2-validation-between?ctl=1" %}
 
 **`equals`**
 
@@ -255,7 +245,9 @@ validationRules
    .equals('John Doe');  // Only people named 'John Doe' are valid
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-equals?ctl=1" %}
+The following demo has a field for each of the built-in rules, with smaller limits for the lengths and the number of pets.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/built-in-rules?file=src/my-app.ts" %}
 
 > Have you noticed that the same rule implementation is "alias"ed for multiple validation rules? You will get know another aspect of aliasing rules in the [customizing validation messages](defining-rules.md#customizing-rules) section.
 
@@ -284,11 +276,9 @@ There are two ways custom rules can be defined.
 
     This is useful for the rules that are used only in one place. For example, in one of view-model you need to apply a very specific rule that is not needed elsewhere. However, if you want to reuse you rule, then you need to use the `satisfiesRule`.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-satisfies?ctl=1" %}
-
 *   `satisfiesRule`
 
-    This lets reuse a rule implementation. For this we need to remember two things. Firstly, as mentioned before at the [start of this section](defining-rules.md#associating-validation-rules-with-property) any rule can be applied on a property just by instantiating the rule, and associating with the property. Secondly, every rule needs to be a subtype of `BaseValidationRule`, as discussed earlier in this guide.
+    This lets reuse a rule implementation. For this we need to remember two things. Firstly, as mentioned before at the [start of this section](defining-rules.md#associating-validation-rules-with-property) any rule can be applied on a property just by instantiating the rule, and associating with the property. Secondly, every rule needs to be a subtype of `BaseValidationRule`.
 
     The method `satisfiesRule` accepts such an instance of a rule implementation and associates it with the property. It can be used as follows.
 
@@ -314,8 +304,6 @@ There are two ways custom rules can be defined.
         .satisfiesRule(new NotTestName([ "John Doe", "Max Mustermann" ]));
     ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-satisfiesrule?ctl=1" %}
-
 You must have noticed that the API for the built rules instantiates a rule implementation. For example, the following two are synonymous.
 
 ```typescript
@@ -336,7 +324,7 @@ You must have noticed that the API for the built rules instantiates a rule imple
 Let us look at one last example before moving to next section. The following example implements a integer range rule by inheriting the `RangeRule`.
 
 ```typescript
-  import { RangeRule } from "@aurelia/validation";
+  import { IValidateable, RangeRule } from "@aurelia/validation";
 
   class IntegerRangeRule extends RangeRule {
     public execute(value: any, object?: IValidateable): boolean {
@@ -358,7 +346,9 @@ Let us look at one last example before moving to next section. The following exa
       .satisfiesRule(new IntegerRangeRule(true, { min:42, max: 84 })); // the age must between 42 and 84 (inclusive) and must be an integer.
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-integerrangerule?ctl=1" %}
+The following demo contains all three custom rules: the one with `satisfies`, `NotTestName`, and `IntegerRangeRule`.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/custom-rules?file=src/my-app.ts" %}
 
 > In the light of using rule _instance_, note that the the lambda in `satisfies` is actually wrapped in an instance of anonymous subclass of `BaseValidationRule`.
 
@@ -384,11 +374,11 @@ validationRules
   .ensure('certificate')
     .satisfiesState(
       /* valid state                 */'ok',
-      /* state (validation) function */ (value) => validateCertificate(value),
+      /* state (validation) function */ (value: string) => validateCertificate(value),
       /* state to message lookup     */ {
         expired: 'The certificate was expired.',
         revoked: 'The certificate was revoked.',
-        not-yet-valid: 'The certificate is not yet valid.',
+        'not-yet-valid': 'The certificate is not yet valid.',
         // no message for 'ok' state, as it is the valid state
       }
     );
@@ -407,7 +397,7 @@ The method takes an array of string property names (or property accessors in the
 To demonstrate the usage, let us consider a `Flight` class with properties `direction`, `departureDate`, and `returnDate` and the following rules:
 - The direction must be either 'one-way' or 'round-trip'.
 - For 'one-way' flights, `returnDate` must not be set.
-- For 'round-trip', `returnDate` must be after `departureDate`.
+- For 'round-trip', `returnDate` must not be before `departureDate`.
 
 You can use `.ensureGroup` as follows:
 
@@ -429,7 +419,6 @@ validationRules
             ? { property: 'departureDate', message: 'Not possible to go back in time' }
             : true;
         case 'one-way':
-          if ($departureDate < currentDate) return { property: 'departureDate', message: 'No time travel possible' };
           if ($returnDate) return { property: 'returnDate', message: 'One way flight has no return' };
           return true;
         default:
@@ -495,11 +484,9 @@ validationRules
     .required();  // results in validation message: "First line of address is required."
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-displayname-navigationproperty?ctl=1" %}
+Note that instead of a literal string, a function can also be used to customize the display name. The function signature is `() => string`; The following example shows a use case for this where the attempt for a guessing game is validated, and the attempt count is increased with each attempt and shown in the validation message. Note that some parts of the example is not yet discussed, but those will be addressed in respective sections. The first field of the demo is the address from above.
 
-Note that instead of a literal string, a function can also be used to customize the display name. The function signature is `() => string`; The following example shows a use case for this where the attempt for a guessing game is validated, and the attempt count is increased with each attempt and shown in the validation message. Note that some parts of the example is not yet discussed, but those will be addressed in respective sections.
-
-{% embed url="https://stackblitz.com/edit/au2-validation-displayname-function?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/display-name?file=src/my-app.ts" %}
 
 **Customize the validation message**
 
@@ -510,14 +497,12 @@ For this, we need to use the `withMessage` method. The example below shows how i
 ```typescript
 validationRules
   .on(person)
-  .ensure("address.line1")
+  .ensure((p) => p.address.line1)
     .required()
       .withMessage("Enter the address line1 to continue.")
     .maxLength(7)
       .withMessage("The address line1 is too long.");
 ```
-
-{% embed url="https://stackblitz.com/edit/au2-validation-instance-based-message-customization?ctl=1" %}
 
 The above examples shows usage of string literal as custom message. A message template can also be used instead. The expressions supported in the template are as follows.
 
@@ -526,11 +511,11 @@ The above examples shows usage of string literal as custom message. A message te
 * `$displayName`: The display name of the property.
 * `$propertyName`: The name of the property.
 * `$rule`: The associated rule instance. This is useful to access the properties of the rule instance. For example, you have a custom validation rule, and you want to access the value of some of your rule property in the validation message, this property is what you need to use. This is used in the messages of `RangeRule` to access the "min", and "max" values of the rule instance.
-* `$getDisplayName`: It is a function that returns the display name of another given property. This is useful if you want to create a message associating another property.
+* `$getDisplayName`: It is a function that returns the display name of another given property. It computes the name from the property name and doesn't know a name that was set with `.displayName`. This is useful if you want to create a message associating another property.
 
-Let us look at the following example, to understand these better.
+Let us look at the following example, to understand these better. Its first field has the two messages from above.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-message-template" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/custom-messages?file=src/my-app.ts" %}
 
 Apart from this the messages the can be customized globally. You must have noted that same rule implementations are aliased quite frequently. The same concept is used here as well.
 
@@ -539,9 +524,10 @@ The messages can be customized globally during registering the plugin, using the
 {% tabs %}
 {% tab title="main.ts" %}
 ```typescript
-import { RequiredRule, RangeRule, } from '@aurelia/validation';
+import { ICustomMessage, RequiredRule, RangeRule, } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 const customMessages: ICustomMessage[] = [
   {
@@ -569,7 +555,7 @@ Aurelia
         options.CustomMessages = customMessages;
       })
   )
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 {% endtab %}
@@ -577,7 +563,7 @@ Aurelia
 
 You are encouraged to play with the following demo; define more rules, change the custom messages, etc. to see it in action.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-customizing-messages-globally?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/global-messages?file=src/main.ts" %}
 
 Following is the complete list of default messages for the out of the box validation rules.
 
@@ -585,7 +571,7 @@ Following is the complete list of default messages for the out of the box valida
 
     | Alias    | Message template              |
     | -------- | ----------------------------- |
-    | required | `${$displayName} is invalid.` |
+    | required | `${$displayName} is required.` |
 *   `RegexRule`
 
     | Alias   | Message template                              |
@@ -626,6 +612,7 @@ Note that a new key can also be added to any out of the box rule, and can be ref
 import { RequiredRule, ICustomMessage } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 const customMessages: ICustomMessage[] = [
   {
@@ -638,12 +625,12 @@ const customMessages: ICustomMessage[] = [
 
 Aurelia
   .register(
-    ValidationConfiguration
+    ValidationHtmlConfiguration
       .customize((options) => {
         options.CustomMessages = customMessages;
       })
   )
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 {% endtab %}
@@ -661,8 +648,6 @@ validationRules
 {% endtab %}
 {% endtabs %}
 
-{% embed url="https://stackblitz.com/edit/au2-validation-withmessagekey?ctl=1" %}
-
 If you want to define aliases for your custom rules, you need to decorate the rule class with `validationRule`.
 
 ```typescript
@@ -679,9 +664,9 @@ class CustomRule extends BaseValidationRule {
 }
 ```
 
-Then you can refer the second message by using `.withMessageKey('key2')`. Refer the demo below, to see this in action.
+Then you can refer the second message by using `.withMessageKey('key2')`. Refer the demo below, to see this and the `foobar` key in action.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-withmessagekey-custom-rule?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/message-keys?file=src/my-app.ts" %}
 
 **Conditional Rule**
 
@@ -695,7 +680,7 @@ validationRules
       .when((p) => p.age < 18 ); // guardianName is required for a minor
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-conditional?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/conditional-rule?file=src/my-app.ts" %}
 
 **Sequencing Rules**
 
@@ -713,7 +698,7 @@ validationRules
 
 Assuming there is an implementation of `UniqueRule` that validates the data against the records, existing in data store/backend service. Such rules can be expensive in nature, and thus it makes sense to execute those when all other preconditions are validated. In the above example if either of the `required` or `email` rules fails, the `UniqueRule` will never be executed. Verify this in the demo shown below.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-sequence?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/rule-sequence?file=src/my-app.ts" %}
 
 ## Validating object
 
@@ -723,10 +708,15 @@ So far we have seen how to define validation rules on properties. Validation rul
 validationRules
   .on(person)
     .ensureObject()
-      .satisfies((p) => p.name === 'Foo' && p.age === 42);
+      .satisfies((p: any) => p.name === 'Foo' && p.age === 42)
+        .withMessage('The person must be Foo and 42 years old.'); // the default message needs a property name
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validating-object?ctl=1" %}
+To check this rule when you call `validationController.validate()` without an argument, [register the same object](validation-controller.md#addobject-and-removeobject) with `validationController.addObject(person)`. Binding `person.name & validate` registers the field, not the whole person.
+
+The demo uses `value-as-number.bind="person.age"` on a number input so the rule compares numbers. Submit Bar and 41 to see the message in `validationController.results`, then try Foo and 42.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/object-rule?file=src/my-app.ts" %}
 
 ## Validator and validate instruction
 
@@ -745,16 +735,20 @@ It has only a single method called `validate`, which accepts an instruction that
 The plugin ships a standard implementation of the `IValidator` interface. This can be injected to manually perform the validation on objects. Note that validator is the core component that executes the validation rules without any connection with the view. This is the main difference between validator and validation controller. The following example shows how to use it.
 
 ```typescript
+import { resolve } from 'aurelia';
+import { IValidationRules, IValidator, ValidateInstruction } from '@aurelia/validation';
+import { Person } from './person';
+
 export class AwesomeComponent {
 
   private person: Person;
   private errors: string[];
 
   public constructor(
-     private validator: IValidator = resolve(IValidator)
+     private validator: IValidator = resolve(IValidator),
      validationRules: IValidationRules = resolve(IValidationRules)
   ) {
-      this.person = new Person();
+      this.person = new Person('', 42, '', [], { line1: '', city: '', pin: 1234 });
       validationRules
         .on(this.person)
           .ensure("name")
@@ -769,7 +763,7 @@ export class AwesomeComponent {
 }
 ```
 
-{% embed url="https://stackblitz.com/edit/au2-validation-validator?ctl=1" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/validator?file=src/my-app.ts" %}
 
 > An important aspect of the demo above is that it shows how to use `@aurelia/validation` without the `@aurelia/validation-html`.
 

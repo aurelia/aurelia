@@ -112,6 +112,66 @@ describe('2-runtime/global-context.spec.ts', function () {
   });
 
   describe('evaluation of global expressions - ensure parameters are reactive but the globals+properties are not observed', function () {
+    it('updates a condition that negates a global call', async function () {
+      const { component, assertText, stop } = createFixture(
+        '<span if.bind="!isNaN(value)">valid</span>',
+        class { value = 'invalid'; }
+      );
+
+      assertText('');
+      component.value = '12';
+      await tasksSettled();
+      assertText('valid');
+      component.value = 'invalid';
+      await tasksSettled();
+      assertText('');
+
+      void stop(true);
+    });
+
+    it('resolves global calls after unary plus and minus', async function () {
+      const { component, assertText, stop } = createFixture(
+        '${+Number(value)},${-Math.max(value, 1)}',
+        class { value = '2'; }
+      );
+
+      assertText('2,-2');
+      component.value = '0';
+      await tasksSettled();
+      assertText('0,-1');
+
+      void stop(true);
+    });
+
+    it('distinguishes global names from scope and member access after unary operators', function () {
+      const { assertText, stop } = createFixture(
+        '${typeof JSON},${typeof $this.JSON},${-data.JSON.length},${!enabled}',
+        class { JSON = 0; data = { JSON: 'abc' }; enabled = true; }
+      );
+
+      assertText('object,number,-3,false');
+      void stop(true);
+    });
+
+    it('evaluates a global call under void', function () {
+      let converted = false;
+      const { assertText, stop } = createFixture(
+        '${void Number(value)}',
+        class {
+          value = {
+            valueOf() {
+              converted = true;
+              return 1;
+            }
+          };
+        }
+      );
+
+      assert.strictEqual(converted, true);
+      assertText('');
+      void stop(true);
+    });
+
     it('Math.max', async function () {
       const { ctx, component, assertText, stop } = createFixture(
         '${num1},${num2},${Math.max(num1, num2)}',

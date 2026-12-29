@@ -4,11 +4,11 @@ description: What changed in the router after the 2.0 release candidates, how ea
 
 # Router: from the 2.0 release candidates
 
-This page is for applications that were built with `@aurelia/router` `2.0.0-rc.2` or an earlier 2.0 release candidate. After those releases the router changed how it reads a string in a link or a call, how it finds a route by its route id, and what it writes into the URL. Four of the changes require changes to your templates or code, and one of the four concerns URLs that your users have bookmarked or shared. The rest are fixes, which you will notice mostly in tests, and changes that few applications run into.
+This page is for applications that were built with `@aurelia/router` `2.0.0-rc.2` or an earlier 2.0 release candidate. After those releases the router changed how it reads a string in a link or a call, how it finds a route by its route id, and what it writes into the URL. Four of the changes require changes to your templates or code, and one of the four concerns URLs that your users have bookmarked or shared. The rest are fixes, and changes that concern only some applications. Two of these are easy to miss: [menus with routes that are loaded on demand](#menus-with-routes-that-are-loaded-on-demand) can have entries without text, and [failed links](#failed-links-are-logged) may no longer reach your error tracker.
 
-"Before" on this page means `2.0.0-rc.2`. For each change, the page says how it shows up in a development build and in a production build, because some changes print nothing in production.
+"Before" on this page means `2.0.0-rc.2`. "Now" and the replacements are for `2.0.0`. Update all your Aurelia packages together before using the new APIs. On RC.2, `router.load({ route: 'home' })` gives AUR3400 and `LegacyUrlSyntax` isn't available. For each change, the page says how it shows up in a development build and in a production build, because some changes print nothing in production.
 
-If you are migrating from Aurelia 1, read [Navigating](side-by-side-comparison.md#navigating) in the side-by-side comparison instead.
+[Upgrading from a release candidate](from-release-candidates.md) covers everything outside the router. If you are migrating from Aurelia 1, read [Navigating](side-by-side-comparison.md#navigating) in the side-by-side comparison instead.
 
 ## What changes
 
@@ -21,29 +21,38 @@ A string in a link or a call is a path: it is matched against route paths, and n
 | A named viewport, sibling viewports, saved URLs: `/about@main`, `/reports@left+notes@right` | The URL carried viewport names and sibling routes | The URL is a plain path, and a URL in the old form is read as one | Register `LegacyUrlSyntax` if your users have such URLs |
 | `+`, `@name` or `(key=value)` in a string: `load="details@side"` | Loaded sibling viewports, chose a viewport, passed parameters | Ordinary text: no route has that path | An array, an object with `viewport`, `route` with `params` |
 
-[What was fixed](#what-was-fixed) lists the changes that require no change to your code, and [Other changes](#other-changes) the cases that few applications run into. This page covers what an application is likely to run into. It is not a list of every difference.
+[What was fixed](#what-was-fixed) lists behavior changes that can affect your tests. If you use redirects, check [Other changes](#other-changes) before you start the app. A query in `redirectTo` on the empty path can prevent startup.
 
 ## How to go about it
 
-1. **Start with old URLs.** [URLs are plain paths](#urls-are-plain-paths): bookmarks and shared links from the release candidates can be in the old form, and if your application names a viewport, the router put that name in its URLs. It is your users who run into this change, not you: a search of your code shows whether the application published such URLs, but the URLs themselves are in bookmarks and links.
-2. **Then run a development build.** It reports most of what is on this page, and most of its messages say what to write. Open each page of the application once with the console open, and click through its menus. Also open the pages on which a guard redirects, for example while signed out, because a string that a guard returns is checked only when the guard runs. [Errors and warnings after the upgrade](#errors-and-warnings-after-the-upgrade) lists the codes. The other three changes mostly show up there:
+1. **While you're still on the RC, collect old URLs.** If your application names a viewport, the router put that name in its URLs. Check the [forms of URL your application published](#old-urls). Save an example of each, including bookmarks or links people have shared, and record which page and parameter values you get when you open them.
+2. **After upgrading, run a development build.** Open those addresses again. With plain paths, `/items/42@main` can still open the item page, but with the id `42@main` instead of `42`. If you need to keep old URLs working, [check for collisions and register `LegacyUrlSyntax`](#registering-legacyurlsyntax) or [redirect individual URLs](#old-urls). Retest the saved addresses.
+
+   A development build reports most of the changes on this page, and most messages say what to write. [Errors and warnings after the upgrade](#errors-and-warnings-after-the-upgrade) lists the codes. If your application sets up its own logging, set the level to `warn` or lower and look where the log goes.
+
+   Open each page once with the console open, and click every link and button on a page other than the one that it opens. A link that does nothing and logs nothing is broken too. Include what only some users see: links that need a role, and pages on which a guard redirects, because a string that a guard returns is checked only when the guard runs. Three of the four changes mostly show up in this step:
    - [`route` takes a route id or a component](#route-takes-a-route-id-or-a-component). Every link with a path in `route` logs an error when its page is rendered.
    - [A string is a path, never a route id](#a-string-is-a-path-never-a-route-id). An error when the link is clicked, or, if a `fallback` is configured, the `fallback` page without an error.
    - [A string has no syntax for viewports or parameters](#a-string-has-no-syntax-for-viewports-or-parameters). `+`, `@` and parentheses in a string are text. Applications with several viewports are the most likely to have them.
-3. **Run the searches** under "How to find it" in each section, to catch what the click-through missed.
+3. **Run the searches** under "How to find it" in each section, to catch what the click-through missed. Repair what you find, and click through once more.
 4. **Go through [What the console does not report](#what-the-console-does-not-report).**
 
-When the console shows no router error or warning on any page, and you have checked every search result and every item on that list, you have covered what this page describes.
+You have covered what this page describes when all of this is true:
+
+- No page, link or `load()` call ends in a router error, and you know the cause of every router warning that is left.
+- Every link, and every button that calls `load()`, opens the right page when you click it on another page. Opening the address of a link in a new tab does not prove that: with `LegacyUrlSyntax` registered, the address of a broken link can still work.
+- You have checked every search result, and every item under [What the console does not report](#what-the-console-does-not-report).
+- For each old URL form, check the page **and its parameter values**. Compare clicking the link with opening its address in a new tab and reloading.
 
 The searches are [ripgrep](https://github.com/BurntSushi/ripgrep) commands for a POSIX shell. On Windows, run them in Git Bash or WSL: PowerShell handles quoting differently.
 
 ## What stays as it was
 
-- A path that starts with `/` or `../` still leads to the same place, with one exception: a name after the prefix that is the `id` of a route and not its first route path. [A string is a path, never a route id](#a-string-is-a-path-never-a-route-id) covers it.
+- `/` starts at the root and each `../` goes up one level. What follows is a path, even if it is also a route id. [A string is a path, never a route id](#a-string-is-a-path-never-a-route-id) covers it. RC.0 and RC.1 were different: there, a path that starts with `/` in a layout or a page started at that component, so `load="/members"` in `UsersLayout` opened `/users/members`. Write `load="members"` or `load="/users/members"`.
 - A bare name in a layout or in the shell is a child route of that component.
-- A path that is passed to `IRouter.load()` starts at the root, and so does a string that a guard returns.
+- A path passed to `IRouter.load()` without a `context` starts at the root, and so does a string that a guard returns.
 - A `fallback` and the `default` of a viewport still take a route id.
-- The `context` navigation option, `redirectTo`, the navigation model of a routing context, and hash mode work as before.
+- The `context` navigation option and hash mode work as before. So does the navigation model of a routing context, except for [routes that are loaded on demand](#menus-with-routes-that-are-loaded-on-demand).
 
 ## Example application
 
@@ -53,17 +62,6 @@ Unless a section says otherwise, the examples use these routes:
 
 ```typescript
 import { route } from '@aurelia/router';
-
-// The shell. Its template has the main menu and <au-viewport name="main"></au-viewport>.
-@route({
-  routes: [
-    { id: 'home', path: '', component: Home },
-    { path: 'about', component: About },
-    { path: 'items/:id', component: ItemDetails },
-    { path: 'users', component: UsersLayout },
-  ],
-})
-export class MyApp {}
 
 // A layout. Its template has a tab bar and <au-viewport></au-viewport>.
 @route({
@@ -75,6 +73,17 @@ export class MyApp {}
   ],
 })
 export class UsersLayout {}
+
+// The shell. Its template has the main menu and <au-viewport name="main"></au-viewport>.
+@route({
+  routes: [
+    { id: 'home', path: '', component: Home },
+    { path: 'about', component: About },
+    { path: 'items/:id', component: ItemDetails },
+    { path: 'users', component: UsersLayout },
+  ],
+})
+export class MyApp {}
 ```
 
 ## A string is a path, never a route id
@@ -124,6 +133,10 @@ The release candidates rendered `href="/home"` for the link above, and for `load
 ```bash
 # routes with an id (the search also finds `params: { id: ... }`: skip those lines)
 rg -n "\bid:\s*['\"]" src
+
+# one of these ids as a string, here home: run it once for each id
+# (it also finds `route: 'home'` and imports such as './home': skip those lines)
+rg -n "['\"\`](\.\.?/|/)*home['\"\`?#]" src
 ```
 
 ## `route` takes a route id or a component
@@ -155,6 +168,7 @@ Change the forms that relied on the second reading:
 | `load="route.bind: target"`, where the value is an object or an array | `load.bind="target"` |
 | `load="route: overview"` in `UsersLayout` | `load="overview"` |
 | `{ component: 'users/42' }` in code | `'/users/42'` |
+| `{ component: 'overview' }` in `UsersLayout`, on its `IContextRouter` | `'overview'` |
 
 - **A path moves out of `route`.** The plain value of `load` is a path. When the attribute has other options, the path goes in `path:`. `params` fill the parameter segments of such a path, as in `path: /users/:id`, and what the path does not take goes to the query: with the path `/users/42`, which already has its value, `params.bind: { id: 42 }` gives `/users/42?id=42`.
 - **A route without an `id` is known by its first route path.** `path: ['', 'overview']` has the route id `''`, so `route: overview` names no route. Write the path. Or give the route `id: 'overview'`: the link then leads to the first route path of the route, `/users`.
@@ -163,7 +177,7 @@ Change the forms that relied on the second reading:
 
 **Deprecated: a route id with `../` in front of it.** A link such as `load="route: ../user; params.bind: { id: 42 }"` in `Members` still opens its route: the prefix says where the lookup starts. A development build warns about the form once ([AUR3418](../error-messages/router/aur3418.md)) and says what to write, which in most cases is the route id alone. A production build logs nothing. The first search below also finds this form.
 
-**How it shows up.** A link reports the error when it is rendered, not when it is clicked, so opening a page shows its broken links in the console. The link has no `href`, and a click does nothing. `load()` returns a rejected promise.
+**How it shows up.** A link reports the error when it is rendered, not when it is clicked, so opening a page shows its broken links in the console. The link has no `href`, and a click does nothing. The error does not name the link, so two links with the same value log it twice. `load()` returns a rejected promise.
 
 - In a development build: [AUR3405](../error-messages/router/aur3405.md) with the routes that were searched and, for a path, the form to write. An object or an array in `route` is reported as [AUR3412](../error-messages/router/aur3412.md).
 - In a production build: `AUR3405:users/admins:my-app:route-id`.
@@ -179,9 +193,12 @@ rg -n 'route\.bind' src
 
 # a path under `component` in code
 rg -n "component:\s*['\"\`][^'\"\`]*[/.]" src
+
+# every name under `route` or `component`
+rg -n "\broute:\s*['\"\`]?[\w-]+|\bcomponent:\s*['\"\`]" src
 ```
 
-A `route:` value that is a second route path of its route, such as `route: overview`, has neither character. The error in the console shows it.
+Compare each name that the last search finds with the route ids: the `id` of a route, on the route itself or in the `@route` of its component, or, if there is none, its first route path. A second route path, such as `route: overview` in a link or `component: 'overview'` in code, names no route. The link logs the error when it is rendered. The call is rejected when it runs, and if your code handles the rejection, only this search shows it.
 
 ## URLs are plain paths
 
@@ -204,7 +221,7 @@ URLs that were saved or shared while the application ran on a release candidate 
 | `/home`, from a link that used the route id `home` | The path `home` | No route matches: AUR3401 and an empty page, or the `fallback` page |
 
 {% hint style="warning" %}
-The second row is the one to look for. Where the last segment of an old URL is a parameter, the viewport name becomes part of the value, and neither you nor the user sees an error.
+Check the **id**, not just the page. Without `LegacyUrlSyntax`, the route `items/:id` reads `/items/42@main` as an item with the id `42@main`, not `42`. The router reports no error.
 {% endhint %}
 
 To keep such URLs working, register [`LegacyUrlSyntax`](#registering-legacyurlsyntax). For a single URL, such as `/home`, a redirect is enough: `{ path: 'home', redirectTo: '' }` alongside the route with the route id `home`.
@@ -247,9 +264,12 @@ Aurelia
 `LegacyUrlSyntax` is a supported part of the router. It is named after the syntax it reads, and it is not deprecated. With it:
 
 - A URL is read in the legacy URL syntax first: `@viewport`, `+`, `name(key=value)`, and a route id in place of a path. A URL that is not in that syntax, or that opens no route when it is read that way, is read as a plain path.
+- To find the page, the application must still have what the URL names. Keep the `name` of the viewport and the `id` of the route, even if your templates no longer use them.
 - The router then replaces the URL with the one it writes now: `/about@main` opens `About`, and the URL becomes `/about`.
 - The routes of sibling viewports are written into the URL and read back from it: `/reports+notes`. The URL is not always the text that a release candidate wrote. A viewport name is written only where the URL needs it to lead back to that viewport, a route that its viewport shows as its `default` is left out, and the sibling routes below a route are grouped in parentheses: `/dashboard/(analytics+user-info)`.
 - Strings in links and calls are not affected. They are paths, with or without it.
+
+Watch for a route id that is also the path of another route. With `{ id: 'reports', path: 'archive' }` alongside `{ path: 'reports' }`, a click on `load="reports"` opens Reports. With `LegacyUrlSyntax`, opening `/reports` in a new tab opens the archive instead. Give the two destinations unambiguous addresses.
 
 [Legacy URL syntax](../../router/router-configuration.md#legacy-url-syntax) describes the registration, and [Sibling viewports and the URL](../../router/viewports.md#sibling-viewports-and-the-url) what the URL has and leaves out.
 
@@ -263,13 +283,14 @@ Aurelia
 | --- | --- |
 | `load="users(id=42)"` | `load="route: users; params.bind: { id: 42 }"`, or the value in the path: `load="users/42"` |
 | `router.load('users(id=42)')` | `router.load({ route: 'users', params: { id: '42' } })` |
+| `load="about@main"`, where `main` is the only viewport of the component | `load="about"` |
 | `load="details@side"` | `viewport: 'side'` on the route and `load="details"`, or `load.bind="{ path: 'details', viewport: 'side' }"` |
 | `load="items+details"` | `load.bind="['items', 'details']"` |
 | `router.load('items+details@side')` | `router.load(['items', { path: 'details', viewport: 'side' }])` |
 | `router.load('c1@vp2+c2@vp1')` | `router.load([{ path: 'c1', viewport: 'vp2' }, { path: 'c2', viewport: 'vp1' }])` |
 | `router.load('p/(c+s@aside)')` | `router.load({ route: 'p', children: [{ route: 'c' }, { route: 's', viewport: 'aside' }] })` |
 
-The rows use their own names, not those of the example application: `users` is the route id of a route with the route path `users/:id`; `details`, `items`, `c1` and `c2` are route paths; `p`, `c` and `s` are route ids; `side`, `vp1`, `vp2` and `aside` are viewports.
+Except for `about@main`, the rows use their own names, not those of the example application: `users` is the route id of a route with the route path `users/:id`; `details`, `items`, `c1` and `c2` are route paths; `p`, `c` and `s` are route ids; `side`, `vp1`, `vp2` and `aside` are viewports.
 
 `viewport` works with `route` as it does with `path`: `{ route: 'users', params: { id: '42' }, viewport: 'side' }`.
 
@@ -310,6 +331,37 @@ No `fallback` is used for a bare name in a page: neither one that the page confi
 
 **How it shows up.** A `../` link leads to the same place as it did on the release candidates. A bare name in a page fails as it did. Code that expected AUR3174 for it sees AUR3401, in a production build `AUR3401:admins:my-app/users-layout/members:default:admins:members`.
 
+## Menus with routes that are loaded on demand
+
+**Before.** A route with `component: () => import('./reports')` started its import as soon as the routes of its parent were set up. The navigation model then had the title that each component declares.
+
+**Now.** By default the module is loaded when the route is first visited. Until then, the navigation model has only what the route itself says. A `title`, `data` or `nav: false` that only the component declares is missing, and `navigationModel.resolve()` does not wait for it. Write these values on the route of the parent:
+
+```typescript
+{ path: 'reports', title: 'Reports', data: { icon: 'chart' }, component: () => import('./reports') }
+```
+
+`component: import('./reports')`, without the arrow function, still starts at once.
+
+**How it shows up.** A menu has an entry without text, or an entry that `nav: false` used to hide. Nothing is logged.
+
+A failed import can still keep the application from starting if the first page needs it or you set `useEagerLoading: true`. Otherwise it is the visit to that page that fails. The next click calls the function again, but the browser can remember a failed `import()` until the page is reloaded.
+
+**How to find it.** List the routes that are loaded on demand, and look for `title`, `data` and `nav` on their components:
+
+```bash
+# -U also finds an import on the line after the arrow
+rg -nU "component:\s*(async\s*)?\(\)\s*=>\s*(\{\s*return\s+)?import\(" src
+```
+
+## Failed links are logged
+
+**Before.** When a click on a link led to a navigation that failed, the browser reported an unhandled promise rejection.
+
+**Now.** The router handles the failure and logs it: [AUR3271](../error-messages/router/aur3271.md), with the original error. In development, you see it in the browser console by default. In production, the logger needs a sink.
+
+**How it shows up.** An error tracker that listens to unhandled rejections no longer hears about failed links. [Errors in the console and in your error tracker](from-release-candidates.md#errors-in-the-console-and-in-your-error-tracker) shows how to pass them on. A `load()` call whose error your code does not catch is still reported as unhandled.
+
 ## What was fixed
 
 These change what an application does without any change to its code. Tests that compare URLs, `href` values, active classes or the number of history entries may need new expectations.
@@ -334,13 +386,16 @@ These change what an application does without any change to its code. Tests that
   - A path or a route id that leads to the page that is shown, and changes only its query, did not unload or load the page before either.
 - **Back and Forward over a changed query.** Going back or forward between two history entries that differ only in the query or the fragment was ignored for most pages. The router now follows it: `ICurrentRoute` and the router events have the new query, and the components stay. Unlike a string that is only a query, this runs a hook: the router calls `canUnload` on a page below the first level.
 - **The `fallback` page keeps the URL.** For `/nowhere/at/all` the URL kept only its first segment. It now keeps the whole path.
+- **`target` and `download` on a link work.** A `load` link with `target="_blank"` opened its page in the same tab, and a link with `download` navigated. The browser now handles these clicks. Remove the attribute from a link that should stay in the tab.
+- **A link to the level above asks `canUnload`.** `../`, `..` and `./..` left a page without calling its `canUnload`, so an unsaved-changes guard was skipped. It now runs and can keep the page. `../..` failed with AUR3352, and now goes up two levels.
 
 ## Other changes
 
-Few applications run into these. Each row says what changed and what to write.
+Check the rows that match your routes, including any redirect that runs when the application starts.
 
 | What you have | What it does now | What to write |
 | --- | --- | --- |
+| A query or fragment in `redirectTo`, such as `items/5?tab=info` or `items/5#faq` | It can become part of the id. A redirect with a query on the empty path can even prevent startup | A path such as `items/5` |
 | `load="route: x"` in a layout that has a route with the route path `x`, while a component above it has a route with the route id `x` | The route above is opened instead of the layout's own route. A development build warns ([AUR3416](../error-messages/router/aur3416.md)). Nothing changes if the layout's route has no `id` and `x` is its first route path | `load="x"` for the layout's own route |
 | A name in `route` that no route has, or a value that the route path rejects: `load="route: reports"` | Before, the value was read as a path: it opened the route that the path matched, or the `fallback` page. Now the link has no `href` and logs AUR3405 or AUR3166, and `load()` rejects | The path, if that is what you meant: `load="reports"` |
 | A string in `children`: `{ component: 'category', children: ['product/20'] }` | A string child was a path below its parent. It is now a route id among the routes of its parent, so this call rejects with AUR3405 | `children: [{ path: 'product/20' }]` |
@@ -359,17 +414,23 @@ Few applications run into these. Each row says what changed and what to write.
 | `load()` in a `try` without `await`: `try { router.load({ component: this.page }); } catch (e) { ... }` | An invalid target or option, such as `{ component: undefined }` or a `context` of the wrong type, made `load()` throw, and the `catch` ran. `load()` no longer throws: it returns a promise that rejects, and the `catch` does not run. If nothing handles that promise, the rejection is reported as unhandled | `try { await router.load(target); } catch (e) { ... }` |
 | A function or a DOM node in the `state` option of a call | The value was silently dropped. The navigation now fails with a `DataCloneError` when the history entry is written, and the previous page is shown again | A `state` that the browser can clone |
 | `router.load(import('./about-page'))`, and another call before the module has arrived | Both navigations ran, in the order of the calls. Now the later call decides what is shown, and the earlier one resolves to `false`. Nothing is logged | `await` the first call, or name the route: `{ route: 'about' }` |
+| A value that your code encodes for `params`: `params: { id: encodeURIComponent(name) }`, or the same in `params.bind` | The router decoded the value once more, and a value such as `100%` made the call throw. Now the component receives what you passed, so it would get the encoded text. Nothing is logged | The value itself: `params: { id: name }`. The router encodes it for the URL. In a path string, keep the encoding: ``load(`/items/${encodeURIComponent(name)}`)`` |
+| `RouterConfiguration.customize({ useHref: false })`, with a relative `href`, an object bound to `href`, hash mode, or a base path such as `/app/` | The router still rewrote each `href` into the URL of a route. It now leaves the value alone, and the browser resolves it against the base URL: in the layout for `/users`, `href="members"` leads to `/members`, and with the base path `/app/`, `href="/about"` leads to `/about` instead of `/app/about`. Nothing is logged | `load` for every link to a route |
+| A subscriber of `au:router:navigation-error` or `au:router:navigation-cancel` that checks `router.isNavigating` before it navigates | The flag was `false` there. After a failure or an unknown route it is now `true`, so the check stops the navigation. Nothing is logged | Drop the check. `load()` waits until the router is done, and then runs |
 
 ## What the console does not report
 
 A development build reports most of what is on this page. The points below produce no message, so check each of them by hand:
 
-- **The URL of a route that has one of its later route paths as its `id`.** With `{ id: 'overview', path: ['', 'overview'] }`, the string `overview` in a link, in a call or from a guard, and the URL `/users/overview` itself, ended up at `/users`. They now stay at `/users/overview`, and the same page is shown. [A string is a path, never a route id](#a-string-is-a-path-never-a-route-id) has the redirect that keeps the old URL.
+- **The URL of a route that has one of its later route paths as its `id`.** With `{ id: 'overview', path: ['', 'overview'] }`, the string `overview` in a link, in a call or from a guard, and the URL `/users/overview` itself, ended up at `/users`. They now stay at `/users/overview`, and the same page is shown. (With `LegacyUrlSyntax` registered, the URL itself still ends up at `/users`.) [A string is a path, never a route id](#a-string-is-a-path-never-a-route-id) has the redirect that keeps the old URL.
 - **The old syntax where a route with a parameter takes the text.** An old URL such as `/items/42@main` or `/users/42(id=42)`, and a string such as `href="details/${id}+products"` with the route `details/:id`: the route takes the whole text as its value, and the page opens with the wrong value. Decide about `LegacyUrlSyntax` from what the application published, not from what the console says, and search the strings for `+`, `@` and `(` with the commands in [the fourth section](#a-string-has-no-syntax-for-viewports-or-parameters).
 - **A `fallback` in a production build.** Where a development build warns about a route id or the old syntax in a string, a production build shows the `fallback` page and logs nothing. A string that starts with a name or with `./` and is written in a page is the exception: no `fallback` is used for it, and both builds fail with AUR3401. So do the click-through in a development build.
+- **A `load()` call with an unknown route id, if your code handles the rejection.** The router does not log an error in the call itself. The last search under [`route` takes a route id or a component](#route-takes-a-route-id-or-a-component) finds such calls.
+- **A link that waits for a value.** While the value that a link is bound to is missing, or a parameter that its route path needs, the link has no `href`, and a click does nothing. In the browser console, `document.querySelectorAll('a:not([href])')` lists such links.
+- **Menus with routes that are loaded on demand.** [An entry can be empty](#menus-with-routes-that-are-loaded-on-demand) until its page has been opened.
 - **Which links are active.** [What was fixed](#what-was-fixed) has the cases. Look at the menus on the start page and on pages with a parameter, and at the tests that assert an active class or a value of `active.bind`.
 - **`href` values.** A link that uses a route id renders a route path of its route, a link that is only a fragment renders the URL of the page with it, and a path with `../` has no dot segments ([What was fixed](#what-was-fixed)). Look at the tests and selectors that read the `href` of a link.
-- **The history.** Look at the tests that count history entries, or that go back after a navigation that changed only the query.
+- **The history.** Look at the tests that count history entries, or that go back after a navigation that changed only the query. If a guard refuses to leave a form, try Back to that same destination. Check the address against the record on screen: the address can change while the form stays open.
 - **The URL in tests.** Look at the end-to-end tests that assert a URL with `@name` or `+`.
 - **The rows of [Other changes](#other-changes) that say "Nothing is logged".** Check your code against that table once.
 - **Filters and alerts on production log lines.** A mistake in an instruction that printed `AUR3401` now prints a code of its own, and some lines have new parameters. [Production log lines](#production-log-lines) lists them.
@@ -393,7 +454,7 @@ The lines that a production build logs changed. A mistake in an instruction that
 
 ## Errors and warnings after the upgrade
 
-These are the errors and warnings that the changes on this page produce most often. Each has a page with its cases and what to write.
+These are the errors and warnings that the changes on this page produce most often. Each has a page with its cases and what to write. When a navigation fails, such as after a click, the log has [AUR3271](../error-messages/router/aur3271.md), and its text includes the error that made the navigation fail. Look up that error here.
 
 | Code | What it says | Most likely cause after the upgrade |
 | --- | --- | --- |

@@ -103,7 +103,7 @@ type ITrigger = {
 }
 ```
 
-The `dbclick` shortcut in RC.2 sends `dbclick`, not `dblclick`. Dispatch a `MouseEvent` with the DOM event name:
+The `dbclick` shortcut sends `dbclick`, not `dblclick`. Dispatch a `MouseEvent` with the DOM event name:
 
 ```typescript
 it('opens a file on double-click', async () => {

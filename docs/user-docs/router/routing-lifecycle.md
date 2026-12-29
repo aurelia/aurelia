@@ -117,7 +117,7 @@ export class ChildOne {
 
 You can also see this example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-canload-true-false?ctl=1&embed=1&file=src/child1.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/can-load?file=src/child1.ts" %}
 
 ### Redirect to another view from `canLoad`
 
@@ -146,10 +146,6 @@ export class ChildOne {
   }
 }
 ```
-
-You can also see this example in action below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-canload-string-nav-instruction?ctl=1&embed=1&file=src/child1.ts" %}
 
 If you prefer a more [structured navigation instructions](./navigating.md) then you can also do so.
 Following is the same example using a route id and a parameters object.
@@ -189,8 +185,6 @@ A route that has no `id` is known by its first route path.
 
 Whichever form `canLoad` returns, the URL becomes the path of the route that it names, and a link or a call to `/c1/43` adds one entry to the history, for `/c2/43`, and none for `/c1/43`.
 
-{% embed url="https://stackblitz.com/edit/router-lite-canload-routeid-nav-instruction?ctl=1&embed=1&file=src/child1.ts" %}
-
 Note that you can also choose to return a sibling navigation instructions.
 This can be done by returning an array of navigation instructions.
 Each object in the array names a route of the root component in the same way.
@@ -225,9 +219,9 @@ The two components are loaded side by side, in two viewports of the root compone
 The URL carries only the first of them (`/workaround`), and a development build warns about the other ([AUR3407](../developer-guides/error-messages/router/aur3407.md)).
 See [Sibling viewports and the URL](./viewports.md#sibling-viewports-and-the-url) for how to keep both in the URL.
 
-You can also see the example in action below.
+The example below has all three forms side by side, each in a component of its own: a path, a route id, and an array.
 
-{% embed url="https://stackblitz.com/edit/router-lite-canload-sibling-nav-instructions?ctl=1&embed=1&file=src/child1.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/can-load-redirect?file=src/child1-path.ts" %}
 
 ### Accessing fragment and query
 
@@ -268,8 +262,9 @@ export class ChildOne {
 ```
 
 You can also see the example in action below.
+It passes the [transition plan](./transition-plans.md) `replace` with every navigation: when only the query or the fragment changes, the router keeps the component by default, and `canLoad` does not run.
 
-{% embed url="https://stackblitz.com/edit/router-lite-canload-accessing-fragment-and-query?ctl=1&embed=1&file=src/child1.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/can-load-query?file=src/child1.ts" %}
 
 ## `loading`
 
@@ -281,11 +276,7 @@ This lifecycle hook can be utilized to perform setup; for example, fetching data
 
 The code examples for `canLoad` above also work with `loading`, except that `loading` can neither prevent the component from being loaded nor redirect.
 
-One of the examples is refactored using `loading` hook that is shown below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-loading?ctl=1&embed=1&file=src/child1.ts" %}
-
-Following is an additional example, that shows that you can assign `next.title` to dynamically set this route node's title part from the `loading` hook. The router still composes the document title from the route tree.
+The following example shows that you can assign `next.title` to dynamically set this route node's title part from the `loading` hook. The router still composes the document title from the route tree.
 
 ```typescript
 import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
@@ -306,7 +297,9 @@ export class ChildOne implements IRouteViewModel {
 
 The same title assignment can be used from other lifecycle hooks that receive the next `RouteNode` before navigation commits, such as `canLoad` and `loaded`.
 
-{% embed url="https://stackblitz.com/edit/router-lite-loading-title?ctl=1&embed=1&file=src/main.ts" %}
+In the example below, `ChildOne` is the component above, and `ChildTwo` checks the parameter in `canLoad` and uses it in `loading`.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/loading?file=src/child1.ts" %}
 
 ### Accessing parent route parameters
 
@@ -407,7 +400,7 @@ export class ChildOne implements IRouteViewModel {
 
 You can see this example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-canunload?ctl=1&embed=1&file=src/child1.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/can-unload?file=src/child1.ts" %}
 
 ## `unloading`
 
@@ -431,7 +424,7 @@ public unloading(next: RouteNode | null): void {
 
 This can also be seen in the live example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-unloading?ctl=1&embed=1&file=src/child2.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/unloading?file=src/child2.ts" %}
 
 ## Navigation Direction Detection
 

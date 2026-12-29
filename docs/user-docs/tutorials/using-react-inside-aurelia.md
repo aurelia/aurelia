@@ -17,6 +17,14 @@ npm install --save-dev @types/react @types/react-dom
 
 > Keep the `@types` versions in sync with the React major you're using (for example, `@types/react@19` with `react@19`). If you're validating a future React release candidate, follow the React upgrade guide instructions to alias the preview `types-react` packages so your compiler picks up the experimental definitions.
 
+Components in `.tsx` files need a `jsx` setting, which a new Aurelia project doesn't have. Add it to the `compilerOptions` in `tsconfig.json`:
+
+```json
+"jsx": "react-jsx"
+```
+
+In a webpack project, also add `'.tsx'` to `resolve.extensions`, and change the `test` of the `ts-loader` rule to `/\.tsx?$/i`.
+
 ## Create a React Component
 
 For this example, let's create a simple React component. You can replace this with any React component you need.
@@ -54,7 +62,7 @@ export class ReactWrapper {
   private root: Root | null = null;
 
   public attached(): void {
-    if (this.container && this.reactComponent) {
+    if (this.container) {
       this.root = createRoot(this.container);
       this.renderReactComponent();
     }
@@ -178,7 +186,7 @@ private renderReactComponent(): void {
 
 ### React Root Error Hooks
 
-React 19 exposes additional root options, letting you hook into caught or uncaught errors even before they reach an error boundary. Add another bindable for `rootOptions` and pass it to `createRoot` when you need centralized logging:
+React 19 exposes additional root options, letting you hook into the errors that an error boundary catches and into those that no boundary catches. Add another bindable for `rootOptions` and pass it to `createRoot` when you need centralized logging:
 
 ```typescript
 import type { RootOptions } from 'react-dom/client';
@@ -186,7 +194,7 @@ import type { RootOptions } from 'react-dom/client';
 @bindable public rootOptions?: RootOptions;
 
 public attached(): void {
-  if (this.container && this.reactComponent) {
+  if (this.container) {
     this.root = createRoot(this.container, this.rootOptions);
     this.renderReactComponent();
   }
@@ -201,7 +209,7 @@ import type { RootOptions } from 'react-dom/client';
 export class MyView {
   public reactRootOptions: RootOptions = {
     onCaughtError(error, errorInfo) {
-      console.warn('Recoverable React error', error, errorInfo);
+      console.warn('Caught React error', error, errorInfo);
     },
     onUncaughtError(error, errorInfo) {
       // Report to an error service
@@ -217,14 +225,14 @@ Wire it up in the view: `<react-wrapper root-options.bind="reactRootOptions" ...
 This integration pattern embraces the React DOM client API introduced in React 18 and retained in React 19:
 
 - `createRoot` is the entry point to Concurrent React. Using it ensures your embedded components can opt into features like transitions without any extra glue.
-- React 18+ automatically batches state updates, so React components you host inside Aurelia get predictable renders even if multiple Aurelia bindings mutate the props in the same tick.
+- React 18+ automatically batches state updates, so React components you host inside Aurelia get predictable renders even if multiple Aurelia bindings replace the props in the same tick.
 - React 19 ships improved TypeScript definitions and keeps the expanded root options (`onCaughtError`, `onUncaughtError`, and `onRecoverableError`), letting you consolidate error handling in one place.
 
 ### Performance Considerations
 
-- React components are re-rendered when `props` change via Aurelia's `propertyChanged()` lifecycle
+- React components are re-rendered via Aurelia's `propertyChanged()` lifecycle when `props` gets a new object. Changing a property of the same object, as in `this.reactProps.message = '...'`, doesn't reach React
 - Use `React.memo()` (or `PureComponent`) for expensive components to prevent unnecessary re-renders when Aurelia pushes the same data reference
-- Avoid recreating prop objects inline in your view—store them on the view-model so Aurelia only notifies React when values actually change
+- Write the props inline in your view, as in `props.bind="{ message: message }"`, or assign a new object on the view-model. Aurelia creates the inline object again only when one of its values changes
 - Consider implementing `shouldComponentUpdate` logic or memoization in the React component itself for fine-grained control
 
 Following these steps, you can integrate React components into your Aurelia 2 application. This process highlights the flexibility of Aurelia, allowing you to take advantage of React's component library while enjoying the benefits of Aurelia's powerful features.

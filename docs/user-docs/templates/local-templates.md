@@ -60,7 +60,7 @@ Local templates are similar to HTML-Only Custom Elements, with the major differe
 
 - One-off Components: When you need a snippet repeated multiple times in a single view but have no intention of reusing it elsewhere.
 - Reducing Boilerplate: You don’t have to create a new .html and .ts file for every small piece of UI logic.
-- Maintain High Cohesion: Local templates can be optimized for a specific context without worrying about external usage. They can contain deeply nested markup or references to local data without polluting your global component space.
+- Maintain High Cohesion: Local templates can be optimized for a specific context without worrying about external usage. They can contain deeply nested markup without polluting your global component space. Pass data from the surrounding view in through bindables.
 
 That said, if you find your local template would be useful across multiple views or components, consider extracting it into a shared component.
 
@@ -68,14 +68,14 @@ That said, if you find your local template would be useful across multiple views
 
 ## Syntax and Basic Usage
 
-A local template must be declared with `<template as-custom-element="your-element-name">`. Inside this <template>, you can define:
+A local template must be declared with `<template as-custom-element="your-element-name">`. Inside this `<template>`, you can define:
 
 - **Bindable Properties**: Using `<bindable name="property">` (and optionally attribute or mode).
 - **Custom Markup**: The HTML that your inline custom element should render.
 - **Data-Binding**: Standard Aurelia binding expressions.
 
 {% hint style="info" %}
-`as-custom-element` defines a brand-new local element. If you simply want an existing element to behave like one of your already-registered custom elements (while keeping the original tag), use `as-element="component-name"` on that element instead. See [Attribute Binding](./template-syntax/attribute-binding.md#0-treating-existing-markup-as-a-custom-element-with-as-element) for details.
+`as-custom-element` defines a brand-new local element. If you simply want an existing element to behave like one of your already-registered custom elements (while keeping the original tag), use `as-element="component-name"` on that element instead. See [Attribute Binding](./template-syntax/attribute-binding.md#id-0.-treating-existing-markup-as-a-custom-element-with-as-element) for details.
 {% endhint %}
 
 Example:

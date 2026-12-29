@@ -47,6 +47,8 @@ export class Car {
 }
 ```
 
+Unlike the decorator on a property, this form also calls the callbacks for the initial values, here `'blue'` and `300`. It has no effect if the properties are native class fields, which is what TypeScript creates for the target ES2022 and later. In that case, put the decorator on the property, or set `useDefineForClassFields` to `false` in `tsconfig.json`.
+
 {% hint style="info" %}
 You do not have to check if `newValue` and `oldValue` are different. The change handler will not be called if you assign a value the property already has.
 {% endhint %}

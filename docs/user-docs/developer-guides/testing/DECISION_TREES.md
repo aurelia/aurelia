@@ -4,13 +4,13 @@ Visual decision trees to help you choose the right testing approach for your sce
 
 ## Table of Contents
 
-1. [What Should I Test?](#1-what-should-i-test)
-2. [Which Fixture Creation Method?](#2-which-fixture-creation-method)
-3. [How Should I Mock Dependencies?](#3-how-should-i-mock-dependencies)
-4. [Which Assertion Method?](#4-which-assertion-method)
-5. [How to Test Async Behavior?](#5-how-to-test-async-behavior)
-6. [Which Lifecycle Hook to Test In?](#6-which-lifecycle-hook-to-test-in)
-7. [How to Handle User Interactions?](#7-how-to-handle-user-interactions)
+1. [What Should I Test?](#id-1.-what-should-i-test)
+2. [Which Fixture Creation Method?](#id-2.-which-fixture-creation-method)
+3. [How Should I Mock Dependencies?](#id-3.-how-should-i-mock-dependencies)
+4. [Which Assertion Method?](#id-4.-which-assertion-method)
+5. [How to Test Async Behavior?](#id-5.-how-to-test-async-behavior)
+6. [Which Lifecycle Hook to Test In?](#id-6.-which-lifecycle-hook-to-test-in)
+7. [How to Handle User Interactions?](#id-7.-how-to-handle-user-interactions)
 
 ---
 
@@ -27,11 +27,11 @@ START: I need to test...
 │  │
 │  ├─ Dynamic content with bindings?
 │  │  └─→ Test initial state + binding updates
-│  │      Example: component.value = 'new'; assertText('new');
+│  │      Example: component.value = 'new'; await tasksSettled(); assertText('new');
 │  │
 │  └─ Conditional rendering (if/show)?
 │     └─→ Test both shown and hidden states
-│         Example: component.show = false; assertHtml('');
+│         Example (if): component.show = false; assertHtml('', { compact: true });
 │
 ├─ User interactions?
 │  │
@@ -64,7 +64,7 @@ START: I need to test...
 ├─ Routing behavior?
 │  │
 │  ├─ Navigation?
-│  │  └─→ Test router.load() and currentRoute
+│  │  └─→ Test router.load() and ICurrentRoute (get it before load())
 │  │
 │  ├─ Route parameters?
 │  │  └─→ Test params passed to component
@@ -80,8 +80,11 @@ START: I need to test...
 │  ├─ @observable properties?
 │  │  └─→ Test propertyChanged() callbacks
 │  │      Example:
+│  │      // Before createFixture():
+│  │      jest.spyOn(MyComponent.prototype, 'countChanged');
+│  │      // In the test:
 │  │      component.count = 5;
-│  │      expect(component.onCountChanged).toHaveBeenCalled();
+│  │      expect(component.countChanged).toHaveBeenCalled();
 │  │
 │  └─ Store/global state?
 │     └─→ Mock store and test state updates
@@ -136,8 +139,8 @@ START: I'm creating a test fixture...
 │  ├─ Manual control?
 │  │  └─→ Use .build() and await fixture.startPromise
 │  │      Example:
-│  │      const fixture = createFixture.build();
-│  │      // Do setup...
+│  │      const fixture = createFixture.html`...`.build();
+│  │      // build() starts the app, so do the setup before it
 │  │      await fixture.startPromise;
 │  │
 │  └─ Automatic?
@@ -154,8 +157,9 @@ START: I'm creating a test fixture...
 │      Example:
 │      createFixture
 │        .component(class App {})
+│        .html`<form></form>`
 │        .config({
-│          /* custom Aurelia config */
+│          allowActionlessForm: true
 │        })
 │        .build()
 │
@@ -204,9 +208,9 @@ START: I need to mock a dependency...
 │  │      }
 │  │
 │  └─ Mocking entire service?
-│     └─→ Use provided mock from @aurelia/testing
+│     └─→ Register a mock object in place of the service
 │         Example:
-│         import { MockServiceLocator } from '@aurelia/testing';
+│         .deps(Registration.instance(IService, mockService))
 │
 ├─ Need to change mock behavior during test?
 │  │
@@ -233,8 +237,9 @@ START: I need to mock a dependency...
 │         Example:
 │         global.fetch = jest.fn(() =>
 │           Promise.resolve({
+│             ok: true,
 │             json: () => Promise.resolve(mockData)
-│           })
+│           } as Response)
 │         );
 │
 ├─ Mocking Event Aggregator?
@@ -303,7 +308,7 @@ START: I want to assert...
 │  │
 │  └─ Has ONLY these classes?
 │     └─→ assertClassStrict(selector, ...classes)
-│         Example: assertClassStrict('.btn', 'active');
+│         Example: assertClassStrict('.btn', 'btn', 'active');
 │
 ├─ Attributes?
 │  │
@@ -313,17 +318,17 @@ START: I want to assert...
 │  │
 │  └─ Namespaced attribute (SVG, XML)?
 │     └─→ assertAttrNS(selector, ns, name, value)
-│         Example: assertAttrNS('svg', 'http://...', 'viewBox', '0 0 100 100');
+│         Example: assertAttrNS('use', 'http://www.w3.org/1999/xlink', 'href', '#icon');
 │
 ├─ Styles?
 │  │
 │  ├─ Computed styles?
-│  │  └─→ assertStyles(selector, { prop: value })
-│  │      Example: assertStyles('.el', { color: 'rgb(255, 0, 0)' });
+│  │  └─→ Use getBy() + getComputedStyle()
+│  │      Example: expect(getComputedStyle(getBy('.el')).color).toBe('rgb(255, 0, 0)');
 │  │
 │  └─ Inline styles?
-│     └─→ Use getBy() + check style attribute
-│         Example: expect(getBy('.el').style.color).toBe('red');
+│     └─→ assertStyles(selector, { prop: value })
+│         Example: assertStyles('.el', { color: 'red' });
 │
 ├─ Form values?
 │  │
@@ -369,6 +374,7 @@ START: My component does async work...
 │  │      Example:
 │  │      const fixture = await createFixture
 │  │        .component(class { async binding() { /* ... */ } })
+│  │        .html`<div></div>`
 │  │        .build()
 │  │        .started;
 │  │      // binding() already complete here
@@ -378,6 +384,7 @@ START: My component does async work...
 │  │      Example:
 │  │      const fixture = await createFixture
 │  │        .component(class { async attached() { /* ... */ } })
+│  │        .html`<div></div>`
 │  │        .build()
 │  │        .started;
 │  │      // attached() already complete here
@@ -411,7 +418,7 @@ START: My component does async work...
 │  │      assertText('updated');
 │  │
 │  └─ Multiple tasks?
-│     └─→ Keep yielding until complete
+│     └─→ One await waits for all of them
 │         Example:
 │         await tasksSettled();
 │
@@ -424,6 +431,7 @@ START: My component does async work...
 │  │      component.startTimer();
 │  │      jest.advanceTimersByTime(1000);
 │  │      expect(component.ticks).toBe(1);
+│  │      jest.useRealTimers();
 │  │
 │  └─ With real timers?
 │     └─→ Use Promise + setTimeout
@@ -461,7 +469,7 @@ START: When should I test...
 │  │
 │  └─→ After .started (all hooks complete)
 │      Example:
-│      const fixture = await createFixture.build().started;
+│      const fixture = await createFixture.component(MyApp).html`...`.build().started;
 │      expect(fixture.component.initialized).toBe(true);
 │
 ├─ Bindable property setting?
@@ -483,7 +491,7 @@ START: When should I test...
 │      Example:
 │      class {
 │        attached() {
-│          this.width = this.element.offsetWidth; // Valid
+│          this.width = this.element.offsetWidth; // Valid in a browser, always 0 in JSDOM
 │        }
 │      }
 │
@@ -507,7 +515,8 @@ START: When should I test...
 │  │      Example:
 │  │      class {
 │  │        async loading(params) {
-│  │          this.data = await fetch(`/api/${params.id}`);
+│  │          const response = await fetch(`/api/${params.id}`);
+│  │          this.data = await response.json();
 │  │        }
 │  │      }
 │  │
@@ -587,6 +596,7 @@ START: I need to simulate...
 │           trigger.keydown('input', { key: char });
 │           trigger.keyup('input', { key: char });
 │         }
+│         type('input', 'hello'); // The key events don't change the value
 │
 ├─ Keyboard shortcuts?
 │  │
@@ -641,19 +651,19 @@ START: I need to simulate...
 │
 ├─ Scroll events?
 │  │
-│  └─→ Use scrollBy helper
+│  └─→ Use scrollBy helper in a browser, trigger.scroll(selector) in JSDOM
 │      Example:
 │      scrollBy('.scrollable', { top: 100 });
 │      expect(component.scrolled).toBe(true);
 │
 ├─ Custom events?
 │  │
-│  └─→ Use createEvent + trigger
+│  └─→ Use createEvent + dispatchEvent
 │      Example:
 │      const event = createEvent('my-event', {
 │        detail: { data: 'test' }
 │      });
-│      trigger('.element', event);
+│      getBy('.element').dispatchEvent(event);
 │      expect(component.eventData).toBe('test');
 │
 └─ Focus/blur?
@@ -705,12 +715,12 @@ START: What type of test should I write?
 │  │  └─→ UNIT TEST with mocks
 │  │      Example:
 │  │      class UserService {
-│  │        constructor(private http: HttpClient) {}
+│  │        constructor(private http: Pick<HttpClient, 'get'> = resolve(HttpClient)) {}
 │  │        getUser(id) { return this.http.get(`/users/${id}`); }
 │  │      }
 │  │
 │  │      test('fetches user', () => {
-│  │        const mockHttp = { get: jest.fn(() => Promise.resolve({})) };
+│  │        const mockHttp = { get: jest.fn(() => Promise.resolve({} as Response)) };
 │  │        const service = new UserService(mockHttp);
 │  │        service.getUser(1);
 │  │        expect(mockHttp.get).toHaveBeenCalledWith('/users/1');
@@ -725,7 +735,7 @@ START: What type of test should I write?
 │  └─→ INTEGRATION TEST (need template + binding)
 │      Example:
 │      const fixture = await createFixture
-│        .html`<div>${message}</div>`
+│        .html`<div>\${message}</div>`
 │        .component(class { message = 'Hi'; })
 │        .build()
 │        .started;
@@ -770,8 +780,8 @@ START: What type of test should I write?
 │     └─→ INTEGRATION TEST (test in binding)
 │         Example:
 │         const fixture = await createFixture
-│           .html`<div>${value | myConverter}</div>`
-│           .deps(MyConverter, dependencies...)
+│           .html`<div>\${value | myConverter}</div>`
+│           .deps(MyConverter, ...dependencies)
 │           .build()
 │           .started;
 │
@@ -784,7 +794,7 @@ START: What type of test should I write?
            static routes = [{ path: 'home', component: Home }];
          })
          .html`<au-viewport></au-viewport>`
-         .deps(Home)
+         .deps(RouterConfiguration.customize({ historyStrategy: 'none' }), Home)
          .build()
          .started;
 ```

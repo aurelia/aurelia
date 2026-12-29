@@ -4,123 +4,61 @@ description: A starting AGENTS.md for Aurelia 2 apps that works with Claude Code
 
 # AGENTS.md template
 
-Copy this into `AGENTS.md` at your repository root, then edit it. Replace the commands with the scripts in your `package.json` and delete any rule that doesn't apply to your project. Rules your project doesn't follow are worse than none, because the agent will apply them anyway.
+This example fits the Default TypeScript app with npm and Vitest from `npx makes aurelia`. Before copying it to `AGENTS.md` at the repository root, compare its commands and paths with your project. Keep the routes section only if you configured the router. Having the package installed is not the same as registering it.
 
-The file is about 90 lines. Keep yours short: everything in it loads into every agent session.
+For ESNext, use the existing `.js` files rather than adding `.ts` files beside them, and omit the TypeScript command. If your preset has no tests, omit the test command and setup notes.
 
 ```markdown
 # AGENTS.md
 
-## Project
-
-- Aurelia 2 single-page app written in TypeScript, built with Vite (`@aurelia/vite-plugin`).
-- Routing uses `@aurelia/router`.
-- Look up APIs in the Aurelia 2 docs (https://docs.aurelia.io, or the `aurelia-docs` MCP server)
-  instead of relying on memory. Many examples online are for Aurelia 1 and do not work here.
+This is an Aurelia 2 app. Check the installed version with `npm ls aurelia` before using an example from the docs.
+Use imports from dependencies declared in this project's `package.json`, not a transitive package that happens to resolve.
 
 ## Commands
 
-- `npm run dev` - start the dev server
-- `npm run build` - production build and type check
-- `npm test` - run unit and component tests (Vitest)
-- `npm run lint` - lint
+- `npm start`: open the URL Vite prints.
+- `npm run build`: bundle into `dist/`.
+- `node node_modules/typescript/bin/tsc --noEmit`: check `src/`. This config doesn't check the specs or templates.
+- `npm test -- --run`: lint, then run Vitest once. Check that the intended test ran.
 
-Run `npm test` and `npm run build` after every change. Do not report a task as done until both pass.
+## Files and tests
 
-## Structure
+- `src/main.ts` starts the app. Edit the existing `src/my-app.ts` and `src/my-app.html` for the root component.
+- Keep specs in `test/*.spec.ts` and use the existing `test/setup.ts`.
+- Check the effect the user cares about. After typing in a field, check the displayed result and the value the
+  parent will save. A build or a test that only finds the component can pass with a broken binding.
+- Wait for the result you expect, for example with Vitest's `vi.waitFor`. If you import `tasksSettled` from
+  `@aurelia/runtime`, first declare that dependency at the matching version, even if npm hoisted it.
 
-- `src/main.ts` - app startup and global registrations
-- `src/components/` - shared custom elements
-- `src/pages/` - routed components
-- `src/resources/` - value converters, binding behaviors, custom attributes
-- `src/services/` - DI services
-- Tests sit next to the code as `*.spec.ts`
+## What to check when the view is wrong
 
-## Components
+- With conventions, pair `user-card.ts` and `user-card.html` with `export class UserCard`. If it isn't registered
+  elsewhere, import it from the parent's template: `<import from="./user-card"></import>`.
+- Use `isLoading` for a flag. Keep lifecycle names such as `binding`, `attached` and a routed page's `loading` for hooks.
+- On a custom element, `value.bind` follows the bindable's mode. Use `value.two-way` if this caller should receive
+  edits. Keep a preview one-way when the parent must not change until the user confirms.
+- In a sorted view, a row can be a proxy. To remove an item, look it up by a stable unique ID and check the
+  index is nonnegative before calling `splice`. Verify which item disappeared and which ones remain.
 
-- Use conventions: `user-card.ts` pairs with `user-card.html` and becomes `<user-card>`.
-  Only use `@customElement` when a component needs options conventions can't express.
-- Component HTML is plain HTML. Do not wrap it in `<template>`.
-- Import local resources in the template with `<import from="./user-card"></import>`.
-  Register a resource globally in `main.ts` only when most of the app uses it.
-- Declare inputs with `@bindable` and give each one a type.
-- Clean up anything started in `binding` or `attached` (subscriptions, timers, listeners)
-  in `unbinding` or `detaching`.
+## Routes (only if this app configures @aurelia/router)
 
-## Templates
-
-- Events: `click.trigger="save()"`. Never use `.delegate` or `.call`.
-- Pass callbacks as lambdas: `on-select.bind="(item) => select(item)"`.
-- Use `${}` for text, `.bind` for properties, `repeat.for="item of items"` for lists,
-  and `if.bind` / `else` for conditionals.
-- Get a component's view model with `component.ref`, not `view-model.ref`.
-
-## Dependency injection
-
-- Inject with `resolve()`: `private readonly api = resolve(IApiClient);`
-- Do not use `@inject`, `@autoinject`, or constructor parameter injection.
-- Define service interfaces with `DI.createInterface<IApiClient>('IApiClient', x => x.singleton(ApiClient))`.
-
-## Reactivity
-
-- Plain properties and getters are observed automatically. Do not add `@computedFrom`.
-- Use `@watch` or `@observable` only when you need to react to a change with side effects.
-
-## Routing
-
-- Define routes with `@route` or a static `routes` property. Render them in `<au-viewport>`.
-- A string in `load`, `href` or `router.load(...)` is a path, never a route id: `load="users/42"`.
-  To link to a route by its route id, use `route`: `load="route: user; params.bind: { id: 42 }"`,
-  or `router.load({ route: 'user', params: { id } })` in code.
-- A route id is looked up among the routes of the component that owns the link or the call,
-  then among the routes of each component above it, nearest first. A page of a layout reaches
-  the route `user` of the root with `route: user`.
-- The empty route path of the root is the path `/`: `<a load="/">` leads there from any component.
-- The page that a layout shows first has the empty route path and a name, `path: ['', 'profile']`.
-  A layout at `settings` then shows it at `/settings`, and the URL stays `/settings`.
-- A value of a parameter arrives in `canLoad` and `loading` as a string (`'42'`), also when a
-  link bound the number `42`.
-- A relative path starts at the component that owns the link or the call: a name is looked up
-  among the child routes of that component. In a page without child routes, write `../sibling`
-  or a path that starts with `/` (`/users/42`).
-- In components, inject `IContextRouter` and navigate with `router.load(...)`. In the root
-  component and in services, inject `IRouter` and give it paths that start with `/`:
-  `router.load('/users/42')`.
-- Do not write these forms. A development build logs a message for each:
-  - `load="home"` where `home` is a route id: write `load="route: home"`.
-  - `users(id=42)`: write the path, `users/42`.
-  - `list+details` or `details@side`: write an array, `load.bind="['list', 'details']"`, whose routes
-    fill the viewports in the order of the template; or set `viewport: 'side'` on the route; or name
-    the viewport for one link, `load.bind="{ path: 'details', viewport: 'side' }"`. The URL and the
-    `href` hold only the first route of an array, and a development build says so.
-  - A path in `route` (`route: users/42`): write the path as a string.
-  - `route: ../details` still works and is deprecated: write the route id alone, `route: details`.
-- The `default` of a viewport takes a route path or a route id, and not the name of an element:
-  `<au-viewport name="side" default="details">`.
-- Route hooks are `canLoad`, `loading`, `canUnload`, and `unloading`.
-  Aurelia 1's `activate` and `canActivate` do not exist.
-
-## Testing
-
-- Component tests use `createFixture` from `@aurelia/testing`.
-- Assert on rendered output, not on private fields.
-
-## Avoid
-
-- Adding dependencies without asking.
-- React, Vue, or Angular patterns (hooks, JSX, `className`, `*ngFor`).
-- Rewriting unrelated code while fixing something else.
+- Check where the route is registered. From a nested page, `load="/users/42"` starts at the app root;
+  `load="../users/42"` starts at the parent. Check the destination as well as the URL.
+- Import `resolve` from `aurelia` and `IRouter` from `@aurelia/router`. During DI construction, use a field such
+  as `private readonly router = resolve(IRouter);`. In the click handler call `this.router.load('/users/42')`
+  for a root route. Don't rely on a DI container being active in an event handler.
 ```
 
 ## Edit it for your app
 
 Most edits fall into a few places:
 
-- **No conventions.** If your components use `@customElement({ name, template })`, replace the first rule under Components and drop the `<import>` rule if you register resources another way.
-- **Different test runner.** Replace Vitest with Jest or your runner, and add the setup file path so the agent doesn't create a second one.
+- **Other commands.** Run each of your scripts once and write down what it really does. For example, many builds don't check the types, and an agent that doesn't know it will report that everything is fine.
+- **No conventions.** If your components use `@customElement({ name, template })`, replace the first rule under "What to check when the view is wrong", and drop the part about `<import>` if you register resources another way.
+- **Different test runner.** Change the path of the setup file, so that the agent doesn't create a second one.
 - **Plugins.** Add one line per first-party plugin you use, such as `@aurelia/validation`, `@aurelia/state`, `@aurelia/i18n`, or `@aurelia/dialog`, with the pattern your app follows.
-- **Monorepos.** Keep the root file short and put package-specific commands in an `AGENTS.md` inside each package. Most agents read the file nearest the code they are editing.
-- **Router choice.** If you use `@aurelia/router-direct`, change the Routing section. Its API is different.
+- **Monorepos.** Keep the root file short and put package-specific commands in an `AGENTS.md` inside each package. Name those files in the root file and tell the agent to read them, because many tools only load the root file.
+- **Router choice.** If you use `@aurelia/router-direct`, change the Routes section. Its API is different.
 
 ## Check that it loads
 

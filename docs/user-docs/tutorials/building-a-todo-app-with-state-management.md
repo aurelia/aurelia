@@ -17,7 +17,7 @@ By the end of this tutorial, you'll understand:
 - Using the `@fromState` decorator in components
 - Adding middleware for logging and persistence
 - Memoizing expensive derived state computations
-- Integrating Redux DevTools for debugging
+- Connecting Redux DevTools
 
 ## Prerequisites
 
@@ -35,7 +35,6 @@ A todo application with these features:
 - Filter todos by status (all, active, completed)
 - Display todo statistics (total, active, completed)
 - Persist todos to localStorage
-- Undo/redo support via Redux DevTools
 
 ## Step 1: Create the Project
 
@@ -217,7 +216,7 @@ import { IStateMiddleware, MiddlewarePlacement } from '@aurelia/state';
 import { AppState } from './app-state';
 
 /**
- * Logging middleware that logs every action and the resulting state.
+ * Logging middleware that logs every action and the state before it.
  * Runs BEFORE action handlers process the action.
  */
 export const loggingMiddleware: IStateMiddleware<AppState> = (state, action) => {
@@ -284,7 +283,7 @@ Now register the state plugin in your app. Update `src/main.ts`:
 
 ```typescript
 import Aurelia from 'aurelia';
-import { StateDefaultConfiguration, MiddlewarePlacement } from '@aurelia/state';
+import { StateDefaultConfiguration } from '@aurelia/state';
 import { MyApp } from './my-app';
 
 import { initialState, AppState } from './state/app-state';
@@ -307,17 +306,13 @@ Aurelia
         middlewares: [
           {
             middleware: loggingMiddleware,
-            placement: MiddlewarePlacement.Before
+            placement: 'before'
           },
           {
             middleware: persistenceMiddleware,
-            placement: MiddlewarePlacement.After
+            placement: 'after'
           }
-        ],
-        devToolsOptions: {
-          name: 'Aurelia Todo App',
-          maxAge: 50 // Keep last 50 actions for time-travel debugging
-        }
+        ]
       },
       todoActionHandler
     )
@@ -330,7 +325,6 @@ Aurelia
 
 - `mergedState`: Combines initial state with persisted data from localStorage
 - `middlewares`: Registers our logging and persistence middleware
-- `devToolsOptions`: Enables Redux DevTools integration (install the browser extension to use it)
 - `todoActionHandler`: Registers our action handler
 
 ## Step 7: Create the Todo Input Component
@@ -343,7 +337,7 @@ import { IStore } from '@aurelia/state';
 import { AppState } from '../state/app-state';
 
 export class TodoInput {
-  private store = resolve<IStore<AppState>>(IStore);
+  private store = resolve(IStore) as IStore<AppState>;
 
   addTodo() {
     const text = this.store.getState().newTodoText;
@@ -356,7 +350,6 @@ export class TodoInput {
     if (event.key === 'Enter') {
       this.addTodo();
     }
-    return true; // Allow default browser behavior
   }
 }
 ```
@@ -425,7 +418,7 @@ const selectStats = createStateMemoizer(
 );
 
 export class TodoList {
-  private store = resolve<IStore<AppState>>(IStore);
+  private store = resolve(IStore) as IStore<AppState>;
 
   // Automatically syncs with state changes
   @fromState(selectFilteredTodos)
@@ -434,7 +427,7 @@ export class TodoList {
   @fromState(selectStats)
   stats!: { total: number; active: number; completed: number };
 
-  @fromState(state => state.filter)
+  @fromState((state: AppState): string => state.filter)
   currentFilter!: string;
 
   toggleTodo(id: string) {
@@ -480,7 +473,7 @@ Create `src/components/todo-list.html`:
         type="checkbox"
         checked.bind="todo.completed"
         click.trigger="toggleTodo(todo.id)">
-      <span class="todo-text">\${todo.text}</span>
+      <span class="todo-text">${todo.text}</span>
       <button click.trigger="deleteTodo(todo.id)" class="delete-btn">×</button>
     </li>
   </ul>
@@ -515,7 +508,7 @@ Update `src/my-app.html`:
 
 <div class="app">
   <header>
-    <h1>\${message}</h1>
+    <h1>${message}</h1>
   </header>
 
   <main>
@@ -733,17 +726,28 @@ Your browser should open automatically. Try:
 
 Install the Redux DevTools browser extension:
 
-- [Chrome Extension](https://chrome.google.com/webstore/detail/redux-devtools/)
+- [Chrome Extension](https://chromewebstore.google.com/detail/redux-devtools/lmhkpmbekcpmknklioeibfkpmmfibljd)
 - [Firefox Extension](https://addons.mozilla.org/en-US/firefox/addon/reduxdevtools/)
 
-Open the extension and you'll see:
+Connect the store in `src/my-app.ts`. `connectDevTools()` throws if the extension isn't installed, so check for it first:
 
-- **Action History**: Every action dispatched in your app
-- **State Inspector**: Current state at any point in time
-- **Time Travel**: Jump back and forth through state changes
-- **State Diff**: See exactly what changed between states
+```typescript
+import { resolve } from '@aurelia/kernel';
+import { IStore } from '@aurelia/state';
 
-Try dispatching actions and watch them appear in real-time!
+export class MyApp {
+  message = 'Todo App with State Management';
+  private store = resolve(IStore);
+
+  attached() {
+    if ('__REDUX_DEVTOOLS_EXTENSION__' in window) {
+      this.store.connectDevTools({ name: 'Aurelia Todo App', maxAge: 50 });
+    }
+  }
+}
+```
+
+Open the extension and you'll see the initial state. You can also send an action to your app from there, such as `{ "type": "SET_FILTER", "filter": "active" }`. Actions that the app itself dispatches don't appear in DevTools.
 
 ## Understanding the Data Flow
 
@@ -793,7 +797,7 @@ const selectSortedTodos = createStateMemoizer(
 );
 
 // ❌ Avoid: Recalculates on every state change
-@fromState(state => [...state.todos].sort((a, b) => b.createdAt - a.createdAt))
+@fromState((state: AppState) => [...state.todos].sort((a, b) => b.createdAt - a.createdAt))
 sortedTodos!: Todo[];
 ```
 
@@ -804,17 +808,17 @@ Action handlers should be pure functions with no side effects:
 ```typescript
 // ✅ Good: Pure function
 export function todoHandler(state: AppState, action: TodoAction): AppState {
-  if (action.type === 'ADD_TODO') {
-    return { ...state, todos: [...state.todos, action.todo] };
+  if (action.type === 'DELETE_TODO') {
+    return { ...state, todos: state.todos.filter(todo => todo.id !== action.id) };
   }
   return state;
 }
 
 // ❌ Avoid: Side effects in action handler
 export function badHandler(state: AppState, action: TodoAction): AppState {
-  if (action.type === 'ADD_TODO') {
-    fetch('/api/todos', { method: 'POST', ... }); // ❌ Side effect!
-    return { ...state, todos: [...state.todos, action.todo] };
+  if (action.type === 'DELETE_TODO') {
+    fetch(`/api/todos/${action.id}`, { method: 'DELETE' }); // ❌ Side effect!
+    return { ...state, todos: state.todos.filter(todo => todo.id !== action.id) };
   }
   return state;
 }
@@ -832,7 +836,8 @@ export type TodoAction =
   | { type: 'TOGGLE_TODO'; id: string }
   | { type: 'DELETE_TODO'; id: string };
 
-// TypeScript will catch typos and missing properties
+// With the action type in IStore, TypeScript will catch typos and missing properties
+// private store = resolve(IStore) as IStore<AppState, TodoAction>;
 store.dispatch({ type: 'ADD_TODOO', text: 'Test' }); // ❌ Error: 'ADD_TODOO' doesn't exist
 store.dispatch({ type: 'ADD_TODO' }); // ❌ Error: 'text' is required
 ```
@@ -854,7 +859,6 @@ Use `@aurelia/state` when:
 
 - Data needs to be shared across multiple components
 - You need a single source of truth
-- You want time-travel debugging
 - You need to persist state between sessions
 
 Use local component state when:
@@ -873,7 +877,7 @@ Yes! State management works great with routing. You might store the current rout
 
 - Action handlers combine reducers and action creators
 - Middleware works the same way
-- Redux DevTools integration is built-in
+- The store connects to Redux DevTools with `connectDevTools()`
 - Less boilerplate required
 
 ### Can I dispatch actions from templates?
@@ -897,7 +901,7 @@ You've built a complete todo application with centralized state management! You 
 ✅ Decorating properties with `@fromState`
 ✅ Creating middleware for logging and persistence
 ✅ Optimizing with memoized selectors
-✅ Debugging with Redux DevTools
+✅ Connecting Redux DevTools
 
 The patterns you learned here scale to applications of any size. As your app grows, you can split action handlers into multiple files, add more middleware, and create reusable selectors.
 

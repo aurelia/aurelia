@@ -6,11 +6,10 @@ A complete autocomplete/typeahead search component with keyboard navigation, hig
 
 - **Two-way data binding** - Search input
 - **Debouncing** - Optimize API calls
-- **Computed properties** - Filtered results
+- **Computed properties** - Empty state
 - **Keyboard navigation** - Arrow keys, Enter, Escape
 - **Focus management** - Keep track of selected item
 - **Click outside** - Close dropdown
-- **Custom attributes** - Auto-focus
 - **Template references** - Access DOM elements
 - **Conditional rendering** - Loading states, empty states
 
@@ -21,6 +20,7 @@ A complete autocomplete/typeahead search component with keyboard navigation, hig
 ```typescript
 // src/components/search-autocomplete.ts
 import { bindable, INode, IPlatform } from '@aurelia/runtime-html';
+import { observable } from '@aurelia/runtime';
 import { resolve } from '@aurelia/kernel';
 
 export interface SearchResult {
@@ -39,12 +39,13 @@ export class SearchAutocomplete {
   @bindable onSelect: (result: SearchResult) => void;
   @bindable onSearch: (query: string) => Promise<SearchResult[]>;
 
-  private query = '';
+  @observable private query = '';
   private results: SearchResult[] = [];
   private isOpen = false;
   private isLoading = false;
   private selectedIndex = -1;
   private searchTimeout: any = null;
+  private latestSearch = 0;
 
   private inputElement?: HTMLInputElement;
   private dropdownElement?: HTMLElement;
@@ -76,9 +77,12 @@ export class SearchAutocomplete {
   }
 
   private async performSearch() {
+    const search = ++this.latestSearch;
+
     if (!this.query || this.query.length < this.minLength) {
       this.results = [];
       this.isOpen = false;
+      this.isLoading = false;
       return;
     }
 
@@ -86,24 +90,28 @@ export class SearchAutocomplete {
     this.isOpen = true;
 
     try {
+      let results: SearchResult[];
       if (this.onSearch) {
         // Use custom search function
-        this.results = await this.onSearch(this.query);
+        results = await this.onSearch(this.query);
       } else {
         // Use default search (for demo purposes)
-        this.results = await this.defaultSearch(this.query);
+        results = await this.defaultSearch(this.query);
       }
 
+      // Ignore the results if a newer search has started
+      if (search !== this.latestSearch) return;
+
       // Limit results
-      this.results = this.results.slice(0, this.maxResults);
+      this.results = results.slice(0, this.maxResults);
 
       // Reset selection
       this.selectedIndex = -1;
     } catch (error) {
       console.error('Search failed:', error);
-      this.results = [];
+      if (search === this.latestSearch) this.results = [];
     } finally {
-      this.isLoading = false;
+      if (search === this.latestSearch) this.isLoading = false;
     }
   }
 
@@ -139,7 +147,7 @@ export class SearchAutocomplete {
   }
 
   handleKeydown(event: KeyboardEvent) {
-    if (!this.isOpen || this.results.length === 0) {
+    if (!this.isOpen || (this.results.length === 0 && event.key !== 'Escape')) {
       return;
     }
 
@@ -192,7 +200,15 @@ export class SearchAutocomplete {
     // Set input to selected title
     this.query = result.title;
 
+    // Don't search for the selected title
+    clearTimeout(this.searchTimeout);
+
     // Close dropdown
+    this.close();
+  }
+
+  clear() {
+    this.query = '';
     this.close();
   }
 
@@ -251,7 +267,7 @@ export class SearchAutocomplete {
       <button
         if.bind="query && !isLoading"
         type="button"
-        click.trigger="query = ''; close()"
+        click.trigger="clear()"
         class="autocomplete-clear"
         aria-label="Clear search">
         ×
@@ -496,6 +512,8 @@ export class SearchPage {
 
 ```html
 <!-- src/pages/search-page.html -->
+<import from="../components/search-autocomplete"></import>
+
 <div class="search-page">
   <h1>Search Products</h1>
 
@@ -505,7 +523,7 @@ export class SearchPage {
     debounce-ms.bind="300"
     max-results.bind="10"
     on-search.bind="searchProducts"
-    on-select.bind="handleSelect">
+    on-select.bind="(result) => handleSelect(result)">
   </search-autocomplete>
 </div>
 ```
@@ -531,7 +549,7 @@ The `highlightMatch` method uses regex to wrap matching text in `<mark>` tags. T
 {% hint style="warning" %}
 **Security Note**
 
-Be careful with `innerhtml.bind`. In this case it's safe because we're only highlighting text we control. For user-generated content, use the `sanitize` value converter.
+Be careful with `innerhtml.bind`. It is safe here only as long as you control the titles of the results. For user-generated content, use the `sanitize` value converter. It throws an error until you [register your own sanitizer](../value-converters.md#sanitize-converter).
 {% endhint %}
 
 ### Accessibility
@@ -547,7 +565,7 @@ Be careful with `innerhtml.bind`. In this case it's safe because we're only high
 
 ### Recent Searches
 
-Store and show recent searches when input is focused but empty:
+Store recent searches, so that you can show them when the input is focused but empty:
 
 ```typescript
 private recentSearches: string[] = [];
@@ -558,6 +576,8 @@ attached() {
   if (stored) {
     this.recentSearches = JSON.parse(stored);
   }
+
+  // ... rest of implementation
 }
 
 selectResult(result: SearchResult) {
@@ -609,7 +629,7 @@ Load more results as user scrolls:
 ```typescript
 handleScroll(event: Event) {
   const element = event.target as HTMLElement;
-  const bottom = element.scrollHeight - element.scrollTop === element.clientHeight;
+  const bottom = element.scrollHeight - element.scrollTop - element.clientHeight <= 1;
 
   if (bottom && !this.isLoading && this.hasMoreResults) {
     this.loadMore();

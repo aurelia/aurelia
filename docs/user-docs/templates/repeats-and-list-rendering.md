@@ -261,7 +261,7 @@ In a keyed repeat, `$previous` refers to the preceding row, not an earlier value
 
 #### Conditional Contextual Properties
 
-Use `contextual.bind` to choose whether `$previous` is available. Aurelia evaluates the expression once when the repeat binds:
+Use `contextual.bind` to choose whether `$index`, `$previous`, and the other properties of the row are set. Without them, `$previous` is `undefined`, and every row has `$index` 0 and `$length` 1, so `$first` and `$last` are always `true`. Aurelia evaluates the expression once when the repeat binds:
 
 ```typescript
 export class ConfigurableList {
@@ -315,7 +315,7 @@ export class ProductList {
 ```html
 <div repeat.for="product of products; key.bind: product.id">
   <h3>${product.name}</h3>
-  <span class="price">${product.price | currency}</span>
+  <span class="price">$${product.price}</span>
 </div>
 ```
 
@@ -613,7 +613,7 @@ Aurelia includes handlers for:
 - **Sets** (`Set`)
 - **Maps** (`Map`)
 - **Numbers** (`5` → creates range 0-4)
-- **Array-like objects** (NodeList, HTMLCollection, etc.)
+- **Array-like objects** (NodeList, HTMLCollection, etc.), after you register `ArrayLikeHandler` from `aurelia`: `Aurelia.register(ArrayLikeHandler).app(MyApp).start()`
 - **Null/undefined** (renders nothing)
 
 ### Creating Custom Handlers
@@ -621,7 +621,8 @@ Aurelia includes handlers for:
 For specialized collections:
 
 ```typescript
-import { IRepeatableHandler, Registration } from 'aurelia';
+import { Aurelia, IRepeatableHandler, Registration } from 'aurelia';
+import { MyApp } from './my-app';
 
 // Custom handler for immutable lists
 class ImmutableListHandler implements IRepeatableHandler {
@@ -629,9 +630,9 @@ class ImmutableListHandler implements IRepeatableHandler {
     return value && typeof value === 'object' && 'size' in value && 'get' in value;
   }
 
-  iterate(value: any, func: (item: unknown, index: number) => void): void {
+  iterate(value: any, func: (item: unknown, index: number, value: any) => void): void {
     for (let i = 0; i < value.size; i++) {
-      func(value.get(i), i);
+      func(value.get(i), i, value);
     }
   }
 }
@@ -647,20 +648,15 @@ Aurelia.register(
 Create reactive custom collections:
 
 ```typescript
-import { CollectionObserver, ICollectionObserver } from '@aurelia/runtime';
-
-class ReactiveCustomCollection {
+export class ReactiveCustomCollection {
   private _items: any[] = [];
-  private _observer?: ICollectionObserver;
 
+  // Aurelia observes this array: repeat.for="item of collection.items"
   get items() { return this._items; }
 
   add(item: any) {
     this._items.push(item);
-    this._observer?.handleCollectionChange(/* change details */);
   }
-
-  // Implement observable pattern...
 }
 ```
 
@@ -731,20 +727,12 @@ export class MyComponent {
 ```typescript
 export class ProductCatalog {
   products: Product[] = [];
-  filteredProducts: Product[] = [];
+  categories: string[] = [];
   searchTerm = '';
   selectedCategory = '';
 
-  searchTermChanged() {
-    this.filterProducts();
-  }
-
-  categoryChanged() {
-    this.filterProducts();
-  }
-
-  private filterProducts() {
-    this.filteredProducts = this.products.filter(product => {
+  get filteredProducts(): Product[] {
+    return this.products.filter(product => {
       const matchesSearch = !this.searchTerm ||
         product.name.toLowerCase().includes(this.searchTerm.toLowerCase());
       const matchesCategory = !this.selectedCategory ||
@@ -770,7 +758,7 @@ export class ProductCatalog {
        class="product-card">
     <img src.bind="product.image" alt.bind="product.name">
     <h3>${product.name}</h3>
-    <p class="price">${product.price | currency}</p>
+    <p class="price">$${product.price}</p>
     <button click.trigger="addToCart(product)">Add to Cart</button>
   </div>
 </div>
@@ -785,6 +773,7 @@ export class ProductCatalog {
 ```typescript
 export class DataTable {
   data: TableRow[] = [];
+  columns: { key: string; title: string }[] = [];
   sortColumn = '';
   sortDirection: 'asc' | 'desc' = 'asc';
 
@@ -825,7 +814,7 @@ export class DataTable {
   <tbody>
     <tr repeat.for="row of data; key.bind: row.id">
       <td repeat.for="column of columns">
-        ${row[column.key] | column.converter}
+        ${row[column.key]}
       </td>
     </tr>
   </tbody>
@@ -860,10 +849,10 @@ export class UserList {
 ```
 
 ```html
-<!-- TypeScript provides intellisense and type checking -->
+<!-- By default, TypeScript checks the class, but not the expressions in the template -->
 <div repeat.for="user of activeUsers; key.bind: user.id">
-  <span>${user.name}</span> <!-- ✓ TypeScript knows user.name exists -->
-  <span>${user.email}</span> <!-- ✓ Type safe -->
+  <span>${user.name}</span>
+  <span>${user.email}</span>
   <button click.trigger="toggleUserStatus(user)">
     ${user.isActive ? 'Deactivate' : 'Activate'}
   </button>

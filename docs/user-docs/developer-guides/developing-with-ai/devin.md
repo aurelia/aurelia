@@ -6,7 +6,7 @@ description: Set up Devin for an Aurelia 2 project with AGENTS.md, repo setup, s
 
 [Devin](https://docs.devin.ai) reads `AGENTS.md` before it starts coding. Start from the [Aurelia AGENTS.md template](agents-md-template.md) and commit it to your repository root.
 
-Devin includes only the first 16 KiB of each `AGENTS.md` automatically. Anything after that loads only if Devin decides to open the full file. Put the Aurelia version, commands, and the rules agents break most often near the top.
+Devin includes only the first 64 KiB of each `AGENTS.md` automatically. Anything after that loads only if Devin decides to open the full file. Put the Aurelia version, commands, and the rules agents break most often near the top.
 
 ## Repo setup
 

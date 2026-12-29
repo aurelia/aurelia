@@ -47,7 +47,7 @@ This section provides example of how to use navigation model while discussing di
 
 The following example shows how to create a navigation menu using the info from the navigation model.
 
-{% embed url="https://stackblitz.com/edit/router-lite-navigation-model?ctl=1&embed=1&file=src/nav-bar.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/navigation-menu?file=src/nav-bar.ts" %}
 
 In this example, we are using a custom element named `nav-bar`.
 In the custom element we inject an instance of `IRouteContext` and we grab the navigation model from the routing context.
@@ -68,12 +68,16 @@ export class NavBar {
 Then the information from the model is used in the view to create the navigation menu.
 
 ```html
+<import from="./first-non-empty"></import>
+
 <nav style="display: flex; gap: 0.5rem;">
     <template repeat.for="route of navModel.routes">
-        <a href.bind="route.path | firstNonEmpty">\${route.title}</a>
+        <a href.bind="route.path | firstNonEmpty">${route.title}</a>
     </template>
 </nav>
 ```
+
+The demo defines the `firstNonEmpty` [value converter](../templates/value-converters.md) in `src/first-non-empty.ts`. It returns the first path of the route that is not empty, because a route such as `path: ['', 'home']` has several.
 
 `NavBar#binding` awaits `INavigationModel#resolve()` to wait for the model's already-pending asynchronous route configurations. This does not start pending lazy factories or wait for all future component-type discovery.
 
@@ -93,6 +97,8 @@ A typical use-case for this property is to apply or remove the "active" style to
 You can see this in the following example where a new `.active` class is added and that is bound to the `isActive` property.
 
 ```html
+<import from="./first-non-empty"></import>
+
 <style>
   .active {
     font-weight: bold;
@@ -107,7 +113,7 @@ You can see this in the following example where a new `.active` class is added a
 
 You can see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-navigation-model-isactive?ctl=1&embed=1&file=src/nav-bar.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/navigation-menu-active?file=src/nav-bar.html" %}
 
 ## Excluding routes from the navigation model
 
@@ -147,7 +153,7 @@ export class MyApp {}
 
 You see this in action in the example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-navigation-model-exclusion?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/navigation-menu-exclusion?file=src/my-app.ts" %}
 
 ## Disabling navigation model
 

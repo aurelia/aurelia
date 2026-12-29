@@ -44,7 +44,7 @@ export class UserList {
 }
 ```
 
-[Injection patterns →](./overview.md#constructor-injection--declaring-injectable-dependencies)
+[Injection patterns →](./overview.md#constructor-injection-and-declaring-injectable-dependencies)
 
 ### When should I use `resolve()` vs `@inject`?
 
@@ -92,7 +92,7 @@ export const IUserService = DI.createInterface<IUserService>(
 export type IUserService = UserService;
 ```
 
-> **Heads up:** default implementations registered inside `DI.createInterface` are only consulted when the container has registered the token itself. Resolvers such as `optional(IUserService)` or `resolve(all(IUserService))` will return `undefined` until you run `container.register(IUserService)`. This matches the runtime behavior in packages/kernel/src/di.ts (`container.register(MyStr);` comment) and avoids surprising allocations when optional dependencies are missing.
+> **Heads up:** `resolve(IUserService)` uses the default implementation from `DI.createInterface` without any registration. Some resolvers don't: `optional(IUserService)` returns `undefined`, and `all(IUserService)` returns an empty array, until something resolves the token or you run `container.register(IUserService)`. This matches the runtime behavior in packages/kernel/src/di.ts (`container.register(MyStr);` comment) and avoids surprising allocations when optional dependencies are missing.
 
 [Creating services →](./creating-services.md)
 
@@ -104,7 +104,7 @@ export type IUserService = UserService;
 
 **Using `resolve()`:**
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { ILogger, resolve } from '@aurelia/kernel';
 
 export class CheckoutComponent {
   private cart = resolve(ICartService);
@@ -116,13 +116,14 @@ export class CheckoutComponent {
 You can also resolve multiple keys in one call and destructure the tuple result:
 
 ```typescript
+// In the constructor of a class that the container creates
 const [router, logger] = resolve(IRouter, ILogger);
 ```
 This uses the runtime helper defined in packages/kernel/src/di.container.ts to pull each token from the currently active container, which keeps the code concise when a class needs several collaborators.
 
 **Constructor injection with `@inject`:**
 ```typescript
-import { inject } from '@aurelia/kernel';
+import { ILogger, inject } from '@aurelia/kernel';
 
 @inject(ICartService, IPaymentService, ILogger)
 export class CheckoutComponent {
@@ -224,10 +225,10 @@ export class ReportGenerator {
 | `Registration.instance(key, value)` | Always returns the provided object. | App configuration, external SDK singletons. |
 | `Registration.singleton(key, Type)` | Lazily creates one instance per container. | Services with shared state (API clients, stores). |
 | `Registration.transient(key, Type)` | Creates a new instance every time. | Utilities or disposable types. |
-| `Registration.callback(key, fn)` | Runs the callback on every resolution. | Values that depend on runtime arguments or container state. |
+| `Registration.callback(key, fn)` | Runs the callback on every resolution. | Values that depend on the container or on the current state of the application. |
 | `Registration.cachedCallback(key, fn)` | Runs the callback once per container then caches the result. | Expensive factories that still need manual control of construction. |
 | `Registration.aliasTo(original, alias)` | Exposes an existing registration under another key. | Provide the same implementation for multiple tokens (mock vs real). |
-| `Registration.defer(extension, data)` | Defers resource registration until a dedicated registry handles it. | Template preprocessors and conventions (used by the HTML preprocessor for CSS modules). |
+| `Registration.defer(extension, data)` | Defers resource registration until a dedicated registry handles it. | Template preprocessors and conventions (used by the HTML preprocessor for file types other than scripts, HTML, and CSS). |
 
 Combine these helpers with `Aurelia.register(...)` or container-local `register(...)` calls wherever you wire up services.
 
@@ -239,6 +240,9 @@ import { DI } from '@aurelia/kernel';
 export class ApiClient {
   async get<T>(url: string): Promise<T> {
     const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
     return response.json();
   }
 
@@ -248,6 +252,9 @@ export class ApiClient {
       body: JSON.stringify(data),
       headers: { 'Content-Type': 'application/json' }
     });
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
     return response.json();
   }
 }
@@ -267,11 +274,11 @@ export type IApiClient = ApiClient;
 
 **Using `resolve()` (recommended):**
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { ILogger, resolve } from '@aurelia/kernel';
 import { DI } from '@aurelia/kernel';
 
 export class UserService {
-  private http = resolve(IHttpClient);
+  private http = resolve(IApiClient);
   private logger = resolve(ILogger);
   private config = resolve(IAppConfig);
 
@@ -291,12 +298,12 @@ export type IUserService = UserService;
 
 **Constructor injection with `@inject`:**
 ```typescript
-import { inject, DI } from '@aurelia/kernel';
+import { inject, DI, ILogger } from '@aurelia/kernel';
 
-@inject(IHttpClient, ILogger, IAppConfig)
+@inject(IApiClient, ILogger, IAppConfig)
 export class UserService {
   constructor(
-    private http: IHttpClient,
+    private http: IApiClient,
     private logger: ILogger,
     private config: IAppConfig
   ) {}
@@ -336,7 +343,7 @@ import { Registration } from '@aurelia/kernel';
 // In main.ts or feature registration
 Aurelia.register(
   Registration.singleton(IPaymentService, PaymentService)
-);
+).app(MyApp).start();
 ```
 
 [Manual registration →](./overview.md#registering-services)
@@ -452,7 +459,7 @@ export class ReportGenerator {
 ### How do I inject into properties (not constructor)?
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { ILogger, resolve } from '@aurelia/kernel';
 
 export class BaseController {
   // Property injection - useful with inheritance
@@ -465,7 +472,7 @@ export class UserController extends BaseController {
 
   async loadUsers() {
     this.logger.debug('Loading users...');
-    return this.userService.getAll();
+    return this.userService.getUsers();
   }
 }
 ```
@@ -483,7 +490,8 @@ export class UserController extends BaseController {
 import { resolve, factory } from '@aurelia/kernel';
 
 export class DocumentProcessor {
-  // Get a factory function instead of instance
+  // Get a factory function instead of instance.
+  // An interface token has to be registered first, even if it has a default implementation
   private createParser = resolve(factory(IDocumentParser));
 
   processDocuments(documents: Document[]) {
@@ -521,7 +529,7 @@ export function createFeatureScope(parent: IContainer, featureId: string) {
 ```
 
 - Call `registerResolver` with the provider so `resolve(IFeatureContext)` returns the prepared value.
-- The optional third argument (`true`) tells the container to dispose the provider automatically when the scope goes away.
+- The optional third argument (`true`) tells the container to dispose the provider too when you call `child.dispose()`.
 - You can replace the value later via `provider.prepare(newValue)` to update the scoped instance.
 
 ### How do I scope a service to a component?
@@ -564,7 +572,7 @@ When the built-in lifetime helpers are not enough, register your own factory for
 import { Constructable, DI, IContainer, Registration, resolve } from '@aurelia/kernel';
 
 export interface ReportService {
-  run(reportId: string): Promise<Response>;
+  run(reportId: string): Promise<unknown>;
 }
 
 export const IReportService = DI.createInterface<ReportService>('IReportService');
@@ -572,9 +580,13 @@ export interface ReportConfig { endpoint: string; }
 export const IReportConfig = DI.createInterface<ReportConfig>('IReportConfig');
 
 class ReportServiceImpl implements ReportService {
+  private baseUrl = '';
   constructor(private readonly api = resolve(IApiClient)) {}
+  setBaseUrl(url: string) {
+    this.baseUrl = url;
+  }
   run(reportId: string) {
-    return this.api.get(`/reports/${reportId}`);
+    return this.api.get(`${this.baseUrl}/reports/${reportId}`);
   }
 }
 
@@ -595,12 +607,14 @@ const reportFactory = {
 const container = DI.createContainer();
 container.registerFactory(IReportService as unknown as Constructable, reportFactory);
 container.register(
+  // The container only uses the factory if the token is registered too
+  Registration.singleton(IReportService, IReportService as unknown as Constructable),
   Registration.instance(IReportConfig, { endpoint: '/api/reporting' })
 );
 
 // Later you can decorate every resolved instance
 container.registerTransformer(
-  IReportService as unknown as Constructable,
+  IReportService as unknown as Constructable<ReportService>,
   report => new CachedReportService(report) // Your decorator implementation
 );
 ```
@@ -618,21 +632,25 @@ If you simply need one-off construction hooks, prefer `Registration.callback`/`R
 
 ### How do I configure a container?
 
-`DI.createContainer()` accepts an optional configuration object that maps directly to the runtime `IContainerConfiguration` (packages/kernel/src/di.container.ts). Use it to change inheritance and default registration strategy:
+`DI.createContainer()` and `createChild()` accept an optional configuration object that maps directly to the runtime `IContainerConfiguration` (packages/kernel/src/di.ts). Use it to change inheritance and default registration strategy:
 
 ```typescript
 import { DI, DefaultResolver } from '@aurelia/kernel';
 
 const container = DI.createContainer({
+  defaultResolver: DefaultResolver.transient
+});
+
+const child = container.createChild({
   inheritParentResources: true,
   defaultResolver: DefaultResolver.transient
 });
 ```
 
-- **inheritParentResources** copies the parent container’s resource registrations (custom elements, attributes, value converters, etc.) into the child. Shadow DOM features or micro-frontends can opt in so they see exactly what the parent registered without falling back to the app root.
-- **defaultResolver** controls how plain classes are auto-registered when you first resolve them. `DefaultResolver.singleton` (the default) caches one instance per container; switching to `DefaultResolver.transient` ensures every `resolve(SomeClass)` call returns a fresh instance. If you want to *force* explicit registrations, use `DefaultResolver.none` so the container throws whenever you resolve an unknown class (great for large teams that prefer auditability).
+- **inheritParentResources** copies the parent container’s resource registrations (custom elements, attributes, value converters, etc.) into the child. Shadow DOM features or micro-frontends can opt in so they also see what the parent registered, in addition to the resources of the app root. Pass it to `createChild(...)`. A container from `DI.createContainer()` has no parent, so the option does nothing there.
+- **defaultResolver** controls how plain classes are auto-registered when you first resolve them. `DefaultResolver.singleton` (the default) creates one instance in the root container, and all child containers share it; switching to `DefaultResolver.transient` ensures every `resolve(SomeClass)` call returns a fresh instance. If you want to *force* explicit registrations, use `DefaultResolver.none` so the container throws whenever you resolve an unknown class (great for large teams that prefer auditability).
 
-Child containers can also pass `{ inheritParentResources: true }` to `createChild(...)` for one-off scopes that need the same behavior.
+Options that you pass to `createChild(...)` replace those of the parent, so repeat `defaultResolver` if the child needs it. Without options, the child uses the `defaultResolver` of its parent.
 
 ### How do I create a custom container?
 
@@ -654,7 +672,7 @@ const api = container.get(IApiClient);
 ### How do I create a child container?
 
 ```typescript
-import { DI } from '@aurelia/kernel';
+import { DI, ILogger, Registration } from '@aurelia/kernel';
 
 const rootContainer = DI.createContainer();
 
@@ -671,7 +689,7 @@ childContainer.register(
 - Testing with mocked dependencies
 - Multi-tenant applications
 
-[Container hierarchy →](./DIAGRAMS.md#1-container-hierarchy-and-resolution)
+[Container hierarchy →](./DIAGRAMS.md#id-1.-container-hierarchy-and-resolution)
 
 ### How do I register multiple implementations?
 
@@ -692,7 +710,7 @@ export class PluginHost {
   private plugins = resolve(all(IPlugin));
 
   initialize() {
-    this.plugins.forEach(p => p.init());
+    this.plugins.forEach(p => p.initialize());
   }
 }
 ```
@@ -735,7 +753,9 @@ if (!container.has(ICacheService, true)) {
 
 const resolver = container.getResolver(ICacheService, false);
 if (resolver) {
-  // Override the resolver for the current container (useful in tests)
+  // Override the resolver for the current container (useful in tests).
+  // Remove the current one first, because get() keeps using the first registration
+  container.deregister(ICacheService);
   container.registerResolver(
     ICacheService,
     new InstanceProvider('ICacheService', new FakeCacheService()),
@@ -746,12 +766,12 @@ if (resolver) {
 
 - `container.has(key, searchAncestors)` lets you check whether a key exists locally or anywhere up the parent chain.
 - `container.getResolver(key, /*autoRegister*/ false)` gives you the current resolver without triggering auto-registration, so you can inspect or replace it.
-- `registerResolver` accepts any `IResolver` (including `InstanceProvider`) and an optional `isDisposable` flag to clean up automatically.
+- `registerResolver` accepts any `IResolver` (including `InstanceProvider`) and an optional `isDisposable` flag, so that `container.dispose()` also disposes the resolver.
 
 ### How do I deregister a service?
 
 ```typescript
-import { DI } from '@aurelia/kernel';
+import { DI, Registration } from '@aurelia/kernel';
 
 const container = DI.createContainer();
 
@@ -795,7 +815,7 @@ container.register(
 const component = container.get(UserList);
 
 // Verify interactions
-await component.loadUsers();
+await component.attached();
 expect(mockUserService.getUsers).toHaveBeenCalled();
 ```
 
@@ -804,19 +824,20 @@ expect(mockUserService.getUsers).toHaveBeenCalled();
 ```typescript
 describe('UserService', () => {
   let service: UserService;
-  let mockHttp: jasmine.SpyObj<IHttpClient>;
+  let mockHttp: jasmine.SpyObj<IApiClient>;
   let mockLogger: jasmine.SpyObj<ILogger>;
 
   beforeEach(() => {
     // Create mocks
-    mockHttp = jasmine.createSpyObj('IHttpClient', ['get', 'post']);
+    mockHttp = jasmine.createSpyObj('IApiClient', ['get', 'post']);
     mockLogger = jasmine.createSpyObj('ILogger', ['debug', 'error']);
 
     // Register mocks
     const container = DI.createContainer();
     container.register(
-      Registration.instance(IHttpClient, mockHttp),
-      Registration.instance(ILogger, mockLogger)
+      Registration.instance(IApiClient, mockHttp),
+      Registration.instance(ILogger, mockLogger),
+      Registration.instance(IAppConfig, { apiUrl: '/api' })
     );
 
     // Create service with mocked dependencies
@@ -849,7 +870,7 @@ import { DI } from '@aurelia/kernel';
 
 export interface AppConfig {
   apiUrl: string;
-  environment: 'dev' | 'staging' | 'prod';
+  environment: 'development' | 'staging' | 'production';
   features: {
     analytics: boolean;
     darkMode: boolean;
@@ -857,21 +878,24 @@ export interface AppConfig {
 }
 
 export const IAppConfig = DI.createInterface<AppConfig>('IAppConfig');
+export type IAppConfig = AppConfig;
 
 // Register in main.ts
 import { Registration } from '@aurelia/kernel';
 
 Aurelia.register(
   Registration.instance(IAppConfig, {
-    apiUrl: process.env.API_URL,
-    environment: process.env.NODE_ENV,
+    apiUrl: import.meta.env.VITE_API_URL,
+    environment: import.meta.env.MODE,
     features: {
       analytics: true,
       darkMode: false
     }
   })
-);
+).app(MyApp).start();
 ```
+
+For TypeScript to know `import.meta.env`, add the line `/// <reference types="vite/client" />` to a `.d.ts` file in `src`, such as `src/env.d.ts`.
 
 Use in services:
 ```typescript
@@ -922,10 +946,14 @@ export type IDatabaseService = DatabaseService;
 Initialize on app start:
 ```typescript
 // In main.ts
-const db = container.get(IDatabaseService);
+const au = Aurelia
+  .register(/* your registrations */)
+  .app(MyApp);
+
+const db = au.container.get(IDatabaseService);
 await db.initialize();
 
-Aurelia.app(MyApp).start();
+await au.start();
 ```
 
 ### How do I implement the Service Locator pattern?
@@ -958,7 +986,7 @@ export type IServiceLocator = ServiceLocator;
 ### How do I create a plugin system?
 
 ```typescript
-import { DI } from '@aurelia/kernel';
+import { DI, Registration } from '@aurelia/kernel';
 
 export interface IPlugin {
   name: string;
@@ -1024,16 +1052,16 @@ export class PluginManager {
 
 ## Troubleshooting
 
-### Error: "Cannot resolve key"
+### Error: "AUR0012: Attempted to jitRegister an interface"
 
 **Problem**: DI container can't find a registration for your service.
 
 **Solutions**:
 
-1. **Forgot to create interface token**:
+1. **Interface token without a default implementation**:
 ```typescript
-// ✗ BAD: Using class directly without registration
-export class UserService { }
+// ✗ BAD: No default implementation, and nothing registered
+export const IUserService = DI.createInterface<IUserService>('IUserService');
 
 // ✓ GOOD: Create interface token with auto-registration
 export const IUserService = DI.createInterface<IUserService>(
@@ -1043,20 +1071,15 @@ export const IUserService = DI.createInterface<IUserService>(
 export type IUserService = UserService;
 ```
 
-2. **Interface not imported/registered**:
-```typescript
-// Make sure the service module is imported somewhere
-import './services/user-service';  // Triggers auto-registration
-```
-
-3. **Manual registration missing**:
+2. **Manual registration missing**:
 ```typescript
 // In main.ts
+import { Registration } from '@aurelia/kernel';
 import { UserService, IUserService } from './services/user-service';
 
 Aurelia.register(
   Registration.singleton(IUserService, UserService)
-);
+).app(MyApp).start();
 ```
 
 ### Error: "Cyclic dependency"
@@ -1093,13 +1116,13 @@ export class ServiceB {
 }
 ```
 
-### resolve() returns undefined
+### resolve() throws AUR0016
 
 **Problem**: Using `resolve()` outside of DI context.
 
 **Solutions**:
 
-1. **In components**: `resolve()` works anywhere
+1. **In components**: `resolve()` works in property initializers and in the constructor, but not in lifecycle hooks or event handlers
 2. **In plain classes**: Must be injected or instantiated by DI
 3. **In static methods**: Can't use `resolve()` - use injection
 
@@ -1131,7 +1154,7 @@ export class Utils {
 private service: IUserService = resolve(IUserService);
 
 // Or use type assertion
-private service = resolve<IUserService>(IUserService);
+private service = resolve(IUserService) as IUserService;
 ```
 
 ### Service isn't a singleton (getting different instances)
@@ -1161,7 +1184,9 @@ export const IService = DI.createInterface<IService>(
 const service = new Service();
 
 // ✓ GOOD: Get from container
-const service = resolve(IService);
+export class MyComponent {
+  private service = resolve(IService);
+}
 ```
 
 ### Constructor injection order mismatch

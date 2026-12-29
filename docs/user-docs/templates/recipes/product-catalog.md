@@ -8,7 +8,7 @@ A complete product catalog featuring real-time search, category filtering, sorti
 - **Computed properties** - Filtered product list based on search and filters
 - **`repeat.for` with keys** - Efficient list rendering
 - **Event handling** - Sort buttons, filter checkboxes
-- **Conditional rendering** - Empty states, loading states
+- **Conditional rendering** - Empty states, stock badges
 - **Value converters** - Currency formatting
 - **CSS class binding** - Active filters, selected sort order
 - **Debouncing** - Optimize search performance
@@ -173,7 +173,11 @@ export class ProductCatalog {
 
 ### Template (product-catalog.html)
 
+The template uses the `currency` value converter from the [Shopping Cart recipe](shopping-cart.md#currency-value-converter-currency-value-converter.ts). Put its file next to the component.
+
 ```html
+<import from="./currency-value-converter"></import>
+
 <div class="product-catalog">
   <!-- Header -->
   <header class="catalog-header">
@@ -613,7 +617,7 @@ Aurelia automatically adds/removes items from the `selectedCategories` array.
 
 ### 4. Efficient List Rendering
 
-Using `key: id` tells Aurelia to track products by ID, enabling efficient DOM updates when sorting or filtering:
+Using `key: id` tells Aurelia to track products by ID, so it reuses the DOM of a product when a refresh creates new objects for the same products. Sorting and filtering the same objects needs no key:
 
 ```html
 <div repeat.for="product of filteredProducts; key: id">
@@ -673,9 +677,12 @@ Use the router to save filter state. A string that starts with `?` names no rout
 ```typescript
 import { resolve } from '@aurelia/kernel';
 import { IRouter } from '@aurelia/router';
+import { observable } from '@aurelia/runtime';
 
 export class ProductCatalog {
   private readonly router = resolve(IRouter);
+
+  @observable searchQuery = '';
 
   searchQueryChanged() {
     this.router.load(`?search=${encodeURIComponent(this.searchQuery)}`);

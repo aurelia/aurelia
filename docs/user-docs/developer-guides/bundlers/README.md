@@ -15,7 +15,7 @@ Aurelia 2 provides official support for modern build tools that offer fast devel
 
 ## Vite (Recommended)
 
-Vite provides lightning-fast development with instant hot module replacement and optimized production builds. **Recommended for new projects.**
+Vite supports hot module replacement (HMR) during development and optimized production builds. **Recommended for new projects.**
 
 ### Why Vite?
 - ⚡ Instant server start and HMR
@@ -28,6 +28,8 @@ Vite provides lightning-fast development with instant hot module replacement and
 ```bash
 npm install -D @aurelia/vite-plugin vite
 ```
+
+With pnpm, also run `pnpm add @aurelia/kernel @aurelia/metadata @aurelia/runtime-html`. Compiled components import these packages, and pnpm only finds packages that your project lists. The same applies to `@aurelia/webpack-loader`.
 
 ### Configuration
 
@@ -49,6 +51,10 @@ export default defineConfig({
   }
 });
 ```
+
+With Vite 7 and a `target` of `ES2022` or later in `tsconfig.json`, also add `esbuild: { target: 'es2022' }` to the configuration. Vite 8 doesn't need it.
+
+For production, remove `useDev: true` if your configuration sets it. With `@aurelia/vite-plugin` 2.0.0-rc.2, also run `vite build --mode production` (`npm run build -- --mode production` in the starter). Without the explicit mode, even `aurelia()` can bundle the development files.
 
 ### TypeScript Support
 
@@ -75,6 +81,7 @@ declare module '*.html' {
 ```js
 import { defineConfig } from 'vite';
 import aurelia from '@aurelia/vite-plugin';
+import path from 'node:path';
 
 export default defineConfig({
   plugins: [
@@ -84,7 +91,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      '@': '/src',  // Path aliasing
+      '@': path.resolve(__dirname, 'src'),  // Path aliasing
     }
   },
   css: {
@@ -104,6 +111,7 @@ Webpack offers maximum configurability and is well-suited for complex applicatio
 ```bash
 npm install -D webpack webpack-cli webpack-dev-server
 npm install -D @aurelia/webpack-loader ts-loader
+npm install -D html-webpack-plugin style-loader css-loader
 ```
 
 ### Basic Configuration
@@ -129,9 +137,10 @@ module.exports = {
         use: ['ts-loader', '@aurelia/webpack-loader'], 
         exclude: /node_modules/ 
       },
-      // HTML templates
+      // HTML templates in src, not the index.html of the page
       { 
         test: /\.html$/i, 
+        include: path.resolve(__dirname, 'src'), 
         use: '@aurelia/webpack-loader', 
         exclude: /node_modules/ 
       },
@@ -155,6 +164,8 @@ module.exports = {
 };
 ```
 
+For TypeScript projects, add the same `html.d.ts` file as shown in the Vite section. In `tsconfig.json`, set `target` to `ES2022`. With `ESNext`, the decorators stay in the code, and webpack can't read them.
+
 ### Production Configuration
 
 Create `webpack.prod.js` for optimized builds:
@@ -162,7 +173,8 @@ Create `webpack.prod.js` for optimized builds:
 ```js
 const path = require('path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
-const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
+// Uncomment to analyze bundle size
+// const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
 
 module.exports = {
   mode: 'production',
@@ -180,14 +192,21 @@ module.exports = {
       },
       { 
         test: /\.html$/i, 
+        include: path.resolve(__dirname, 'src'), 
         use: {
           loader: '@aurelia/webpack-loader',
           options: {
-            defaultShadowOptions: { mode: 'open' }, // Optional: Shadow DOM
+            // Optional: Shadow DOM. Set it in both configurations,
+            // and use only 'css-loader' for the CSS files of your components.
+            // defaultShadowOptions: { mode: 'open' },
             useCSSModule: false // Optional: CSS Modules
           }
         }, 
         exclude: /node_modules/ 
+      },
+      {
+        test: /\.css$/i,
+        use: ['style-loader', 'css-loader']
       }
     ]
   },
@@ -214,7 +233,7 @@ Parcel offers zero-configuration bundling with excellent performance and modern 
 ### Installation
 
 ```bash
-npm install -D @aurelia/parcel-transformer parcel
+npm install -D @aurelia/parcel-transformer parcel @parcel/transformer-typescript-tsc
 ```
 
 ### Configuration
@@ -225,7 +244,7 @@ Create `.parcelrc`:
 {
   "extends": "@parcel/config-default",
   "transformers": {
-    "*.ts": ["@aurelia/parcel-transformer", "..."],
+    "*.ts": ["@aurelia/parcel-transformer", "@parcel/transformer-typescript-tsc"],
     "*.html": ["@aurelia/parcel-transformer", "..."]
   }
 }
@@ -250,7 +269,7 @@ Add Aurelia-specific options to `package.json`:
 
 ### TypeScript Support
 
-Add the same `html.d.ts` file as shown in the Vite section.
+Add the same `html.d.ts` file as shown in the Vite section. In `tsconfig.json`, set `target` to `ES2022`. With `ESNext`, the decorators stay in the code, and Parcel can't read them.
 
 ## Tool Comparison
 
@@ -286,7 +305,8 @@ const webpack = require('webpack');
 module.exports = {
   plugins: [
     new webpack.DefinePlugin({
-      'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV)
+      // 'mode' already sets process.env.NODE_ENV
+      'process.env.API_URL': JSON.stringify(process.env.API_URL)
     })
   ]
 };
@@ -297,12 +317,15 @@ module.exports = {
 **Vite with PostCSS:**
 ```js
 // vite.config.js
+import autoprefixer from 'autoprefixer';
+import cssnano from 'cssnano';
+
 export default defineConfig({
   css: {
     postcss: {
       plugins: [
-        require('autoprefixer'),
-        require('cssnano')
+        autoprefixer,
+        cssnano
       ]
     }
   }
@@ -325,7 +348,7 @@ module.exports = {
 
 ### Asset Handling
 
-All bundlers automatically handle common assets:
+Vite handles common assets without configuration. Webpack needs a rule for images and fonts, such as `{ test: /\.(png|svg|jpg|jpeg|gif|woff2?)$/i, type: 'asset' }`, and for CSS modules the options under [CSS Modules](#css-modules). With TypeScript, webpack also needs a declaration for each file type, such as `declare module '*.svg';`. In Parcel, get the URL of an image with `new URL('./assets/logo.svg', import.meta.url).href`.
 
 ```typescript
 // Import images, fonts, etc.
@@ -339,7 +362,9 @@ export class MyComponent {
 }
 ```
 
-With `@aurelia/vite-plugin`, static relative asset URLs in conventional HTML templates are also processed through the vite asset pipeline:
+With `@aurelia/vite-plugin` 2.0.0-rc.2, import the image as above and bind the URL with `<img src.bind="logoUrl" alt="Logo">`. The static template URL handling below isn't in RC.2.
+
+In newer builds, the plugin also passes static relative asset URLs in conventional HTML templates through Vite's asset pipeline:
 
 ```html
 <template>
@@ -378,9 +403,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['@aurelia/kernel', '@aurelia/runtime'],
-          ui: ['./src/components/index']
+        manualChunks(id) {
+          if (/node_modules\/@aurelia\/(kernel|runtime)\//.test(id)) return 'vendor';
+          if (id.includes('/src/components/')) return 'ui';
         }
       }
     }
@@ -413,8 +438,8 @@ All modern bundlers automatically tree-shake unused code. Ensure your imports ar
 // ✅ Good - allows tree shaking
 import { DI } from '@aurelia/kernel';
 
-// ❌ Avoid - imports entire module
-import * as Aurelia from 'aurelia';
+// ❌ Avoid - CommonJS, imports entire module
+const { DI } = require('aurelia');
 ```
 
 ## Migration Between Tools
@@ -423,12 +448,12 @@ import * as Aurelia from 'aurelia';
 
 1. Install Vite and Aurelia plugin
 2. Move `public/index.html` to project root
-3. Update imports to use `/src` instead of relative paths
+3. Add the start file to `index.html`: `<script type="module" src="/src/main.ts"></script>`
 4. Replace `react-scripts` commands with Vite commands
 
 ### From Webpack to Vite
 
-1. Replace webpack configs with `vite.config.js`
+1. Replace webpack configs with `vite.config.js`, and add `<script type="module" src="/src/main.ts"></script>` to `index.html`
 2. Update dev scripts to use `vite` instead of `webpack-dev-server`
 3. Convert webpack-specific features to Vite equivalents
 4. Test that all dynamic imports still work
@@ -464,7 +489,7 @@ module.exports = {
 // Add to package.json
 {
   "alias": {
-    "@/*": "./src/*"
+    "@/*": "./src/$1"
   }
 }
 ```
@@ -478,10 +503,18 @@ module.exports = {
 ## Next Steps
 
 - [Component Development Patterns](../scenarios/component-library-development.md)
-- [Performance Optimization](../scenarios/performance-optimization.md)
-- [Deployment Strategies](../scenarios/production-deployment.md)
+- [Performance Optimization](../../advanced-scenarios/performance-optimization-techniques.md)
+- [Deployment with Docker](../scenarios/docker.md)
 
 Choose your preferred build tool and start building amazing Aurelia applications!
+
+---
+
+## Webpack
+
+A `webpack.config.js` for development and production:
+
+```js
 const path = require('path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 
@@ -491,7 +524,7 @@ module.exports = function(env, { mode }) {
   return {
     target: 'web',
     mode: production ? 'production' : 'development',
-    devtool: production ? 'source-map' : 'eval-cheap-source-map',
+    devtool: production ? 'source-map' : 'eval-cheap-module-source-map',
     entry: {
       app: './src/main.ts'
     },
@@ -511,10 +544,9 @@ module.exports = function(env, { mode }) {
     module: {
       rules: [
         // Asset loaders
-        { test: /\.(png|gif|jpg|cur)$/i, loader: 'url-loader', options: { limit: 8192 } },
-        { test: /\.woff2(\?v=[0-9]\.[0-9]\.[0-9])?$/i, loader: 'url-loader', options: { limit: 10000, mimetype: 'application/font-woff2' } },
-        { test: /\.woff(\?v=[0-9]\.[0-9]\.[0-9])?$/i, loader: 'url-loader', options: { limit: 10000, mimetype: 'application/font-woff' } },
-        { test: /\.(ttf|eot|svg|otf)(\?v=[0-9]\.[0-9]\.[0-9])?$/i, loader: 'file-loader' },
+        { test: /\.(png|gif|jpg)$/i, type: 'asset' },
+        { test: /\.(woff|woff2)$/i, type: 'asset' },
+        { test: /\.(ttf|eot|svg|otf|cur)$/i, type: 'asset/resource' },
 
         // CSS handling
         { test: /\.css$/i, use: ['style-loader', 'css-loader'] },
@@ -526,9 +558,10 @@ module.exports = function(env, { mode }) {
           exclude: /node_modules/
         },
 
-        // Aurelia HTML templates
+        // Aurelia HTML templates in src, not the index.html of the page
         {
           test: /\.html$/i,
+          include: path.resolve(__dirname, 'src'),
           use: '@aurelia/webpack-loader',
           exclude: /node_modules/
         }
@@ -599,6 +632,8 @@ devServer: {
 }
 ```
 
+A changed template then appears without a reload of the page. The template of the root component is the exception, so reload the page after you change that one.
+
 #### TypeScript Type Checking
 For enhanced TypeScript support with template type checking:
 
@@ -636,6 +671,8 @@ Vite is a fast, modern bundler (and dev server) that works excellently with Aure
 ```bash
 npm install --save-dev @aurelia/vite-plugin
 ```
+
+With pnpm, also run `pnpm add @aurelia/kernel @aurelia/metadata @aurelia/runtime-html`. Compiled components import these packages, and pnpm only finds packages that your project lists. The same applies to `@aurelia/webpack-loader`.
 
 ### Basic Usage
 
@@ -724,9 +761,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor': ['aurelia'],
-          'router': ['@aurelia/router']
+        manualChunks(id) {
+          if (/node_modules\/@aurelia\/router\//.test(id)) return 'router';
+          if (/node_modules\/(@aurelia|aurelia)\//.test(id)) return 'vendor';
         }
       }
     }
@@ -755,7 +792,7 @@ Parcel is a zero-configuration bundler that works well with Aurelia 2 through th
 ### Installing
 
 ```bash
-npm install --save-dev @aurelia/parcel-transformer
+npm install --save-dev @aurelia/parcel-transformer parcel
 npm install --save-dev @parcel/transformer-typescript-tsc  # For TypeScript projects
 ```
 
@@ -773,7 +810,9 @@ Create a `.parcelrc` file in your project root:
 }
 ```
 
-For JavaScript projects:
+Parcel's default compiler doesn't read the standard decorators that Aurelia adds to your components. JavaScript projects therefore also need a Babel configuration with the plugin `@babel/plugin-proposal-decorators` and its option `"version": "2023-11"`.
+
+The `.parcelrc` for JavaScript projects:
 ```json
 {
   "extends": "@parcel/config-default",
@@ -791,7 +830,6 @@ You can configure Aurelia-specific options in your `package.json`:
 ```json
 {
   "aurelia": {
-    "hmr": true,
     "defaultShadowOptions": { "mode": "open" },
     "useCSSModule": false
   }
@@ -811,6 +849,7 @@ Aurelia supports CSS modules with proper bundler configuration:
 
 ```js
 // Webpack
+// Name your files with .module.css extension
 {
   test: /\.css$/,
   use: [
@@ -818,7 +857,7 @@ Aurelia supports CSS modules with proper bundler configuration:
     {
       loader: 'css-loader',
       options: {
-        modules: true
+        modules: { auto: true, namedExport: false }
       }
     }
   ]
@@ -836,6 +875,12 @@ npm install --save-dev sass sass-loader  # Webpack
 npm install --save-dev sass              # Vite (built-in)
 ```
 
+Webpack also needs a rule:
+
+```js
+{ test: /\.scss$/i, use: ['style-loader', 'css-loader', 'sass-loader'] }
+```
+
 ---
 
 ## Troubleshooting
@@ -848,9 +893,10 @@ npm install --save-dev sass              # Vite (built-in)
 
 #### Slow development builds
 - For Webpack: Enable `experiments.lazyCompilation` and proper development aliases
-- For Vite: Ensure `useDev: true` is set in the Aurelia plugin options
+- For Vite: Leave `useDev` unset. On 2.0.0-rc.2, use `vite build --mode production` to select the production bundles.
 
 #### HMR not working
+- With Vite, editing an existing child template can update the page in place. If you edit the root template or add a new `<import>` to a child template, reload the page. Vite can report a hot update even when the new content is missing.
 - Verify HMR is enabled in both bundler and Aurelia loader configurations
 - Check browser console for HMR-related warnings
 
@@ -863,7 +909,7 @@ npm install --save-dev sass              # Vite (built-in)
 1. **Use development bundles**: Always alias to `.dev.mjs` files during development
 2. **Enable code splitting**: Configure manual chunks for better loading performance
 3. **Optimize assets**: Use appropriate loaders for images, fonts, and other assets
-4. **Source map strategy**: Use `eval-cheap-source-map` for development, `source-map` for production
+4. **Source map strategy**: Use `eval-cheap-module-source-map` for development, `source-map` for production
 
 ---
 

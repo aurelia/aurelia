@@ -109,10 +109,6 @@ export class MyApp {
 }
 ```
 
-See this in action below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-getrouteconfig-hook?ctl=1&embed=1&file=src/my-app.ts" %}
-
 Note that the hook is also supplied with a parent route configuration, and the new route node.
 These values can be nullable; for example, for root node there is no parent route configuration.
 
@@ -123,7 +119,7 @@ This is shown in the example below.
 import { IRouteConfig, RouteNode } from '@aurelia/router';
 
 export class MyApp {
-  public getRouteConfig(_parentConfig: IRouteConfig | null, _routeNode: RouteNode | null): IRouteConfig {
+  public async getRouteConfig(_parentConfig: IRouteConfig | null, _routeNode: RouteNode | null): Promise<IRouteConfig> {
     return {
       routes: [
         {
@@ -144,7 +140,7 @@ export class MyApp {
 
 See this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-async-getrouteconfig-hook?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/get-route-config?file=src/my-app.ts" %}
 
 ## `path` and parameters
 
@@ -191,7 +187,7 @@ export class Product implements IRouteViewModel {
 Note that the value of the `id` parameter as defined in the route configuration (`:id`) is available via the `params.id`.
 Check out the live example to see this in action.
 
-{% embed url="https://stackblitz.com/edit/router-lite-required-param?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/required-parameter?file=src/my-app.ts" %}
 
 ### Optional parameters
 
@@ -216,7 +212,7 @@ export class MyApp {}
 In the example, shown above, the `Product` component is loaded when the router sees paths like `/product` or `/product/some-id`, that is irrespective of a value for the `id` parameter.
 You can see the live example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-optional-param?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/optional-parameter?file=src/my-app.ts" %}
 
 Note that there is an additional link added to the `products.html` to fetch a random product.
 
@@ -233,7 +229,7 @@ Depending on whether or not there is a value present for the `id` parameter, the
 public canLoad(params: Params): boolean {
   let id = Number(params.id);
   if (Number.isNaN(id)) {
-    id = Math.ceil(Math.random() * 30);
+    id = Math.ceil(Math.random() * 3);
   }
 
   this.promise = this.productService.get(id);
@@ -265,7 +261,7 @@ export class MyApp {}
 In the example, shown above, the `Product` component is loaded when the router sees paths like `/product/some-id` or `/product/some-id/foo/bar`.
 You can see the live example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-wildcard-param?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/wildcard-parameter?file=src/my-app.ts" %}
 
 The example utilizes a wildcard parameter named `rest`, and when the value of `rest` is `'image'`, an image for the product is shown.
 To this end, the `canLoad` hook of the `Product` view-model reads the `rest` parameter.
@@ -311,9 +307,9 @@ For an optional parameter, the question mark comes after the constraint: `:PARAM
 
 The example above shows that the `Product` component is loaded when the router sees paths like `/product/123`, but not `/product/abc`.
 
-You can see the live example below.
+You can see the live example below, where `/product/abc` shows the [`fallback`](#fallback-redirecting-the-unknown-path).
 
-{% embed url="https://stackblitz.com/edit/router-lite-constrained-param?ctl=1&embed=1&file=src%2Fproducts.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/constrained-parameter?file=src/my-app.ts" %}
 
 {% hint style="info" %}
 Note that `^` and `$` implies that the value of complete path segment must match the regular expression.
@@ -400,10 +396,6 @@ In the following example, we redirect our default route to the `home` page and t
 export class MyApp {}
 ```
 
-You can see this action below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-redirect?ctl=1&embed=1&file=src/my-app.ts" %}
-
 Note that redirection also works when there are multiple paths/aliases defined for the same component.
 
 ```typescript
@@ -428,7 +420,7 @@ export class MyApp {}
 
 You can see this action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-redirect-multiple-paths?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/redirect-to-alias?file=src/my-app.ts" %}
 
 You can use route parameters for `redirectTo`.
 The following example shows that the parameters from the `about-us` path is rearranged to the `about` path.
@@ -450,9 +442,9 @@ import { About } from './about';
 export class MyApp {}
 ```
 
-You can see this action below.
+You can see this action below, together with the redirects of the first example.
 
-{% embed url="https://stackblitz.com/edit/router-lite-redirect-parameterized?ctl=1&embed=1&file=src/main.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/redirect?file=src/my-app.ts" %}
 
 ## Fallback: redirecting the unknown path
 
@@ -462,13 +454,12 @@ A path that starts with a name and is written in a page, a routed component that
 The same applies to the rest of a URL below such a page, for example `x` in `/about/x`.
 Following example shows how to use this configuration option.
 
-{% embed url="https://stackblitz.com/edit/router-lite-redirect-multiple-paths-ecrbxz?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/fallback?file=src/my-app.ts" %}
 
 As the example shows, the `fallback` is configured as follows.
 
 ```typescript
 import { route } from '@aurelia/router';
-import template from './my-app.html?raw';
 import { Home } from './home';
 import { About } from './about';
 import { NotFound } from './not-found';
@@ -505,17 +496,13 @@ It is recommended that you configure a `fallback` at the root to handle the navi
 {% endhint %}
 
 Another way of defining the `fallback` is to use the [route id](#advanced-route-configuration-options).
-The following example demonstrates this behavior, where the `NotFound` view can be reached via multiple aliases, and instead of choosing one of these aliases the route id is used to refer the route.
-
-{% embed url="https://stackblitz.com/edit/router-lite-fallback-using-routeid?ctl=1&embed=1&file=src/my-app.ts" %}
+This is convenient when the `NotFound` view can be reached via multiple aliases: instead of choosing one of these aliases, the route id is used to refer to the route.
 
 The name of the custom element, meant to be displayed for any un-configured route can also be used to define `fallback`.
-The following example demonstrates this behavior, where `not-found`, the name of custom element `NotFound`, is used to refer the route.
-
-{% embed url="https://stackblitz.com/edit/router-lite-fallback-using-ce-name?ctl=1&embed=1&file=src/not-found.ts" %}
+For example, `not-found`, the name of custom element `NotFound`, can be used to refer to the route.
 
 An important point to note here is that when you are using the custom element name as fallback, you need to ensure that the custom element is registered to the DI container.
-Note that in the example above, the `NotFound` component is registered to the DI container in `main.ts`.
+Note that in the example below, the `NotFound` component is registered to the DI container in `main.ts`.
 
 A `fallback` defined on parent is inherited by the children (to know more about hierarchical routing configuration, refer the [documentation](./viewports.md#hierarchical-routing)).
 This works if the fallback is a class, the name of a registered custom element, or a function that returns one of them.
@@ -523,12 +510,11 @@ A route id is looked up only among the routes of the child, and so is a route pa
 However, every child can override the fallback as needed.
 A child that is listed as a class, as in `routes: [Child]`, doesn't inherit the fallback. Give it a `fallback` of its own, or list it as `{ component: Child }`.
 The following example demonstrate this.
-The root has two [sibling viewports](./viewports.md#sibling-viewports) and two children components can be loaded into each of those by clicking the link.
-Every child defines their own child routing configuration.
-The root defines a `fallback` and one of the children overrides the `fallback` by defining one of its' own.
+The root has two child components, and each of them defines its own child routing configuration.
+The root defines a `fallback` with the name of a custom element, and one of the children overrides the `fallback` by defining one of its own with a route id.
 With this configuration in place, when navigation to a un-configured route ('Foo') is attempted for each children, one loads the overridden version whereas the other loads the fallback inherited from the parent (in this case the root).
 
-{% embed url="https://stackblitz.com/edit/router-lite-fallback-hierarchical?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/fallback-inheritance?file=src/my-app.ts" %}
 
 A function can be used for `fallback`.
 The function takes the following signature.
@@ -586,7 +572,7 @@ export class MyApp {}
 
 You can also see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-fallback-using-function?ctl=1&embed=1&file=src/my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/fallback-function?file=src/my-app.ts" %}
 
 You can also use non-string fallbacks.
 For example, you can use a class as the value for `fallback`; such as `fallback: NotFound`.
@@ -617,7 +603,7 @@ export class MyApp {}
 Thus, only an attempt to the `/AbOuT` path loads the `About` component; any attempt with a different casing is navigated to the `fallback`, if there is one.
 See this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-case-sensitive?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/case-sensitive-route?file=src/my-app.ts" %}
 
 ## Advanced route configuration options
 
@@ -765,7 +751,7 @@ export class MyApp {}
 
 You can see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-component-inline-import?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/component-import?file=src/my-app.ts" %}
 
 {% hint style="info" %}
 If you are using TypeScript, ensure that the `module` property set to `esnext` in your `tsconfig.json` to support inline import statements.
@@ -805,31 +791,27 @@ However, when configuring the route this way, you need to register the component
 
 ```typescript
 // main.ts
+import Aurelia from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
-import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
 import { About } from './about';
 import { Home } from './home';
-import { MyApp as component } from './my-app';
+import { MyApp } from './my-app';
 
-(async function () {
-  const host = document.querySelector<HTMLElement>('app');
-  const au = new Aurelia();
-  au.register(
-    StandardConfiguration,
+Aurelia
+  .register(
     RouterConfiguration,
 
     // component registrations
     Home,
     About,
-  );
-  au.app({ host, component });
-  await au.start();
-})().catch(console.error);
+  )
+  .app(MyApp)
+  .start();
 ```
 
 You can see this configuration in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-component-ce-name?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/component-name?file=src/my-app.ts" %}
 
 ### Using a function returning the class
 
@@ -876,14 +858,15 @@ export class MyApp {}
 
 You can see this configuration in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-component-function?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/component-function?file=src/my-app.ts" %}
 
 ### Using custom element definition
 
 Components can be configured using custom element definition.
 
 ```diff
-  import { customElement } from '@aurelia/runtime-html';
+- import { customElement } from '@aurelia/runtime-html';
++ import { CustomElement, customElement, CustomElementDefinition } from '@aurelia/runtime-html';
   import { route } from '@aurelia/router';
   import template from './my-app.html?raw';
 - import { About } from './about';
@@ -929,7 +912,7 @@ export class MyApp {}
 
 You can see this configuration in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-component-ce-defn?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/component-definition?file=src/my-app.ts" %}
 
 ### Using custom element instance
 
@@ -975,7 +958,7 @@ export class MyApp {}
 
 You can see this configuration in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-component-ce-instance-jx3kee?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/component-instance?file=src/my-app.ts" %}
 
 ### Using conventional HTML-only custom element
 
@@ -1217,9 +1200,6 @@ export class About {
 
 The example shows that both `Home` and `About` uses the `@route` decorator to define their own paths.
 This reduces the child-route configuration for `MyApp` to `@route({ routes: [Home, About] })`.
-The example can be seen in action below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-path-on-vm?ctl=1&embed=1&file=src/my-app.ts" %}
 
 Note that other properties of route configuration can also be used in this way.
 
@@ -1276,9 +1256,6 @@ export class About {
 {% endtabs %}
 
 The previous example demonstrates that the `Home` and `About` components define the `title` for themselves.
-The example can be seen in action below.
-
-{% embed url="https://stackblitz.com/edit/router-lite-route-config-on-vm?ctl=1&embed=1&file=src/home.ts" %}
 
 While adapting to distributes routing configuration, the parent can still override the configuration for its children.
 This makes sense, because even if a component defines its own `path`, `title` etc. the parent may choose to reach (route) the component via a different path or display a different title when the component is loaded.
@@ -1339,9 +1316,9 @@ export class About {
 {% endtab %}
 {% endtabs %}
 
-This can be seen in action below.
+This can be seen in action below, together with a `Contact` component that defines only its path, as in the first example.
 
-{% embed url="https://stackblitz.com/edit/router-lite-parent-overrides-comp-route-config?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/distributed-routes?file=src/my-app.ts" %}
 
 You can also use the `@route` decorator and the `getRouteConfig` together.
 
@@ -1355,7 +1332,6 @@ import {
   route,
   RouteNode,
 } from '@aurelia/router';
-import template from './my-app.html?raw';
 import { Home } from './home';
 import { About } from './about';
 
@@ -1372,7 +1348,7 @@ import { About } from './about';
 `
 })
 export class MyApp implements IRouteViewModel {
-  public getRouteConfig?(
+  public getRouteConfig(
     parentConfig: IRouteConfig | null,
     routeNode: RouteNode | null
   ): IRouteConfig {
@@ -1411,7 +1387,7 @@ export class About {
 
 This can be seen in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hybrid-config?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/route-decorator-and-hook?file=src/my-app.ts" %}
 
 The advantage of this kind of distributed configuration is that the routing configuration of every component is defined by every component itself, thereby encouraging encapsulation, leaving the routing configuration at the parent level to merely listing out its child components.
 On the other hand, highly distributed route configuration may prevent easy overview of the configured routes.

@@ -452,7 +452,7 @@ export function parse(minPrecedence: Precedence, expressionType: ExpressionType)
 
   $assignable = Precedence.Binary > minPrecedence;
   $optional = false;
-  $accessGlobal = Precedence.LeftHandSide > minPrecedence;
+  $accessGlobal = Precedence.LeftHandSide >= minPrecedence;
   let optionalThisTail = false;
   let optionalAncestor: number | undefined;
   let result = void 0 as unknown as IsExpressionOrStatement;

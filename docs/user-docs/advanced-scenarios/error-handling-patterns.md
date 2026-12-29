@@ -8,7 +8,7 @@ These patterns show you how to handle errors gracefully across different layers 
 
 ## 1. Global error boundary with user feedback
 
-**Goal:** Catch unhandled errors anywhere in your app, log them for debugging, and show users a friendly message instead of a blank screen.
+**Goal:** Catch unhandled errors in your app, log them for debugging, and show users a friendly message instead of a blank screen.
 
 ### Steps
 
@@ -57,14 +57,23 @@ These patterns show you how to handle errors gracefully across different layers 
 
 2. Register a global error handler during app startup:
    ```typescript
-   import { Aurelia } from 'aurelia';
+   import { Aurelia, ConsoleSink, LoggerConfiguration } from 'aurelia';
    import { ErrorBoundaryService } from './error-boundary-service';
+   import { MyApp } from './my-app';
 
-   export async function main() {
-     const au = Aurelia.app(MyApp);
+   async function main() {
+     const au = Aurelia
+       // Without a sink, a production build logs nothing
+       .register(LoggerConfiguration.create({ sinks: [ConsoleSink] }))
+       .app(MyApp);
      const errorBoundary = au.container.get(ErrorBoundaryService);
 
      window.addEventListener('error', (event) => {
+       // Some events, such as the notice of a ResizeObserver loop, have no error object
+       if (!event.error) {
+         return;
+       }
+
        errorBoundary.captureError(event.error, 'Window');
        event.preventDefault();
      });
@@ -79,6 +88,8 @@ These patterns show you how to handle errors gracefully across different layers 
 
      await au.start();
    }
+
+   main();
    ```
 
 3. Display errors in your root component with recovery actions:
@@ -116,7 +127,7 @@ These patterns show you how to handle errors gracefully across different layers 
 
 ### Checklist
 
-- Unhandled errors display in the banner instead of crashing the app
+- Unhandled errors from event handlers, timers, and promises display in the banner instead of crashing the app. An error that a getter or a `@watch` callback throws during an update of the page goes only to the console
 - Console logs include full error details for debugging
 - Users can dismiss transient errors or reload for critical failures
 - Error history is available for support tickets
@@ -217,7 +228,6 @@ These patterns show you how to handle errors gracefully across different layers 
            '/api/products',
            {
              retries: 3,
-             fallbackData: [],
              showErrorToUser: false
            }
          );
@@ -277,20 +287,23 @@ These patterns show you how to handle errors gracefully across different layers 
 
 1. Create a navigation error handler:
    ```typescript
-   import { IRouter, IRouteableComponent, NavigationInstruction } from '@aurelia/router';
+   import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+   import { lifecycleHooks } from '@aurelia/runtime-html';
    import { resolve } from '@aurelia/kernel';
    import { ErrorBoundaryService } from './error-boundary-service';
 
-   export class NavigationGuard implements IRouteableComponent {
-     private router = resolve(IRouter);
+   @lifecycleHooks()
+   export class NavigationGuard {
      private errorBoundary = resolve(ErrorBoundaryService);
 
-     canLoad(params: any, next: NavigationInstruction, current: NavigationInstruction) {
+     canLoad(viewModel: IRouteViewModel, params: Params, next: RouteNode, current: RouteNode | null) {
+       const query = next.queryParams.toString();
+       const returnUrl = encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''));
+
        try {
          // Validate navigation requirements
          if (next.data?.requiresAuth && !this.isAuthenticated()) {
-           this.router.load('/login', { historyStrategy: 'replace' });
-           return false;
+           return `login?returnUrl=${returnUrl}`;
          }
 
          return true;
@@ -299,16 +312,15 @@ These patterns show you how to handle errors gracefully across different layers 
            error as Error,
            'Navigation guard'
          );
-         this.router.load('/error');
-         return false;
+         return `error?returnUrl=${returnUrl}`;
        }
      }
 
-     async loading(params: any, next: NavigationInstruction, current: NavigationInstruction) {
+     async loading(viewModel: IRouteViewModel, params: Params, next: RouteNode, current: RouteNode | null) {
        try {
          // Load required data
          if (next.data?.preload) {
-           await this.preloadData(next.data.preload);
+           await this.preloadData(next.data.preload as string[]);
          }
        } catch (error) {
          this.errorBoundary.captureError(
@@ -316,8 +328,7 @@ These patterns show you how to handle errors gracefully across different layers 
            `Data loading failed for route: ${next.path}`
          );
 
-         // Redirect to error page with return URL
-         this.router.load(`/error?returnUrl=${encodeURIComponent(next.path)}`);
+         // The handler in MyApp opens the error page with the return URL
          throw error;
        }
      }
@@ -333,9 +344,23 @@ These patterns show you how to handle errors gracefully across different layers 
    }
    ```
 
+   Register the guard when the application starts, so that it runs for every page:
+   ```typescript
+   import Aurelia from 'aurelia';
+   import { RouterConfiguration } from '@aurelia/router';
+   import { MyApp } from './my-app';
+   import { NavigationGuard } from './navigation-guard';
+
+   Aurelia
+     .register(RouterConfiguration, NavigationGuard)
+     .app(MyApp)
+     .start();
+   ```
+
 2. Configure router with error handling:
    ```typescript
-   import { IRouter, RouterConfiguration } from '@aurelia/router';
+   import { resolve } from '@aurelia/kernel';
+   import { IRouter, IRouterEvents, pathUrlParser } from '@aurelia/router';
    import { ErrorBoundaryService } from './error-boundary-service';
 
    export class MyApp {
@@ -358,7 +383,7 @@ These patterns show you how to handle errors gracefully across different layers 
        },
        {
          path: 'error',
-         component: () => import('./pages/error'),
+         component: () => import('./pages/error-page'),
          title: 'Error'
        },
        {
@@ -369,46 +394,59 @@ These patterns show you how to handle errors gracefully across different layers 
      ];
 
      private router = resolve(IRouter);
+     private routerEvents = resolve(IRouterEvents);
      private errorBoundary = resolve(ErrorBoundaryService);
 
      binding() {
        // Handle navigation errors globally
-       this.router.events.subscribe('au:router:navigation-error', (event) => {
+       this.routerEvents.subscribe('au:router:navigation-error', (event) => {
          this.errorBoundary.captureError(
-           new Error(`Navigation failed: ${event.error.message}`),
+           new Error(`Navigation failed: ${(event.error as Error).message}`),
            'Router'
          );
-         this.router.load('/error', { historyStrategy: 'replace' });
+
+         // If the error page itself fails, opening it again would never end
+         if (event.instructions.toPath() === 'error') {
+           return;
+         }
+
+         this.router.load('/error', {
+           historyStrategy: 'replace',
+           // Runs the loading hook again if the error page is already open
+           transitionPlan: 'replace',
+           queryParams: { returnUrl: event.instructions.toUrl(event.instructions.isAbsolute, pathUrlParser, true) }
+         });
        });
      }
    }
    ```
 
-   This works with the default configuration: the router first puts back the page that was shown before the failed navigation, and then loads `/error`. To go to `/error` without putting that page back first, register the router with `restorePreviousRouteTreeOnError: false`:
+   This works with the default configuration: the router first puts back the page that was shown before the failed navigation, and then loads `/error`. To go to `/error` without putting that page back first, leave out `historyStrategy: 'replace'` in the handler, because it would overwrite the history entry of that page, and register the router with `restorePreviousRouteTreeOnError: false`:
    ```typescript
    import Aurelia from 'aurelia';
    import { RouterConfiguration } from '@aurelia/router';
    import { MyApp } from './my-app';
+   import { NavigationGuard } from './navigation-guard';
 
    Aurelia
-     .register(RouterConfiguration.customize({ restorePreviousRouteTreeOnError: false }))
+     .register(RouterConfiguration.customize({ restorePreviousRouteTreeOnError: false }), NavigationGuard)
      .app(MyApp)
      .start();
    ```
 
-   The router publishes `au:router:navigation-error` for an error during a navigation, such as a hook that throws. A call that the router cannot read publishes no event: `load({ route: 'reports' })` with no route of that route id rejects with AUR3405, so handle that rejection where you call `load()`. [Router events](../router/router-events.md) lists the events of a failed navigation in order.
+   The router publishes `au:router:navigation-error` for an error during a navigation, such as a hook that throws. A call that the router cannot read publishes no event: `load({ route: 'reports' })` with no route of that route id fails with AUR3405 in the newer router. RC.2 doesn't accept that instruction object and reports AUR3400 instead. Handle the failure where you call `load()`. [Router events](../router/router-events.md) lists the events of a failed navigation in order.
 
 3. Create an error page with helpful actions:
    ```typescript
-   import { IRouter } from '@aurelia/router';
+   import { IRouter, Params, RouteNode } from '@aurelia/router';
    import { resolve } from '@aurelia/kernel';
 
    export class ErrorPage {
      private router = resolve(IRouter);
      returnUrl: string = '/';
 
-     loading(params: any) {
-       this.returnUrl = params.returnUrl || '/';
+     loading(params: Params, next: RouteNode) {
+       this.returnUrl = next.queryParams.get('returnUrl') || '/';
      }
 
      retry() {
@@ -447,7 +485,7 @@ These patterns show you how to handle errors gracefully across different layers 
 
 ### Steps
 
-1. Create a form with validation rules and error display:
+1. Create a form with validation rules and error display. It needs `ValidationHtmlConfiguration` from `@aurelia/validation-html`, registered as in [Registering the plugin](../aurelia-packages/validation/registering-the-plugin.md):
    ```typescript
    import { IValidationRules } from '@aurelia/validation';
    import { IValidationController } from '@aurelia/validation-html';
@@ -500,7 +538,7 @@ These patterns show you how to handle errors gracefully across different layers 
          const response = await fetch('/api/register', {
            method: 'POST',
            headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify(this.user)
+           body: JSON.stringify({ ...this.user, age: Number(this.user.age) }) // A number input gives a string
          });
 
          if (!response.ok) {
@@ -648,7 +686,7 @@ These patterns show you how to handle errors gracefully across different layers 
      private errorBoundary = resolve(ErrorBoundaryService);
 
      data: any = null;
-     loading = false;
+     isLoading = false;
      error: string | null = null;
 
      async attached() {
@@ -656,7 +694,7 @@ These patterns show you how to handle errors gracefully across different layers 
      }
 
      async loadDashboard() {
-       this.loading = true;
+       this.isLoading = true;
        this.error = null;
 
        try {
@@ -665,6 +703,10 @@ These patterns show you how to handle errors gracefully across different layers 
            8000,
            'Dashboard load'
          );
+
+         if (!response.ok) {
+           throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+         }
 
          this.data = await response.json();
        } catch (error) {
@@ -676,7 +718,7 @@ These patterns show you how to handle errors gracefully across different layers 
 
          this.errorBoundary.captureError(error as Error, 'Dashboard');
        } finally {
-         this.loading = false;
+         this.isLoading = false;
        }
      }
    }
@@ -781,7 +823,7 @@ These patterns show you how to handle errors gracefully across different layers 
      <div repeat.for="todo of todos" class="todo-item">
        <input
          type="checkbox"
-         checked.bind="todo.completed"
+         checked.to-view="todo.completed"
          change.trigger="toggleTodo(todo)"
        >
        <span class="${todo.completed ? 'completed' : ''}">${todo.title}</span>
@@ -825,4 +867,4 @@ These patterns show you how to handle errors gracefully across different layers 
 - [Validation outcome recipes](../aurelia-packages/validation/outcome-recipes.md) - Field validation errors
 - [Fetch client outcome recipes](../aurelia-packages/fetch-client/outcome-recipes.md) - API error handling
 - [State outcome recipes](../aurelia-packages/state-outcome-recipes.md) - State mutation error recovery
-- [Router hooks](../router/hooks-and-navigation-lifecycle.md) - Navigation error handling
+- [Router hooks](../router/router-hooks.md) - Navigation error handling

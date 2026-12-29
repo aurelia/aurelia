@@ -63,10 +63,10 @@ You can bind a `<let>` variable to properties defined in your view model, making
 {% tabs %}
 {% tab title="my-app.html" %}
 ```html
-<let user-name.bind="userName"></let>
+<let display-name.bind="userName"></let>
 
-<h1>Welcome, ${userName}!</h1>
-<p>Your username variable (from &lt;let&gt;) is: ${userName}</p>
+<h1>Welcome, ${displayName}!</h1>
+<p>Your username variable (from &lt;let&gt;) is: ${displayName}</p>
 <p>Your username property (from view model) is: ${userName}</p>
 ```
 {% endtab %}
@@ -80,7 +80,7 @@ export class MyApp {
 {% endtab %}
 {% endtabs %}
 
-In this example, both `${userName}` interpolations will display "John Doe". If you update the `userName` property in your view model, both interpolations will dynamically reflect the change.
+In this example, all three interpolations will display "John Doe". If you update the `userName` property in your view model, all of them will dynamically reflect the change. Give the variable a different name than the property. With the same name, it hides the property and keeps the first value.
 
 **Example: Using Template Expressions**
 

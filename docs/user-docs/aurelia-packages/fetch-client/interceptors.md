@@ -11,9 +11,11 @@ Interceptors can be attached to the Fetch Client configuration and consist of fo
 - `response`: Called after the server responds. This method receives the `Response` object, which can be manipulated or replaced before being returned to the original caller.
 - `responseError`: Invoked when a fetch request fails due to network errors or when a `response` interceptor throws an error. It can handle the error and perform tasks like retrying the request or returning an alternative response.
 
-Each method can return either their respective expected object (`Request` or `Response`) or a `Promise` that resolves to it.
+Request and response hooks can return their result directly or as a `Promise`. Use `dispose()` to release resources when the client is disposed.
 
 ## Example Interceptors
+
+The following services configure the shared client in their constructors. Resolve the service you need through Aurelia's DI before making the first request. For example, use `private logging = resolve(LoggingInterceptorService);` in your root component.
 
 ### Logging Interceptor
 
@@ -58,8 +60,10 @@ export class AuthInterceptorService {
     this.http.configure(config => {
       config.withInterceptor({
           request(request) {
-              const token = 'YOUR_AUTH_TOKEN';
-              request.headers.append('Authorization', `Bearer ${token}`);
+              if (new URL(request.url).origin === 'https://api.example.com') {
+                  const token = 'YOUR_AUTH_TOKEN';
+                  request.headers.set('Authorization', `Bearer ${token}`);
+              }
               return request;
           }
       });
@@ -97,7 +101,7 @@ export class ErrorHandlingInterceptorService {
   }
 }
 
-function handleError(error) {
+function handleError(error: unknown) {
     console.error('Fetch Error:', error);
     // Implement error logging, user notifications, etc.
 }
@@ -107,7 +111,7 @@ function handleError(error) {
 
 ### Async Interceptors and Promise Handling
 
-All interceptor methods support async operations and Promise returns:
+The four request and response hooks can return promises. The client calls `dispose()` synchronously.
 
 ```typescript
 export class AsyncInterceptorService {
@@ -550,39 +554,23 @@ export class ManagedInterceptorService implements IDisposable {
 
 ### Interceptor Ordering Strategy
 
+Supply the interceptors from your application. For example, transform the request before the cache and metrics interceptors see it.
+
 ```typescript
-export class OrderedInterceptorService {
-  private http = resolve(IHttpClient);
+import { RetryStrategy } from '@aurelia/fetch-client';
+import { security, auth, transform, cache, metrics } from './interceptors';
 
-  constructor() {
-    this.setupOrderedInterceptors();
-  }
-
-  private setupOrderedInterceptors() {
-    this.http.configure(config => config
-      // 1. Security (first - affects all subsequent requests)
-      .withInterceptor(this.createSecurityInterceptor())
-      
-      // 2. Authentication (needs to run before most other interceptors)
-      .withInterceptor(this.createAuthInterceptor())
-      
-      // 3. Request transformation (modify request before caching/metrics)
-      .withInterceptor(this.createTransformationInterceptor())
-      
-      // 4. Caching (should see final request form)
-      .withInterceptor(this.createCacheInterceptor())
-      
-      // 5. Metrics/Logging (should capture final request state)
-      .withInterceptor(this.createMetricsInterceptor())
-      
-      // 6. Retry (MUST be last - see documentation about retry limitations)
-      .withRetry({ maxRetries: 3, strategy: RetryStrategy.exponential })
-    );
-  }
-}
+http.configure(config => config
+  .withInterceptor(security)
+  .withInterceptor(auth)
+  .withInterceptor(transform)
+  .withInterceptor(cache)
+  .withInterceptor(metrics)
+  .withRetry({ maxRetries: 3, strategy: RetryStrategy.exponential })
+);
 ```
 
-The exponential retry interceptor here uses the default `interval` of 1000 ms, which satisfies its one-second minimum, so this configuration is accepted. Registration order still matters: the retry interceptor is registered last, and a retry actually happens only after the failure passes the retry policy (idempotent methods, since no `doRetry` is given).
+Register `withRetry()` last. Without `doRetry`, the default policy limits retries to idempotent methods. A 5xx response alone doesn't trigger a retry unless an interceptor rejects it. For the interval required on RC.2, see [Exponential Backoff](./setting-up.md#exponential-backoff).
 
 ### Performance Optimization
 

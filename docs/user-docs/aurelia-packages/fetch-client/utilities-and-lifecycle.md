@@ -648,19 +648,23 @@ enum ErrorNames {
 
 **Cause**: The global `fetch` function is not available.
 
-**Solution**: Provide a fetch polyfill or implementation:
+**Solution**: Load a fetch polyfill before creating the client:
 
 ```typescript
-// Install a fetch polyfill
 import 'whatwg-fetch';
+```
 
-// Or provide custom fetch implementation
+Or register your own implementation of `fetch` on the Aurelia instance you start:
+
+```typescript
 import Aurelia, { Registration } from 'aurelia';
 import { IFetchFn } from '@aurelia/fetch-client';
+import { MyApp } from './my-app';
+import { myCustomFetchImplementation } from './custom-fetch';
 
 Aurelia.register(
   Registration.instance(IFetchFn, myCustomFetchImplementation)
-);
+).app(MyApp).start();
 ```
 
 ### AUR5001: Invalid Configuration Return

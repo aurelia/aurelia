@@ -60,12 +60,12 @@ class UserService {
     );
   }
   
-  async createUser(userData) {
-    return this.http.post('/users', json(userData));
+  async createUser(userData: unknown) {
+    return this.http.post('users', json(userData));
   }
   
-  async getUser(id) {
-    const response = await this.http.get(`/users/${id}`);
+  async getUser(id: number) {
+    const response = await this.http.get(`users/${id}`);
     return response.json();
   }
 }
@@ -74,13 +74,14 @@ class UserService {
 ## Core Features
 
 ### **HTTP Methods**
-Full support for all HTTP verbs with consistent interfaces:
-```typescript
+For `post`, `put`, `patch` and `delete`, pass the body as the second argument and any request options as the third. Use `undefined` for the body if you only need to pass options.
+
+```text
 http.get(url, options?)
-http.post(url, body, options?)
-http.put(url, body, options?)
-http.patch(url, body, options?)
-http.delete(url, body, options?)
+http.post(url, body?, options?)
+http.put(url, body?, options?)
+http.patch(url, body?, options?)
+http.delete(url, body?, options?)
 http.fetch(url, options?) // For custom methods
 ```
 
@@ -97,7 +98,7 @@ console.log(http.isConfigured);        // configuration status
 http.configure(config => config.withBaseUrl('https://api.example.com/v1/'));
 
 // Relative URLs use the base
-await http.get('/users');     // → https://api.example.com/v1/users
+await http.get('users');      // → https://api.example.com/v1/users
 
 // Absolute URLs are unchanged  
 await http.get('https://other-api.com/data'); // → https://other-api.com/data
@@ -119,18 +120,21 @@ http.configure(config => config.withInterceptor(cacheInterceptor));
 ```
 
 ### **Automatic Retries**
-Handle network failures gracefully:
+Retry GET requests that receive a 5xx response:
 ```typescript
 import { RetryStrategy } from '@aurelia/fetch-client';
 
-http.configure(config => config.withRetry({
+http.configure(config => config.rejectErrorResponses().withRetry({
   maxRetries: 3,
   strategy: RetryStrategy.exponential,
-  doRetry: (response) => response.status >= 500 // Only retry server errors
+  doRetry: (error, request) =>
+    request.method === 'GET' && error instanceof Response && error.status >= 500 && error.status < 600
 }));
 ```
 
-No `interval` is given here, so it defaults to 1000 ms — the smallest value the exponential strategy accepts, which makes this configuration valid. Accepting the configuration is not the same as retrying: only failing 5xx responses (per `doRetry`) are actually retried.
+`rejectErrorResponses()` makes HTTP errors eligible for retry. `doRetry` replaces the default method filter, so the example checks both the method and the status.
+
+On RC.2, specify an `interval` above 1000 ms for exponential retries. See [Exponential Backoff](./setting-up.md#exponential-backoff).
 
 ### **Powerful Interceptors**
 Implement cross-cutting concerns like authentication, logging, and error handling:

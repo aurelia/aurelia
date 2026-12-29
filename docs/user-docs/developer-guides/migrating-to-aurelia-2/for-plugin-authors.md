@@ -309,29 +309,31 @@ For the rest of your code, the pages for applications have the details: [Migrati
 
 ## Update a plugin to 2.0
 
-No RC.2 exports were removed, so most plugins compile as they are. Only code that calls the template compiler or `preprocess()`, or reads the router's instructions, may need changes. Run your tests with 2.0, and check these changes in behavior:
+These changes are for 2.0.0, not RC.2. [Check which version you're installing](from-release-candidates.md) before trying the replacements. Compile the plugin and check the types it exposes, especially if it calls the template compiler or `preprocess()` or reads router instructions. Run your tests on each version you support.
 
 | If your plugin… | In 2.0 |
 | --- | --- |
-| has components in a `repeat` or a `with` that is inside an `if` or a `switch` | They keep their state when they are hidden and shown again. The constructor and `created()` don't run a second time, but `binding()` and `attached()` do |
-| has a base class with `@watch` | Every subclass inherits it. If you repeated the `@watch` in a subclass, both methods run. If a subclass overrides the method, the one in the base class still runs, unless `@watch` is on the class and names the method: `@watch('value', 'valueChanged')` |
+| has components in a `repeat` or a `with` that is inside an `if` or a `switch` | A reopened form can retain state from another record. A cached `with` can keep its components. A `repeat` keeps a row for the same item at the same position, not just the same id. For a retained component, `binding()` and `attached()` run again, not the constructor or `created()` |
+| has a base class with `@watch` | Every subclass inherits it. If you repeated the `@watch` in a subclass, both methods run. If a subclass overrides the method, the one in the base class still runs, unless `@watch` is on the class and names the method: `@watch('value', 'onValue')`. A bindable already calls `valueChanged` without a watch |
 | adds bindables to a subclass | The base class and its other subclasses don't get them anymore |
-| logs with `ILogger` | Warnings and errors appear in the console of every development build, without any setup |
+| logs with `ILogger` | In a standard application, warnings and errors go to the console by default during development. A custom sink replaces that default. Production needs a sink |
 | uses the router | A string is a path, never a route id. See [Router: from the 2.0 release candidates](router-from-release-candidates.md) |
 
-[Upgrading from a release candidate](from-release-candidates.md) explains the first row and the one about `ILogger`, and what else affects applications.
+See [when components keep their state](from-release-candidates.md#lists-and-with-keep-their-components) and [where errors go](from-release-candidates.md#errors-in-the-console-and-in-your-error-tracker) for examples.
 
-**Coming from a beta?** `tooltip="Save"` now sets a property called `value`, unless you name another one: `@customAttribute({ name: 'tooltip', defaultProperty: 'text' })`. The settings `primary: true` and `defaultBindingMode` no longer do anything. Set `mode` on each `@bindable` instead. If the attribute has none, declare `@bindable({ mode: 'twoWay' }) value`. TypeScript reports both settings, but in JavaScript, there's no message.
+**Coming from beta.27 or earlier?** `tooltip="Save"` now sets a property called `value`, unless you name another one: `@customAttribute({ name: 'tooltip', defaultProperty: 'text' })`. The settings `primary: true` and `defaultBindingMode` no longer do anything. Set `mode` on each `@bindable` instead. For two-way binding on `value`, declare `@bindable({ mode: 'twoWay' }) value`. TypeScript reports both settings, but in JavaScript, there's no message.
 
 ## Before you publish
 
-Your plugin works in its own project. Whether it works in other people's applications depends mostly on one question: how many copies of Aurelia are there?
+A passing test in the plugin project doesn't tell you what another application loads. Test the package that application will install.
 
 ### Two copies of Aurelia
 
-Take a plugin with this element. `name` has a default value:
+Take a package that exports this element. Import `AcmeHello` in the host app and pass it to `Aurelia.register` before starting the app. `name` has a default value:
 
 ```typescript
+import { bindable, customElement } from 'aurelia';
+
 @customElement({ name: 'acme-hello', template: 'Hello ${name}!' })
 export class AcmeHello {
   @bindable name = 'World';
@@ -345,17 +347,19 @@ To try it, you install the plugin's folder in an application, with `npm install 
 <acme-hello name="Ada"></acme-hello>
 ```
 
-You see `Hello World!` and `Hello !`. The name got lost, and there's no error. During development, you may not notice, because Vite's development server can show `Hello Ada!`.
+You should see `Hello World!` and `Hello Ada!`. In a linked development folder the plugin can have its own `node_modules`. If the build includes both copies of Aurelia, you can get `Hello World!` and `Hello !` instead. The element appears but loses the value you passed it. The tooltip can fail with [AUR0016](../error-messages/0001-to-0023/aur0016.md) even though its `resolve()` calls are in the right place.
 
-The plugin's folder has a `node_modules` of its own, with its own copy of Aurelia. Even if both copies are the same version, one doesn't recognize what the other one creates. An element like this one still appears, but it loses the values that you pass to it. A class that calls `resolve()`, such as the tooltip, fails with [AUR0016](../error-messages/0001-to-0023/aur0016.md). The message suggests that `resolve()` is in the wrong place, but that isn't the cause here.
+Run `npm ls @aurelia/kernel --all` in the application to check installed versions. One version doesn't prove the application loaded one copy. Check the bundle for a second installation, bundled framework code or both the CommonJS and ES module files.
 
-To count the copies, run `npm ls @aurelia/kernel` in the application. Every line for `@aurelia/kernel` except for one should end with `deduped`.
-
-So don't install the folder. Run `npm pack` in it, and install the `.tgz` file. That's what other people get. Now the production build shows `Hello Ada!`.
+Build the plugin and run `npm pack` in its package directory. Install the resulting `.tgz` in a fresh application, build it for production and try the same example. Check the values, not just whether the build passed. In a Vite starter, [check the production settings](from-release-candidates.md#building-your-application). With `useDev: true`, even a production build uses the development files.
 
 ### Let the application choose the version
 
-The people who use your plugin can end up with two copies as well. That happens when your package asks for its own copy. So import from `'aurelia'`, and move it from `dependencies` to `peerDependencies`:
+Use `aurelia` as a peer rather than installing a private copy. Check what the published JavaScript and public type declarations import, including imports added by your build.
+
+Choose the range you test. The examples below use `^2.0.0` for stable 2.x releases. That range **excludes RC.2**. If you also support RC.2, use `>=2.0.0-rc.2 <3` for each Aurelia peer instead. This includes later release candidates of 2.0.0, not RC.1. Keep the application's Aurelia packages on the same version.
+
+For the tooltip, the only Aurelia package imported by the published code and types is `aurelia`:
 
 ```json
 {
@@ -365,9 +369,9 @@ The people who use your plugin can end up with two copies as well. That happens 
 }
 ```
 
-An application that still uses RC.2 has to update all of its Aurelia packages first. Otherwise, npm either refuses your plugin, or it only updates `aurelia`, and packages such as the router stay at RC.2. If your plugin works with RC.2, too, write `">=2.0.0-rc.2 <3"`, and use the same range for every Aurelia package. Then the application can stay as it is.
+If the **published plugin** imports `tasksSettled` from `@aurelia/runtime`, list that package too. The following example is for stable 2.x. For RC.2 support, change **both** ranges as above. The `aurelia` package already depends on the matching runtime. Marking the peer optional tells npm not to install it separately; it doesn't make the import optional.
 
-A few functions aren't in `aurelia`, such as `tasksSettled` from `@aurelia/runtime`. If your plugin needs one, declare its package too, but as optional. Without that, npm can install a newer version alongside the one in the application.
+An isolated install can make `@aurelia/runtime` available to `aurelia` but not to your plugin. Check in a fresh host. If the plugin can't resolve it, have the application install `@aurelia/runtime` directly at the same version as `aurelia`.
 
 ```json
 {
@@ -381,20 +385,20 @@ A few functions aren't in `aurelia`, such as `tasksSettled` from `@aurelia/runti
 }
 ```
 
-That's only for packages that come with `aurelia`. List others, such as `@aurelia/router`, without `optional`, and tell people to install them at the same version as `aurelia`.
+For a required package that doesn't come with `aurelia`, such as `@aurelia/router`, use a required peer.
 
-For your own build and tests, add all of these packages to `devDependencies` as well.
+For your own build and tests, also put the packages you use in `devDependencies`. Test-only imports don't belong in the published peer list.
 
 ### Publish JavaScript that every bundler understands
 
-An application's build doesn't prepare the files in `node_modules` for Aurelia, so your package has to be ready. A library build with Vite and `@aurelia/vite-plugin` does most of the work. It compiles the decorators, puts everything into one file, and turns `./tooltip.html?raw` and `./tooltip.css?inline` into strings. For `?raw`, TypeScript needs the types from `vite/client`. Mark `aurelia` and all `@aurelia/...` packages as `external`, or your package bundles its own copy. If the finished file imports from `@aurelia/runtime-html`, declare that package as optional, as above.
+Build the plugin before you distribute it. With Vite, mark `aurelia` and the `@aurelia/...` imports as `external` so the bundle doesn't include the framework. A library build with `@aurelia/vite-plugin` can compile the decorators and turn `./tooltip.html?raw` and `./tooltip.css?inline` into strings. For `?raw`, TypeScript needs the types from `vite/client`.
 
-The plugin project from `npx makes aurelia` is set up like this. In its `package.json`, remove `@aurelia/router` if you don't use it, and move the other Aurelia packages to `peerDependencies`, with a range instead of `latest`.
+The TypeScript plugin starter from `npx makes aurelia` supplies a library build. Check its output before setting peers. A template can add an import from `@aurelia/runtime-html` even if your own imports all come from `aurelia`. Remove unused dependencies such as `@aurelia/router` if you don't use it. Keep build tools and test packages in `devDependencies`, not in peers.
 
 If you only compile with TypeScript, check these points:
 
-- **ES modules:** don't publish only CommonJS. `require('aurelia')` loads other files than `import`, so such a plugin brings a second copy of Aurelia into the application, even with `peerDependencies`. As soon as one of its classes injects something from Aurelia, such as `INode`, the application stops with AUR0016.
+- **ES modules:** provide an ES module entry for applications that use `import`. If the plugin calls `require('aurelia')` while the application imports Aurelia as an ES module, the build can include both sets of files even with one installed version. A plugin that calls `resolve()` can then fail with AUR0016.
 - **Decorators:** don't set `"target": "ESNext"` in `tsconfig.json`. TypeScript then leaves the decorators in the file, and webpack stops at the first `@`.
-- **Relative imports:** write the extension, as in `'./shorten.js'`. With `"type": "module"` in `package.json`, webpack can't find the file otherwise.
+- **Relative imports:** write the extension, as in `'./shorten.js'`. Check relative imports in the published declarations too. With `"type": "module"`, a TypeScript consumer using `NodeNext` can reject an extensionless import there.
 - **Templates, and styles for Shadow DOM:** put them into strings in your code. `import template from './tooltip.html'` breaks the build of an application that uses Vite.
 - **Names:** give every resource one, as in `@customAttribute('tooltip')`. The conventions that take it from the class only work where Aurelia's build plugin compiles the file.

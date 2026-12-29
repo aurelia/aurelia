@@ -769,32 +769,47 @@ describe('validation-html/validation-controller.spec.ts', function () {
     $it('#2505 stale async result does not overwrite newer validation or corrupt validating state',
       async function ({ app: { controller: sut, validationRules } }) {
         const p: Person = new Person((void 0)!, (void 0)!, (void 0)!);
+        const resolvers: Array<(valid: boolean) => void> = [];
+        const started: Array<() => void> = [];
+        const waitForStart = (index: number) =>
+          resolvers.length > index
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => { started[index] = resolve; });
+
         validationRules
           .on(p)
           .ensure('name')
-          .satisfies(async (value: string) => {
-            if (value === 'taken') {
-              await new Promise((resolve) => setTimeout(resolve, 50));
-              return false;
-            }
-            await new Promise((resolve) => setTimeout(resolve, 1));
-            return true;
-          })
+          .satisfies(() => new Promise<boolean>((resolve) => {
+            const idx = resolvers.length;
+            resolvers.push(resolve);
+            started[idx]?.();
+          }))
           .withMessage('taken');
 
-        p.name = 'taken';
         const a = sut.validate(new ValidateInstruction(p, 'name'));
         assert.equal(sut.validating, true);
+        await waitForStart(0);
 
-        p.name = 'free';
         const b = sut.validate(new ValidateInstruction(p, 'name'));
         assert.equal(sut.validating, true);
+        await waitForStart(1);
 
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        // Resolve newer validation (b) first
+        resolvers[1](true);
+        await b;
         assert.equal(sut.validating, true);
+        assert.deepStrictEqual(
+          sut.results.filter((r) => !r.valid && r.propertyName === 'name').map((r) => r.toString()),
+          []
+        );
+        assert.deepStrictEqual(
+          sut.results.filter((r) => r.propertyName === 'name' && r.object === p).map((r) => r.valid),
+          [true]
+        );
 
-        await Promise.all([a, b]);
-
+        // Now resolve stale validation (a) as invalid — must be discarded
+        resolvers[0](false);
+        await a;
         assert.equal(sut.validating, false);
         assert.deepStrictEqual(
           sut.results.filter((r) => !r.valid && r.propertyName === 'name').map((r) => r.toString()),

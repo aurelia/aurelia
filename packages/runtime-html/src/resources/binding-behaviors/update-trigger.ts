@@ -36,7 +36,10 @@ export class UpdateTriggerBindingBehavior implements BindingBehaviorInstance {
     // todo(bigopon): potentially updateTrigger can be used to teach Aurelia adhoc listening capability
     //                since event names are the only thing needed
     if (targetConfig == null) {
-      throw createMappedError(ErrorNames.update_trigger_behavior_node_property_not_observable, binding);
+      const targetName = this._nodeObserverLocator.handles(binding.target, binding.targetProperty)
+        ? (binding.target as Node).nodeName
+        : 'target';
+      throw createMappedError(ErrorNames.update_trigger_behavior_node_property_not_observable, targetName, binding.targetProperty);
     }
     const targetObserver = this._nodeObserverLocator.getNodeObserver(
       binding.target as HTMLElement,

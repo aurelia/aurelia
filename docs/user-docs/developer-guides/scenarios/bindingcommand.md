@@ -85,11 +85,11 @@ To register the custom binding command, it needs to be registered with the depen
 ```typescript
 import Aurelia from 'aurelia';
 import { BsBindingCommand } from './bs-binding-command';
-import { MyRoot } from './my-root';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(BsBindingCommand)
-  .app(MyRoot)
+  .app(MyApp)
   .start();
 ```
 
@@ -120,6 +120,6 @@ And that's it! We have created our own binding command and registered it. This m
 
 This binding command can be seen in action below.
 
-{% embed url="https://stackblitz.com/edit/aurelia2-custom-binding-command?ctl=1&embed=1&file=src%2Fmy-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/templates/binding-command?file=src/bs-binding-command.ts" %}
 
-> Note that the example defines a custom attribute pattern to support `foo.bar.fizz.bs="ev => handle(ev)"` syntax.
+> Note that the example defines a custom attribute pattern to support `foo.bar.fizz.bs="ev => handleCustomEvent(ev)"` syntax.

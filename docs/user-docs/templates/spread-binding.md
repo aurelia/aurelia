@@ -70,7 +70,7 @@ Only keys that match bindable **property names** (`name`, `email`, `avatarUrl`) 
 
 You can technically combine spread syntax with explicit bindings, but it creates multiple bindings targeting the same property and can be confusing.
 
-Prefer one approach, or ensure the intent is obvious and well-documented. If you do mix them, the last declared binding typically “wins” at update time.
+Prefer one approach, or ensure the intent is obvious and well-documented. If you do mix them, the last declared binding “wins” at first. After that, the binding whose value changed last “wins”.
 
 ---
 
@@ -97,7 +97,6 @@ import { customElement, bindable } from 'aurelia';
 })
 export class FormInput {
   @bindable label!: string;
-  @bindable value!: string;
 }
 ```
 
@@ -125,6 +124,6 @@ You can also supply a capture filter function if you only want to capture certai
 
 ### Restrictions
 
-- You **cannot** transfer template controllers via `...$attrs` (you’ll get a compile error).
+- You **cannot** transfer template controllers via `...$attrs`. They are not captured, and apply to the component itself.
 - Don’t overuse deep “pass-through” chains; one or two layers is usually plenty.
 

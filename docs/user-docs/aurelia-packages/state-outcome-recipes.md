@@ -1,5 +1,5 @@
 ---
-description: Scenario-based patterns for @aurelia/state and @aurelia/store so you can solve common state challenges quickly.
+description: Scenario-based patterns for @aurelia/state so you can solve common state challenges quickly.
 ---
 
 # State Management Outcome Recipes
@@ -12,11 +12,16 @@ Use these guides when you know the behavior you want and need the exact combinat
 
 ### Steps
 
-1. Model the optimistic action so it records the previous value alongside the new value:
+1. Write an action handler that applies a patch to one item. The same action later applies the new value and, if saving fails, the previous one:
    ```typescript
    type AppState = { todos: Todo[] };
 
-   export const updateTodo = (state: AppState, { id, patch }: { id: string; patch: Partial<Todo> }) => {
+   type UpdateTodo = { type: 'updateTodo'; id: string; patch: Partial<Todo> };
+
+   export const updateTodo = (state: AppState, action: UpdateTodo) => {
+     if (action.type !== 'updateTodo') return state;
+
+     const { id, patch } = action;
      return {
        ...state,
        todos: state.todos.map(todo => todo.id === id ? { ...todo, ...patch } : todo)
@@ -25,18 +30,24 @@ Use these guides when you know the behavior you want and need the exact combinat
    ```
 2. Dispatch the optimistic action before the API call:
    ```typescript
-   const store = resolve(IStore<AppState>);
+   import { resolve } from 'aurelia';
+   import { IStore } from '@aurelia/state';
 
-   async function saveTodo(todo: Todo) {
-     const previous = structuredClone(todo);
-     store.dispatch(updateTodo, { id: todo.id, patch: { title: todo.title } });
+   export class TodoService {
+     private readonly store = resolve(IStore) as IStore<AppState>;
 
-     try {
-       await api.save(todo);
-     } catch (error) {
-       store.dispatch(updateTodo, { id: todo.id, patch: previous });
-       notifications.error('Saving failed, changes were reverted');
-       throw error;
+     // `todo` is an edited copy, not the object from the state
+     async saveTodo(todo: Todo) {
+       const previous = this.store.getState().todos.find(x => x.id === todo.id);
+       this.store.dispatch({ type: 'updateTodo', id: todo.id, patch: { title: todo.title } });
+
+       try {
+         await api.save(todo);
+       } catch (error) {
+         this.store.dispatch({ type: 'updateTodo', id: todo.id, patch: previous });
+         notifications.error('Saving failed, changes were reverted');
+         throw error;
+       }
      }
    }
    ```
@@ -56,14 +67,11 @@ Use these guides when you know the behavior you want and need the exact combinat
 
 1. Create a persistence middleware:
    ```typescript
-   import { MiddlewarePlacement, StoreMiddleware } from '@aurelia/state';
+   import { IStateMiddleware } from '@aurelia/state';
 
-   const persistMiddleware: StoreMiddleware = store => next => action => {
-     const result = next(action);
-     const snapshot = store.getState();
-     const subset = { filters: snapshot.filters };
+   const persistMiddleware: IStateMiddleware<AppState> = state => {
+     const subset = { filters: state.filters };
      indexedDBStorage.save('app-cache', subset);
-     return result;
    };
    ```
 2. Hydrate the initial state from storage before registering the plugin:
@@ -72,15 +80,15 @@ Use these guides when you know the behavior you want and need the exact combinat
    const initialState = { ...defaultState, ...persisted };
 
    Aurelia.register(StateDefaultConfiguration.init(initialState, {
-     middlewares: [{ middleware: persistMiddleware, placement: MiddlewarePlacement.After }]
-   }, actionHandlers));
+     middlewares: [{ middleware: persistMiddleware, placement: 'after' }]
+   }, ...actionHandlers)).app(MyApp).start();
    ```
 
 ### Checklist
 
 - Reloading the app restores the persisted filters without hitting the server.
 - Only the desired slice is stored (inspect IndexedDB to confirm).
-- Middleware placement `After` ensures the state snapshot reflects the latest changes.
+- Middleware placement `'after'` ensures the state snapshot reflects the latest changes.
 
 ## 3. Time-travel debugging / replay
 
@@ -90,21 +98,31 @@ Use these guides when you know the behavior you want and need the exact combinat
 
 1. Add a logging middleware that pushes actions and snapshots into an array:
    ```typescript
+   import { IStateMiddleware } from '@aurelia/state';
+
    const timeline: { action: any; state: AppState }[] = [];
 
-   const recordMiddleware: StoreMiddleware = store => next => action => {
-     const result = next(action);
-     timeline.push({ action, state: store.getState() });
-     return result;
+   // Register it with placement: 'after', so it sees the new state
+   const recordMiddleware: IStateMiddleware<AppState> = (state, action) => {
+     timeline.push({ action, state });
    };
    ```
 2. Expose helper functions on a debugging service:
    ```typescript
+   import { resolve } from 'aurelia';
+   import { IStore } from '@aurelia/state';
+
+   // Register this handler with the others
+   export const setState = (state: AppState, action: { type: string; state: AppState }) =>
+     action.type === 'setState' ? action.state : state;
+
    export class TimelineService {
+     private readonly store = resolve(IStore);
+
      jumpTo(index: number) {
        const snapshot = timeline[index];
        if (snapshot) {
-         store.dispatch(setState, snapshot.state);
+         this.store.dispatch({ type: 'setState', state: snapshot.state });
        }
      }
 
@@ -113,11 +131,11 @@ Use these guides when you know the behavior you want and need the exact combinat
      }
    }
    ```
-3. Optionally wire it to Redux DevTools by enabling the built-in devtools middleware in `StateDefaultConfiguration` or `StoreConfiguration`.
+3. Optionally connect the store to [Redux DevTools](./state.md#redux-devtools-integration).
 
 ### Checklist
 
-- Timeline entries display in the browser console (or DevTools) for each dispatch.
+- `TimelineService.entries` has one more entry after each dispatch.
 - Calling `jumpTo(n)` restores the exact state at that point.
 - Production builds can disable the middleware to reduce memory usage.
 
@@ -129,19 +147,30 @@ Use these guides when you know the behavior you want and need the exact combinat
 
 1. Create the store in a shared module and export the configured instance:
    ```typescript
-   const configured = StoreDefaultConfiguration.init(initialState, actionHandlers);
-   export const SharedStore = configured.register(new Container());
+   import { DI, ILogger } from '@aurelia/kernel';
+   import { Store } from '@aurelia/state';
+
+   export const sharedStore = new Store(initialState, actionHandlers, DI.createContainer().get(ILogger), () => null);
    ```
-2. In each micro-frontend, register the already configured store instead of creating a new one:
+2. In each micro-frontend, add the shared store to the store registry under a name:
    ```typescript
-   Aurelia.register(SharedStore);
+   import Aurelia, { AppTask } from 'aurelia';
+   import { IStoreRegistry, StateDefaultConfiguration } from '@aurelia/state';
+   import { sharedStore } from './shared-store';
+
+   Aurelia.register(
+     StateDefaultConfiguration.init({}),
+     AppTask.creating(IStoreRegistry, stores => stores.registerStore('shared', sharedStore))
+   ).app(MyApp).start();
    ```
+
+   Templates and view models then use it by its name, as in `textcontent.state:shared="user.name"` or `@fromState('shared', ...)`.
 3. Namespaces actions or use tags to avoid collisions when different teams add handlers.
 
 ### Checklist
 
 - All micro-frontends react to state changes regardless of which app dispatched the action.
-- Only one store instance exists (inspect via logging middleware).
+- Both apps use the same store named `shared`. Each still has its own default store.
 - Unmounting one micro-frontend leaves the store intact for the others.
 
 ## 5. Server-side pagination cache
@@ -154,21 +183,25 @@ Use these guides when you know the behavior you want and need the exact combinat
    ```typescript
    interface AppState { pageCache: Record<number, User[]>; currentPage: number; }
 
-   export const storePage = (state: AppState, { page, data }: { page: number; data: User[] }) => ({
+   type StorePage = { type: 'storePage'; page: number; data: User[] };
+
+   export const storePage = (state: AppState, action: StorePage) => action.type === 'storePage' ? {
      ...state,
-     currentPage: page,
-     pageCache: { ...state.pageCache, [page]: data }
-   });
+     currentPage: action.page,
+     pageCache: { ...state.pageCache, [action.page]: action.data }
+   } : state;
    ```
 2. In your view-model, consult the cache before calling the API:
    ```typescript
    const cached = store.getState().pageCache[page];
    if (cached) {
+     store.dispatch({ type: 'storePage', page, data: cached });
      return cached;
    }
 
    const data = await api.fetchUsers(page);
-   store.dispatch(storePage, { page, data });
+   store.dispatch({ type: 'storePage', page, data });
+   return data;
    ```
 3. Optionally add a `lastFetched` timestamp per page so you can invalidate stale entries.
 
@@ -186,17 +219,19 @@ Use these guides when you know the behavior you want and need the exact combinat
 
 1. Create an action that inserts or updates items when messages arrive:
    ```typescript
-   export const upsertQuote = (state: AppState, quote: Quote) => ({
+   type UpsertQuote = { type: 'upsertQuote'; quote: Quote };
+
+   export const upsertQuote = (state: AppState, action: UpsertQuote) => action.type === 'upsertQuote' ? {
      ...state,
-     quotes: { ...state.quotes, [quote.id]: quote }
-   });
+     quotes: { ...state.quotes, [action.quote.id]: action.quote }
+   } : state;
    ```
 2. Subscribe to the WebSocket once (for example in an `AppTask` or service) and dispatch on every message:
    ```typescript
    const socket = new WebSocket('/quotes');
    socket.addEventListener('message', event => {
      const quote = JSON.parse(event.data) as Quote;
-     store.dispatch(upsertQuote, quote);
+     store.dispatch({ type: 'upsertQuote', quote });
    });
    ```
 3. Return a cleanup handle so you can close the socket when the app tears down.
@@ -212,4 +247,4 @@ Use these guides when you know the behavior you want and need the exact combinat
 - [State plugin guide](./state.md)
 - [Store plugin guide](./store/README.md)
 - [Middleware](./store/middleware.md)
-- [Configuration and setup](./store/configuration-and-setup.md)
+- [Configuration and setup](./state.md#configuration)

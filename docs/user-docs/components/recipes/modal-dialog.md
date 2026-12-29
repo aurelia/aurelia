@@ -10,13 +10,12 @@ Learn to build a production-ready modal dialog with proper focus management, bac
 
 A modal dialog that supports:
 
-- Open/close with smooth animations
+- Smooth animation when it opens
 - Backdrop click to close (optional)
 - Escape key to close
 - Focus trap (keyboard focus stays within modal)
 - Return focus to trigger when closed
 - Accessible with ARIA attributes
-- Portal rendering (renders outside parent context)
 - Scrollable content
 
 ## Component Code
@@ -24,19 +23,19 @@ A modal dialog that supports:
 ### modal-dialog.ts
 
 ```typescript
-import { bindable, IEventAggregator } from 'aurelia';
+import { bindable, BindingMode, IEventAggregator } from 'aurelia';
 import { resolve } from '@aurelia/kernel';
 import { queueTask } from '@aurelia/runtime';
-import { IPlatform } from '@aurelia/runtime-html';
+import { IAuSlotsInfo, IPlatform } from '@aurelia/runtime-html';
 
 export class ModalDialog {
-  @bindable open = false;
+  @bindable({ mode: BindingMode.twoWay }) open = false;
   @bindable closeOnBackdropClick = true;
   @bindable closeOnEscape = true;
   @bindable size: 'small' | 'medium' | 'large' | 'full' = 'medium';
 
   private platform = resolve(IPlatform);
-  private element?: HTMLElement;
+  private slots = resolve(IAuSlotsInfo);
   private modalElement?: HTMLElement;
   private previousActiveElement?: HTMLElement;
   private focusableElements: HTMLElement[] = [];
@@ -47,11 +46,6 @@ export class ModalDialog {
     } else {
       this.onClose();
     }
-  }
-
-  attaching(initiator: HTMLElement) {
-    this.element = initiator;
-    this.modalElement = this.element.querySelector('[data-modal]') as HTMLElement;
   }
 
   detaching() {
@@ -132,14 +126,18 @@ export class ModalDialog {
   }
 
   private focusFirstElement() {
-    const firstFocusable = this.focusableElements[0];
+    const firstFocusable = this.focusableElements[0] ?? this.modalElement;
     if (firstFocusable) {
       firstFocusable.focus();
     }
   }
 
   private handleTabKey(event: KeyboardEvent) {
-    if (this.focusableElements.length === 0) return;
+    this.updateFocusableElements();
+    if (this.focusableElements.length === 0) {
+      event.preventDefault();
+      return;
+    }
 
     const firstElement = this.focusableElements[0];
     const lastElement = this.focusableElements[this.focusableElements.length - 1];
@@ -147,7 +145,7 @@ export class ModalDialog {
 
     if (event.shiftKey) {
       // Shift + Tab: Move backwards
-      if (activeElement === firstElement) {
+      if (activeElement === firstElement || activeElement === this.modalElement) {
         event.preventDefault();
         lastElement.focus();
       }
@@ -167,11 +165,13 @@ export class ModalDialog {
 ```html
 <div
   if.bind="open"
-  class="modal modal--\${size}"
+  class="modal modal--${size}"
   role="dialog"
   aria-modal="true"
+  tabindex="-1"
   keydown.trigger="handleKeyDown($event)"
-  data-modal>
+  data-modal
+  ref="modalElement">
 
   <!-- Backdrop -->
   <div
@@ -182,7 +182,7 @@ export class ModalDialog {
     <div class="modal__content" role="document">
 
       <!-- Header slot -->
-      <div class="modal__header" if.bind="$slots.header">
+      <div class="modal__header" if.bind="slots.projectedSlots.includes('header')">
         <au-slot name="header"></au-slot>
         <button
           type="button"
@@ -201,7 +201,7 @@ export class ModalDialog {
       </div>
 
       <!-- Footer slot -->
-      <div class="modal__footer" if.bind="$slots.footer">
+      <div class="modal__footer" if.bind="slots.projectedSlots.includes('footer')">
         <au-slot name="footer"></au-slot>
       </div>
 
@@ -403,6 +403,8 @@ export class YourComponent {
 
 ```html
 <!-- your-component.html -->
+<import from="./modal-dialog"></import>
+
 <button click.trigger="openModal()">Open Modal</button>
 
 <modal-dialog open.bind="showModal">
@@ -420,9 +422,18 @@ export class YourComponent {
 ### Confirmation Dialog
 
 ```typescript
+import { observable } from 'aurelia';
+
 export class ConfirmDialog {
-  showConfirm = false;
+  @observable showConfirm = false;
   confirmMessage = '';
+
+  // Escape, the backdrop, and the close button count as a "no"
+  showConfirmChanged(open: boolean) {
+    if (!open) {
+      this.resolveConfirm?.(false);
+    }
+  }
 
   confirm(message: string): Promise<boolean> {
     this.confirmMessage = message;
@@ -434,10 +445,10 @@ export class ConfirmDialog {
   }
 
   handleConfirm(result: boolean) {
-    this.showConfirm = false;
     if (this.resolveConfirm) {
       this.resolveConfirm(result);
     }
+    this.showConfirm = false;
   }
 
   async deleteItem() {
@@ -455,7 +466,7 @@ export class ConfirmDialog {
 <modal-dialog open.bind="showConfirm" size="small">
   <h2 au-slot="header">Confirm Action</h2>
 
-  <p>\${confirmMessage}</p>
+  <p>${confirmMessage}</p>
 
   <div au-slot="footer">
     <button class="btn-secondary" click.trigger="handleConfirm(false)">
@@ -584,7 +595,7 @@ describe('ModalDialog', () => {
 
     await new Promise(resolve => setTimeout(resolve, 10));
 
-    trigger.keydown(getBy('[data-modal]'), { key: 'Escape' });
+    trigger.keydown('[data-modal]', { key: 'Escape' });
 
     expect(component.isOpen).toBe(false);
 
@@ -601,7 +612,7 @@ describe('ModalDialog', () => {
 
     await new Promise(resolve => setTimeout(resolve, 10));
 
-    trigger.click(getBy('.modal__backdrop'));
+    trigger.click('.modal__backdrop');
 
     expect(component.isOpen).toBe(false);
 
@@ -618,7 +629,7 @@ describe('ModalDialog', () => {
 
     await new Promise(resolve => setTimeout(resolve, 10));
 
-    trigger.click(getBy('.modal__content'));
+    trigger.click('.modal__content');
 
     expect(component.isOpen).toBe(true);
 
@@ -664,22 +675,22 @@ This modal follows WCAG 2.1 guidelines:
 
 ### 1. Add Transition Animations
 
-Use Aurelia's animation system for smoother transitions:
+Use the Web Animations API for smoother transitions:
 
 ```typescript
-import { animator } from '@aurelia/runtime-html';
+import { tasksSettled } from '@aurelia/runtime';
 
-export class AnimatedModal {
-  private animator = resolve(animator);
+export class ModalDialog {
+  // The rest of the class stays as it is
 
   async openModal() {
     this.open = true;
     await tasksSettled();
-    await this.animator.enter(this.modalElement!);
+    await this.modalElement!.animate({ opacity: [0, 1] }, 200).finished;
   }
 
   async closeModal() {
-    await this.animator.leave(this.modalElement!);
+    await this.modalElement!.animate({ opacity: [1, 0] }, 200).finished;
     this.open = false;
   }
 }
@@ -688,7 +699,8 @@ export class AnimatedModal {
 ### 2. Add Confirmation Before Close
 
 ```typescript
-export class UnsavedChangesModal {
+export class ModalDialog {
+  // The rest of the class stays as it is
   @bindable hasUnsavedChanges = false;
 
   async closeModal() {
@@ -745,6 +757,62 @@ export class ModalService {
     this.ea.publish('modal:open', config);
   }
 }
+```
+
+The service only publishes an event. Add a component to your root view that listens for it and shows the dialog:
+
+```typescript
+// modal-host.ts
+import { type IDisposable, IEventAggregator } from 'aurelia';
+import { resolve } from '@aurelia/kernel';
+import type { ModalConfig } from './modal-service';
+
+export class ModalHost {
+  open = false;
+  config?: ModalConfig;
+
+  private ea = resolve(IEventAggregator);
+  private subscription?: IDisposable;
+
+  binding() {
+    this.subscription = this.ea.subscribe('modal:open', (config: ModalConfig) => {
+      this.config = config;
+      this.open = true;
+    });
+  }
+
+  unbinding() {
+    this.subscription?.dispose();
+  }
+
+  choose(action: () => void) {
+    this.open = false;
+    action();
+  }
+}
+```
+
+```html
+<!-- modal-host.html -->
+<import from="./modal-dialog"></import>
+
+<modal-dialog
+  open.bind="open"
+  size="small"
+  close-on-escape.bind="false"
+  close-on-backdrop-click.bind="false">
+  <h2>${config.title}</h2>
+  <p>${config.message}</p>
+
+  <div au-slot="footer">
+    <button
+      repeat.for="button of config.buttons"
+      class="${button.primary ? 'btn-primary' : 'btn-secondary'}"
+      click.trigger="choose(button.action)">
+      ${button.label}
+    </button>
+  </div>
+</modal-dialog>
 ```
 
 ## Best Practices

@@ -5,7 +5,7 @@ description: >-
 
 # Quick Install Guide
 
-Get Aurelia up and running in 5 minutes or less.
+Get Aurelia up and running in 5 minutes or less. If you already have a website, you can also [add Aurelia to one of its pages](existing-page.md), without a new project.
 
 ## Prerequisites
 

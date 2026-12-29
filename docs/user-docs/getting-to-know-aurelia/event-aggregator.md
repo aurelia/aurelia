@@ -6,7 +6,7 @@ description: Use Aurelia's Event Aggregator for lightweight pub/sub communicatio
 
 The Event Aggregator provides a lightweight pub/sub mechanism for communication between components in your Aurelia applications. This documentation covers the basics of using the Event Aggregator, along with several advanced use cases for cross-component communication.
 
-Aurelia registers a singleton `EventAggregator` behind the `IEventAggregator` interface. Resolving that token gives you the shared broker, and events are dispatched synchronously within the current tick—if a handler does heavy work, offload it to a task queue to keep the UI responsive.
+Aurelia registers a singleton `EventAggregator` behind the `IEventAggregator` interface. Resolving that token gives you the shared broker, and events are dispatched synchronously within the current tick. If a handler does heavy work, run it in [`queueAsyncTask`](task-queue.md) with a `delay` of about 50 ms, so that the browser can update the page first.
 
 {% hint style="info" %}
 The Event Aggregator is designed solely for handling custom events within your application; it is not intended to replace native DOM events. For native event handling, continue to use standard event listeners.
@@ -21,15 +21,20 @@ To use the Event Aggregator in Aurelia, inject the `IEventAggregator` interface 
 ### Injecting and Subscribing
 
 ```typescript
-import { ICustomElementViewModel, IEventAggregator, resolve } from 'aurelia';
+import { ICustomElementViewModel, IDisposable, IEventAggregator, resolve } from 'aurelia';
 
 export class MyComponent implements ICustomElementViewModel {
   readonly ea: IEventAggregator = resolve(IEventAggregator);
+  private subscription: IDisposable;
 
   bound() {
-    this.ea.subscribe('event-name', payload => {
+    this.subscription = this.ea.subscribe('event-name', payload => {
       // Handle the event payload
     });
+  }
+
+  unbinding() {
+    this.subscription.dispose();
   }
 }
 ```
@@ -95,13 +100,22 @@ export class ToastCenter {
 When a listener should run only once, use `subscribeOnce` so it disposes itself automatically after the first payload.
 
 ```typescript
+import { IDisposable, IEventAggregator, resolve } from 'aurelia';
+
 export class DialogHost {
   private readonly ea = resolve(IEventAggregator);
 
+  private subscription: IDisposable;
+
   attached() {
-    this.ea.subscribeOnce('dialog:closed', () => {
+    this.subscription = this.ea.subscribeOnce('dialog:closed', () => {
       this.reset();
     });
+  }
+
+  detaching() {
+    // The event may not have arrived yet.
+    this.subscription.dispose();
   }
 }
 ```
@@ -177,19 +191,19 @@ export class HelloParent {
 
 ### Use Case #2: Plugin with Internal Communication
 
-Sometimes a plugin needs to communicate internally without affecting global event subscriptions. You can create a new instance of the Event Aggregator to scope these events locally.
+Sometimes a plugin needs to communicate internally without affecting global event subscriptions. You can create a new instance of the Event Aggregator to scope these events locally. With `newInstanceForScope`, the components inside the plugin get the same instance.
 
 #### Plugin Component (Internal Communication)
 
 ```typescript
-import { IEventAggregator, IDisposable, newInstanceOf, resolve } from 'aurelia';
+import { IEventAggregator, IDisposable, newInstanceForScope, resolve } from 'aurelia';
 
 export class MyGridPlugin {
   searchFilter: string = 'something';
   private subscription: IDisposable;
 
   // Create a new instance for isolated internal communication.
-  constructor(private readonly ea: IEventAggregator = resolve(newInstanceOf(IEventAggregator))) {
+  constructor(private readonly ea: IEventAggregator = resolve(newInstanceForScope(IEventAggregator))) {
     this.subscription = this.ea.subscribe('filter:cleared', () => {
       this.searchFilter = '';
     });
@@ -201,12 +215,13 @@ export class MyGridPlugin {
 }
 ```
 
-#### Service (Triggering the Event)
+#### Component Inside the Plugin (Triggering the Event)
 
 ```typescript
 import { IEventAggregator, resolve } from 'aurelia';
 
-export class FilterService {
+// Used in the template of the plugin component.
+export class FilterBar {
   readonly ea: IEventAggregator = resolve(IEventAggregator);
 
   clear(): void {
@@ -220,7 +235,7 @@ export class FilterService {
 A plugin can require both local (plugin-scoped) event handling as well as listening to global events. In this scenario, inject two separate instances of the Event Aggregator.
 
 ```typescript
-import { IEventAggregator, IDisposable, newInstanceOf, resolve } from 'aurelia';
+import { IEventAggregator, IDisposable, newInstanceForScope, resolve } from 'aurelia';
 
 export class MyGridPlugin {
   searchFilter: string = 'something';
@@ -230,7 +245,7 @@ export class MyGridPlugin {
     // Global Event Aggregator for externally triggered events
     private globalEa: IEventAggregator = resolve(IEventAggregator),
     // Plugin-specific Event Aggregator for isolated internal events
-    private pluginEa: IEventAggregator = resolve(newInstanceOf(IEventAggregator))
+    private pluginEa: IEventAggregator = resolve(newInstanceForScope(IEventAggregator))
   ) {
     this.subscriptions.push(
       this.pluginEa.subscribe('filter:cleared', () => {
@@ -261,7 +276,7 @@ You may wish to extend the functionality of the Event Aggregator by wrapping or 
 ```typescript
 import { IEventAggregator, IDisposable, resolve } from 'aurelia';
 
-export class ExtendedEventAggregator implements IEventAggregator {
+export class ExtendedEventAggregator {
   subscriberNames: string[] = [];
   private innerEa: IEventAggregator = resolve(IEventAggregator);
 
@@ -275,6 +290,7 @@ export class ExtendedEventAggregator implements IEventAggregator {
   }
 
   subscribeOnce(event: string, callback: (data?: any) => void): IDisposable {
+    this.subscriberNames.push(event);
     return this.innerEa.subscribeOnce(event, callback);
   }
 

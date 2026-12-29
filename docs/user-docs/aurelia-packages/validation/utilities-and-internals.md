@@ -366,10 +366,11 @@ interface User {
 
 export class UserValidation {
   private validationRules = resolve(IValidationRules);
+  private user: User = { username: '', profile: { email: '', age: 0 } };
 
   public setupRules(): void {
     this.validationRules
-      .on<User>(this as any)
+      .on(this.user)
 
       // Using string property names
       .ensure('username')

@@ -109,8 +109,6 @@ The following example fetches a random advice slip from an API each time a butto
 {% tabs %}
 {% tab title="my-app.html" %}
 ```html
-<let adviceIndex.bind="0"></let>
-
 <div promise.bind="fetchAdvice(adviceIndex)">
   <span pending>Fetching advice...</span>
   <span then="adviceData">
@@ -153,18 +151,21 @@ export class MyApp {
 
 **Key Points:**
 
-- **`adviceIndex`**: This variable, initialized with `let adviceIndex.bind="0"`, acts as a parameter to `fetchAdvice`. Incrementing `adviceIndex` via the button click triggers Aurelia to re-evaluate `fetchAdvice(adviceIndex)`.
+- **`adviceIndex`**: This property of the view model acts as a parameter to `fetchAdvice`. Incrementing `adviceIndex` via the button click triggers Aurelia to re-evaluate `fetchAdvice(adviceIndex)`.
 - **Function Re-execution**: Aurelia re-executes `fetchAdvice` only when `adviceIndex` changes, ensuring efficient handling of function-based promises.
 - **Error Handling**: The `.catch` template gracefully handles fetch errors, providing user-friendly feedback and a "Try Again" button.
 
-{% embed url="https://stackblitz.com/edit/au2-promise-binding-using-functions-improved?ctl=1&embed=1&file=src/my-app.ts" %}
+In the live example below, a local function stands in for the API. Every third request fails, so that you can also see the `catch` template.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/templates/promise-function-call?file=src/my-app.html" %}
 
 ## Isolated Promise Binding Scope
 
-The `promise.bind` template controller creates its own isolated scope. This is crucial to prevent naming conflicts and unintended modification of the parent view model or scope.
+The `promise.bind` template controller creates its own scope. Declare the variables of `then` and `catch` in it with `<let>` to prevent naming conflicts and unintended modification of the parent view model or scope.
 
 ```html
 <div promise.bind="userPromise">
+  <let user-data.bind="null"></let> <let user-error.bind="null"></let>
   <template then="userData">
     <user-profile user-data.bind="userData"></user-profile>
     <p>User ID within promise scope: ${userData.id}</p>
@@ -179,7 +180,7 @@ The `promise.bind` template controller creates its own isolated scope. This is c
 
 In this example:
 
-- **`userData` and `userError`**: These variables are scoped *only* within the `promise.bind` context. They do not pollute the parent view model scope.
+- **`userData` and `userError`**: The `<let>` elements keep these variables within the `promise.bind` context, so they do not pollute the parent view model scope. Without them, Aurelia creates the variables on the view model, and two promises that use the same name overwrite each other.
 - **Component Communication**: To pass data to child components (like `<user-profile>`), use property binding (e.g., `user-data.bind="userData"`).
 - **Parent Scope Access (Discouraged)**: While you *can* access the parent scope using `$parent`, it's generally better to manage data flow through explicit bindings and avoid relying on parent scope access for maintainability.
 
@@ -219,12 +220,12 @@ Aurelia 2 supports nesting `promise.bind` controllers to handle scenarios where 
 When using `promise.bind` within a `repeat.for` loop, it's crucial to manage scope correctly, especially if you need to access data from each promise iteration. Using `let` bindings within the `<template promise.bind="...">` is highly recommended to create proper scoping for each iteration.
 
 ```html
-<let promiseItems.bind="[[42, true], ['error-string', false], ['success-string', true]]"></let>
+<let promise-items.bind="[[42, true], ['error-string', false], ['success-string', true]]"></let>
 <ul>
   <template repeat.for="item of promiseItems">
     <li>
       <template promise.bind="createPromise(item[0], item[1])">
-        <let itemData.bind="null"></let> <let itemError.bind="null"></let>
+        <let item-data.bind="null"></let> <let item-error.bind="null"></let>
         <span pending>Processing item...</span>
         <span then="itemData">Item processed successfully: ${itemData}</span>
         <span catch="itemError">Item processing failed: ${itemError.message}</span>
@@ -236,8 +237,6 @@ When using `promise.bind` within a `repeat.for` loop, it's crucial to manage sco
 
 ```typescript
 export class MyApp {
-  promiseItems: any[][]; // Defined in HTML using <let>
-
   createPromise(value: any, shouldResolve: boolean): Promise<any> {
     return new Promise((resolve, reject) => {
       setTimeout(() => {
@@ -254,6 +253,6 @@ export class MyApp {
 
 **Importance of `<let>` Bindings:**
 
-- **Scoped Context**: The lines `<let itemData.bind="null"></let>` and `<let itemError.bind="null"></let>` inside the `promise.bind` template are *essential*. They create `itemData` and `itemError` properties in the *overriding context* of each `promise.bind` iteration.
+- **Scoped Context**: The lines `<let item-data.bind="null"></let>` and `<let item-error.bind="null"></let>` inside the `promise.bind` template are *essential*. They create `itemData` and `itemError` properties in the *overriding context* of each `promise.bind` iteration.
 - **Preventing Overwriting**: Without these `let` bindings, `itemData` and `itemError` would be created in the *binding context*, which is shared across all iterations of the `repeat.for` loop. This would lead to data from later iterations overwriting data from earlier ones, resulting in incorrect or unpredictable behavior.
 - **Correct Output**: With `let` bindings, each iteration of the `repeat.for` loop gets its own isolated scope for `itemData` and `itemError`, ensuring correct rendering for each promise in the list.

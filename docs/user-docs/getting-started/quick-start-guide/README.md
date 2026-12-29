@@ -12,11 +12,11 @@ Build your first Aurelia app in 10 minutes! This complete guide takes you from z
 
 An interactive hello world app where typing in a text field instantly updates the greeting. No page refreshes, no complex setup - just pure Aurelia magic.
 
-{% embed url="https://stackblitz.com/edit/aurelia-hello-world?embed=1&file=my-app.html" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/getting-started/hello-world?file=src/hello-name.html" %}
 
 ## Prerequisites
 
-- Recent version of [Node.js](https://nodejs.org/en/) installed
+- [Node.js](https://nodejs.org/en/) 24.x and npm for this tutorial
 - Basic knowledge of JavaScript, HTML, and CSS
 
 ## Step 1: Create Your Project
@@ -29,8 +29,10 @@ npx makes aurelia
 
 When prompted:
 - Project name: `hello-world`
-- Setup: Choose TypeScript or ESNext (JavaScript) 
-- Install dependencies: `yes`
+- Setup: Choose **Default TypeScript Aurelia 2 App** or **Default ESNext Aurelia 2 App** (JavaScript)
+- Install dependencies: **Yes, use npm**
+
+If you chose JavaScript, use `.js` wherever the tutorial says `.ts`. Edit the existing `src/my-app.js` and create `src/hello-name.js` in Step 3. Don't add a second file called `my-app.ts`.
 
 Navigate to your project and start the development server:
 
@@ -117,6 +119,8 @@ That's it! You've built a reactive Aurelia application with:
 - Custom components
 - Data binding
 - Real-time updates
+
+Using VS Code? [Change one word in `value.bind`](inspect-a-binding.md), predict what the heading will do, and check your answer in the editor and the browser.
 
 ## Key Concepts You Learned
 

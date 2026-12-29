@@ -25,23 +25,29 @@ The template compiler processes this into instruction arrays:
 ```typescript
 const instructions = [
   [ // Instructions for <my-element>
-    new HydrateElementInstruction(
-      'my-element',                    // Element name/definition
-      [                               // Property instructions
-        new PropertyBindingInstruction('name', 'value', BindingMode.toView),
-        new ListenerBindingInstruction('doSomething()', 'click', false, null)
+    {
+      type: itHydrateElement,
+      res: 'my-element',              // Element name/definition
+      props: [                        // Property instructions
+        { type: itPropertyBinding, from: 'name', to: 'value', mode: BindingMode.toView }
       ],
-      null,                           // Projections
-      false,                          // Containerless
-      [],                             // Captures
-      {}                              // Data
-    )
-  ],
-  [ // Instructions for <p> inside my-element
-    new InterpolationInstruction('message', 'textContent')
+      projections: {                  // Content of <my-element>, compiled on its own
+        default: {
+          instructions: [
+            [{ type: itTextBinding, from: 'message' }] // Instructions for the text in <p>
+          ]
+        }
+      },
+      containerless: false,
+      captures: [],
+      data: {}
+    },
+    { type: itListenerBinding, from: 'doSomething()', to: 'click', capture: false, modifier: null }
   ]
 ];
 ```
+
+This assumes that `value` is a bindable property of `<my-element>`. Real instructions contain parsed expressions. The examples on this page show their text instead.
 
 ### Runtime Phase
 At runtime, renderers execute these instructions:
@@ -49,11 +55,13 @@ At runtime, renderers execute these instructions:
 1. **CustomElementRenderer** creates the `my-element` component instance
 2. **PropertyBindingRenderer** creates a binding from `name` to the `value` property
 3. **ListenerBindingRenderer** creates a click event listener
-4. **InterpolationRenderer** creates a text binding for `${message}`
+4. **TextBindingRenderer** creates a text binding for `${message}`
 
 All bindings are added to the component's controller and activated during the binding lifecycle.
 
 ## Instruction Types and What They Do
+
+The `type` of an instruction is a number. `@aurelia/template-compiler` exports a constant for each of them, with the prefix `it`: `itHydrateElement` for `hydrateElement`, and so on.
 
 ### Component Creation
 - **`hydrateElement`** - Creates custom element instances
@@ -62,17 +70,19 @@ All bindings are added to the component's controller and activated during the bi
 
 ### Data Binding
 - **`propertyBinding`** - Property bindings (`.bind`, `.two-way`, etc.)
-- **`interpolation`** - Text interpolation `${...}`
-- **`attributeBinding`** - Attribute bindings (`.attr`)
-- **`stylePropertyBinding`** - Style bindings (`.style`)
+- **`textBinding`** - Text interpolation `${...}`
+- **`interpolation`** - Interpolation in an attribute, as in `title="${...}"`
+- **`attributeBinding`** - Attribute, class, and style bindings (`.attr`, `.class`, `.style`)
 
 ### Event Handling
 - **`listenerBinding`** - Event listeners (`.trigger`, `.capture`)
 
 ### Static Values  
-- **`setProperty`** - Static property values
-- **`setAttribute`** - Static attribute values
-- **`setClassAttribute`** - Static class values
+- **`setProperty`** - Static values for bindable properties
+- **`setAttribute`** - Static attributes on the outer `<template>` of a component
+- **`setClassAttribute`** - Static classes on the outer `<template>` of a component
+
+Other static attributes stay in the template and need no instruction.
 
 ### Advanced Features
 - **`refBinding`** - Reference bindings (`ref` attribute)
@@ -85,11 +95,16 @@ All bindings are added to the component's controller and activated during the bi
 You can examine compiled instructions in the browser devtools:
 
 ```typescript
-// In a component's constructor or attached() lifecycle
+import { IContainer, resolve } from '@aurelia/kernel';
+import { CustomElement, IRendering } from '@aurelia/runtime-html';
+
 export class MyComponent {
-  constructor() {
-    // Access the compiled definition
-    const definition = CustomElement.getDefinition(this.constructor);
+  private readonly container = resolve(IContainer);
+  private readonly rendering = resolve(IRendering);
+
+  attached() {
+    // The template is compiled by now, so this returns the compiled definition
+    const definition = this.rendering.compile(CustomElement.getDefinition(this.constructor), this.container);
     console.log('Compiled instructions:', definition.instructions);
   }
 }
@@ -113,10 +128,12 @@ When bindings don't work as expected:
 4. Check if custom elements/attributes were resolved properly
 
 ```typescript
+import { itPropertyBinding, type PropertyBindingInstruction } from '@aurelia/template-compiler';
+
 // Example: Debug why a binding isn't working
 const instructions = definition.instructions[0]; // First target
-const propertyBinding = instructions.find(i => i.type === 'rg'); // propertyBinding type
-console.log('Binding from:', propertyBinding.from);
+const propertyBinding = instructions.find(i => i.type === itPropertyBinding) as PropertyBindingInstruction;
+console.log('Binding from:', propertyBinding.from); // The parsed expression
 console.log('Binding to:', propertyBinding.to);
 console.log('Binding mode:', propertyBinding.mode);
 ```
@@ -129,7 +146,7 @@ console.log('Binding mode:', propertyBinding.mode);
 ```
 Compiles to:
 ```typescript
-new PropertyBindingInstruction('name', 'value', BindingMode.twoWay)
+{ type: itPropertyBinding, from: 'name', to: 'value', mode: BindingMode.twoWay }
 ```
 
 ### Event Binding
@@ -138,7 +155,7 @@ new PropertyBindingInstruction('name', 'value', BindingMode.twoWay)
 ```
 Compiles to:
 ```typescript
-new ListenerBindingInstruction('save()', 'click', false, null)
+{ type: itListenerBinding, from: 'save()', to: 'click', capture: false, modifier: null }
 ```
 
 ### String Interpolation
@@ -147,7 +164,8 @@ new ListenerBindingInstruction('save()', 'click', false, null)
 ```
 Compiles to:
 ```typescript
-new InterpolationInstruction('`${firstName} ${lastName}`', 'textContent')
+[{ type: itTextBinding, from: 'firstName' }], // First target
+[{ type: itTextBinding, from: 'lastName' }]   // Second target
 ```
 
 ### Custom Element with Bindables
@@ -156,14 +174,15 @@ new InterpolationInstruction('`${firstName} ${lastName}`', 'textContent')
 ```
 Compiles to:
 ```typescript
-new HydrateElementInstruction(
-  'user-card',
-  [
-    new PropertyBindingInstruction('user.name', 'name', BindingMode.toView),
-    new PropertyBindingInstruction('user.age', 'age', BindingMode.toView)
+{
+  type: itHydrateElement,
+  res: 'user-card',
+  props: [
+    { type: itPropertyBinding, from: 'user.name', to: 'name', mode: BindingMode.toView },
+    { type: itPropertyBinding, from: 'user.age', to: 'age', mode: BindingMode.toView }
   ],
-  null, false, [], {}
-)
+  projections: null, containerless: false, captures: [], data: {}
+}
 ```
 
 ### Template Controller (Repeater)
@@ -172,12 +191,13 @@ new HydrateElementInstruction(
 ```
 Compiles to:
 ```typescript
-new HydrateTemplateController(
-  definition,  // Template controller definition
-  'repeat',    // Resource name or definition
-  undefined,   // Alias
-  [new IteratorBindingInstruction('item of items', 'items', [])]
-)
+{
+  type: itHydrateTemplateController,
+  def: definition,   // Definition of the repeated content
+  res: 'repeat',     // Resource name or definition
+  alias: undefined,  // Alias
+  props: [{ type: itIteratorBinding, forOf: 'item of items', to: 'items', props: [] }]
+}
 ```
 
 ## Extending the System
@@ -210,9 +230,10 @@ export class UserCard {
 ```
 
 The decorator automatically:
-1. Creates a resource definition with metadata
-2. Registers the resource in the DI container with key: `"au:resource:custom-element:user-card"`
-3. Stores the definition for later compilation use
+1. Creates a resource definition with metadata and the key `"au:resource:custom-element:user-card"`
+2. Stores the definition for later compilation use
+
+It doesn't register the resource. That happens with `Aurelia.register(UserCard)`, with the `dependencies` of another component, or with an `<import>` in a template.
 
 #### Static `$au` Property Registration
 ```typescript
@@ -262,14 +283,16 @@ At runtime, the CustomElementRenderer processes `HydrateElementInstruction`:
 export const CustomElementRenderer = renderer(class {
   public render(/* ... */, instruction: HydrateElementInstruction) {
     // Resolve resource definition if not already resolved
-    const definition = instruction.def ?? 
-      renderingCtrl.container.find(CustomElement, instruction.res);
+    const definition = typeof instruction.res === 'string'
+      ? CustomElement.find(renderingCtrl.container, instruction.res)
+      : instruction.res;
     
-    // Create component instance using DI
-    const component = renderingCtrl.container.invoke(definition.Type);
+    // Create component instance using DI, in a container of its own
+    const container = renderingCtrl.container.createChild();
+    const component = container.invoke(definition.Type);
     
     // Create controller and add to hierarchy
-    const controller = Controller.createForCustomElement(/* ... */);
+    const controller = Controller.$el(/* ... */);
     renderingCtrl.addChild(controller);
   }
 });
@@ -292,21 +315,27 @@ pageContainer.register(PageSpecificCard);
 const componentContainer = pageContainer.createChild();
 ```
 
-Resource resolution follows the hierarchy:
+Resource resolution skips the containers in between:
 1. Check current container
-2. Check parent containers up to root
+2. Check the root container
 3. Return null if not found
+
+In this example, `componentContainer` finds `GlobalButton` but not `PageSpecificCard`.
 
 ### Debugging Resource Registration
 
 Check what resources are registered:
 
 ```typescript
+import { CustomElement, IContainer, resolve } from 'aurelia';
+
 // In a component
 export class MyComponent {
-  constructor(private container: IContainer) {
+  private readonly container = resolve(IContainer);
+
+  attached() {
     // Check if a resource is registered
-    const definition = this.container.find(CustomElement, 'user-card');
+    const definition = CustomElement.find(this.container, 'user-card');
     console.log('UserCard registered:', definition !== null);
     
     // Access registration details

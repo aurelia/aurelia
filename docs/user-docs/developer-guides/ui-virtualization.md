@@ -40,7 +40,7 @@ Aurelia
 
 ### Simple List
 
-Use `virtual-repeat.for` just like the standard `repeat`, with one important requirement: **your container must have a fixed height and `overflow: scroll` or `overflow: auto`**.
+Use `virtual-repeat.for` just like the standard `repeat`, with one important requirement: **your container must have a limited height and `overflow: scroll` or `overflow: auto`**.
 
 ### Configuration options
 
@@ -51,21 +51,23 @@ Use `virtual-repeat.for` just like the standard `repeat`, with one important req
 | `layout`          | Sets the scrolling direction. Can be `'vertical'` (default) or `'horizontal'`.                   | `layout: horizontal`                |
 | `item-height`     | Explicit pixel height for each repeated item. Overrides the automatic first‐item measurement.    | `item-height: 40`                   |
 | `item-width`      | Explicit pixel width for each repeated item. Overrides the automatic first‐item measurement.     | `item-width: 120`                   |
-| `variable-height` | Enables variable‐height support for vertical layouts. Each item's height is measured individually.| `variable-height: true`             |
-| `variable-width`  | Enables variable‐width support for horizontal layouts. Each item's width is measured individually.| `variable-width: true`              |
-| `buffer-size`     | Multiplier that determines how many extra view sets are kept rendered above/below (vertical) or left/right (horizontal). Default is `2`. | `buffer-size: 3`                    |
+| `variable-height` | Enables variable‐height support for vertical layouts. The rows that are rendered first are measured individually. Rows that are reached by scrolling count with the height of the first item.| `variable-height: true`             |
+| `variable-width`  | Enables variable‐width support for horizontal layouts. The items that are rendered first are measured individually. Items that are reached by scrolling count with the width of the first item.| `variable-width: true`              |
+| `buffer-size`     | Multiplier for the number of rendered views. With `2`, twice as many views are rendered as fit in the viewport. The extra views are below the visible ones (vertical) or to the right of them (horizontal). Default is `2`. | `buffer-size: 3`                    |
 | `min-views`       | Overrides the auto‐calculated minimum number of views needed to fill the viewport.               | `min-views: 10`                     |
 
 Examples:
 
 ```html
 <!-- Vertical layout (default) -->
-<div virtual-repeat.for="row of rows; item-height: 40; buffer-size: 3; min-views: 5">
+<div virtual-repeat.for="row of rows; item-height: 40; buffer-size: 3; min-views: 5"
+     style="height: 40px;">
   ${row}
 </div>
 
-<!-- Horizontal layout -->
-<div virtual-repeat.for="item of items; layout: horizontal; item-width: 120; buffer-size: 2">
+<!-- Horizontal layout - the container needs white-space: nowrap -->
+<div virtual-repeat.for="item of items; layout: horizontal; item-width: 120; buffer-size: 2"
+     style="display: inline-block; width: 120px;">
   ${item}
 </div>
 
@@ -75,7 +77,8 @@ Examples:
 </div>
 
 <!-- Variable width horizontal -->
-<div virtual-repeat.for="tag of tags; layout: horizontal; variable-width: true; buffer-size: 2">
+<div virtual-repeat.for="tag of tags; layout: horizontal; variable-width: true; buffer-size: 2"
+     style="display: inline-block;">
   ${tag.name}
 </div>
 ```
@@ -104,7 +107,7 @@ The virtual repeat supports horizontal scrolling layouts, allowing you to create
 ```html
 <template>
   <div style="width: 600px; height: 100px; overflow: auto; white-space: nowrap;">
-    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 140"
+    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 120"
          style="display: inline-block; width: 120px; height: 80px;">
       ${item.name}
     </div>
@@ -141,7 +144,7 @@ The virtual repeat supports horizontal scrolling layouts, allowing you to create
 ```html
 <template>
   <div class="horizontal-scroller">
-    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 160; buffer-size: 3; min-views: 4"
+    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 170; buffer-size: 3; min-views: 4"
          class="horizontal-item">
       <img src.bind="item.imageUrl" alt.bind="item.title">
       <h4>${item.title}</h4>
@@ -159,8 +162,8 @@ The virtual repeat supports horizontal scrolling layouts, allowing you to create
     near-bottom.trigger="loadMoreItems($event)"
     near-top.trigger="loadPreviousItems($event)"
   >
-    <div virtual-repeat.for="photo of photos; layout: horizontal; item-width: 200"
-         class="photo-item">
+    <div virtual-repeat.for="photo of photos; layout: horizontal; item-width: 170"
+         class="horizontal-item">
       <img src.bind="photo.thumbnailUrl" alt.bind="photo.title">
     </div>
   </div>
@@ -168,8 +171,18 @@ The virtual repeat supports horizontal scrolling layouts, allowing you to create
 ```
 
 ```typescript
+import {
+  IVirtualRepeatNearBottomEvent,
+  IVirtualRepeatNearTopEvent
+} from '@aurelia/ui-virtualization';
+
 export class HorizontalGallery {
   public photos: Photo[] = [];
+
+  // The events only fire while the user scrolls, so the first page is loaded here
+  public async attached() {
+    this.photos = await this.photoService.loadMore();
+  }
 
   public async loadMoreItems(event: IVirtualRepeatNearBottomEvent) {
     const newPhotos = await this.photoService.loadMore();
@@ -194,6 +207,10 @@ export class HorizontalGallery {
 ## Variable Sizing
 
 The virtual repeat supports variable item sizes, which is useful when items have different heights (vertical) or widths (horizontal).
+
+{% hint style="warning" %}
+Items that are reached by scrolling aren't measured. They count with the size of the first item, so items can jump, and empty space can appear. The more the sizes differ from the first item, the stronger the effect. If a list has to scroll smoothly, use items of the same size.
+{% endhint %}
 
 ### Variable Height (Vertical Layout)
 
@@ -266,11 +283,11 @@ export class VariableHeightList {
 1. Measurement overhead: DOM measurement adds cost  
 2. Use sparingly: enable variable sizing only when needed  
 3. Pre-calculate sizes when possible  
-4. Caching: virtual repeat caches measured sizes  
+4. Caching: sizes are measured when the list appears, its collection changes, or its container is resized, but not while scrolling  
 
 ## Infinite Scroll
 
-The virtual repeat dispatches events to let you load more data when the user scrolls near the top or bottom.
+The virtual repeat dispatches events to let you load more data when the user scrolls near the top or bottom. The first page needs more items than the list keeps rendered, by default about twice the number that fits. With fewer items, the events don't fire.
 
 ### Event Types
 
@@ -316,29 +333,34 @@ import {
 
 export class InfiniteScrollList {
   public items: Item[] = [];
-  private loading = false;
+  private isLoading = false;
+
+  // The events only fire while the user scrolls, so the first page is loaded here
+  public async attached() {
+    this.items = await this.dataService.loadMore(0);
+  }
 
   public async loadMoreItems(event: IVirtualRepeatNearBottomEvent) {
-    if (this.loading) return;
-    this.loading = true;
+    if (this.isLoading) return;
+    this.isLoading = true;
     try {
       const { lastVisibleIndex, itemCount } = event.detail;
       const newItems = await this.dataService.loadMore(itemCount);
       this.items.push(...newItems);
     } finally {
-      this.loading = false;
+      this.isLoading = false;
     }
   }
 
   public async loadPreviousItems(event: IVirtualRepeatNearTopEvent) {
-    if (this.loading) return;
-    this.loading = true;
+    if (this.isLoading) return;
+    this.isLoading = true;
     try {
       const { firstVisibleIndex, itemCount } = event.detail;
       const previousItems = await this.dataService.loadPrevious(firstVisibleIndex);
       this.items.unshift(...previousItems);
     } finally {
-      this.loading = false;
+      this.isLoading = false;
     }
   }
 }
@@ -370,7 +392,7 @@ export class InfiniteScrollList {
 ```html
 <template>
   <div style="overflow: auto; white-space: nowrap;">
-    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 150"
+    <div virtual-repeat.for="item of items; layout: horizontal; item-width: 120"
          style="display: inline-block; width: 120px;">
       ${$index} ${item}
     </div>
@@ -382,11 +404,13 @@ export class InfiniteScrollList {
 
 ```html
 <template>
-  <ul style="height: 500px; overflow: auto;">
-    <li virtual-repeat.for="user of users">
-      <strong>${user.name}</strong> – ${user.email}
-    </li>
-  </ul>
+  <div style="height: 500px; overflow: auto;">
+    <ul>
+      <li virtual-repeat.for="user of users">
+        <strong>${user.name}</strong> – ${user.email}
+      </li>
+    </ul>
+  </div>
 </template>
 ```
 
@@ -394,12 +418,14 @@ export class InfiniteScrollList {
 
 ```html
 <template>
-  <ul style="overflow: auto; white-space: nowrap; list-style: none; padding: 0;">
-    <li virtual-repeat.for="item of items; layout: horizontal; item-width: 200"
-        style="display: inline-block; width: 180px;">
-      ${$index} ${item}
-    </li>
-  </ul>
+  <div style="overflow: auto;">
+    <ul style="white-space: nowrap; list-style: none; padding: 0;">
+      <li virtual-repeat.for="item of items; layout: horizontal; item-width: 180"
+          style="display: inline-block; width: 180px;">
+        ${$index} ${item}
+      </li>
+    </ul>
+  </div>
 </template>
 ```
 
@@ -410,7 +436,7 @@ For tables, virtual repeat works on table rows while preserving the table struct
 ```html
 <template>
   <div style="height: 600px; overflow: auto;">
-    <table class="table">
+    <table class="table" style="border-collapse: collapse;">
       <thead>
         <tr>
           <th>ID</th>
@@ -436,12 +462,13 @@ For tables, virtual repeat works on table rows while preserving the table struct
 
 ## Context Properties
 
-Virtual repeat provides all standard repeat context properties:
+Virtual repeat provides the context properties of the standard repeat, except `$previous`:
 
 ```html
 <template>
   <div style="height: 400px; overflow: auto;">
     <div virtual-repeat.for="item of items"
+         style="height: 50px;"
          class="${$odd ? 'odd-row' : 'even-row'}">
       <span>Index: ${$index}</span>
       <span>Item: ${item.name}</span>
@@ -483,7 +510,7 @@ export class DynamicList {
   }
 
   clearAll() {
-    this.items.length = 0;
+    this.items.splice(0);
   }
 }
 ```
@@ -504,7 +531,7 @@ Virtual repeat requires a scrollable ancestor with a defined height and `overflo
 
 ### Item Height Requirements
 
-All items must have equal height (measured from the first item):
+Without `variable-height: true`, all items must have equal height (measured from the first item):
 
 ```html
 <!-- ✅ Equal height -->
@@ -532,8 +559,8 @@ All items must have equal height (measured from the first item):
     }
     .odd-row  { background-color: #f9f9f9; }
     .even-row { background-color: white; }
-    .first-item { border-top: 3px solid #007bff; }
-    .last-item  { border-bottom: 3px solid #007bff; }
+    .first-item { box-shadow: inset 0 3px #007bff; }
+    .last-item  { box-shadow: inset 0 -3px #007bff; }
   </style>
 
   <div style="height: 500px; overflow: auto;">
@@ -570,12 +597,12 @@ export class LargeDataset {
 
 ## Common Patterns
 
-### Loading States
+### Limitations and Tips
 
 1. `<template/>` is not supported as the root element of a virtual repeat template. Items need calculatable dimensions.  
-2. Other template controllers (`if`, `with`, etc.) cannot sit on the same element as `virtual-repeat`. Nest them inside the repeated element.  
+2. Other template controllers (`if`, `with`, etc.) cannot come after `virtual-repeat` on the same element. Nest them inside the repeated element, or write them before it, as in `else virtual-repeat.for`.  
 3. Avoid CSS pseudo-selectors like `:nth-child`; virtual repeat recycles DOM. Use context properties and classes.  
-4. Views are reused; lifecycle hooks (`attached`, etc.) may not fire each scroll. Use reactive bindings or change handlers.  
+4. Views are reused; lifecycle hooks (`attached`, etc.) do not fire on scroll. Use reactive bindings or change handlers.  
 5. **Horizontal layout tips**: `white-space: nowrap`, `display: inline-block`, explicit widths, `vertical-align: top`.  
 6. **Variable sizing performance**: Measure only when needed, pre-calculate sizes, test with real data.
 
@@ -625,7 +652,7 @@ export class SearchableList {
 
 ### Template Controllers Limitation
 
-Virtual repeat cannot combine with other template controllers on the same element:
+Virtual repeat cannot be followed by another template controller on the same element:
 
 ```html
 <!-- ❌ Won't work -->
@@ -676,21 +703,26 @@ Avoid selectors that rely on DOM order:
 ### Component Lifecycle
 
 - `created` and `attached` fire on initial view creation  
-- Views are reused on scroll; `binding` happens more frequently  
+- Views are reused on scroll; `binding` and the other hooks don't run again. Only the bindings get the new item  
 - Use reactive change handlers instead of relying on lifecycle timing  
-- When the list is removed (an `if` hides it, the route changes, or the app stops), every rendered row runs `detaching` and `unbinding`, and its bindings stop observing the items. Release anything a row sets up in those hooks. When the list is shown again, rows run `attached` again  
+- When the list is removed (an `if` hides it, the route changes, or the app stops), every rendered row runs `detaching` and `unbinding`, and its bindings stop observing the items. Release anything a row sets up in those hooks. When the list is shown again, rows run `attached` again.
+  On 2.0.0-rc.2, hiding the list or stopping the app skips the rows’ `detaching` and `unbinding` hooks. Showing the list again skips `attached` too.
 
 ### Integration with Other Features
 
 #### With Binding Behaviors
+
+Rows are reused while scrolling. Don't use `oneTime` or `debounce` to display an item: the row would keep the values of an earlier item, or show them for a moment.
+
+In an input, don't use `debounce` or `updateTrigger` either. If the user scrolls before the text is written, it ends up in the item that has taken over the row. A plain `value.bind` writes each change at once.
 
 ```html
 <template>
   <div style="height: 400px; overflow: auto;">
     <div virtual-repeat.for="item of items"
          style="height: 50px;"
-         class="${item.isActive & oneTime ? 'active' : 'inactive'}">
-      ${item.name & debounce:500}
+         class="${item.isActive ? 'active' : 'inactive'}">
+      ${item.name & signal:'names-changed'}
     </div>
   </div>
 </template>
@@ -698,12 +730,14 @@ Avoid selectors that rely on DOM order:
 
 #### With Value Converters
 
+`truncate` and `dateFormat` aren't built in. The page on [value converters](../templates/value-converters.md) shows both. Import or register them first.
+
 ```html
 <template>
   <div style="height: 400px; overflow: auto;">
     <div virtual-repeat.for="item of items" style="height: 60px;">
       <h4>${item.title | truncate:50}</h4>
-      <p>${item.createdAt | dateFormat:'MM/DD/YYYY'}</p>
+      <p>${item.createdAt | dateFormat}</p>
     </div>
   </div>
 </template>
@@ -720,13 +754,19 @@ Avoid selectors that rely on DOM order:
 **Debugging**
 
 ```typescript
+import { ICustomElementController } from '@aurelia/runtime-html';
 import { VirtualRepeat } from '@aurelia/ui-virtualization';
 
 export class DebugVirtualRepeat {
-  virtualRepeat: VirtualRepeat;
+  readonly $controller: ICustomElementController;
 
   attached() {
-    const distances = this.virtualRepeat.getDistances();
+    // Finds a virtual repeat that isn't inside another template controller, such as `if`
+    const virtualRepeat = this.$controller.children
+      .map(child => child.viewModel)
+      .find(viewModel => viewModel instanceof VirtualRepeat) as VirtualRepeat;
+
+    const distances = virtualRepeat.getDistances();
     console.log('Top buffer:', distances[0], 'Bottom buffer:', distances[1]);
   }
 }

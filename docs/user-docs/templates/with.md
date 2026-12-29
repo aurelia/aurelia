@@ -52,5 +52,11 @@ Whether `with` creates the view or adopts it during hydration, Aurelia disposes 
   </template>
   ```
 
+- Some parts inside `with` keep the object that was there first: the content of an `if`, `else`, `switch`, or `promise`, the content for an `<au-slot>`, and in the rows of a `repeat`, everything except the items. If `user` is loaded later, these parts stay empty. If another user is selected later, an input in them still changes the first one. Write the whole path there, such as `user.firstName`, or pass the object to a component:
+
+  ```html
+  <user-form user.bind="user"></user-form>
+  ```
+
 - Prefer `<let>` when you only need a couple of local aliases and don’t need to re-scope a whole block.
 

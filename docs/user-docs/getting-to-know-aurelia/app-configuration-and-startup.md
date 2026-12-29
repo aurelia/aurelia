@@ -60,7 +60,7 @@ The verbose approach gives you complete control over the DI container and config
 import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
 import { RouterConfiguration } from '@aurelia/router';
 import { LoggerConfiguration, LogLevel } from '@aurelia/kernel';
-import { ShellComponent } from './shell';
+import { ShellComponent } from './shell-component';
 
 // Create Aurelia instance with explicit configuration
 const au = new Aurelia();
@@ -79,6 +79,8 @@ au.app({
 // Await startup before using the running application
 await au.start();
 ```
+
+Chrome hides debug messages until you select the level "Verbose" in its console. A production build writes nothing without a sink. To log there too, add `sinks: [ConsoleSink]`. `ConsoleSink` comes from `@aurelia/kernel`.
 
 ## Awaiting startup and shutdown
 
@@ -115,7 +117,7 @@ The `au-started` and `au-stopped` events identify successful transitions. Both e
 - Binding engine and observers  
 - Custom element/attribute support
 - Built-in value converters and binding behaviors
-- DOM event handling and delegation
+- DOM event handling
 - Shadow DOM and CSS module support
 
 ## Registering Global Resources
@@ -127,12 +129,19 @@ To make a custom element globally available throughout your application, registe
 ```typescript
 import Aurelia from 'aurelia';
 import { CardCustomElement } from './components/card';
+import { MyRootComponent } from './my-root-component';
 
 // Quick startup
 await Aurelia
   .register(CardCustomElement)  // No type casting needed
   .app(MyRootComponent)
   .start();
+```
+
+```typescript
+import { Aurelia, StandardConfiguration } from '@aurelia/runtime-html';
+import { CardCustomElement } from './components/card';
+import { MyRootComponent } from './my-root-component';
 
 // Verbose startup
 const au = new Aurelia();
@@ -159,6 +168,7 @@ export { ModalCustomElement } from './modal';
 ```typescript
 import Aurelia from 'aurelia';
 import * as GlobalComponents from './components';
+import { MyRootComponent } from './my-root-component';
 
 // Register all exported components at once
 await Aurelia
@@ -174,6 +184,7 @@ import Aurelia from 'aurelia';
 import { MyValueConverter } from './converters/my-value-converter';
 import { MyBindingBehavior } from './behaviors/my-binding-behavior';
 import { MyCustomAttribute } from './attributes/my-custom-attribute';
+import { MyRootComponent } from './my-root-component';
 
 await Aurelia
   .register(
@@ -190,7 +201,9 @@ await Aurelia
 ### Custom DI registrations
 
 ```typescript
+import Aurelia from 'aurelia';
 import { Registration } from '@aurelia/kernel';
+import { MyRootComponent } from './my-root-component';
 import { MyService, IMyService } from './services/my-service';
 
 await Aurelia
@@ -204,14 +217,16 @@ await Aurelia
 ### Environment-specific configuration
 
 ```typescript
-import Aurelia, { LoggerConfiguration, LogLevel } from 'aurelia';
+import Aurelia, { ConsoleSink, LoggerConfiguration, LogLevel } from 'aurelia';
+import { MyRootComponent } from './my-root-component';
 
 const isProduction = process.env.NODE_ENV === 'production';
 
 await Aurelia
   .register(
     LoggerConfiguration.create({
-      level: isProduction ? LogLevel.warn : LogLevel.debug
+      level: isProduction ? LogLevel.warn : LogLevel.debug,
+      sinks: [ConsoleSink] // A production build writes nothing without a sink
     })
   )
   .app(MyRootComponent)

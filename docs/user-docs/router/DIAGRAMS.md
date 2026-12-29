@@ -1,6 +1,6 @@
 # Router Architecture Diagrams
 
-Visual explanations of Aurelia 2's router architecture and concepts.
+These diagrams describe the router after RC.2. On RC.2, calls such as `router.load({ route: 'products' })` give AUR3400. Use a path such as `router.load('/products/42')` instead.
 
 ## Table of Contents
 1. [Route Matching Pipeline](#id-1.-route-matching-pipeline)
@@ -171,10 +171,10 @@ contextRouter.load('products/42', {  router.load('/products/42', {
 
 IContextRouter: Bound to the component that resolves it; reads a
                 string like a link in that component's template
-IRouter:        Application-level; a relative string starts at the
-                root component, so write paths with a leading /
-Returns: Promise<boolean>, false if the navigation is canceled;
-         the promise rejects if the navigation fails
+IRouter:        Without a context option, starts at the root.
+                Use a leading / to make that explicit.
+Returns: Promise<boolean>. A guard refusal resolves to false;
+         a successful redirect resolves to true. A failure rejects.
 
 
 ALL METHODS CONVERGE
@@ -203,7 +203,7 @@ ALL METHODS CONVERGE
 
 ## 3. Lifecycle Hook Execution Order
 
-Complete sequence when navigating from ComponentA to ComponentB:
+This example swaps ComponentA for ComponentB in a single viewport. It shows when each hook starts. A nested layout can attach before the router calls its child’s `canLoad`.
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -1029,7 +1029,7 @@ class ProductDetail implements IRouteViewModel {
   }
 }
 
-// ✓ GOOD: Updates on every navigation
+// ✓ Updates when the router invokes loading for the new parameters
 class ProductDetail implements IRouteViewModel {
   product: Product;
 
@@ -1156,7 +1156,7 @@ class NestedComponent {
   private readonly context = resolve(IRouteContext);
 
   attached() {
-    // Get all params from entire route hierarchy
+    // Read this route and its ancestors. Use loading for changes on reuse.
     const allParams = this.context.getRouteParameters<{
       companyId: string;    // From /companies/:companyId
       projectId: string;    // From /projects/:projectId
@@ -1173,7 +1173,7 @@ class NestedComponent {
 PARAMETER TYPES
 ═══════════════════════════════════════════════════════════
 
-All parameters are strings!
+URL parameter values are strings
 ─────────────────────────────────────────
 URL: /products/42?count=10&active=true
 
@@ -1285,7 +1285,7 @@ canLoad(params: Params) {
 ```
 
 **Key Points**:
-- All parameters are strings
+- Values read from these URL segments and query.get() are strings when present
 - Path params come from URL segments
 - Query params come from `?key=value`
 - Access via lifecycle hooks or ICurrentRoute

@@ -1,10 +1,12 @@
 ---
-description: Complete API reference for @aurelia/router exports, interfaces, classes, and types.
+description: API reference for @aurelia/router exports, interfaces, classes, and types.
 ---
 
 # API Reference
 
-This page documents all public exports from `@aurelia/router`. Use it as a quick lookup for types, interfaces, classes, and functions.
+Use this page to look up types, interfaces, classes and functions from `@aurelia/router`.
+
+**On 2.0.0-rc.2**, pass a string path such as `'/products/123'` to `router.load()`. The `{ route: ... }` and `{ path: ... }` instruction objects below were added later. RC.2 doesn't export `LegacyUrlSyntax` or the type `NavigationInstructionType`.
 
 ## Core Router
 
@@ -411,7 +413,7 @@ interface INavigationOptions {
   /** URL hash fragment */
   fragment?: string;
 
-  /** History state object */
+  /** History state object. On RC.2, this option does not write the data to the history entry. */
   state?: Params | null;
 
   /** Override route's transition plan */
@@ -825,13 +827,12 @@ Options for `getRouteParameters()`.
 ```typescript
 type RouteParameterMergeStrategy = 'child-first' | 'parent-first' | 'append' | 'by-route';
 
-interface RouteParametersOptions<TStrategy extends RouteParameterMergeStrategy = 'child-first'> {
-  /** How to merge parameters from parent/child routes. Required, except for 'child-first' */
-  mergeStrategy?: TStrategy;
-
+type RouteParametersOptions<TStrategy extends RouteParameterMergeStrategy = 'child-first'> = {
   /** Include query string parameters */
   includeQueryParams?: boolean;
-}
+} & (TStrategy extends 'child-first'
+  ? { mergeStrategy?: 'child-first' }
+  : { mergeStrategy: TStrategy });
 ```
 
 | Strategy | Description |

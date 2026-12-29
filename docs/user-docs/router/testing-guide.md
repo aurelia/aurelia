@@ -70,7 +70,7 @@ Use the same fixture pattern, then navigate and assert the rendered result.
 
 `canLoad` can:
 - return `false` to cancel navigation
-- return a path (for example `'login'`) or an object with a route id (`{ route: 'login' }`) to redirect
+- return a path (for example `'/login'`) to redirect
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
@@ -83,7 +83,7 @@ class LoginPage {}
 @customElement({ name: 'admin-page', template: 'Admin' })
 class AdminPage implements IRouteViewModel {
   canLoad() {
-    return 'login';
+    return '/login';
   }
 }
 

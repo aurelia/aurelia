@@ -6,7 +6,7 @@ description: Common router issues, debugging techniques, and solutions for troub
 
 This guide covers common router issues, debugging techniques, and solutions to help you quickly resolve routing problems in your Aurelia applications.
 
-If your application ran on a release candidate of Aurelia 2, start with the [router migration guide](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md): it lists what changes, how each change shows up, and what to write instead.
+If your application ran on a release candidate of Aurelia 2, start with the [router migration guide](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md): it lists what changes, how each change shows up, and what to write instead. The examples below target 2.0.0. RC.2 doesn't have the new path suggestions or the same route-id lookup.
 
 ## Common Issues and Solutions
 
@@ -60,17 +60,17 @@ export class App {
 #### Debug Route Matching
 ```typescript
 // Enable router debugging in main.ts
-// In a development build, the messages of the router go to the console.
+// For debugging only. RC.2 needs an explicit sink.
 // Chrome hides the debug messages until the level "Verbose" is selected there
 import Aurelia from 'aurelia';
-import { LoggerConfiguration, LogLevel } from '@aurelia/kernel';
+import { ConsoleSink, LoggerConfiguration, LogLevel } from '@aurelia/kernel';
 import { RouterConfiguration } from '@aurelia/router';
 import { MyApp } from './my-app';
 
 Aurelia
   .register(
     RouterConfiguration,
-    LoggerConfiguration.create({ level: LogLevel.trace })
+    LoggerConfiguration.create({ level: LogLevel.trace, sinks: [ConsoleSink] })
   )
   .app(MyApp)
   .start();
@@ -116,7 +116,7 @@ au.register(
 
 #### 3. Check Component Lifecycle
 ```typescript
-import { IRouteViewModel, Params } from '@aurelia/router';
+import type { IRouteViewModel, Params } from '@aurelia/router';
 
 export class MyComponent implements IRouteViewModel {
   canLoad(params: Params): boolean | Promise<boolean> {
@@ -250,6 +250,8 @@ In code, `IContextRouter` of `Profile` takes the same paths: `this.router.load('
 In `settings.html`, `<a load="billing">` opens the same route, because `billing` is a child route of `Settings`.
 
 #### 6. A `route:` value is a path
+
+On RC.2, a `route` value can still be read as a path. The object call below can throw AUR3400 there. Use `load="/orders/42"` and `router.load('/orders/42')` on either version.
 
 **Symptom**: `<a load="route: orders/42">` logs [AUR3405](../developer-guides/error-messages/router/aur3405.md) and renders no `href`. In code, `load({ route: 'orders/42' })` rejects with the same error. In a development build, the message says that the value looks like a path, and that `route` takes a route id or a component.
 
@@ -417,10 +419,10 @@ If this appeared after an upgrade from a release candidate, see the [router migr
 #### 2. Access Parameters Correctly
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { ICurrentRoute, IRouteViewModel, Params } from '@aurelia/router';
+import { ICurrentRoute, type IRouteViewModel, type Params } from '@aurelia/router';
 
 export class ProductComponent implements IRouteViewModel {
-  private productId: string;
+  private productId?: string;
 
   canLoad(params: Params): boolean {
     console.log('All params:', params); // Debug output
@@ -465,7 +467,7 @@ await this.router.load('?page=2');
 
 A string that starts with `?` names no route. It keeps the page that is open and replaces its query.
 
-The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or `IContextRouter`: a query belongs to the URL, not to a level.
+On 2.0.0, with the default transition plan, a query-only navigation keeps the page and its viewports. On RC.2 it can take you back to the start page instead. In the newer router, no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or `IContextRouter`: a query belongs to the URL, not to a level.
 
 #### 2. Reading Query Parameters
 ```typescript
@@ -491,15 +493,17 @@ export class SearchComponent {
 
 **Problem**: Hash routing not working correctly.
 
-**Configuration Check**:
+Register this configuration in `main.ts` instead of `RouterConfiguration`:
+
 ```typescript
-// ✅ Enable hash routing
 RouterConfiguration.customize({
   useUrlFragmentHash: true
 })
+```
 
-// ✅ Ensure base tag is correct for hash routing
-// index.html
+In the `head` of `index.html`, for an app served at the root:
+
+```html
 <base href="/">
 ```
 
@@ -560,6 +564,8 @@ If the viewports are independent of each other and all of them must be in the UR
 
 ### 9. Old URLs That Contain `@name` or `+`
 
+Use the following registration only after upgrading all your Aurelia packages together. `LegacyUrlSyntax` is not exported by RC.2.
+
 The examples in this section use these routes. In the legacy URL syntax, `items(id=42)` names the route by its route id, `items`, and `@main` names the viewport `main`.
 
 ```typescript
@@ -610,10 +616,10 @@ See [Legacy URL syntax](./router-configuration.md#legacy-url-syntax). If the URL
 
 ```typescript
 // main.ts - Enable detailed router logging
-// In a development build, the messages of the router go to the console.
+// For debugging only. RC.2 needs an explicit sink.
 // Chrome hides the debug messages until the level "Verbose" is selected there
 import Aurelia from 'aurelia';
-import { LoggerConfiguration, LogLevel } from '@aurelia/kernel';
+import { ConsoleSink, LoggerConfiguration, LogLevel } from '@aurelia/kernel';
 import { RouterConfiguration } from '@aurelia/router';
 import { MyApp } from './my-app';
 
@@ -622,6 +628,7 @@ Aurelia
     RouterConfiguration,
     LoggerConfiguration.create({
       level: LogLevel.trace,
+      sinks: [ConsoleSink],
       colorOptions: 'colors'
     })
   )
@@ -687,7 +694,7 @@ export class RouterInspector {
 ### 4. Component Lifecycle Debugging
 
 ```typescript
-import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+import type { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 
 export class DebugComponent implements IRouteViewModel {
   canLoad(params: Params, next: RouteNode, current: RouteNode | null): boolean {
@@ -764,7 +771,7 @@ export class OptimizedComponent implements IRouteViewModel {
 
 #### 1. Event Subscriptions Not Cleaned Up
 ```typescript
-import { IDisposable, resolve } from '@aurelia/kernel';
+import { type IDisposable, resolve } from '@aurelia/kernel';
 import { IRouterEvents, NavigationEndEvent } from '@aurelia/router';
 
 export class ComponentWithSubscription {

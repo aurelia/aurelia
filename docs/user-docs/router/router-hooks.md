@@ -339,7 +339,7 @@ import { AuthorizationHook } from './authorization-hook';
 import { MyApp as component } from './my-app';
 
 (async function () {
-  const host = document.querySelector<HTMLElement>('my-app');
+  const host = document.querySelector<HTMLElement>('my-app')!;
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
@@ -558,7 +558,7 @@ export class MyApp {}
 ### Example 5: Navigation Direction-Aware Animations
 
 You can leverage the `isBack` property from the `options: INavigationOptions` parameter in the lifecycle hooks to animate page transitions for forward and backward navigation.
-The `isBack` property will be `true` if the navigation is a backward navigation (e.g., user clicked the browser's back button) and `false` for forward navigation.
+Treat `isBack` as a hint, not proof of the direction.
 The router can't always tell the two apart. If the user goes back and then opens new pages, the next Back to one of these new pages reports `false`. The first Forward after a reload reports `true`. In [hash mode](./route-expression-syntax.md#hash-mode), Back and Forward both report `true`.
 
 Here's a comprehensive example that implements smooth page transitions using AnimeJS, with different animations based on navigation direction:
@@ -603,11 +603,11 @@ const exitToLeft = (el: HTMLElement) =>
 
 @lifecycleHooks()
 export class AnimationHooks {
-  private element: HTMLElement;
+  private element!: HTMLElement;
   private isBack: boolean = false;
 
   public created(vm: IRouteViewModel, controller: IController): void {
-    this.element = controller.host;
+    this.element = controller.host!;
   }
 
   public loading(
@@ -618,7 +618,7 @@ export class AnimationHooks {
     options: INavigationOptions
   ): void | Promise<void> {
     // Store the navigation direction for use in the attaching hook
-    this.isBack = options.isBack;
+    this.isBack = options.isBack === true;
   }
 
   public async unloading(
@@ -758,13 +758,15 @@ import { Hook1, Hook3 } from './hooks';
   dependencies: [Hook1, Hook3],
 })
 export class ChildOne implements IRouteViewModel {
-  private id: string;
+  private id: string | undefined;
 
   public loading(params: Params) {
     this.id = params.id;
   }
 }
+```
 
+```typescript
 // child2.ts
 import { IRouteViewModel, Params } from '@aurelia/router';
 import { customElement } from '@aurelia/runtime-html';
@@ -776,7 +778,7 @@ import { Hook2 } from './hooks';
   dependencies: [Hook2],
 })
 export class ChildTwo implements IRouteViewModel {
-  private id: string;
+  private id: string | undefined;
 
   public loading(params: Params) {
     this.id = params.id;
@@ -845,7 +847,7 @@ You can see this in the example of [hooks as dependencies](https://stackblitz.co
 When using both globally registered hooks as well as local dependencies, the global hooks are invoked before the locally registered hooks.
 You can see this in action in [this example](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/mixed-hooks?file=src/main.ts).
 
-Lastly, the shared lifecycle hooks are invoked before the instance lifecycle hooks.
+Lastly, the shared lifecycle hooks start before the instance hooks. The guards run in sequence. For `unloading`, `loading` and `loaded`, the component hook can start while a shared hook is still awaiting a promise. Do not rely on that promise having finished in the component hook.
 
 ## Reading raw route or query parameters in hooks
 
@@ -870,7 +872,7 @@ export class QueryReadingHooks {
 }
 ```
 
-You can also do similar reading in `loading`, `canUnload`, etc. Hooks that receive the next `RouteNode` before navigation commits can assign `next.title` to set that node's title part. This approach can be combined with injecting `ICurrentRoute` if your logic is broader than a single hook.
+In `canUnload` and `unloading`, `next` can be `null`. Read `current.params` for the id of the page you’re leaving. If the id belongs to a layout above it, [check whether the page is reused](./routing-lifecycle.md#unloading) before choosing a draft key. Hooks that receive the next `RouteNode` before navigation commits can assign `next.title` to set that node's title part. `ICurrentRoute` still describes the previous page until navigation ends.
 
 ## Best Practices
 

@@ -27,7 +27,7 @@ export class MyComponent {
 
 ## Managed History Entries (`AuNavId` and `ManagedState`)
 
-Every time the router writes to the browser history it attaches an `au-nav-id` marker under the exported `AuNavId` constant. The router uses this managed state to detect backward versus forward navigation whenever a future `popstate` event fires. Because the managed state flows through the router events API, you can read (or extend) it for diagnostics and per-entry state.
+Every time the router writes to the browser history it attaches an `au-nav-id` marker under the exported `AuNavId` constant. The router uses these ids to estimate direction on `popstate`. Treat `options.isBack` as a hint. It can be `true` on Forward after a reload, and on both Back and Forward in hash mode. Because the managed state flows through the router events API, you can read (or extend) it for diagnostics and per-entry state.
 
 ### Inspect managed state during navigation
 
@@ -47,7 +47,7 @@ export class NavigationCorrelationService {
 }
 ```
 
-- Programmatic navigations (`router.load`) start with an empty managed state (`null`). To store state of your own with the new history entry, pass the `state` navigation option (`router.load('/inbox', { state: { filters: 'unread' } })`), whose values are strings; it comes back as `managedState` when the user returns to that entry.
+- An ordinary `router.load()` call starts with an empty managed state (`null`). On RC.2, the router does not save the `state` option. In 2.0.0, use history mode to read it back. To store state of your own with the new history entry, pass the `state` navigation option (`router.load('/inbox', { state: { filters: 'unread' } })`), whose values are strings; it comes back as `managedState` when the user returns to that entry.
 - Browser-driven navigations (Back/Forward) reuse whatever was stored in `history.state` and surface it via `NavigationStartEvent.managedState`. In [hash mode](./route-expression-syntax.md#hash-mode), `managedState` is `null` for them, and the router overwrites the stored state when the navigation ends.
 
 ### Persist extra metadata in history entries
@@ -74,11 +74,11 @@ export class HistoryMetadataService {
 }
 ```
 
-When the user later taps the browser buttons, the router emits a `NavigationStartEvent` whose `managedState` contains the same metadata, allowing you to restore filter selections, scroll positions, or analytics context.
+In history mode, when the user later taps the browser buttons, the router emits a `NavigationStartEvent` whose `managedState` contains the same metadata, allowing you to restore filter selections, scroll positions, or analytics context.
 
 ## Preserve Scroll Positions
 
-The router creates a page anew when the user revisits it, so its scroll offsets are `0` again. Save an offset in `unloading`, while the page is still on screen, and set it again in `loaded`, when the new page is.
+When the router creates a fresh instance of a page, its scroll offsets start at `0`. Save an offset in `unloading`, while the page is still on screen, and set it again in `loaded`, when the new page is.
 
 ### Component-level usage
 
@@ -88,7 +88,7 @@ The router creates a page anew when the user revisits it, so its scroll offsets 
 ```
 
 ```ts
-import { IRouteViewModel } from '@aurelia/router';
+import type { IRouteViewModel } from '@aurelia/router';
 
 export class ArticleList implements IRouteViewModel {
   private static scrollTop = 0;
@@ -106,10 +106,10 @@ export class ArticleList implements IRouteViewModel {
 
 ### Share scroll persistence across multiple routes
 
-The template of each page puts `ref="scroller"` on the element that scrolls. The offsets are stored by path, so each article has its own.
+The template of each page puts `ref="scroller"` on the element that scrolls. This example stores offsets by path, not by history entry or query. Use it for top-level article routes such as `articles/:id`.
 
 ```ts
-import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+import type { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 
 export abstract class ScrollAwareRoute implements IRouteViewModel {
   private static readonly positions = new Map<string, number>();

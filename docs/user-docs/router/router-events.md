@@ -36,7 +36,7 @@ interface LocationChangeEvent {
 ```
 
 ### `NavigationStartEvent`
-Emitted before navigation execution begins, giving you a chance to prepare, or to start another navigation instead. If a subscriber calls `load()` right away, not after an `await`, the navigation that it replaces publishes no further event, and its `load()` resolves to `false`.
+Emitted before navigation execution begins, giving you a chance to prepare, or to start another navigation instead. If a subscriber calls `load()` right away, not after an `await`, the navigation that it replaces publishes no further event. Its `load()` resolves to `false` in the newer router. On RC.2 the original promise can stay pending.
 
 ```typescript
 interface NavigationStartEvent {
@@ -95,11 +95,13 @@ Each navigation has an `id` of its own, and its `navigation-start`, `navigation-
 | A hook such as `canLoad` or `loading` throws during the navigation | `navigation-start`, `navigation-error`, and, while `restorePreviousRouteTreeOnError` is on (the default), `navigation-cancel` and then `navigation-start` and `navigation-end` of a second navigation (trigger `api`) that restores the previous page. With the option off: `navigation-start`, `navigation-error`, and nothing more | rejects with the error |
 | The call itself is in error (AUR3400, AUR3405, AUR3406, AUR3408, AUR3166) | none: no navigation starts | rejects with the error |
 
+The table describes the router after RC.2. For example, `router.load({ route: 'missing' })` on RC.2 throws AUR3400 synchronously instead of returning a rejected promise. Use `try { await router.load(target); } catch (error) { ... }` to handle both.
+
 An error of the call is found before any navigation starts, so code that wants to see it handles the promise that `load()` returns, not `au:router:navigation-error`.
 
 With `LegacyUrlSyntax` registered, a URL that, read in the legacy URL syntax, names a route or a viewport that is not there, at the start of the application or after Back or Forward, costs two navigations: the first is cancelled (`navigation-cancel`), and a second one (trigger `api`) reads the URL as a plain path.
 
-A string that starts with `?` names no route. It keeps the page that is open and replaces its query. The events of such a navigation carry the instructions of that page with its new query: for `router.load('?page=3')` at `/users/admins`, `event.finalInstructions.toUrl(true, ...)` gives `users/admins?page=3`.
+On RC.2 a query-only call can take you back to the calling component’s own route. In the newer router, a string that starts with `?` names no route. It keeps the page that is open and replaces its query. The events of such a navigation carry the instructions of that page with its new query: for `router.load('?page=3')` at `/users/admins`, `event.finalInstructions.toUrl(true, ...)` gives `users/admins?page=3`.
 
 ## Subscribing to Router Events
 
@@ -267,7 +269,7 @@ export class HistoryMetadataWriter {
 }
 ```
 
-The router will emit the same metadata the next time that history entry is restored, allowing you to resume UI state in a `NavigationStartEvent` handler.
+In history mode, read the metadata from `NavigationStartEvent.managedState` when the entry is restored. In hash mode, Back and Forward do not supply this state.
 
 ### Global Loading Indicator
 
@@ -706,7 +708,7 @@ events.subscribe('au:router:navigation-end', (event) => {
 
 ### Debugging Router Events
 
-Enable detailed logging for debugging:
+Resolve this service only in development, after registering the router:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
@@ -715,41 +717,39 @@ import { IRouterEvents, pathUrlParser } from '@aurelia/router';
 export class RouterDebugService {
   constructor() {
     const events = resolve(IRouterEvents);
-    
-    if (process.env.NODE_ENV === 'development') {
-      events.subscribe('au:router:location-change', (event) => {
-        console.group(`🔄 Location Change #${event.id}`);
-        console.log('URL:', event.url);
-        console.log('Trigger:', event.trigger);
-        console.log('State:', event.state);
-        console.groupEnd();
-      });
 
-      events.subscribe('au:router:navigation-start', (event) => {
-        console.group(`🚀 Navigation Start #${event.id}`);
-        console.log('Instructions:', event.instructions.toString());
-        console.log('Trigger:', event.trigger);
-        console.groupEnd();
-      });
+    events.subscribe('au:router:location-change', (event) => {
+      console.group(`🔄 Location Change #${event.id}`);
+      console.log('URL:', event.url);
+      console.log('Trigger:', event.trigger);
+      console.log('State:', event.state);
+      console.groupEnd();
+    });
 
-      events.subscribe('au:router:navigation-end', (event) => {
-        console.group(`✅ Navigation End #${event.id}`);
-        console.log('Final URL:', event.finalInstructions.toUrl(true, pathUrlParser, true));
-        console.groupEnd();
-      });
+    events.subscribe('au:router:navigation-start', (event) => {
+      console.group(`🚀 Navigation Start #${event.id}`);
+      console.log('Instructions:', event.instructions.toString());
+      console.log('Trigger:', event.trigger);
+      console.groupEnd();
+    });
 
-      events.subscribe('au:router:navigation-cancel', (event) => {
-        console.group(`❌ Navigation Cancel #${event.id}`);
-        console.log('Reason:', event.reason);
-        console.groupEnd();
-      });
+    events.subscribe('au:router:navigation-end', (event) => {
+      console.group(`✅ Navigation End #${event.id}`);
+      console.log('Final URL:', event.finalInstructions.toUrl(true, pathUrlParser, true));
+      console.groupEnd();
+    });
 
-      events.subscribe('au:router:navigation-error', (event) => {
-        console.group(`💥 Navigation Error #${event.id}`);
-        console.error('Error:', event.error);
-        console.groupEnd();
-      });
-    }
+    events.subscribe('au:router:navigation-cancel', (event) => {
+      console.group(`❌ Navigation Cancel #${event.id}`);
+      console.log('Reason:', event.reason);
+      console.groupEnd();
+    });
+
+    events.subscribe('au:router:navigation-error', (event) => {
+      console.group(`💥 Navigation Error #${event.id}`);
+      console.error('Error:', event.error);
+      console.groupEnd();
+    });
   }
 }
 ```

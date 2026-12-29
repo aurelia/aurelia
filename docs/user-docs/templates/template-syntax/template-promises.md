@@ -109,8 +109,6 @@ The following example fetches a random advice slip from an API each time a butto
 {% tabs %}
 {% tab title="my-app.html" %}
 ```html
-<let adviceIndex.bind="0"></let>
-
 <div promise.bind="fetchAdvice(adviceIndex)">
   <span pending>Fetching advice...</span>
   <span then="adviceData">
@@ -153,11 +151,13 @@ export class MyApp {
 
 **Key Points:**
 
-- **`adviceIndex`**: This variable, initialized with `let adviceIndex.bind="0"`, acts as a parameter to `fetchAdvice`. Incrementing `adviceIndex` via the button click triggers Aurelia to re-evaluate `fetchAdvice(adviceIndex)`.
+- **`adviceIndex`**: This property of the view model acts as a parameter to `fetchAdvice`. Incrementing `adviceIndex` via the button click triggers Aurelia to re-evaluate `fetchAdvice(adviceIndex)`.
 - **Function Re-execution**: Aurelia re-executes `fetchAdvice` only when `adviceIndex` changes, ensuring efficient handling of function-based promises.
 - **Error Handling**: The `.catch` template gracefully handles fetch errors, providing user-friendly feedback and a "Try Again" button.
 
-{% embed url="https://stackblitz.com/edit/au2-promise-binding-using-functions-improved?ctl=1&embed=1&file=src/my-app.ts" %}
+In the live example below, a local function stands in for the API. Every third request fails, so that you can also see the `catch` template.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/templates/promise-function-call?file=src/my-app.html" %}
 
 ## Isolated Promise Binding Scope
 

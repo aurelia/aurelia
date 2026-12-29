@@ -37,6 +37,7 @@ To use the Aurelia Store plugin in Aurelia, it needs to be imported and register
 import Aurelia from 'aurelia';
 import { StoreConfiguration } from '@aurelia/store-v1';
 
+import { MyApp } from './my-app';
 import { initialState } from './initialstate'; 
 
 Aurelia

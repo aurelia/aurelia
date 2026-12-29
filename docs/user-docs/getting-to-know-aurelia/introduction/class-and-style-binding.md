@@ -22,7 +22,7 @@ Inside of your view model, you would specify `isSelected` as a property and depe
 
 Here is a working example of a boolean value being toggled using `.class` bindings.
 
-{% embed url="https://stackblitz.com/edit/aurelia-conditional-class?embed=1&file=my-app.html&hideExplorer=1&hideNavigation=1&view=preview" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/templates/class-binding?file=src/my-app.html" %}
 
 ### Binding to multiple classes
 
@@ -49,7 +49,7 @@ Inside of your view model, you would specify `bg` as a string value on your clas
 
 Here is a working example of a style binding setting the background color to blue:
 
-{% embed url="https://stackblitz.com/edit/aurelia-conditional-style?embed=1&file=my-app.html&hideExplorer=1&hideNavigation=1&view=preview" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/templates/style-binding?file=src/my-app.html" %}
 
 ### Binding to multiple styles
 

@@ -880,7 +880,9 @@ Usage examples:
 <p>${'2021-06-22T09:21:26.699Z' | date:'en-GB'}</p>
 ```
 
-View this in action on [StackBlitz](https://stackblitz.com/edit/aurelia-date-value-converter?embed=1&file=my-app.html&hideExplorer=1&view=preview).
+You can see this in action below.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/templates/date-value-converter?file=src/my-app.html" %}
 
 ## Real-World Converter Examples
 

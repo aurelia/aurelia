@@ -1,4 +1,5 @@
 
+import { DI, IPlatform, Registration } from '@aurelia/kernel';
 import { ITemplateElementFactory } from '@aurelia/template-compiler';
 import { TestContext, assert } from '@aurelia/testing';
 
@@ -84,5 +85,32 @@ describe('3-runtime-html/template-element-factory.spec.ts', function () {
 
     assert.strictEqual(actualNode.outerHTML, expectedHTML, `actualNode.outerHTML`);
     assert.strictEqual(actualNode.parentNode, null, `actualNode.parentNode`);
+  });
+
+  it('#2494 caches templates per factory instance and ownerDocument', function () {
+    const markup = `<template><div class="au">same</div></template>`;
+    const t1 = sut.createTemplate(markup);
+    assert.strictEqual(t1.ownerDocument, ctx.doc, 'first template ownerDocument');
+
+    const secondDoc = ctx.doc.implementation.createHTMLDocument('second');
+    const secondContainer = DI.createContainer().register(
+      Registration.instance(IPlatform, { document: secondDoc } as unknown as IPlatform),
+    );
+    const secondFactory = secondContainer.get(ITemplateElementFactory);
+    const t2 = secondFactory.createTemplate(markup);
+
+    assert.strictEqual(t2.ownerDocument, secondDoc, 'second template ownerDocument');
+    assert.notStrictEqual(t2.ownerDocument, t1.ownerDocument, 'templates must not share ownerDocument');
+    assert.strictEqual(t2.outerHTML, markup, 'second template outerHTML');
+
+    const t1Repeat = sut.createTemplate(markup);
+    assert.strictEqual(t1Repeat.ownerDocument, ctx.doc, 'repeated template ownerDocument');
+    assert.notStrictEqual(t1Repeat, t1, 'repeated template must be a clone');
+  });
+
+  it('#2494 handles Object.prototype property names as markup', function () {
+    const markup = 'constructor';
+    const actualHTML = sut.createTemplate(markup).outerHTML;
+    assert.strictEqual(actualHTML, `<template>${markup}</template>`, 'actualHTML');
   });
 });

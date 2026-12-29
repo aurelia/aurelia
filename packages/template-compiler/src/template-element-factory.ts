@@ -13,9 +13,9 @@ export interface ITemplateElementFactory {
 }
 export const ITemplateElementFactory = /*@__PURE__*/tcCreateInterface<ITemplateElementFactory>('ITemplateElementFactory', x => x.singleton(TemplateElementFactory));
 
-const markupCache: Record<string, HTMLTemplateElement | undefined> = {};
-
 export class TemplateElementFactory implements ITemplateElementFactory {
+  /** @internal */
+  private readonly _markupCache = new Map<string, HTMLTemplateElement>();
   /** @internal */
   private readonly p = resolve(IPlatform) as IDomPlatform;
   /** @internal */
@@ -27,7 +27,7 @@ export class TemplateElementFactory implements ITemplateElementFactory {
 
   public createTemplate(input: string | Node): HTMLTemplateElement {
     if (isString(input)) {
-      let result = markupCache[input];
+      let result = this._markupCache.get(input);
       if (result === void 0) {
         const template = this._template;
         template.innerHTML = input;
@@ -44,7 +44,7 @@ export class TemplateElementFactory implements ITemplateElementFactory {
           result = node as HTMLTemplateElement;
         }
 
-        markupCache[input] = result;
+        this._markupCache.set(input, result);
       }
 
       return result.cloneNode(true) as HTMLTemplateElement;

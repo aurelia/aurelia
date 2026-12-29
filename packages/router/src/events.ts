@@ -269,14 +269,14 @@ const eventMessageMap: Record<Events, string> = {
   // values is missing: LinkState (resources/link-state.ts) writes it, because what there is to say depends on the link.
   [Events.rcEagerPathGenerationFailed]: 'Unable to eagerly generate path for %s; reasons: %s',
   [Events.rcNoAppRoot]: 'The provided container has no registered IAppRoot. RouteContext.setRoot can only be used after Aurelia.app was called, on a container that is within that app\'s component tree.',
-  [Events.rcHasRootContext]: 'A root RouteContext is already registered. A possible cause is the RouterConfiguration being registered more than once in the same container tree. If you have a multi-rooted app, make sure you register RouterConfiguration only in the "forked" containers and not in the common root.',
+  [Events.rcHasRootContext]: 'A root RouteContext is already registered. Register RouterConfiguration only once per container tree. If your application has more than one router root, give each root its own Aurelia instance.',
   [Events.rcNoRootCtrl]: 'The provided IAppRoot does not (yet) have a controller. A possible cause is calling this API manually before Aurelia.start() is called',
   [Events.rcResolveInvalidCtxType]: 'Invalid context type: %s',
   [Events.rcNoNode]: 'Invariant violation: RouteNode should be set immediately after the RouteContext is created. Context: %s',
   [Events.rcNoVpa]: 'RouteContext has no ViewportAgent: %s',
   [Events.rcNoPathLazyImport]: 'Invalid route config. When the component property is a lazy import, the path must be specified.',
   [Events.rcNoAvailableVpa]: 'Failed to resolve %s at:\n%s',
-  [Events.rcInvalidLazyImport]: '%s does not appear to be a component or CustomElement recognizable by Aurelia; make sure to use the @customElement decorator for your class if not using conventions.',
+  [Events.rcInvalidLazyImport]: 'The module loaded while resolving a component in \'%s\' did not provide a custom element that Aurelia recognizes. Check what the module exports, and use @customElement if the component does not use conventions.',
   [Events.rcUnexpectedEmptyPathForEagerLoading]: 'Empty path encountered (%s) while the router is configured for eager loading. This may result in unexpected behavior. Consider using non-empty paths and/or "default" attribute for au-viewports.',
   [Events.rcParamterizedPathHasChildren]: 'The parameterized path %s has child routes while the router is configured without eager loading. This may result in unexpected behavior.',
   [Events.rcNoContextStringComponent]: 'Expected context for string component, got none.',
@@ -399,7 +399,7 @@ const eventMessageMap: Record<Events, string> = {
   // LegacyUrlSyntax. A production build, which has no hint, has that name as one more parameter after its five, for
   // every URL that has a character of that syntax (createFallbackNode).
   [Events.instrNoFallback]: 'Neither the route \'%s\' matched any configured route at \'%s\' nor a fallback is configured for the viewport \'%s\' - %s',
-  [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route or registered component name at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
+  [Events.instrUnknownRedirect]: '\'%s\' did not match any configured route path at \'%s\' - did you forget to add \'%s\' to the routes list of the route decorator of \'%s\'?',
   [Events.instrInvalidUrlComponentOperation]: 'Invalid instruction type %s for "toUrlComponent" operation. If you are seeing this error, then it is probably because of an internal bug. Please report it.',
   [Events.instrIncompatiblePathGenerationInstr]: 'The given instruction is not compatible for eagerly generating path: %s',
   // The first %s says what was asked for: a route id, or a component. The last %s lists the routes that were searched

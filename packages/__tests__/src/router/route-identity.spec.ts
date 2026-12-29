@@ -861,7 +861,9 @@ describe('router/route-identity.spec.ts', function () {
           const err = await rejection(() => app.members.contextRouter.load({ route: 'about', viewport: 'side' }));
           await app.settled();
 
-          assertError(err, 'AUR3174');
+          assertError(err, 'AUR3174', "VR(viewport:'side',component:'local-about-page')");
+          assert.match(err.message, /\napp-root\r?\n +users-page\b/, err.message);
+          assert.notMatch(err.message, /\[object Object\]/);
           assert.strictEqual(app.page, 'users members []');
         });
 

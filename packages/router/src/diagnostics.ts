@@ -806,7 +806,16 @@ function describeMistakenRouteId(id: string, instruction: ViewportInstruction, s
       const text = id.replace(/^(?:\.{0,2}\/)*(?:\.{1,2}$)?/, '');
       const path = !isFirst ? text : start.isRoot ? `/${text}` : id;
       const forms = spell('path', path, own);
-      sentences.push(isFirst ? `Use a path${own !== null ? ' with its \'params\'' : ''} (${forms}).` : `Use a path in place of this instruction (${forms}).`);
+      if (isFirst && !start.isRoot && text === id && id.includes('/')) {
+        // An unprefixed path can be meant for this component or for the root. Do not guess its destination:
+        // the same path can open different pages, and looking it up could require loading routes.
+        sentences.push(
+          `For a path from here, use ${forms}.`,
+          `For a path from the application root, use ${spell('path', `/${text}`, own)}.`,
+        );
+      } else {
+        sentences.push(isFirst ? `Use a path${own !== null ? ' with its \'params\'' : ''} (${forms}).` : `Use a path in place of this instruction (${forms}).`);
+      }
     }
     return sentences;
   }

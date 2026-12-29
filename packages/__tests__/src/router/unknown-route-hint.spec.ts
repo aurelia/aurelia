@@ -145,6 +145,55 @@ describe('router/unknown-route-hint.spec.ts', function () {
     return (error as Error).message;
   }
 
+  for (const local of [false, true]) {
+    it(`AUR3405 suggests a working path from a nested link${local ? ' when the root has the same path' : ''}`, async function () {
+      @customElement({ name: 'root-user', template: 'root user' })
+      class RootUser { }
+      @customElement({ name: 'local-user', template: 'local user' })
+      class LocalUser { }
+
+      @route({ routes: local ? [{ path: 'users/:id', component: LocalUser }] : [] })
+      @customElement({
+        name: 'orders-page',
+        template: '<a load="route: users/42"></a><a load.bind="replacement"></a><au-viewport></au-viewport>',
+      })
+      class Orders {
+        public replacement: string | null = null;
+      }
+
+      @route({ routes: [{ path: 'orders', component: Orders }] })
+      @customElement({ name: 'shop-layout', template: '<au-viewport></au-viewport>' })
+      class Shop { }
+
+      @route({ routes: [{ path: 'shop', component: Shop }, { path: 'users/:id', component: RootUser }] })
+      @customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+      class App { }
+
+      const { au, host, log, router } = await start(App);
+      try {
+        assert.strictEqual(await router.load('shop/orders'), true);
+        const [broken, repaired] = host.querySelectorAll('a');
+        assert.strictEqual(broken.getAttribute('href'), null);
+        const message = log.lines.find(line => line.includes("AUR3405: No route has the route id 'users/42'.")) ?? '';
+        assert.match(message, /For a path from here, use load="users\/42" in a template/);
+        assert.match(message, /For a path from the application root, use load="\/users\/42" in a template/);
+        const from = local ? 'here' : 'the application root';
+        const suggested = new RegExp(`For a path from ${from}, use load="([^"]+)"`).exec(message)![1];
+
+        CustomElement.for<Orders>(host.querySelector('orders-page')!).viewModel.replacement = suggested;
+        await tasksSettled();
+        const href = repaired.getAttribute('href') ?? '';
+        assert.ok(href.endsWith(local ? '/shop/orders/users/42' : '/users/42'), href);
+        if (!local) assert.notMatch(href, /\/shop\/orders\/users\/42$/);
+        repaired.click();
+        await tasksSettled();
+        assert.html.textContent(host, local ? 'local user' : 'root user');
+      } finally {
+        await au.stop(true);
+      }
+    });
+  }
+
   function assertStillAtItems(host: HTMLElement, location: MockBrowserHistoryLocation): void {
     assert.html.textContent(host, 'workspace items', 'the failed navigation leaves the page as it was');
     assert.match(location.path, /\/workspace\/items$/, 'the failed navigation leaves the address as it was');
@@ -1123,15 +1172,18 @@ describe('router/unknown-route-hint.spec.ts', function () {
         return App;
       }
 
-      let { au, host, router } = await start(createRedirectApp(false));
-      assert.strictEqual(
-        firstLine(await rejection(() => router.load('workspace/preferences'))),
-        `AUR3402: 'settings' did not match any configured route or registered component name at 'app-root/workspace-layout' - did you forget to add 'settings' to the routes list of the route decorator of 'workspace-layout'?`,
-      );
-      await au.stop(true);
+      const missing = await start(createRedirectApp(false));
+      try {
+        const message = firstLine(await rejection(() => missing.router.load('workspace/preferences')));
+        assert.match(message, /^AUR3402:.*'settings'.*'app-root\/workspace-layout'/);
+        assert.match(message, /routes list.*'workspace-layout'/);
+        assert.notMatch(message, /registered component name/);
+      } finally {
+        await missing.au.stop(true);
+      }
 
       // doing what the message says is what makes the redirect work
-      ({ au, host, router } = await start(createRedirectApp(true)));
+      const { au, host, router } = await start(createRedirectApp(true));
       assert.strictEqual(await router.load('workspace/preferences'), true);
       assert.html.textContent(host, 'workspace options');
       await au.stop(true);

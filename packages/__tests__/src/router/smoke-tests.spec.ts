@@ -87,6 +87,29 @@ describe('router/smoke-tests.spec.ts', function () {
     return $start(options);
   }
 
+  it('AUR3168 advises separate Aurelia instances for separate router roots', async function () {
+    @customElement({ name: 'first-root', template: '<au-viewport></au-viewport>' })
+    class FirstRoot { }
+    @customElement({ name: 'second-root', template: '<au-viewport></au-viewport>' })
+    class SecondRoot { }
+
+    const ctx = TestContext.create();
+    const first = await start({ appRoot: FirstRoot });
+    const second = await start({ appRoot: SecondRoot });
+    try {
+      assert.notStrictEqual(first.container.get(IRouter), second.container.get(IRouter));
+      await assert.rejects(async () => first.au.app({ component: SecondRoot, host: ctx.createElement('div') }).start(), (error: Error) => {
+        assert.match(error.message, /^AUR3168:/);
+        assert.match(error.message, /separate Aurelia instance|its own Aurelia instance/i);
+        assert.notMatch(error.message, /forked/);
+        return true;
+      });
+    } finally {
+      if (first.au.isRunning) await first.au.stop(true);
+      await second.au.stop(true);
+    }
+  });
+
   @customElement({ name: 'a01', template: `a01${vp(0)}` })
   class A01 { }
   @customElement({ name: 'a02', template: `a02${vp(0)}` })
@@ -4502,7 +4525,9 @@ describe('router/smoke-tests.spec.ts', function () {
           await au.app({ component: Root, host }).start();
           assert.fail('expected error');
         } catch (er) {
-          assert.match((er as Error).message, /AUR3175/);
+          const message = (er as Error).message;
+          assert.match(message, /^AUR3175:.*\bmodule\b.*in 'ro-ot'/i);
+          assert.notMatch(message, /\[object Promise\]/);
         }
 
         host.remove();

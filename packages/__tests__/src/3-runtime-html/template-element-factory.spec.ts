@@ -88,7 +88,7 @@ describe('3-runtime-html/template-element-factory.spec.ts', function () {
   });
 
   it('#2494 caches templates per factory instance and ownerDocument', function () {
-    const markup = `<template><div class="au">same</div></template>`;
+    const markup = `<div class="au">same</div>`;
     const t1 = sut.createTemplate(markup);
     assert.strictEqual(t1.ownerDocument, ctx.doc, 'first template ownerDocument');
 
@@ -101,11 +101,18 @@ describe('3-runtime-html/template-element-factory.spec.ts', function () {
 
     assert.strictEqual(t2.ownerDocument, secondDoc, 'second template ownerDocument');
     assert.notStrictEqual(t2.ownerDocument, t1.ownerDocument, 'templates must not share ownerDocument');
-    assert.strictEqual(t2.outerHTML, markup, 'second template outerHTML');
+    assert.strictEqual(t2.outerHTML, `<template>${markup}</template>`, 'second template outerHTML');
 
     const t1Repeat = sut.createTemplate(markup);
     assert.strictEqual(t1Repeat.ownerDocument, ctx.doc, 'repeated template ownerDocument');
     assert.notStrictEqual(t1Repeat, t1, 'repeated template must be a clone');
+
+    // Also verify <template>-wrapped markup does not leak across factory instances
+    const wrapped = `<template><div class="au">wrapped</div></template>`;
+    const w1 = sut.createTemplate(wrapped);
+    const w2 = secondFactory.createTemplate(wrapped);
+    assert.notStrictEqual(w2.ownerDocument, w1.ownerDocument, 'wrapped templates must not share ownerDocument');
+    assert.strictEqual(w2.outerHTML, wrapped, 'wrapped template outerHTML');
   });
 
   it('#2494 handles Object.prototype property names as markup', function () {

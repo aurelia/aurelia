@@ -765,5 +765,48 @@ describe('validation-html/validation-controller.spec.ts', function () {
       },
       { template: `<input id="target" type="text" value.two-way="person1.name & validate">` }
     );
+
+    $it('#2505 stale async result does not overwrite newer validation or corrupt validating state',
+      async function ({ app: { controller: sut, validationRules } }) {
+        const p: Person = new Person((void 0)!, (void 0)!, (void 0)!);
+        validationRules
+          .on(p)
+          .ensure('name')
+          .satisfies(async (value: string) => {
+            if (value === 'taken') {
+              await new Promise((resolve) => setTimeout(resolve, 50));
+              return false;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 1));
+            return true;
+          })
+          .withMessage('taken');
+
+        p.name = 'taken';
+        const a = sut.validate(new ValidateInstruction(p, 'name'));
+        assert.equal(sut.validating, true);
+
+        p.name = 'free';
+        const b = sut.validate(new ValidateInstruction(p, 'name'));
+        assert.equal(sut.validating, true);
+
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.equal(sut.validating, true);
+
+        await Promise.all([a, b]);
+
+        assert.equal(sut.validating, false);
+        assert.deepStrictEqual(
+          sut.results.filter((r) => !r.valid && r.propertyName === 'name').map((r) => r.toString()),
+          []
+        );
+        assert.deepStrictEqual(
+          sut.results.filter((r) => r.propertyName === 'name' && r.object === p).map((r) => r.valid),
+          [true]
+        );
+
+        validationRules.off();
+      }
+    );
   });
 });

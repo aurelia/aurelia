@@ -219,10 +219,8 @@ export interface IValidationController {
   validator: IValidator;
   /**
    * Whether the controller is currently validating.
-   *
-   * @type {boolean}
    */
-  validating: boolean;
+  readonly validating: boolean;
   /**
    * Validates and notifies the subscribers with the result.
    *
@@ -298,12 +296,49 @@ export interface IValidationController {
 }
 export const IValidationController = /*@__PURE__*/DI.createInterface<IValidationController>('IValidationController');
 
+const allProperties: unique symbol = Symbol('au:validation:all-properties');
+
 export class ValidationController implements IValidationController {
 
   public readonly bindings: Map<BindingWithBehavior, BindingInfo> = new Map<BindingWithBehavior, BindingInfo>();
   public readonly subscribers: Set<ValidationResultsSubscriber> = new Set<ValidationResultsSubscriber>();
   public readonly results: ValidationResult[] = [];
-  public validating: boolean = false;
+  private _validatingCount: number = 0;
+  public get validating(): boolean { return this._validatingCount > 0; }
+
+  private _seq: number = 0;
+  private _globalSeq: number = 0;
+  private readonly _latestByProperty: WeakMap<object, Map<PropertyKey, number>> = new WeakMap<object, Map<PropertyKey, number>>();
+  private readonly _latestByObject: WeakMap<object, number> = new WeakMap<object, number>();
+
+  private _nextSeq(object: IValidateable, propertyName: PropertyKey | undefined | null): { object: IValidateable; key: PropertyKey; seq: number } {
+    const seq = ++this._seq;
+    const key = propertyName ?? allProperties;
+    let map = this._latestByProperty.get(object);
+    if (map === void 0) {
+      this._latestByProperty.set(object, (map = new Map()));
+    }
+    if (propertyName == null) {
+      map.clear();
+      this._latestByObject.set(object, seq);
+    } else {
+      map.delete(allProperties);
+    }
+    map.set(key, seq);
+    return { object, key, seq };
+  }
+
+  private _isStale(run: { object: IValidateable; key: PropertyKey; seq: number; globalSeq: number }): boolean {
+    if (run.globalSeq < this._globalSeq) { return true; }
+    if (this._latestByProperty.get(run.object)?.get(run.key) !== run.seq) { return true; }
+    const objectSeq = this._latestByObject.get(run.object);
+    return run.key !== allProperties && objectSeq !== void 0 && objectSeq > run.seq;
+  }
+
+  private _invalidateObject(object: IValidateable): void {
+    this._latestByObject.set(object, ++this._seq);
+    this._latestByProperty.delete(object);
+  }
 
   /**
    * Elements related to validation results that have been rendered.
@@ -323,6 +358,7 @@ export class ValidationController implements IValidationController {
 
   public removeObject(object: IValidateable): void {
     this.objects.delete(object);
+    this._invalidateObject(object);
     this.processResultDelta(
       'reset',
       this.results.filter(result => result.object === object),
@@ -396,24 +432,48 @@ export class ValidationController implements IValidationController {
       ];
     }
 
-    this.validating = true;
+    this._validatingCount++;
+    const globalSeq = this._globalSeq;
+    const runKeys = new Map<IValidateable, Map<PropertyKey, number>>();
+    for (const x of instructions) {
+      const entry = this._nextSeq(x.object, x.propertyName);
+      let m = runKeys.get(entry.object);
+      if (m === void 0) { runKeys.set(entry.object, (m = new Map())); }
+      m.set(entry.key, entry.seq);
+    }
     const task = queueAsyncTask(async () => {
       try {
         const results = await Promise.all(instructions.map(
           async (x) => this.validator.validate(x)
         ));
+        let stale = globalSeq < this._globalSeq;
+        if (!stale) {
+          outer: for (const [object, m] of runKeys) {
+            for (const [key, seq] of m) {
+              if (this._isStale({ object, key, seq, globalSeq })) { stale = true; break outer; }
+            }
+          }
+        }
+        if (stale) {
+          return new ControllerValidateResult(true, [], instruction);
+        }
         const oldResults = this.results.filter(this.getInstructionPredicate(instruction));
         const newResults = this.processResultDelta('validate', oldResults, results);
 
         return new ControllerValidateResult(newResults.find(r => !r.valid) === void 0, newResults, instruction);
       } finally {
-        this.validating = false;
+        this._validatingCount = Math.max(0, this._validatingCount - 1);
       }
     });
     return task.result;
   }
 
   public reset(instruction?: ValidateInstruction) {
+    if (instruction === void 0 || instruction.object == null) {
+      this._globalSeq = ++this._seq;
+    } else {
+      this._nextSeq(instruction.object, instruction.propertyName);
+    }
     const predicate = this.getInstructionPredicate(instruction);
     const oldResults = this.results.filter(predicate);
     this.processResultDelta('reset', oldResults, []);

@@ -48,7 +48,8 @@ export class Deserializer implements IExpressionHydrator {
     return deserializer.hydrate(raw);
   }
   public hydrate(raw: any): any {
-    switch (raw.$TYPE) {
+    const type: unknown = raw.$TYPE;
+    switch (type) {
       case ASTExpressionTypes.AccessMemberExpression: {
         const expr: Pick<AST.AccessMemberExpression, 'object' | 'name'> = raw;
         return AST.createAccessMemberExpression(this.hydrate(expr.object), expr.name);
@@ -171,7 +172,10 @@ export class Deserializer implements IExpressionHydrator {
         } else if (typeof raw !== 'object') {
           return deserializePrimitive(raw);
         }
-        throw createMappedError(ErrorNames.unable_to_deserialize_expression, raw);
+        if (typeof type !== 'string' || type.length === 0) {
+          throw createMappedError(ErrorNames.unable_to_deserialize_expression, 'missing or invalid $TYPE');
+        }
+        throw createMappedError(ErrorNames.unable_to_deserialize_expression, __DEV__ ? `unsupported $TYPE "${type}"` : type);
     }
   }
   private deserializeExpressions(exprs: unknown[]) {

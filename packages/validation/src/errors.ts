@@ -35,7 +35,7 @@ _END_CONST_ENUM();
 const errorsMap: Record<ErrorNames, string> = {
   [ErrorNames.method_not_implemented]: 'Method {{0}} not implemented',
 
-  [ErrorNames.unable_to_deserialize_expression]: 'Unable to deserialize the expression: {{0}}',
+  [ErrorNames.unable_to_deserialize_expression]: 'Cannot deserialize validation expression: {{0}}.',
   [ErrorNames.rule_provider_no_rule_found]: 'No rule has been added',
   [ErrorNames.unable_to_parse_accessor_fn]: `Unable to parse accessor function:\n{{0}}`,
 

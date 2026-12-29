@@ -230,6 +230,22 @@ describe('validation-html/validation-controller.spec.ts', function () {
       { template: `<input id="target" type="text" value.two-way="person1.name & validate">` }
     );
 
+    it('identifies a method call instead of a property path on validation and teardown (AUR4205)', async function () {
+      @customElement({ name: 'code-editor', template: '<input value.bind="getCode() & validate">' })
+      class Editor {
+        public readonly controller = resolve(newInstanceForScope(IValidationController));
+        public getCode() { return 'item'; }
+      }
+      const ctx = TestContext.create();
+      const au = new Aurelia(ctx.container).register(ValidationHtmlConfiguration);
+      await au.app({ host: ctx.createElement('div'), component: Editor }).start();
+
+      const { controller } = au.root.controller.viewModel as Editor;
+      const diagnostic = /AUR4205:.*property path.*\bCallScope\b/;
+      await assert.rejects(() => controller.validate(), diagnostic);
+      await assert.rejects(async () => { await au.stop(true); }, diagnostic);
+    });
+
     $it('keeps one result per property and rule for each registered instance', async function ({ app: { controller, validationRules } }) {
       class Range {
         public constructor(public start: number, public end: number) {}

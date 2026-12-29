@@ -28,23 +28,23 @@ npm run build
 
 ### packages
 
-Run `npm run dev` **with at least one `--test` or `--e2e` flag**. The harness exits immediately if neither flag is provided, so your very first command should usually look like one of these:
+For tests, run `npm run dev` with `--test` or `--e2e`. A bare test name matches a substring. Use `"router/**"` for just the router folder and `--dev router` to watch its source. For the Playwright example, first run `npx playwright install chromium`.
 
 ```bash
-# run everything
-npm run dev -- --test '*'
+# watch the core suite in Chrome
+npm run dev -- --test "*"
 
 # focus on router specs only
-npm run dev -- --test router
+npm run dev -- --test "router/**" --dev router
 
 # watch router specs and a router e2e scenario together
-npm run dev -- --test router --e2e 6-router
+npm run dev -- --test "router/**" --dev router --e2e 6-router
 ```
 
 When the command succeeds it will:
 
 * build & watch the `kernel`, `runtime`, `runtime-html`, and `template-compiler` packages
-* build & watch `packages/__tests__` so that Karma/Mocha reruns the matching specs
+* with `--test`, build & watch `packages/__tests__` so that Karma/Mocha reruns the matching specs
 * optionally spin up extra package/tooling/app/e2e watchers based on the flags you pass
 
 | Flag | What it controls | Accepted values (validated in `scripts/dev.ts`) | Example |
@@ -57,7 +57,7 @@ When the command succeeds it will:
 | `--node-tests` | Runs the selected compiled specs through Node and Mocha instead of the Chrome debugger | Boolean; combine with `--test` | `--test eventaggregator --node-tests` |
 | `--log-file` | Mirrors prefixed development output to a file | Any writable path | `--log-file .tmp/dev.log` |
 
-> 💡 Tip: stack the flags. For example, `npm run dev -- --test state --dev state --e2e 8-ui-virtualization` keeps the state package, its specs, and the virtualization e2e harness in sync.
+> 💡 Tip: stack the flags. For example, `npm run dev -- --test "state/**" --dev state --e2e 8-ui-virtualization` keeps the state package, its specs, and the virtualization e2e harness in sync.
 
 The Node and browser runners wait for a fresh, zero-error compiler cycle before starting. Later test edits publish the
 same completion marker, so Node reruns and Karma refreshes its file list only after the selected output is coherent.
@@ -83,13 +83,13 @@ Key behaviors:
 
 ### Targeted unit-test commands
 
-The specs for the framework packages live under `packages/__tests__`, and those for the build tools under `packages-tooling/__tests__`. First, run `npm run build` in the package you changed and in `packages/__tests__`. Then run one of these from the repo root:
+Stop the watcher first. Build the package you changed, then run `npm run build` in the matching test workspace: `packages/__tests__` for the framework or `packages-tooling/__tests__` for build tools. These commands are for the framework. Run each from the repo root:
 
 | Scenario | Command | Notes |
 | --- | --- | --- |
-| Default Chrome CI run | `npm run test` | Root script that shells into `packages/__tests__` and executes `test-chrome`. |
+| Core suite in Chrome | `npm run test` | Root script that shells into `packages/__tests__` and executes `test-chrome`. |
 | Watch Chrome specs locally | `npm run test:watch` | Keeps Karma + ChromeHeadlessOpt running via `test-chrome:watch`. |
-| All specs for Node | `cd packages/__tests__ && node z-scripts/run-node-tests.cjs "*"` | Lists each spec file that ran, with its number of tests. Cases that need a real browser are skipped, and the run still passes. |
+| All specs for Node | `cd packages/__tests__ && node z-scripts/run-node-tests.cjs "*"` | Lists each spec file that ran. Excludes `integration` and `store-v1`. Browser-only cases can be skipped even when the run passes. |
 | Some specs in Node | `cd packages/__tests__ && node z-scripts/run-node-tests.cjs "router/**"` | The pattern is a path under `packages/__tests__/src`. Keep the quotes. |
 | Some specs in Chrome | `cd packages/__tests__ && npm run test-chrome -- "router/**"` | The same patterns, in a real browser. |
 | Cross-check in Safari | `cd packages/__tests__ && npm run test-safari` | Only on a Mac. |
@@ -112,4 +112,4 @@ Available workspaces (see the `package.json` workspaces array) include:
 * `packages/__e2e__/7-select-safari16` / `8-ui-virtualization` – UI quirks and virtualization perf
 * `packages/__e2e__/9-vite-wo-convention` through `13-hmr-convention-routing-memory-leak` – advanced fixtures for build and memory-leak investigations
 
-Pick the fixture whose directory name matches the feature you touched, then either wire it into `npm run dev -- --e2e ...` or run its `npm run test:e2e` scripts directly.
+Use `npm run dev -- --e2e <name>` only for fixtures listed in the flags table. For the others, run the fixture’s own `npm run test:e2e` directly.

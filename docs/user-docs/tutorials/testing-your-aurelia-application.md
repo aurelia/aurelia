@@ -18,6 +18,8 @@ Aurelia 2 applications typically use Vitest or Jest for unit and component tests
 
 ### Installing Testing Dependencies
 
+These examples use the Default TypeScript Aurelia 2 App with Vite. It already includes the packages in the first command, so skip that command in the starter. The tests also import `runTasks` from `@aurelia/runtime`. If it is not a direct dependency, add it as a dev dependency at the version shown by `npm ls aurelia`.
+
 ```bash
 npm install --save-dev @aurelia/testing @aurelia/platform-browser vitest jsdom
 ```
@@ -31,7 +33,9 @@ npx playwright install chromium
 
 ### Configuring Vitest
 
-Create a `vitest.config.ts` file in your project root:
+In the starter, keep the existing `vitest.config.ts` and `test/setup.ts`. Under `test`, set `globals: true` and `include: ['src/**/*.spec.ts', 'test/**/*.spec.ts']` so Vitest finds the examples and your existing tests.
+
+If you don't have a Vitest configuration yet, create `vitest.config.ts` in your project root:
 
 ```typescript
 import { defineConfig } from 'vitest/config';
@@ -50,7 +54,7 @@ export default defineConfig({
 
 Add `vitest/globals` to `types` in your `tsconfig.json`, so that TypeScript knows `describe`, `it`, and `expect`. Run the tests with `npx vitest`.
 
-The component tests need a platform. Put this into a setup file that your test runner loads before the tests:
+The starter already sets up the platform in `test/setup.ts`. If you created the configuration above instead, add this setup file:
 
 ```typescript
 // src/test-helpers/setup.ts
@@ -498,6 +502,8 @@ export default defineConfig({
 
 ### Writing E2E Tests
 
+The test expects the greeting at `/`. In the starter, replace the contents of `src/my-app.html` with `<import from="./components/greeting"></import>` followed by `<greeting-component></greeting-component>`. Reload the page if your dev server is already running. Run the spec with `npx playwright test e2e/greeting.spec.ts`.
+
 ```typescript
 // e2e/greeting.spec.ts
 import { test, expect } from '@playwright/test';
@@ -637,10 +643,10 @@ describe('divide', () => {
 
 ### 6. Use Test Coverage Tools
 
-Track your test coverage to identify untested code:
+Use a version of `@vitest/coverage-v8` that matches Vitest. Check `npm ls vitest` first. For example, with Vitest 2.1.9:
 
 ```bash
-npm install --save-dev @vitest/coverage-v8
+npm install --save-dev @vitest/coverage-v8@2.1.9
 ```
 
 Configure in `vitest.config.ts`:

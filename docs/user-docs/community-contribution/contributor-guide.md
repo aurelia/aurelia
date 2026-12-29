@@ -13,7 +13,6 @@ We'd love for you to contribute to Aurelia's source code and help make our proje
 * Guidelines for submitting issues and pull requests.
 * Git/GitHub practices for contributing to our project.
 * Coding rules.
-* Legal
 {% endhint %}
 
 ## Got a Question or Problem?
@@ -54,6 +53,11 @@ Before you submit your issue, search the archive. It may be that it was already 
 For focused checks, build tooling or end-to-end fixtures, follow the [instructions for the area you changed](https://github.com/aurelia/aurelia/blob/master/AGENTS.md). For documentation only, check links and try examples instead of running the repository suites. The test steps below are for the full **core suite in Chrome** on a fresh checkout after `npm ci`, which doesn't install Git hooks here.
 
 * Search the appropriate GitHub Repository for an open or closed Pull Request that relates to your submission. You don't want to duplicate effort.
+*   Fork [the GitHub Repository](https://github.com/aurelia/aurelia), clone your fork, and add the main repository as `upstream`:
+
+    ```bash
+    git remote add upstream https://github.com/aurelia/aurelia.git
+    ```
 *   Make your changes in a new git branch:
 
     ```bash
@@ -96,12 +100,6 @@ For focused checks, build tooling or end-to-end fixtures, follow the [instructio
       git rebase master -i
       git push -f
       ```
-
-{% hint style="warning" %}
-**Important**
-
-The first time you submit a PR to a project under the Aurelia organization on GitHub, you will be prompted to sign the Contributor License Agreement (CLA). We cannot accept the PR without this (see below for details).
-{% endhint %}
 
 ### After Your Pull Request is Merged
 

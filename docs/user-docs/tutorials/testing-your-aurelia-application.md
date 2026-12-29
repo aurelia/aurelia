@@ -14,35 +14,56 @@ Testing is a critical part of building reliable applications. This tutorial will
 
 ## Setting Up Your Test Environment
 
-Aurelia 2 applications typically use Jasmine or Mocha for unit and component tests. The `@aurelia/testing` package provides helpful utilities for testing Aurelia components.
+Aurelia 2 applications typically use Vitest or Jest for unit and component tests. The `@aurelia/testing` package provides helpful utilities for testing Aurelia components.
 
 ### Installing Testing Dependencies
 
+These examples use the Default TypeScript Aurelia 2 App with Vite. It already includes the packages in the first command, so skip that command in the starter. The tests also import `runTasks` from `@aurelia/runtime`. If it is not a direct dependency, add it as a dev dependency at the version shown by `npm ls aurelia`.
+
 ```bash
-npm install --save-dev @aurelia/testing jasmine @types/jasmine karma karma-jasmine karma-chrome-launcher
+npm install --save-dev @aurelia/testing @aurelia/platform-browser vitest jsdom
 ```
 
 For E2E testing with Playwright:
 
 ```bash
 npm install --save-dev playwright @playwright/test
+npx playwright install chromium
 ```
 
-### Configuring Karma
+### Configuring Vitest
 
-Create a `karma.conf.js` file in your project root:
+In the starter, keep the existing `vitest.config.ts` and `test/setup.ts`. Under `test`, set `globals: true` and `include: ['src/**/*.spec.ts', 'test/**/*.spec.ts']` so Vitest finds the examples and your existing tests.
 
-```javascript
-module.exports = function(config) {
-  config.set({
-    frameworks: ['jasmine'],
-    files: [
-      { pattern: 'test/**/*.spec.js', type: 'module' }
-    ],
-    browsers: ['ChromeHeadless'],
-    singleRun: true
-  });
-};
+If you don't have a Vitest configuration yet, create `vitest.config.ts` in your project root:
+
+```typescript
+import { defineConfig } from 'vitest/config';
+import aurelia from '@aurelia/vite-plugin';
+
+export default defineConfig({
+  plugins: [aurelia()],
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    include: ['src/**/*.spec.ts'],
+    setupFiles: ['src/test-helpers/setup.ts']
+  }
+});
+```
+
+Add `vitest/globals` to `types` in your `tsconfig.json`, so that TypeScript knows `describe`, `it`, and `expect`. Run the tests with `npx vitest`.
+
+The starter already sets up the platform in `test/setup.ts`. If you created the configuration above instead, add this setup file:
+
+```typescript
+// src/test-helpers/setup.ts
+import { BrowserPlatform } from '@aurelia/platform-browser';
+import { setPlatform } from '@aurelia/testing';
+
+const platform = new BrowserPlatform(window);
+setPlatform(platform);
+BrowserPlatform.set(globalThis, platform);
 ```
 
 ## Unit Testing
@@ -117,7 +138,7 @@ describe('Calculator', () => {
     });
 
     it('should throw error when dividing by zero', () => {
-      expect(() => calculator.divide(10, 0)).toThrow('Cannot divide by zero');
+      expect(() => calculator.divide(10, 0)).toThrow(new Error('Cannot divide by zero'));
     });
   });
 });
@@ -132,8 +153,9 @@ Component testing verifies that your Aurelia components render correctly and res
 ```typescript
 // src/components/greeting.ts
 import { customElement } from '@aurelia/runtime-html';
+import template from './greeting.html';
 
-@customElement('greeting-component')
+@customElement({ name: 'greeting-component', template })
 export class GreetingComponent {
   name = '';
 
@@ -189,12 +211,12 @@ describe('GreetingComponent', () => {
       host
     }).start();
 
-    const component = au.root.controller.viewModel as GreetingComponent;
     const input = host.querySelector('input') as HTMLInputElement;
     const message = host.querySelector('.message');
 
     // Simulate user input
-    component.name = 'Alice';
+    input.value = 'Alice';
+    input.dispatchEvent(new ctx.Event('input'));
     runTasks();
 
     expect(message?.textContent).toBe('Hello, Alice!');
@@ -294,6 +316,9 @@ export interface IUserService extends UserService {}
 export class UserService {
   async getUser(id: number): Promise<User> {
     const response = await fetch(`/api/users/${id}`);
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
     return response.json();
   }
 }
@@ -414,11 +439,18 @@ Testing components that use the router requires setting up the router configurat
 // src/components/navigation.spec.ts
 import { Registration } from '@aurelia/kernel';
 import { TestContext } from '@aurelia/testing';
-import { Aurelia } from '@aurelia/runtime-html';
-import { RouterConfiguration, IRouter } from '@aurelia/router';
+import { Aurelia, customElement } from '@aurelia/runtime-html';
+import { RouterConfiguration, IRouter, ICurrentRoute, route } from '@aurelia/router';
+
+@customElement({ name: 'home-page', template: '<h1>Home</h1>' })
+class HomePage {}
+
+@route({ routes: [{ path: 'home', component: HomePage }] })
+@customElement({ name: 'app-root', template: '<au-viewport></au-viewport>' })
+class AppRoot {}
 
 describe('Navigation Component', () => {
-  it('should navigate when link is clicked', async () => {
+  it('should navigate to the home page', async () => {
     const ctx = TestContext.create();
     const { container } = ctx;
 
@@ -433,11 +465,12 @@ describe('Navigation Component', () => {
     }).start();
 
     const router = container.get(IRouter);
+    const currentRoute = container.get(ICurrentRoute); // Get it before load()
 
     // Test navigation
     await router.load('/home');
 
-    expect(router.currentRoute.path).toBe('/home');
+    expect(currentRoute.path).toBe('home');
 
     await au.stop(true);
   });
@@ -460,7 +493,7 @@ export default defineConfig({
     baseURL: 'http://localhost:9000',
   },
   webServer: {
-    command: 'npm run dev',
+    command: 'npm start',
     port: 9000,
     reuseExistingServer: true,
   },
@@ -468,6 +501,8 @@ export default defineConfig({
 ```
 
 ### Writing E2E Tests
+
+The test expects the greeting at `/`. In the starter, replace the contents of `src/my-app.html` with `<import from="./components/greeting"></import>` followed by `<greeting-component></greeting-component>`. Reload the page if your dev server is already running. Run the spec with `npx playwright test e2e/greeting.spec.ts`.
 
 ```typescript
 // e2e/greeting.spec.ts
@@ -490,6 +525,8 @@ test.describe('Greeting Component', () => {
 ```
 
 ### Testing User Flows
+
+These tests need a route `users/:id` to a page that shows `<user-profile>` and calls its `loadUser()` with the ID. The first test also needs an API that returns the user with this name and email address.
 
 ```typescript
 // e2e/user-profile.spec.ts
@@ -606,25 +643,27 @@ describe('divide', () => {
 
 ### 6. Use Test Coverage Tools
 
-Track your test coverage to identify untested code:
+Use a version of `@vitest/coverage-v8` that matches Vitest. Check `npm ls vitest` first. For example, with Vitest 2.1.9:
 
 ```bash
-npm install --save-dev karma-coverage
+npm install --save-dev @vitest/coverage-v8@2.1.9
 ```
 
-Configure in `karma.conf.js`:
+Configure in `vitest.config.ts`:
 
-```javascript
-module.exports = function(config) {
-  config.set({
+```typescript
+export default defineConfig({
+  // ...
+  test: {
     // ...
-    reporters: ['progress', 'coverage'],
-    coverageReporter: {
-      type: 'html',
-      dir: 'coverage/'
+    coverage: {
+      enabled: true,
+      include: ['src/**/*.ts'],
+      reporter: ['html'],
+      reportsDirectory: 'coverage'
     }
-  });
-};
+  }
+});
 ```
 
 ### 7. Organize Tests by Feature
@@ -646,7 +685,7 @@ src/
 
 Testing is essential for building reliable Aurelia applications. This tutorial covered:
 
-- Setting up your test environment with Jasmine and Karma
+- Setting up your test environment with Vitest
 - Writing unit tests for services
 - Testing components with `@aurelia/testing`
 - Mocking dependencies with dependency injection
@@ -656,4 +695,4 @@ Testing is essential for building reliable Aurelia applications. This tutorial c
 
 Start by testing critical business logic, then expand coverage to components and user flows. Remember to run tests regularly during development and as part of your CI/CD pipeline.
 
-For more information, check out the official [Aurelia Documentation](https://docs.aurelia.io/) and the [@aurelia/testing API reference](https://docs.aurelia.io/api/testing/).
+For more information, check out the official [Aurelia Documentation](https://docs.aurelia.io/) and the [testing guide](../developer-guides/testing/overview.md).

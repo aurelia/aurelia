@@ -14,7 +14,8 @@ If the example doesn't seem obvious, the following prerequisite reads are recomm
 The following is a code example of how to teach Aurelia to work seamlessly with [Microsoft FAST](https://www.fast.design/):
 
 ```typescript
-import { AppTask, IContainer, IAttrMapper, NodeObserverLocator } from 'aurelia';
+import Aurelia, { AppTask, IContainer, IAttrMapper, NodeObserverLocator } from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia.register(AppTask.creating(IContainer, container => {
   const attrMapper = container.get(IAttrMapper);
@@ -24,10 +25,10 @@ Aurelia.register(AppTask.creating(IContainer, container => {
       case 'FAST-SLIDER':
       case 'FAST-TEXT-FIELD':
       case 'FAST-TEXT-AREA':
+      case 'FAST-RADIO-GROUP':
         return property === 'value';
       case 'FAST-CHECKBOX':
       case 'FAST-RADIO':
-      case 'FAST-RADIO-GROUP':
       case 'FAST-SWITCH':
         return property === 'checked';
       case 'FAST-TABS':
@@ -68,4 +69,6 @@ Aurelia.register(AppTask.creating(IContainer, container => {
     }
   });
 }))
+  .app(MyApp)
+  .start();
 ```

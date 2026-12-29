@@ -196,6 +196,15 @@ export class StaggeredList {
 
 The Web Animations API provides programmatic control over animations with excellent performance.
 
+Some of the examples animate the element of the component itself. It is `display: inline` by default, and a `transform` has no effect on an inline element, so give it another `display` in your CSS:
+
+```css
+web-animation-example,
+coordinated-animations {
+  display: block;
+}
+```
+
 ### Basic Web Animations
 
 ```typescript
@@ -360,6 +369,17 @@ export class CoordinatedAnimations {
 
 Animate components during their attachment and detachment using lifecycle hooks.
 
+The examples also move or scale the element of the component. This needs a `display` other than the default `inline`:
+
+```css
+fade-card,
+my-component,
+info-panel,
+list-item {
+  display: block;
+}
+```
+
 ### Fade In/Out Animation
 
 ```typescript
@@ -370,7 +390,7 @@ export class FadeCard {
     this.element = controller.host;
   }
 
-  attaching(): Promise<void> {
+  attaching(): Promise<Animation> {
     this.element.style.opacity = '0';
 
     const animation = this.element.animate([
@@ -385,7 +405,7 @@ export class FadeCard {
     return animation.finished;
   }
 
-  detaching(): Promise<void> {
+  detaching(): Promise<Animation> {
     const animation = this.element.animate([
       { opacity: 1, transform: 'translateY(0)' },
       { opacity: 0, transform: 'translateY(-20px)' }
@@ -415,7 +435,7 @@ export class FadeAnimationHooks {
     this.element = controller.host;
   }
 
-  attaching(vm): Promise<void> {
+  attaching(vm): Promise<Animation> {
     return this.element.animate([
       { opacity: 0, transform: 'scale(0.8)' },
       { opacity: 1, transform: 'scale(1)' }
@@ -426,7 +446,7 @@ export class FadeAnimationHooks {
     }).finished;
   }
 
-  detaching(vm): Promise<void> {
+  detaching(vm): Promise<Animation> {
     return this.element.animate([
       { opacity: 1, transform: 'scale(1)' },
       { opacity: 0, transform: 'scale(0.8)' }
@@ -439,21 +459,11 @@ export class FadeAnimationHooks {
 }
 ```
 
-Register globally in your app configuration:
+Add them to each component that should animate:
 
 ```typescript
-import Aurelia from 'aurelia';
 import { FadeAnimationHooks } from './fade-animation-hooks';
 
-await Aurelia
-  .register(FadeAnimationHooks)
-  .app(MyApp)
-  .start();
-```
-
-Or use per-component:
-
-```typescript
 export class MyComponent {
   static dependencies = [FadeAnimationHooks];
 }
@@ -461,9 +471,11 @@ export class MyComponent {
 
 ### Animating Conditional Content
 
-Animate elements controlled by `if.bind`:
+Animate components controlled by `if.bind`:
 
 ```typescript
+import { lifecycleHooks } from '@aurelia/runtime-html';
+
 @lifecycleHooks()
 export class ConditionalAnimationHooks {
   private element: HTMLElement;
@@ -472,7 +484,7 @@ export class ConditionalAnimationHooks {
     this.element = controller.host;
   }
 
-  attaching(vm): Promise<void> {
+  attaching(vm): Promise<Animation> {
     this.element.style.opacity = '0';
     return this.element.animate([
       { opacity: 0, transform: 'translateY(-10px)' },
@@ -484,7 +496,7 @@ export class ConditionalAnimationHooks {
     }).finished;
   }
 
-  detaching(vm): Promise<void> {
+  detaching(vm): Promise<Animation> {
     return this.element.animate([
       { opacity: 1, transform: 'translateY(0)' },
       { opacity: 0, transform: 'translateY(-10px)' }
@@ -497,8 +509,16 @@ export class ConditionalAnimationHooks {
 }
 ```
 
+```typescript
+import { ConditionalAnimationHooks } from './conditional-animation-hooks';
+
+export class InfoPanel {
+  static dependencies = [ConditionalAnimationHooks];
+}
+```
+
 ```html
-<div if.bind="showContent">Content that animates in/out</div>
+<info-panel if.bind="showContent"></info-panel>
 ```
 
 ### Animating List Items
@@ -506,14 +526,17 @@ export class ConditionalAnimationHooks {
 Animate individual items in a `repeat.for`:
 
 ```typescript
+import { bindable } from 'aurelia';
+
 export class ListItem {
+  @bindable model;
   private element: HTMLElement;
 
   created(controller) {
     this.element = controller.host;
   }
 
-  attaching(): Promise<void> {
+  attaching(): Promise<Animation> {
     return this.element.animate([
       { opacity: 0, transform: 'translateX(-20px) scale(0.8)' },
       { opacity: 1, transform: 'translateX(0) scale(1)' }
@@ -524,7 +547,7 @@ export class ListItem {
     }).finished;
   }
 
-  detaching(): Promise<void> {
+  detaching(): Promise<Animation> {
     return this.element.animate([
       { opacity: 1, transform: 'translateX(0) scale(1)' },
       { opacity: 0, transform: 'translateX(20px) scale(0.8)' }
@@ -543,7 +566,7 @@ export class ListItem {
 
 ## Router Transition Animations
 
-Animate page transitions using router lifecycle hooks.
+Animate page transitions using router lifecycle hooks. Give the elements of your pages `display: block` in your CSS, because a `transform` has no effect on an inline element.
 
 ### Quick Router Animation Example
 
@@ -559,23 +582,20 @@ export class SlideAnimationHooks {
     this.element = controller.host;
   }
 
-  loading(vm, _params, _instruction, navigation) {
-    this.backwards = navigation.navigation.back;
+  loading(vm, _params, _next, _current, options) {
+    this.backwards = options.isBack;
   }
 
-  unloading(vm, _instruction, navigation) {
-    this.backwards = navigation.navigation.back;
+  // The router removes the page before detaching() runs, so it slides out here
+  unloading(vm, _next, _current, options): Promise<Animation> {
+    return this.slideOut(this.element, options.isBack ? 'right' : 'left');
   }
 
-  attaching(vm): Promise<void> {
+  attaching(vm): Promise<Animation> {
     return this.slideIn(this.element, this.backwards ? 'left' : 'right');
   }
 
-  detaching(vm): Promise<void> {
-    return this.slideOut(this.element, this.backwards ? 'right' : 'left');
-  }
-
-  private slideIn(element: HTMLElement, from: 'left' | 'right'): Promise<void> {
+  private slideIn(element: HTMLElement, from: 'left' | 'right'): Promise<Animation> {
     const animation = element.animate([
       { transform: `translateX(${from === 'left' ? '-' : ''}100%)` },
       { transform: 'translateX(0)' }
@@ -584,7 +604,7 @@ export class SlideAnimationHooks {
     return animation.finished;
   }
 
-  private slideOut(element: HTMLElement, to: 'left' | 'right'): Promise<void> {
+  private slideOut(element: HTMLElement, to: 'left' | 'right'): Promise<Animation> {
     const animation = element.animate([
       { transform: 'translateX(0)' },
       { transform: `translateX(${to === 'left' ? '-' : ''}100%)` }
@@ -652,6 +672,11 @@ Transition specific elements independently:
 
 ```typescript
 export class NamedTransitionExample {
+  private items = [
+    { id: 1, name: 'Item 1' },
+    { id: 2, name: 'Item 2' },
+    { id: 3, name: 'Item 3' }
+  ];
   private selectedId: number | null = null;
 
   async selectItem(id: number) {
@@ -669,20 +694,20 @@ export class NamedTransitionExample {
 
 ```html
 <div repeat.for="item of items" click.trigger="selectItem(item.id)">
-  <div css="view-transition-name: item-${item.id}">
+  <div css="view-transition-name: ${item.id === selectedId ? 'none' : 'item-' + item.id}; view-transition-class: item">
     ${item.name}
   </div>
 </div>
 
-<div if.bind="selectedId" css="view-transition-name: item-${selectedId}">
+<div if.bind="selectedId" css="view-transition-name: item-${selectedId}; view-transition-class: item">
   <h2>Selected Item Details</h2>
 </div>
 ```
 
 ```css
 /* Animate the selected item's transition */
-::view-transition-old(item-*),
-::view-transition-new(item-*) {
+::view-transition-old(*.item),
+::view-transition-new(*.item) {
   animation-duration: 0.5s;
 }
 ```
@@ -767,8 +792,8 @@ export class GSAPExample {
     this.timeline.reverse();
   }
 
-  dispose() {
-    this.timeline?.kill();
+  unbinding() {
+    this.timeline?.revert();
   }
 }
 ```
@@ -782,15 +807,20 @@ import { gsap } from 'gsap';
 
 export class StaggerExample {
   private items = Array.from({ length: 10 }, (_, i) => `Item ${i + 1}`);
+  private animation: GSAPTween;
 
   attached() {
-    gsap.from('.list-item', {
+    this.animation = gsap.from('.list-item', {
       opacity: 0,
       y: 30,
       stagger: 0.1,
       duration: 0.5,
       ease: 'power2.out'
     });
+  }
+
+  unbinding() {
+    this.animation?.revert();
   }
 }
 ```
@@ -813,28 +843,28 @@ export class AnimationComposer {
     return element.animate([
       { opacity: 0 },
       { opacity: 1 }
-    ], { duration, easing: 'ease-out', fill: 'forwards' }).finished;
+    ], { duration, easing: 'ease-out', fill: 'forwards' }).finished.then(() => void 0);
   }
 
   static fadeOut(element: Element, duration = 300): Promise<void> {
     return element.animate([
       { opacity: 1 },
       { opacity: 0 }
-    ], { duration, easing: 'ease-in', fill: 'forwards' }).finished;
+    ], { duration, easing: 'ease-in', fill: 'forwards' }).finished.then(() => void 0);
   }
 
   static slideUp(element: Element, duration = 300): Promise<void> {
     return element.animate([
       { transform: 'translateY(20px)' },
       { transform: 'translateY(0)' }
-    ], { duration, easing: 'ease-out', fill: 'forwards' }).finished;
+    ], { duration, easing: 'ease-out', fill: 'forwards' }).finished.then(() => void 0);
   }
 
   static slideDown(element: Element, duration = 300): Promise<void> {
     return element.animate([
       { transform: 'translateY(0)' },
       { transform: 'translateY(20px)' }
-    ], { duration, easing: 'ease-in', fill: 'forwards' }).finished;
+    ], { duration, easing: 'ease-in', fill: 'forwards' }).finished.then(() => void 0);
   }
 
   static async fadeInAndSlideUp(element: Element): Promise<void> {
@@ -853,7 +883,13 @@ export class AnimationComposer {
 }
 ```
 
-Usage in components:
+Usage in components. The slide needs a `display` other than the default `inline`:
+
+```css
+my-component {
+  display: block;
+}
+```
 
 ```typescript
 import { AnimationComposer } from './animation-composer';
@@ -962,6 +998,11 @@ export class ScrollAnimation {
 }
 ```
 
+```html
+<div ref="elements[0]">First element</div>
+<div ref="elements[1]">Second element</div>
+```
+
 ## Performance Optimization
 
 ### Use GPU-Accelerated Properties
@@ -1011,7 +1052,7 @@ export class AnimatedComponent {
     this.activeAnimations.push(animation);
   }
 
-  dispose() {
+  unbinding() {
     this.activeAnimations.forEach(animation => animation.cancel());
     this.activeAnimations = [];
   }
@@ -1080,7 +1121,7 @@ export class AccessibleAnimation {
       { opacity: 1 }
     ], { duration: 300 });
 
-    return animation.finished;
+    return animation.finished.then(() => void 0);
   }
 }
 ```
@@ -1117,16 +1158,19 @@ export class SkippableAnimation {
     const animation = this.element.animate(/* ... */, { duration: 2000 });
 
     // Allow skipping
-    const skipHandler = () => {
+    const skipHandler = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
       this.skipRequested = true;
       animation.finish();
     };
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') skipHandler();
-    }, { once: true });
+    document.addEventListener('keydown', skipHandler);
 
-    await animation.finished;
+    try {
+      await animation.finished;
+    } finally {
+      document.removeEventListener('keydown', skipHandler);
+    }
   }
 }
 ```
@@ -1142,9 +1186,9 @@ Understanding lifecycle hooks is crucial for timing animations correctly:
 | `bound` | After bindings connect | Data-dependent setup | Yes |
 | `attaching` | After DOM insertion | **Enter animations** | **Yes** |
 | `attached` | After the component subtree is mounted | Animations needing measurements | Yes |
-| `detaching` | Before DOM removal | **Exit animations** | **Yes** |
-| `unbinding` | After DOM removal, before bindings disconnect | Cleanup | Yes |
-| `dispose` | During permanent cleanup | Cancel active animations | No |
+| `detaching` | Before DOM removal. A page of the router is already removed, so animate it in `unloading` | **Exit animations** | **Yes** |
+| `unbinding` | After DOM removal, before bindings disconnect | Cancel active animations | Yes |
+| `dispose` | During permanent cleanup | Final cleanup | No |
 
 ### Best Practices for Lifecycle Animations
 
@@ -1214,6 +1258,14 @@ Understanding lifecycle hooks is crucial for timing animations correctly:
 ## Real-World Examples
 
 ### Notification Toast
+
+The toast slides only if its element has a `display` other than the default `inline`:
+
+```css
+toast-notification {
+  display: block;
+}
+```
 
 ```typescript
 export class ToastNotification {
@@ -1323,7 +1375,7 @@ export class ImageGallery {
 
 ## Summary
 
-Aurelia provides a flexible animation system that works with:
+In Aurelia, you can animate with:
 - **CSS** for simple, performant animations
 - **Web Animations API** for programmatic control
 - **Lifecycle hooks** for component and route transitions

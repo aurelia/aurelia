@@ -22,7 +22,7 @@ By default, Aurelia is taught how to interpret a `bind` binding command on a pro
 
 You may sometimes come across some custom input element in a component library, some examples are:
 
-* Microsoft FAST `text-field` element: [https://explore.fast.design/components/fast-text-field](https://explore.fast.design/components/fast-text-field)
+* Microsoft FAST `text-field` element: [https://github.com/microsoft/fast/tree/@microsoft/fast-components_v2.30.6/packages/web-components/fast-components/src/text-field](https://github.com/microsoft/fast/tree/@microsoft/fast-components_v2.30.6/packages/web-components/fast-components/src/text-field)
 * Ionic `ion-input` element: [https://ionicframework.com/docs/api/input](https://ionicframework.com/docs/api/input)
 * Polymer `paper-input` element: [https://www.webcomponents.org/element/@polymer/paper-input](https://www.webcomponents.org/element/@polymer/paper-input)
 * and many more...
@@ -47,7 +47,7 @@ In the next section we will look into how to teach Aurelia such knowledge. Befor
 
 1. **Attribute patterns** (`@attributePattern`) split attribute names into `target` + `command` pairs. Use them when you want to teach the compiler new syntaxes such as `[(value)]`. See [Attribute Patterns](./attributepattern.md) for a full walkthrough.
 2. **Attribute syntax mapper** (`IAttrMapper`) decides whether `value.bind` really means `value.two-way`, and how attribute names map onto DOM properties.
-3. **Node observer locator** (`INodeObserverLocator`) teaches the runtime how to observe those DOM properties (which events fire, whether values are readonly, etc.).
+3. **Node observer locator** (`NodeObserverLocator`) teaches the runtime how to observe those DOM properties (which events fire, whether values are readonly, etc.).
 
 All three steps are optional, but more advanced templating extensions usually need at least 2 and 3.
 
@@ -92,14 +92,13 @@ attrMapper.useTwoWay((element, attrName) => {
 
 ## Combining the attribute syntax mapper with the node observer locator
 
-Teaching Aurelia to map `value.bind` to `value.two-way` is the first half of the story. The second half ensures the runtime knows **how** to observe that DOM property. Do this via the Node Observer Locator. Retrieve it with `resolve(INodeObserverLocator)` from `@aurelia/runtime`:
+Teaching Aurelia to map `value.bind` to `value.two-way` is the first half of the story. The second half ensures the runtime knows **how** to observe that DOM property. Do this via the Node Observer Locator. Retrieve it with `resolve(NodeObserverLocator)`:
 
 ```typescript
-import { resolve } from 'aurelia';
-import { INodeObserverLocator } from '@aurelia/runtime';
+import { NodeObserverLocator, resolve } from 'aurelia';
 
 export class MyCustomElement {
-  private nodeObserverLocator = resolve(INodeObserverLocator);
+  private nodeObserverLocator = resolve(NodeObserverLocator);
 
   constructor() {
     // do something with this.nodeObserverLocator
@@ -147,11 +146,11 @@ nodeObserverLocator.useConfig({
 
 ## Putting it together
 
-Combine both extensions inside `AppTask.creating` so they run before Aurelia instantiates your root component. The example below integrates a subset of [Microsoft FAST](https://explore.fast.design/components/fast-text-field) controls:
+Combine both extensions inside `AppTask.creating` so they run before Aurelia instantiates your root component. The example below integrates a subset of [Microsoft FAST](https://github.com/microsoft/fast/tree/@microsoft/fast-components_v2.30.6/packages/web-components/fast-components) controls:
 
 ```typescript
-import Aurelia, { AppTask, IAttrMapper } from 'aurelia';
-import { INodeObserverLocator } from '@aurelia/runtime';
+import Aurelia, { AppTask, IAttrMapper, NodeObserverLocator } from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
@@ -167,7 +166,7 @@ Aurelia
         }
       });
     }),
-    AppTask.creating(INodeObserverLocator, nodeObserverLocator => {
+    AppTask.creating(NodeObserverLocator, nodeObserverLocator => {
       nodeObserverLocator.useConfig({
         'FAST-TEXT-FIELD': {
           value: { events: ['change'] }
@@ -181,7 +180,7 @@ Aurelia
       });
     })
   )
-  .app(class MyApp {})
+  .app(MyApp)
   .start();
 ```
 
@@ -196,9 +195,9 @@ With the above, your Aurelia application now understands the concise `value.bind
 ## Troubleshooting and best practices
 
 - **Duplicate mapping errors** – `IAttrMapper` throws if you register the same tag/attribute twice. Remove or consolidate the previous registration before adding new rules.
-- **Verify DOM property names** – `useMapping` expects actual property names (`valueAsNumber`, `formNoValidate`, etc.). Typos silently fall back to camelCase conversion.
+- **Verify DOM property names** – `useMapping` expects actual property names (`valueAsNumber`, `formNoValidate`, etc.). Aurelia doesn't check them. A typo sets a property that doesn't exist, without an error.
 - **Mind attribute casing** – The mapper receives attributes in kebab-case. If your component exposes camelCase properties (common for Web Components), map `'my-prop'` → `'myProp'`.
-- **Use `'new'` containers sparingly** – When augmenting `INodeObserverLocator`, you rarely need custom observers. Prefer event-only configs before writing a new observer type.
+- **Use `'new'` containers sparingly** – When augmenting `NodeObserverLocator`, you rarely need custom observers. Prefer event-only configs before writing a new observer type.
 - **Test with devtools** – Toggle your custom elements in the browser and inspect `element.value`. If the value updates but Aurelia bindings do not, double-check the observer config. If bindings update but DOM does not, revisit `useMapping`.
 
 Once you understand the flow—pattern → mapper → observer—you can make nearly any third-party component feel native inside Aurelia templates.

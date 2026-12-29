@@ -16,7 +16,7 @@ Welcome to the Aurelia crypto price checker tutorial. In this tutorial, you will
 
 A cryptocurrency dashboard that updates in real-time whenever the price of cryptocurrencies changes. Think of it as a stock ticker of sorts, but for cryptocurrency.
 
-We will be interacting with the very generous Coingecko API to get the price data which allows 10 calls per second. For this tutorial, we will be calling the API once per second.
+We will be interacting with the very generous Coingecko API to get the price data which allows 5 to 15 calls per minute without an API key. For this tutorial, we will be calling the API every 30 seconds.
 
 This tutorial will teach you how to work with Aurelia's binding system, briefly touch on Dependency Injection, show you how to make an API request, organize your code and create a value converter to format some currency values for display.
 
@@ -36,21 +36,21 @@ Before going any further, you should be familiar with some basic Aurelia concept
 
 ## Create the app
 
-We will use TypeScript & Webpack for this tutorial and enable Shadow DOM to keep our styles encapsulated. Don't worry if you're not familiar with these concepts yet; you will learn as we go.
+We will use TypeScript & Vite for this tutorial and enable Shadow DOM to keep our styles encapsulated. Don't worry if you're not familiar with these concepts yet; you will learn as we go.
 
 For this, we will be using the Aurelia `makes` command-line tool to create a new Aurelia application and to save time, passing in the options we want.
 
 ```bash
-npx makes aurelia crypto-prices -s dev,typescript,shadow-dom,mocha
+npx makes aurelia crypto-prices -s typescript,shadow-dom,vitest
 ```
 
-This is shorthand syntax to tell the Aurelia CLI to create a new project configured with TypeScript, Shadow DOM for style encapsulation and Mocha for unit testing (we won't be writing tests in this tutorial).
+This is shorthand syntax to tell the Aurelia CLI to create a new project configured with TypeScript, Shadow DOM for style encapsulation and Vitest for unit testing (we won't be writing tests in this tutorial).
 
 ## Create our configuration file
 
 We will now create a `.json` file containing the cryptocurrencies we want to monitor.
 
-Inside the `src` directory, create a new file called `config.json` and save it. We will watch six cryptocurrencies for this tutorial, but feel free to add more if you like.
+Inside the `src` directory, create a new file called `config.json` and save it. We will watch seven cryptocurrencies for this tutorial, but feel free to add more if you like.
 
 ```javascript
 {
@@ -85,7 +85,7 @@ export class Api {
         try {
             const request = await this.http.fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids.toString()}&vs_currencies=usd`);
 
-            return request.json();
+            return await request.json();
         } catch (e) {
             return e;
         }
@@ -95,11 +95,11 @@ export class Api {
 
 Let's go over this line-by-line. Firstly, this is TypeScript, which looks/works very similar to Javascript, except it aims to provide some safety by alerting you to simple mistakes or errors before you build or deploy them.
 
-* We import the  `IHttpClient` interface we will inject into our app on the `constructor` method. The benefit of using TypeScript is that you get auto-injection instead of injecting the client manually. The Aurelia Fetch Client wraps the native Fetch API and makes it more "Aureliafied".
+* We import the  `IHttpClient` interface and inject it into our class with `resolve`. The Aurelia Fetch Client wraps the native Fetch API and makes it more "Aureliafied".
 * We create a `getPrices` method, which accepts an array of strings (our cryptocurrencies). We make this method async to make working with the promise that Fetch returns a lot cleaner than chaining `.then` and `.catch` functions in our code.
-* When dealing with `async/await`, it is good practice to wrap your calls in a `try/catch` to catch any errors that might occur (timeouts, erroneous requests, missing credentials).
+* When dealing with `async/await`, it is good practice to wrap your calls in a `try/catch` to catch errors that might occur, such as a lost connection. `fetch` doesn't throw for a response with an error status, such as 401 or 429.
 * We then request the Coingecko API, passing in our cryptocurrencies. By calling the `Array.toString()` method, it will automatically create a comma-separated string of values as the API expects. You could also use `.join` to do this as well.
-* When making Fetch requests, the resulting Fetch call will allow us to get the response value. We know we are going to be getting JSON, so we return the `request.json()` call, which is a promise.
+* When making Fetch requests, the resulting Fetch call will allow us to get the response value. We know we are going to be getting JSON, so we await the `request.json()` call, which is a promise, and return its result.
 
 As for errors, if we encounter them, the `catch` will capture those, and we return the error value. We have everything we need now.
 
@@ -157,10 +157,16 @@ We know that the value inside of `${}` is evaluated by Aurelia. In this instance
 We have a working application of sorts. It's not pretty, but it's functional. We have a problem, though. Any price updates after the page loads won't be rendered. Because these are price values, we want to ensure the user always has the most up-to-date information. We need to tell our view model to update the prices for us regularly.
 
 ```typescript
+private timer: ReturnType<typeof setInterval>;
+
+detaching() {
+    clearInterval(this.timer);
+}
+
 priceUpdate() {
-    setInterval(async () => {
+    this.timer = setInterval(async () => {
         this.prices = await this.api.getPrices(config.coins);
-    }, 1000);
+    }, 30000);
 }
 ```
 
@@ -174,13 +180,14 @@ async binding() {
 }
 ```
 
-We poll the Coingecko API every second to update prices and store them in the `prices` object. If these prices change, they are updated in the view because everything is reactively bound. Aurelia is watching this object and the properties we've bound to in our view. We use a basic `setInterval` to poll the server continuously. Feel free to adjust the frequency.
+We poll the Coingecko API every 30 seconds to update prices and store them in the `prices` object. If these prices change, they are updated in the view because everything is reactively bound. Aurelia is watching this object and the properties we've bound to in our view. We use a basic `setInterval` to poll the server continuously, and `detaching` stops it when the component leaves the page. Feel free to adjust the frequency.
 
 ## Seeing what we have so far
 
-We have the basis of a functional web application that we can now run. Open up a Command Prompt/Terminal window and navigate to your project directory, then run the `start` command:
+We have the basis of a functional web application that we can now run. Open up a Command Prompt/Terminal window and navigate to your project directory, then install the packages and run the `start` command:
 
 ```
+npm install
 npm run start
 ```
 
@@ -259,7 +266,7 @@ Fortunately, Aurelia already helps cater for this in your apps. Inside of `main.
 We need to import Bootstrap's CSS first at the top of the file:
 
 ```typescript
-import bootstrap from 'bootstrap/dist/css/bootstrap.css';
+import bootstrap from 'bootstrap/dist/css/bootstrap.css?inline';
 ```
 
 Now, uncomment the `.register` code already present in `main.ts`. Also, make sure you replaced `shared` with `bootstrap` and uncomment the `StyleConfiguration` import from the `aurelia` package at the top as well.
@@ -270,7 +277,7 @@ Your `main.ts` file should look pretty much identical to this one:
 import Aurelia, { StyleConfiguration } from 'aurelia';
 import { MyApp } from './my-app';
 
-import bootstrap from 'bootstrap/dist/css/bootstrap.css';
+import bootstrap from 'bootstrap/dist/css/bootstrap.css?inline';
 
 Aurelia
   .register(StyleConfiguration.shadowDOM({
@@ -281,12 +288,12 @@ Aurelia
   .start();
 ```
 
-This now injects Bootstrap styles into all of our Shadow DOM components. The only downside is the global styles targeting elements like `html` or `body` do not get carried over (an intentional limitation of Shadow DOM).&#x20;
+This now injects Bootstrap styles into all of our Shadow DOM components. The only downside is the global styles targeting elements like `html` or `body` do not get carried over (an intentional limitation of Shadow DOM), and neither do the CSS variables that Bootstrap's tables need.&#x20;
 
-However, you can fix this by adding the Bootstrap CSS into the header of our `index.html` if you want those. Or, you can add them yourself. If you want them, add the Bootstrap CDN include in the header of `index.html`. You can get the most up-to-date style include [here](https://getbootstrap.com/docs/5.0/getting-started/introduction/).
+However, you can fix this by adding the Bootstrap CSS into the header of our `index.html` if you want those. Or, you can add them yourself. If you want them, add the Bootstrap CDN include in the header of `index.html`. You can get the most up-to-date style include [here](https://getbootstrap.com/docs/5.3/getting-started/introduction/).
 
 ```html
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
 ```
 
 ### Update the markup
@@ -294,7 +301,7 @@ However, you can fix this by adding the Bootstrap CSS into the header of our `in
 Now we have Bootstrap added. It's time to update the markup in `my-app.html` to add the data into a styled table. This is all purely markup, so we are not using any new Aurelia concepts here. You can safely copy and paste this.
 
 ```html
-<import from="./resources/value-converters/currency"></import>
+<import from="./resources/value-converters/currency-value-converter"></import>
 
 <div class="container">
     <h1 class="mt-5">Crypto Prices</h1>

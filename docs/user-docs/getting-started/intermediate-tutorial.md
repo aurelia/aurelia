@@ -34,7 +34,7 @@ npx makes aurelia
 # Name: todo-app
 # Select TypeScript
 cd todo-app
-npm run dev
+npm start
 ```
 
 ## Step 2: Data Models
@@ -344,7 +344,7 @@ Create `src/todo-item.html`:
     <label class="todo-checkbox">
       <input
         type="checkbox"
-        checked.bind="todo.completed"
+        checked.to-view="todo.completed"
         change.trigger="handleToggle()" />
       <span class="checkmark"></span>
     </label>
@@ -448,7 +448,7 @@ Update `src/my-app.html`:
 
 ## Step 8: Styling
 
-Update `src/my-app.css`:
+Create `src/my-app.css`, then restart the development server so that it finds the new file:
 
 ```css
 * {

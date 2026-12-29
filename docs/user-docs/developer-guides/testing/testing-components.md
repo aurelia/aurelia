@@ -212,14 +212,14 @@ describe('LifecycleComponent', () => {
 Test components that publish messages through the event aggregator. For DOM events, see [Testing Custom Events](#testing-custom-events).
 
 ```typescript
-import { EventAggregator } from 'aurelia';
+import { IEventAggregator } from 'aurelia';
 
 @customElement({
   name: 'event-component',
   template: '<button click.trigger="handleClick()">Select</button>'
 })
 export class EventComponent {
-  private ea = resolve(EventAggregator);
+  private ea = resolve(IEventAggregator);
 
   @bindable item: any;
 
@@ -243,7 +243,7 @@ describe('EventComponent', () => {
       class App {
         testItem = { id: 1, name: 'Test' };
       },
-      [EventComponent, Registration.instance(EventAggregator, mockEA)]
+      [EventComponent, Registration.instance(IEventAggregator, mockEA)]
     );
 
     await startPromise;

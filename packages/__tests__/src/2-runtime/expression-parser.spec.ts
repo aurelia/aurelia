@@ -1981,9 +1981,29 @@ describe('2-runtime/expression-parser.spec.ts', function () {
       });
     }
 
-    // missing => (need to verify when __DEV__ is enabled in test env)
-    it(`throw missingExpectedToken on "()"`, function () {
-      verifyResultOrError(`()`, null, 'AUR0167');
+    for (const [input, token] of [
+      ['items[0', ']'],
+      ['format(value', ')'],
+      ['ready ? total', ':'],
+      ['{ price: 1 quantity: 2 }', ','],
+      ['()', '=>'],
+    ]) {
+      it(`reports the missing "${token}" in "${input}"`, function () {
+        assert.throws(() => parseExpression(input), (e: Error) =>
+          e.message.startsWith('AUR0167:') && e.message.includes(`token "${token}"`) && e.message.includes(`"${input}"`));
+      });
+    }
+
+    it('identifies the tagged template on an optional chain', function () {
+      const input = 'tag?.format`text`';
+      assert.throws(() => parseExpression(input), (e: Error) =>
+        e.message.startsWith('AUR0172:') && e.message.includes(input));
+    });
+
+    it('reports the position of the second dot separately from the expression', function () {
+      const input = '..user.name';
+      assert.throws(() => parseExpression(input), (e: Error) =>
+        e.message.startsWith('AUR0179:') && e.message.includes('position "1"') && e.message.includes(`"${input}"`));
     });
 
     for (const input of [

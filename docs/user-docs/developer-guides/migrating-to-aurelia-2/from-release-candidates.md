@@ -8,23 +8,28 @@ This page is for applications that run on a release candidate of Aurelia 2. The 
 
 **Check the version first.** “Now” means 2.0.0, not 2.0.0-rc.2. If `npm view aurelia version` still shows a release candidate, installing `latest` won't give you these changes. If you aren't on RC.2 yet, also read [From an older version](#from-an-older-version). It covers some changes from the betas, not every step from an early beta.
 
-Keep a working copy of the application and its lockfile. Update `aurelia` and the `@aurelia/*` packages you use together, including the build and test packages in `devDependencies`. Check the versions your plugins support. With npm, run `npm ls aurelia @aurelia/kernel @aurelia/runtime-html --all` and look for more than one version of the same package. Even one installed version can [load twice](../error-messages/0001-to-0023/aur0016.md). Test the production build, including any HTML-only components you import from scripts. To go back, restore the application, `package.json` and the lockfile together and run `npm ci`.
+**While you're still on the RC**, keep a working copy of the application and its lockfile. Use the table below to pick the checks that apply to you. Record what your app does on the RC. Try the replacements after the upgrade.
+
+**When you upgrade**, update `aurelia` and the `@aurelia/*` packages you use together, including the build and test packages in `devDependencies`. Check the versions your plugins support. With npm, run `npm ls aurelia @aurelia/kernel @aurelia/runtime-html --all` and look for more than one version of the same package. Even one installed version can [load twice](../error-messages/0001-to-0023/aur0016.md). Test the production build, including any HTML-only components you import from scripts.
+
+**To go back**, restore the application, `package.json` and the lockfile together and run `npm ci`.
 
 ## Does this concern you?
 
 | If your application… | After the upgrade |
 | --- | --- |
-| uses the router | Some links need a different path or a route id, and URLs that your users have saved can stop working. The router has [a page of its own](router-from-release-candidates.md). |
+| uses the router | [Some links need a different path or a route id.](router-from-release-candidates.md) [A bookmark can open the right page with the wrong id.](router-from-release-candidates.md#old-urls) |
 | loads data in a component behind an `if` | [A failed request can keep the whole page from opening.](#components-behind-if-that-fail-to-load) |
-| has a `repeat` or a `with` inside an `if` or a `switch` | [The components inside can keep their state.](#lists-and-with-keep-their-components) |
+| has a `repeat` or a `with` inside an `if` or a `switch` | [A reopened form can still contain text someone typed for another record.](#lists-and-with-keep-their-components) |
+| calls the same action on `click` and `keydown.trigger:space` on a button | [Pressing Space can run the action twice.](#smaller-changes) |
 | has HTML in its translations | [The tags show up as text.](#html-in-translations) |
 | passes `t-params` values to a component that renders HTML | [The values are no longer escaped.](#values-in-translations) |
 | sends errors to a tracker, or has no logging set up in production | [Failed link clicks now go to Aurelia's log. In production, that log writes nothing until you set it up.](#errors-in-the-console-and-in-your-error-tracker) |
-| repeats requests with `withRetry` | [Retries work now, and yours may repeat a POST request.](#retries-in-the-fetch-client) |
+| repeats requests with `withRetry` | [By default, the client won't retry a POST. A `doRetry` callback replaces that check and can allow a second POST.](#retries-in-the-fetch-client) |
 | is built with Vite | [`vite build` uses Aurelia's production build, and errors show only codes, unless your configuration says `useDev: true`, as the Vite starter's does.](#building-your-application) |
 | has a value converter or a custom attribute in the file of a component | [It has to be exported.](#building-your-application) |
 
-There are also [smaller changes](#smaller-changes): key handlers for the space bar and Tab, dots between event modifiers, `reduce()` in getters, cleaning up in `detaching()` and `dispose()`, `@watch` in a base class, and stopping after a failed start.
+[Smaller changes](#smaller-changes) also covers Tab, dots between event modifiers, `reduce()` in getters, cleaning up in `detaching()` and `dispose()`, `@watch` in a base class, and stopping after a failed start.
 
 "Before" means RC.0, RC.1, and RC.2, except in the last section, where each row names its versions. The searches are [ripgrep](https://github.com/BurntSushi/ripgrep) commands for a POSIX shell. On Windows, run them in Git Bash or WSL.
 
@@ -111,7 +116,7 @@ rg -n "repeat\.for|with\.bind" src
 
 **Now.** It renders text. `Press <b>Save</b>` shows up with its tags, and `&copy;` shows up as `&copy;` instead of ©. Nothing is logged.
 
-**What to write.** Add `[html]` where a translation contains HTML:
+**What to write.** If the translation is meant to render as HTML, add `[html]` to that binding. Check [where the values in the translation come from](#values-in-translations) before rendering them as HTML:
 
 ```html
 <!-- "save": "Press <b>Save</b>" -->

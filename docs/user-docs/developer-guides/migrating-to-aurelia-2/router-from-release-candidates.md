@@ -21,12 +21,14 @@ A string in a link or a call is a path: it is matched against route paths, and n
 | A named viewport, sibling viewports, saved URLs: `/about@main`, `/reports@left+notes@right` | The URL carried viewport names and sibling routes | The URL is a plain path, and a URL in the old form is read as one | Register `LegacyUrlSyntax` if your users have such URLs |
 | `+`, `@name` or `(key=value)` in a string: `load="details@side"` | Loaded sibling viewports, chose a viewport, passed parameters | Ordinary text: no route has that path | An array, an object with `viewport`, `route` with `params` |
 
-[What was fixed](#what-was-fixed) lists the changes that require no change to your code, and [Other changes](#other-changes) the cases that few applications run into. This page covers what an application is likely to run into. It is not a list of every difference.
+[What was fixed](#what-was-fixed) lists behavior changes that can affect your tests. If you use redirects, check [Other changes](#other-changes) before you start the app. A query in `redirectTo` on the empty path can prevent startup.
 
 ## How to go about it
 
-1. **Start with old URLs.** [URLs are plain paths](#urls-are-plain-paths): bookmarks and shared links from the release candidates can be in the old form, and if your application names a viewport, the router put that name in its URLs. It is your users who run into this change, not you: a search of your code shows whether the application published such URLs, but the URLs themselves are in bookmarks and links. If it did, register [`LegacyUrlSyntax`](#registering-legacyurlsyntax), and open an example of each old URL form.
-2. **Then run a development build.** It reports most of what is on this page, and most of its messages say what to write. [Errors and warnings after the upgrade](#errors-and-warnings-after-the-upgrade) lists the codes. If your application sets up its own logging, set the level to `warn` or lower and look where the log goes.
+1. **While you're still on the RC, collect old URLs.** If your application names a viewport, the router put that name in its URLs. Check the [forms of URL your application published](#old-urls). Save an example of each, including bookmarks or links people have shared, and record which page and parameter values you get when you open them.
+2. **After upgrading, run a development build.** Open those addresses again. With plain paths, `/items/42@main` can still open the item page, but with the id `42@main` instead of `42`. If you need to keep old URLs working, [check for collisions and register `LegacyUrlSyntax`](#registering-legacyurlsyntax) or [redirect individual URLs](#old-urls). Retest the saved addresses.
+
+   A development build reports most of the changes on this page, and most messages say what to write. [Errors and warnings after the upgrade](#errors-and-warnings-after-the-upgrade) lists the codes. If your application sets up its own logging, set the level to `warn` or lower and look where the log goes.
 
    Open each page once with the console open, and click every link and button on a page other than the one that it opens. A link that does nothing and logs nothing is broken too. Include what only some users see: links that need a role, and pages on which a guard redirects, because a string that a guard returns is checked only when the guard runs. Three of the four changes mostly show up in this step:
    - [`route` takes a route id or a component](#route-takes-a-route-id-or-a-component). Every link with a path in `route` logs an error when its page is rendered.
@@ -219,7 +221,7 @@ URLs that were saved or shared while the application ran on a release candidate 
 | `/home`, from a link that used the route id `home` | The path `home` | No route matches: AUR3401 and an empty page, or the `fallback` page |
 
 {% hint style="warning" %}
-The second row is the one to look for. Where the last segment of an old URL is a parameter, the viewport name becomes part of the value, and neither you nor the user sees an error.
+Check the **id**, not just the page. Without `LegacyUrlSyntax`, the route `items/:id` reads `/items/42@main` as an item with the id `42@main`, not `42`. The router reports no error.
 {% endhint %}
 
 To keep such URLs working, register [`LegacyUrlSyntax`](#registering-legacyurlsyntax). For a single URL, such as `/home`, a redirect is enough: `{ path: 'home', redirectTo: '' }` alongside the route with the route id `home`.
@@ -389,7 +391,7 @@ These change what an application does without any change to its code. Tests that
 
 ## Other changes
 
-Few applications run into these. Each row says what changed and what to write.
+Check the rows that match your routes, including any redirect that runs when the application starts.
 
 | What you have | What it does now | What to write |
 | --- | --- | --- |

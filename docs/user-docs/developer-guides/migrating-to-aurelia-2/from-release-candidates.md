@@ -142,15 +142,16 @@ To find these components, search for `innerhtml`, and check whether a translatio
 
 ## Errors in the console and in your error tracker
 
-**Before.** Aurelia's logger wrote nothing until the application registered a sink, such as `ConsoleSink`. When a click on a link led to a page that failed, or to a path that no route has, the error became an unhandled promise rejection.
+**Before.** Aurelia's logger wrote nothing until the application registered a sink, such as `ConsoleSink`. When a click on a link led to a page that failed, or to a path that no route has, the error became an unhandled promise rejection. In a production build, even with a sink, the AUR3271 log entry lacked the original error.
 
 **Now.** The router logs a failed link click ([AUR3271](../error-messages/router/aur3271.md), with the original error), and it's no longer an unhandled rejection. In development, warnings and errors go to the console without any setup. In production, the logger still writes nothing without a sink, so there you don't see failed link clicks until you register one.
 
-**If you send errors to a tracker,** it no longer hears about failed link clicks through unhandled rejections. Pass them on from the log:
+**If you send errors to a tracker,** it no longer hears about failed link clicks through unhandled rejections. Pass them on from the log. Register the sink before anything asks for a logger. This example keeps the router registration and imports types from `@aurelia/kernel`; add that package at the same version as `aurelia` if it isn't a direct dependency:
 
 ```typescript
 import Aurelia, { ConsoleSink, LoggerConfiguration, LogLevel } from 'aurelia';
 import type { ILogEvent, ISink } from '@aurelia/kernel';
+import { RouterConfiguration } from '@aurelia/router';
 import { MyApp } from './my-app';
 import { tracker } from './tracker'; // your error tracker
 
@@ -163,12 +164,14 @@ class ErrorTrackerSink implements ISink {
 }
 
 Aurelia
-  .register(LoggerConfiguration.create({ sinks: [ConsoleSink, ErrorTrackerSink] }))
+  .register(LoggerConfiguration.create({ sinks: [ConsoleSink, ErrorTrackerSink] }), RouterConfiguration)
   .app(MyApp)
   .start();
 ```
 
-Your own sink replaces the console, so keep `ConsoleSink` in the list if you want both. Also keep listening for unhandled rejections, because not every error goes through the log. An error from `router.load()` that your code doesn't catch arrives both ways, so your tracker gets it twice.
+Your own sink replaces the console, so keep `ConsoleSink` in the list if you want both. Keep listening for unhandled rejections, too. If `router.load({ route: 'missing' })` names no route, the call rejects before navigation starts. There's no log entry or router event.
+
+If a page's `loading` hook throws, the same error reaches the sink and `au:router:navigation-error`. If you also leave the rejection from `router.load()` unhandled, your tracker can receive the same error again. Use `try { await router.load(target); } catch (error) { ... }` and avoid forwarding the same error from the sink and the event.
 
 **If you set a level but no sink,** everything from that level up now goes to the console during development.
 
@@ -191,15 +194,15 @@ rg -n "unhandledrejection|LoggerConfiguration|Sentry" src
 
 **Before.** `withRetry` never repeated your request. Each retry was a GET request to `[object Object]`, and if that failed too, the retries never stopped.
 
-**Now.** The same request is sent again, up to `maxRetries` times. After that, the call rejects. Without a `doRetry` function, POST and PATCH requests aren't repeated.
+**Now.** A failed request can be sent again, up to `maxRetries` times. A 503 response by itself isn't a rejection. To retry on HTTP errors, put `rejectErrorResponses()` before `withRetry()` unless you've already enabled it. Without a `doRetry` function, only GET, HEAD, OPTIONS, PUT and DELETE are retried.
 
-**What to write.** If you pass a `doRetry` function, it alone decides what is repeated, POST and PATCH included. If yours only looks at the status, your server may, for example, create the same order twice. Check the method as well:
+**What to write.** A `doRetry` function replaces the method check. If yours only looks at the status, your server may create the same order twice. Name the requests that are safe to repeat. This example retries only GET requests that received a server error, not network failures:
 
 ```typescript
 http.configure(config => config.rejectErrorResponses().withRetry({
   maxRetries: 3,
   doRetry: (response, request) =>
-    request.method !== 'POST' && request.method !== 'PATCH' && response.status >= 500,
+    request.method === 'GET' && response instanceof Response && response.status >= 500,
 }));
 ```
 

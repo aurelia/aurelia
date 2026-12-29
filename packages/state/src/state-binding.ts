@@ -136,6 +136,7 @@ export class StateBinding implements IBinding, ISubscriber, IStoreSubscriber<obj
       return;
     }
     this.isBound = false;
+    this.obs.clearAll();
     this._unsub();
     // also disregard incoming future value of promise resolution if any
     this._updateCount++;
@@ -161,12 +162,15 @@ export class StateBinding implements IBinding, ISubscriber, IStoreSubscriber<obj
     const _scope = this._scope!;
     const overrideContext = _scope.overrideContext as Writable<IOverrideContext>;
     _scope.bindingContext = overrideContext.bindingContext = state;
+    const obsRecord = this.obs;
+    obsRecord.version++;
     const value = astEvaluate(
       this.ast,
       _scope,
       this,
       this.mode > BindingMode.oneTime ? this : null
     );
+    obsRecord.clear();
 
     if (value === this._value) {
       return;

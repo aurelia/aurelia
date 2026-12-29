@@ -1477,6 +1477,102 @@ describe('state/state.spec.ts', function () {
     assertText('el-b', '10');
     assert.strictEqual(computeCalls, 2);
   });
+
+  it('#2504 clears StateBinding observer records on state change and unbind', async function () {
+    const state = { obj: { value: 0 } };
+    const { au, container, stop } = await createFixture
+      .html`<span textcontent.state="obj.value"></span>`
+      .deps(StateDefaultConfiguration.init(state, (_s, a: { obj: { value: number } }) => a))
+      .build().started;
+
+    const store = container.get(Store);
+    const bindings = Array.from(au.root.controller!.bindings ?? []) as unknown[];
+    const stateBindings = bindings.filter((b): b is StateBinding => b instanceof StateBinding);
+    assert.strictEqual(stateBindings.length, 1);
+
+    for (let i = 1; i <= 5; i++) {
+      void store.dispatch({ obj: { value: i } });
+      await tasksSettled();
+    }
+
+    const binding = stateBindings[0] as any;
+    assert.strictEqual(binding.obs.count <= 2, true);
+
+    await stop(true);
+    assert.strictEqual(binding.obs.count, 0);
+  });
+
+  it('#2504 queued dispatch returns a promise that settles when processed', async function () {
+    let resolveFirst!: () => void;
+    const first = new Promise<void>(r => { resolveFirst = r; });
+    const order: number[] = [];
+    const { container } = await createFixture
+      .html`<div>`
+      .deps(StateDefaultConfiguration.init({ n: 0 }, async (_s, a: { n: number }) => {
+        if (a.n === 1) {
+          await first;
+        }
+        order.push(a.n);
+        return { n: a.n };
+      }))
+      .build().started;
+
+    const store = container.get(Store);
+    const p1 = store.dispatch({ n: 1 });
+    const p2 = store.dispatch({ n: 2 });
+
+    assert.strictEqual(p2 instanceof Promise, true);
+
+    let settled = false;
+    void (p2 as Promise<void>).then(() => { settled = true; });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(settled, false);
+    assert.deepStrictEqual(order, []);
+
+    resolveFirst();
+    await Promise.all([p1 as Promise<void>, p2 as Promise<void>]);
+
+    assert.deepStrictEqual(order, [1, 2]);
+  });
+
+  it('#2504 drains queued dispatches in order after an error', async function () {
+    const errors: unknown[] = [];
+    const order: number[] = [];
+    const { container } = await createFixture
+      .html`<div>`
+      .deps(
+        Registration.instance(ISink, {
+          handleEvent(event: ILogEvent) {
+            if (event.severity === LogLevel.error) errors.push(event.getFormattedLogInfo(true)[1]);
+          },
+        }),
+        StateDefaultConfiguration.init({ n: 0 }, async (_s, a: { n: number; fail?: boolean }) => {
+          await Promise.resolve();
+          order.push(a.n);
+          if (a.fail) {
+            throw new Error(`fail-${a.n}`);
+          }
+          return { n: a.n };
+        }),
+      )
+      .build().started;
+
+    const store = container.get(Store);
+    const p1 = store.dispatch({ n: 1 });
+    const p2 = store.dispatch({ n: 2 });
+    const p3 = store.dispatch({ n: 3, fail: true });
+    const p4 = store.dispatch({ n: 4 });
+    const p5 = store.dispatch({ n: 5 });
+
+    const results = await Promise.allSettled([p1, p2, p3, p4, p5] as Promise<void>[]);
+    assert.strictEqual(results[0].status, 'fulfilled');
+    assert.strictEqual(results[1].status, 'fulfilled');
+    assert.strictEqual(results[2].status, 'rejected');
+    assert.strictEqual(results[3].status, 'fulfilled');
+    assert.strictEqual(results[4].status, 'fulfilled');
+    assert.deepStrictEqual(order, [1, 2, 3, 4, 5]);
+  });
 });
 
 const resolveAfter = <T>(time: number, value?: T) => new Promise<T>(r => setTimeout(() => r(value), time));

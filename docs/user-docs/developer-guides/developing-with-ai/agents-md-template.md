@@ -4,57 +4,49 @@ description: A starting AGENTS.md for Aurelia 2 apps that works with Claude Code
 
 # AGENTS.md template
 
-Copy this into `AGENTS.md` at your repository root, then edit it. It fits a TypeScript project with routes and Vitest that was created with `npx makes aurelia`. Replace what's different in yours, and delete any rule that doesn't apply. Rules your project doesn't follow are worse than none, because the agent will apply them anyway.
+This example fits the Default TypeScript app with npm and Vitest from `npx makes aurelia`. Before copying it to `AGENTS.md` at the repository root, compare its commands and paths with your project. Keep the routes section only if you configured the router. Having the package installed is not the same as registering it.
 
-The file is about 45 lines. Keep yours short, too: everything in it loads into every agent session. That's why it leaves out what fails with a clear message, such as `click.delegate` from Aurelia 1, and has the mistakes that Aurelia doesn't report.
+For ESNext, use the existing `.js` files rather than adding `.ts` files beside them, and omit the TypeScript command. If your preset has no tests, omit the test command and setup notes.
 
 ```markdown
 # AGENTS.md
 
-This is Aurelia 2. Examples for Aurelia 1 don't work here. The docs at https://docs.aurelia.io describe
-the newest version. `npm ls aurelia` shows the installed one, and its types are in `node_modules/@aurelia`.
+This is an Aurelia 2 app. Check the installed version with `npm ls aurelia` before using an example from the docs.
+Use imports from dependencies declared in this project's `package.json`, not a transitive package that happens to resolve.
 
 ## Commands
 
-- `npm start`: dev server on http://localhost:9000. It opens a browser unless `CI` is set.
-- `npm run build`: builds into `dist/`.
-- `npm test`: ESLint and Stylelint first, then the tests. After a lint error, no test runs. In a terminal, it
-  keeps watching. `npm test -- --run` runs the tests once.
-- `node node_modules/typescript/bin/tsc --noEmit`: checks the types. The build and the tests don't.
+- `npm start`: open the URL Vite prints.
+- `npm run build`: bundle into `dist/`.
+- `node node_modules/typescript/bin/tsc --noEmit`: check `src/`. This config doesn't check the specs or templates.
+- `npm test -- --run`: lint, then run Vitest once. Check that the intended test ran.
 
-A build without errors doesn't mean that the templates work. Most mistakes in them only show when the component
-renders. Write a test that checks what the page shows.
+## Files and tests
 
-## Files
+- `src/main.ts` starts the app. Edit the existing `src/my-app.ts` and `src/my-app.html` for the root component.
+- Keep specs in `test/*.spec.ts` and use the existing `test/setup.ts`.
+- Check the effect the user cares about. After typing in a field, check the displayed result and the value the
+  parent will save. A build or a test that only finds the component can pass with a broken binding.
+- Wait for the result you expect, for example with Vitest's `vi.waitFor`. If you import `tasksSettled` from
+  `@aurelia/runtime`, first declare that dependency at the matching version, even if npm hoisted it.
 
-- `src/main.ts` starts the app. `src/my-app.ts` and `src/my-app.html` are its root component.
-- Tests are in `test/`, named `*.spec.ts`. `test/setup.ts` prepares Aurelia for them.
-  After a change, `await tasksSettled()` from `@aurelia/runtime` before you check the page. With pnpm, add that
-  package to `package.json` first, in the same version as `aurelia`.
-  In a test, register only what an application registers. Otherwise it passes although the app fails.
+## What to check when the view is wrong
 
-## What fails without a clear error
+- With conventions, pair `user-card.ts` and `user-card.html` with `export class UserCard`. If it isn't registered
+  elsewhere, import it from the parent's template: `<import from="./user-card"></import>`.
+- Use `isLoading` for a flag. Keep lifecycle names such as `binding`, `attached` and a routed page's `loading` for hooks.
+- On a custom element, `value.bind` follows the bindable's mode. Use `value.two-way` if this caller should receive
+  edits. Keep a preview one-way when the parent must not change until the user confirms.
+- In a sorted view, a row can be a proxy. To remove an item, look it up by a stable unique ID and check the
+  index is nonnegative before calling `splice`. Verify which item disappeared and which ones remain.
 
-- `export class UserCard` in `user-card.ts` uses `user-card.html`. The class and the file need the same name.
-  A parent imports it in its HTML: `<import from="./user-card"></import>`. Without that, `<user-card>` stays empty.
-- Don't name a field like a lifecycle hook: `created`, `binding`, `bound`, `attached`, and on a page also
-  `loading` and `loaded`. A link to a page with `loading = false` does nothing. Write `isLoading`.
-- Pass a callback as `on-save.bind="(item) => save(item)"`. With `on-save.bind="save"`, `this` is the wrong object.
-- On your own component, `value.bind` only passes the value in, unless its `@bindable` has `mode: 'twoWay'`.
-  To get changes back, write `value.two-way`.
-- `${total()}` isn't updated when a field that `total` reads changes. Write a getter and `${total}`.
-- Sort in the template: `repeat.for="item of items.slice().sort((a, b) => b.price - a.price)"`. In a getter,
-  `[...this.items].sort(…)` gives the rows proxies. There, `this.items.indexOf(item)` is -1, so a Remove button
-  deletes the wrong item.
+## Routes (only if this app configures @aurelia/router)
 
-## Routes
-
-- They're in `src/my-app.ts`. Write links as paths from there, with a slash at the start: `<a load="/users/42">`.
-  That works in every component.
-- In code, keep the router in a field: `private readonly router = resolve(IRouter);`. Then call
-  `this.router.load('/users/42')`. Inside a method, `resolve()` throws AUR0016.
-- To test routes, the class with the routes has to be the root of the fixture:
-  `createFixture('<au-viewport></au-viewport>', MyApp, [RouterConfiguration])`.
+- Check where the route is registered. From a nested page, `load="/users/42"` starts at the app root;
+  `load="../users/42"` starts at the parent. Check the destination as well as the URL.
+- Import `resolve` from `aurelia` and `IRouter` from `@aurelia/router`. During DI construction, use a field such
+  as `private readonly router = resolve(IRouter);`. In the click handler call `this.router.load('/users/42')`
+  for a root route. Don't rely on a DI container being active in an event handler.
 ```
 
 ## Edit it for your app
@@ -62,7 +54,7 @@ renders. Write a test that checks what the page shows.
 Most edits fall into a few places:
 
 - **Other commands.** Run each of your scripts once and write down what it really does. For example, many builds don't check the types, and an agent that doesn't know it will report that everything is fine.
-- **No conventions.** If your components use `@customElement({ name, template })`, replace the first rule under "What fails without a clear error", and drop the part about `<import>` if you register resources another way.
+- **No conventions.** If your components use `@customElement({ name, template })`, replace the first rule under "What to check when the view is wrong", and drop the part about `<import>` if you register resources another way.
 - **Different test runner.** Change the path of the setup file, so that the agent doesn't create a second one.
 - **Plugins.** Add one line per first-party plugin you use, such as `@aurelia/validation`, `@aurelia/state`, `@aurelia/i18n`, or `@aurelia/dialog`, with the pattern your app follows.
 - **Monorepos.** Keep the root file short and put package-specific commands in an `AGENTS.md` inside each package. Name those files in the root file and tell the agent to read them, because many tools only load the root file.

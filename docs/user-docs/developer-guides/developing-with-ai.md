@@ -111,9 +111,9 @@ Agents also tend to over-build. They register every resource globally, add a sta
 
 ## Let the agent check its work
 
-An agent that can build and run tests catches its own template errors. One that can't will report success on code that fails at runtime.
+Give the agent a way to check the result in the running app.
 
-- **Test templates, not just types.** Templates are compiled at runtime, so a bad binding expression only fails when the component renders. A misspelled property in a heading like the one below can render as empty text. A misspelled or unregistered custom element fails silently: the browser renders it as an unknown HTML element. A component test with `createFixture` from `@aurelia/testing` renders the template and lets the agent assert on the output. See [testing components](testing/testing-components.md).
+- **Test templates, not just types.** A successful build alone doesn't show that a binding works. A misspelled property in a heading like the one below can render as empty text. A misspelled or unregistered custom element fails silently: the browser renders it as an unknown HTML element. A component test with `createFixture` from `@aurelia/testing` renders the template and lets the agent assert on the output. See [testing components](testing/testing-components.md).
 - **Give it the browser.** Agents with browser access, such as Claude Code with Chrome, Cursor's browser, Copilot's Playwright MCP, or Devin's built-in browser, can open the dev server and read console errors. For UI work, that catches mistakes a type check misses.
 - **Tell it when to stop.** "Run `npm test` and `npm run build`; do not report done until both pass" in your instruction file works better than asking in each prompt.
 
@@ -125,11 +125,11 @@ By default, neither your build nor your type check compares your templates with 
 <h2>Hello, ${nmae}!</h2>
 ```
 
-`npm run build` succeeds, and a type check doesn't mention the heading. The page opens without an error, too. It only says "Hello, !". The build alone won't catch the typo.
+Leave `npm start` running. In a second terminal, open the app folder and run `npm run build`. It succeeds. In the TypeScript starter, the type check doesn't mention the heading either. The page opens without an error, too. It only says "Hello, !". The build alone won't catch the typo.
 
 The docs server above doesn't know your app. A second one does: the [Aurelia MCP server](https://github.com/aurelia/aurelia-ls/blob/main/packages/mcp/README.md) reads your templates together with your classes. It runs on your machine and reads your project's saved files. It doesn't change them, and it doesn't run the app.
 
-In a second terminal, open your app folder and [install the package](https://github.com/aurelia/aurelia-ls/blob/main/packages/mcp/README.md#install-the-published-release) using the Node.js and TypeScript versions listed there. From that folder, ask its command-line tool:
+In that terminal, [install the package](https://github.com/aurelia/aurelia-ls/blob/main/packages/mcp/README.md#install-the-published-release) using the Node.js and TypeScript versions listed there. From that folder, ask its command-line tool:
 
 ```bash
 node ./node_modules/@aurelia-ls/mcp/au-query.js check
@@ -188,7 +188,7 @@ node ./node_modules/@aurelia-ls/mcp/au-query.js explain --filePath src/hello-nam
 Bindable: value → value. Mode here: toView (framework-fallback)
 ```
 
-That's one line of the answer. `toView` means that the name goes into the component, but nothing comes back. `framework-fallback` means that neither this tag nor the component sets a direction. On `<name-field>` in `hello-name.html`, change `value.bind` to `value.two-way`, save, and ask again. Now it says `twoWay (explicit-command)`, and the heading updates.
+That's one line of the answer. `toView` means that the name goes into the component, but nothing comes back. `framework-fallback` means that neither this tag nor the component sets a direction. On `<name-field>` in `hello-name.html`, change `value.bind` to `value.two-way`, save, and ask again. Now it says `twoWay (explicit-command)`. Type another name in the browser. The heading now follows what you type.
 
 In VS Code, you can also hover over `value` in this tag. The extension says *Effective mode: to view*, or *two way* after the change.
 

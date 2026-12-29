@@ -11,6 +11,8 @@ Aurelia 2 is a complete rewrite of Aurelia that shares many of the same loved an
 The compatibility package keeps some Aurelia 1 syntax working, such as `.delegate`, `.call`, `<au-compose view-model.bind>`, and `@computedFrom`, so you can change it later. It doesn't make an Aurelia 1 application run unchanged. The component hooks, the imports from `aurelia-framework`, the router, and `<compose>` have to change first. Search for `aurelia-framework` to find the imports. [What Aurelia 2 doesn't report](#what-aurelia-2-doesnt-report) shows how to find the rest.
 
 **Step 1: Create a new AU2 project**
+
+Choose the default TypeScript app and npm. Keep the generated `<my-app>` in `index.html`. Use the same version of `@aurelia/compat-v1` as `aurelia`.
 ```bash
 npx makes aurelia new-project
 cd new-project
@@ -29,7 +31,7 @@ import { App } from './app'; // the root component that you copied
 
 Aurelia
   .register(compatRegistration)
-  .app(App)
+  .app({ host: document.querySelector<HTMLElement>('my-app')!, component: App })
   .start();
 ```
 
@@ -110,9 +112,9 @@ export class App {
 
 AU2 router config:
 ```typescript
-import { Routeable } from '@aurelia/router';
+import type { Routeable } from '@aurelia/router';
 
-export class App {
+export class MyApp {
   static routes: Routeable[] = [
     { id: 'home', path: ['', 'home'], component: () => import('./home') }
   ];
@@ -258,10 +260,10 @@ Aurelia 2 ignores hooks, elements, and attributes that it doesn't know, and noth
 
 ```bash
 # hooks and change handlers
-grep -rnE '^\s*((public|protected|private)\s+)?(async\s+)?(bind|unbind|detached|canActivate|activate|canDeactivate|deactivate|configureRouter|\w+Changed)\s*\(' src --include='*.ts' --include='*.js'
+grep -rnE '^\s*((public|protected|private)\s+)?(async\s+)?(created|bind|attached|unbind|detached|canActivate|activate|canDeactivate|deactivate|configureRouter|\w+Changed)\s*\(' src --include='*.ts' --include='*.js'
 
 # elements and attributes
-grep -rnE '<(compose|router-view|slot)\b|route-href|replaceable|replace-part|(^|\s)slot=|\.call=' src --include='*.html'
+grep -rnE '<(compose|router-view|slot)\b|route-href|replaceable|replace-part|(^|\s)slot\s*=|\.call\s*=' src --include='*.html'
 ```
 
 ### Component hooks
@@ -316,7 +318,7 @@ In Aurelia 1, everything inside `with.bind="selected"` followed when `selected` 
 
 ### Validation rules for nested objects
 
-In Aurelia 1, a rule for the class `Address` also ran for a field with `value.bind="person.address.street & validate"`. In Aurelia 2, a field only uses [the rules of the first object in its path](../../aurelia-packages/validation/defining-rules.md#specify-validation-target-using-.on), here `person`. With the rule on `Address`, this field is never checked, the form counts as valid, and nothing is logged. Define the rule on `Person` instead:
+In Aurelia 1, a rule for the class `Address` also ran for a field with `value.bind="person.address.street & validate"`. In Aurelia 2, a field only uses [the rules of the first object in its path](../../aurelia-packages/validation/defining-rules.md#specify-validation-target-using-.on), here `person`. With the rule only on `Address`, the field can look valid even though validating the address itself would fail. Define the rule on `Person` instead:
 
 ```typescript
 resolve(IValidationRules).on(Person).ensure(p => p.address.street).required();

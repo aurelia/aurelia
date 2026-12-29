@@ -691,8 +691,8 @@ Aurelia
   .app(MyApp)
   .start();
 
-// Advanced setup with custom sinks
-import { ISink, ILogEvent } from '@aurelia/kernel';
+// Alternative: add a remote sink to the console. Use this registration instead of the one above.
+import type { ISink, ILogEvent } from '@aurelia/kernel';
 
 export class RemoteLogSink implements ISink {
   handleEvent(event: ILogEvent): void {
@@ -755,6 +755,8 @@ export class UserService {
 ---
 
 ## Router and Navigation
+
+The Aurelia 2 examples here target 2.0.0. On 2.0.0-rc.2 an instruction such as `{ route: 'login' }` gives AUR3400. Use a path such as `'/login'` instead.
 
 The router has been redesigned with a focus on type safety, better performance, and modern navigation patterns.
 
@@ -828,7 +830,7 @@ import { route } from '@aurelia/router';
   ]
 })
 export class MyApp {
-  // Router is automatically available
+  // Register RouterConfiguration in main.ts as shown above.
 }
 
 // Enhanced lifecycle hooks with better typing
@@ -1052,7 +1054,7 @@ export class UsersLayout {
 **What changes:**
 - **`router.navigate(fragment)` becomes `load(path)` on `IContextRouter`**: A relative path starts at the component that owns it, never at the current URL. In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template.
 - **`IRouter` is not the `Router` that Aurelia 1 injected**: `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
-- **A page writes `../sibling`**: In Aurelia 1, `navigate('admins')` in `Members` went through the router of the `users` section. In Aurelia 2, a name is looked up among the child routes of the component that owns the call. `Members` is a page and has none, so `load('admins')` in `Members` fails with [AUR3401](../error-messages/router/aur3401.md), and a `fallback` does not answer it. In a development build the message names `../admins`. Each `../` at the start goes up one level before the lookup begins, so `Members` reaches `Admins` with `load('../admins')`.
+- **A page writes `../sibling`**: In Aurelia 1, `navigate('admins')` in `Members` went through the router of the `users` section. In Aurelia 2, a name is looked up among the child routes of the component that owns the call. `Members` is a page and has none, so `load('admins')` in `Members` fails with [AUR3401](../error-messages/router/aur3401.md), and a `fallback` does not answer it. In a development build the message names `../admins`, but not on RC.2. Each `../` at the start goes up one level before the lookup begins, so `Members` reaches `Admins` with `load('../admins')`.
 - **A layout writes the name of its child route**: Because the owning component does not change while you navigate, a link keeps its destination: a link in a layout leads to the same page whichever page the layout shows.
 - **`/x` starts at the root**: A path that starts with `/` starts at the root of your application, wherever you write it, as in Aurelia 1.
 {% endtab %}
@@ -1108,11 +1110,11 @@ this.router.load('/users/42');
 ```
 
 **What changes:**
-- **`route-href` becomes `load` with `route:`**: The route id is looked up as in `load({ route })`, starting at the component that owns the link. The first link works in the template of `UsersLayout` and in the templates of its pages, and a number in `user.id` is written into the URL as text (`/users/42`).
+- **`route-href` becomes `load` with `route:`**: The route id is looked up as in `load({ route })`, starting at the component that owns the link. The first link works in the template of `UsersLayout` and in the templates of its pages, and a number in `user.id` is written into the URL as text (`/users/42`). On RC.2, keep that link in the layout. In `Members`, write `load="../${user.id}"` for a numeric id.
 - **Other target attribute**: `load` writes the URL to `href`. Like `route-href`, it has an `attribute` option that names another attribute.
 - **Active state**: A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is. `load` has an `active` bindable, and the router's `activeClass` option adds a CSS class to active links.
 - **The plain value of `load` is a path, not a name**: `load="members"` is the path `members`, resolved like a string passed to `IContextRouter.load()`. An `href` with a path leads where `load` with that path leads.
-- **Unknown routes**: A link whose route cannot be found logs the error and has no `href`.
+- **Unknown route ids**: A link with an unknown id in `route` logs the error and has no `href`. A path can have an `href` even if it matches no route.
 {% endtab %}
 {% endtabs %}
 
@@ -1442,8 +1444,8 @@ Use this checklist to ensure you've covered all aspects of your migration:
 
 ### 🧩 **Components**
 - [ ] Convert `<require>` to `<import>` in templates
-- [ ] Replace `<compose>` with `<au-compose>`, `<slot>` and `replaceable` with `<au-slot>`, and `.call` with `.bind` and a lambda. [What Aurelia 2 doesn't report](README.md#what-aurelia-2-doesnt-report) has a search for them
-- [ ] Replace `.delegate` with `.trigger`. Without the compatibility package, a `.delegate` that is left stops the application with AUR0713
+- [ ] Replace `<compose>` with `<au-compose>`, `replaceable` with `<au-slot>`, and `.call` with `.bind` and a lambda. Replace `<slot>` with `<au-slot>` only outside shadow DOM. [What Aurelia 2 doesn't report](README.md#what-aurelia-2-doesnt-report) has a search for them
+- [ ] Replace `.delegate` with `.trigger`. Without the compatibility package, a remaining `.delegate` can stop the application with AUR0713 (AUR0009 on RC.2)
 - [ ] Remove `<template>` wrappers (optional)
 - [ ] Rename component hooks: `bind` → `binding`, `unbind` → `unbinding`, `detached` → `detaching`
 - [ ] Call change handlers from `binding()` where you rely on the first call, and put `@bindable` on `value` in custom attributes

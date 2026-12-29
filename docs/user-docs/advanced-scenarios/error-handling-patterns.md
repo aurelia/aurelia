@@ -434,7 +434,7 @@ These patterns show you how to handle errors gracefully across different layers 
      .start();
    ```
 
-   The router publishes `au:router:navigation-error` for an error during a navigation, such as a hook that throws. A call that the router cannot read publishes no event: `load({ route: 'reports' })` with no route of that route id rejects with AUR3405, so handle that rejection where you call `load()`. [Router events](../router/router-events.md) lists the events of a failed navigation in order.
+   The router publishes `au:router:navigation-error` for an error during a navigation, such as a hook that throws. A call that the router cannot read publishes no event: `load({ route: 'reports' })` with no route of that route id fails with AUR3405 in the newer router. RC.2 doesn't accept that instruction object and reports AUR3400 instead. Handle the failure where you call `load()`. [Router events](../router/router-events.md) lists the events of a failed navigation in order.
 
 3. Create an error page with helpful actions:
    ```typescript

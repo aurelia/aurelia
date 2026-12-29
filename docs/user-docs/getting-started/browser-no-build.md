@@ -119,6 +119,8 @@ Import each package from the CDN and register its configuration before calling `
 
 The `t` attribute writes translated text by default. Use `t="[html]key"` only when the translated value is trusted HTML that you intentionally want inserted as markup.
 
+On 2.0.0-rc.2, plain `t` and `[text]` also interpret HTML. Keep markup out of translations meant to display as plain text in that release.
+
 ## Enhance existing HTML
 
 Use `enhance(...)` when the page already contains the markup you want Aurelia to bind. This is useful for progressive enhancement, server-rendered HTML, or a small demo that does not need a custom root element definition.
@@ -141,8 +143,7 @@ Use `enhance(...)` when the page already contains the markup you want Aurelia to
         .enhance({
           component: { message: 'Hello from enhanced HTML' },
           host: document.body,
-        })
-        .start();
+        });
     </script>
   </body>
 </html>

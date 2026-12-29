@@ -73,7 +73,7 @@ Save this page as `account.html` and open the file in your browser. You don't ne
 </html>
 ```
 
-Replace **Retail** with **Trade**, and the preview updates. Then click **Save**. The address now ends in `?account=Trade`. That's what your server would receive. The form in this example has no `method`, so you can see the data in the address. With `method="post"`, the browser sends the same data in the body of the request.
+Replace **Retail** with **Trade**, and the preview updates. Then click **Save**. The address now ends in `?account=Trade`. That's what your server would receive. The field can show **Retail** again because this file doesn't read the name from the address. The form in this example has no `method`, so you can see the data in the address. With `method="post"`, the browser sends the same data in the body of the request.
 
 ## How the preview stays correct
 
@@ -166,5 +166,5 @@ app.stop(true);
 
 - [Essentials: templates](../essentials/templates.md) shows what else a template can do.
 - [Run Aurelia in the browser without a build step](browser-no-build.md) explains how to pin versions and add other Aurelia packages.
-- [Enhance](../getting-to-know-aurelia/enhance.md) binds HTML that your server has already written. Aurelia then treats that HTML as a template, so first read what the Enhance page says about text from users, and about forms without an `action`.
+- [Enhance](../getting-to-know-aurelia/enhance.md) binds HTML that your server has already written. Aurelia treats that HTML as a template, so pass text from users as data instead of writing it into the template. By default, Aurelia stops a form inside the enhanced area from submitting if its `action` is missing or empty.
 - When the page grows into an application, [create a project](quick-install-guide.md). Components there have the same classes and templates, in files of their own. In an HTML file, write `${account}` without the backslash.

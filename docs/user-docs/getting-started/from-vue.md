@@ -50,6 +50,8 @@ watch(searchQuery, async (newQuery) => {
 
 ```typescript
 // Aurelia: Same simplicity, better performance
+import { watch } from 'aurelia';
+
 export class UserSearch {
   searchQuery = '';
   loading = false;
@@ -75,18 +77,20 @@ export class UserSearch {
 ```
 
 ```html
-<!-- Aurelia template: Clean HTML, no special directives -->
+<!-- Aurelia template: Clean HTML -->
+<import from="./user-card"></import>
+
 <div>
   <input value.bind="searchQuery & debounce:300" placeholder="Search users...">
   <div if.bind="loading">Loading...</div>
   <user-card repeat.for="user of filteredUsers" 
              user.bind="user"
-             edit.bind="handleEdit">
+             edit.bind="(user) => handleEdit(user)">
   </user-card>
 </div>
 ```
 
-**Result:** Same clean code style, but with direct DOM updates and no proxy overhead.
+**Result:** Same clean code style, but with direct DOM updates and no virtual DOM.
 
 ### **✨ Better TypeScript Integration**
 ```vue
@@ -108,18 +112,16 @@ const emit = defineEmits<{
 </script>
 
 // Aurelia: TypeScript-first, no setup needed
+import { bindable } from 'aurelia';
+
 export class UserCard {
   @bindable user: User;
   @bindable editable = false;
   
-  // Events are just methods - no emit setup
-  edit() {
-    // Pass as callback via .bind, e.g. on-edit.bind="() => edit()"
-  }
-  
-  delete() {
-    // Type-safe event handling
-  }
+  // Events are just callbacks - no emit setup
+  // The parent passes them via .bind, e.g. edit.bind="(user) => handleEdit(user)"
+  @bindable edit: (user: User) => void;
+  @bindable delete: (id: number) => void;
 }
 ```
 
@@ -155,7 +157,7 @@ export class UserCard {
 ### **Template Syntax Comparison**
 | Vue | Aurelia | Benefit |
 |-----|---------|---------|
-| `v-model="value"` | `value.bind="value"` | Two-way binding works the same |
+| `v-model="value"` | `value.bind="value"` | Same two-way binding for text fields |
 | `v-if="condition"` | `if.bind="condition"` | Same conditional logic |
 | `v-for="item in items"` | `repeat.for="item of items"` | Same iteration, better performance |
 | `@click="handler"` | `click.trigger="handler"` | Same event handling |
@@ -209,7 +211,7 @@ export class MyComponent {
 ```
 
 ```css
-/* my-component.css - automatically loaded! */
+/* my-component.css - automatically loaded! Not scoped: it applies to the whole page */
 .my-component {
   padding: 20px;
   border: 1px solid #ccc;
@@ -229,6 +231,8 @@ watch(count, (newValue) => {
 </script>
 
 // Aurelia: Plain JavaScript/TypeScript
+import { watch } from 'aurelia';
+
 export class Counter {
   count = 0;
   
@@ -248,7 +252,7 @@ export class Counter {
 ### **Component Communication**
 ```vue
 <!-- Vue: Props and Emits -->
-<script setup>
+<script setup lang="ts">
 interface Props {
   items: Item[]
 }
@@ -263,13 +267,17 @@ const selectItem = (item: Item) => {
 }
 </script>
 
-// Aurelia: Bindable properties and callable methods
+// Aurelia: Bindable properties and callbacks
+import { bindable } from 'aurelia';
+
 export class ItemList {
   @bindable items: Item[];
+  // The parent passes this with item-selected.bind="(item) => handleSelection(item)"
+  @bindable itemSelected: (item: Item) => void;
   
-  // Just call this method from parent template
+  // Just call this method from the template of the list
   selectItem(item: Item) {
-    // Parent can bind to this with select-item.bind="(item) => handleSelection(item)"
+    this.itemSelected(item);
   }
 }
 ```
@@ -280,7 +288,7 @@ export class ItemList {
 ```bash
 npx makes aurelia my-aurelia-app
 cd my-aurelia-app
-npm run dev
+npm start
 ```
 
 ### **2. Convert Your First Vue Component (10 minutes)**
@@ -406,14 +414,14 @@ interface Todo {
 
 ### **📈 Performance Improvements**
 - **Direct DOM updates** instead of virtual DOM reconciliation
-- **Smaller runtime** - no proxy reactivity overhead
+- **Smaller runtime** - no virtual DOM
 - **Better tree shaking** - more efficient bundling
 - **Faster startup** - less framework initialization code
 
 ### **🧹 Cleaner Development Experience**
 - **No composition API complexity** - just class properties and methods
 - **Better TypeScript support** - built for TypeScript from day one
-- **Simpler testing** - no special test utilities needed
+- **Simpler testing** - `createFixture` from `@aurelia/testing` renders a component in a test
 - **Standards-based** - closer to web platform APIs
 
 ### **🚀 Enhanced Capabilities**
@@ -441,7 +449,7 @@ interface Todo {
 # Start your Aurelia journey
 npx makes aurelia my-vue-to-aurelia-app
 cd my-vue-to-aurelia-app
-npm run dev
+npm start
 ```
 
 **Next Steps:**

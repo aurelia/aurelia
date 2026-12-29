@@ -16,6 +16,8 @@ Provide some background and a description of your work.
 
 <!---
 * List and link relevant issues here.
+For code changes while we prepare 2.0, link the "PR welcome" issue or mention what a maintainer agreed to review.
+If neither applies, check with a maintainer on the issue first. See docs/CONTRIBUTING.md.
 -->
 
 ## 👩‍💻 Reviewer Notes
@@ -33,11 +35,12 @@ Please provide a summary of the tests affected by this work and any unique strat
 ## 📦 Changeset
 
 <!---
-If this PR affects published packages (features, bug fixes, refactors), run `npx changeset` and commit the generated file.
+Run `npx changeset` or follow `.changeset/README.md` to write the file by hand. Name the published packages you changed directly. Stage and commit the file.
+Use `patch` for fixes and `minor` for features. For a breaking change, agree on the bump with a maintainer first and explain the break here and in the changeset.
 Skip for docs-only, test-only, or non-published code changes.
 -->
 
-- [ ] Added a changeset via `npx changeset` (or not needed for this PR)
+- [ ] Added a changeset (or not needed for this PR)
 
 ## ⏭ Next Steps
 

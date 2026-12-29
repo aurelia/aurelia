@@ -58,7 +58,7 @@ The portal attribute can also reference other elements with a `ref` attribute on
 
 {% code overflow="wrap" %}
 ```html
-<div portal="target.bind: somewhereElement">My markup moves to beneath the body</div>
+<div portal="target.bind: somewhereElement">My markup moves to the DIV with the ref</div>
 
 <div ref="somewhereElement"><!-- The element will be portalled here --></div>
 ```
@@ -72,7 +72,7 @@ import { INode } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
 
 export class MyComponent {
-    readonly element: HTMLElement = resolve(INode);
+    readonly element = resolve(INode) as HTMLElement;
 }
 ```
 {% endcode %}
@@ -113,7 +113,7 @@ We can override this behavior using the `position` property and the following va
 
 {% code overflow="wrap" %}
 ```html
-<div portal="target: body; position: afterbegin;">My markup moves to beneath the body by default</div>
+<div portal="target: body; position: afterbegin;">My markup moves to the start of the body</div>
 ```
 {% endcode %}
 
@@ -135,7 +135,7 @@ When using string selectors for targeting, you can limit the query scope using t
 </div>
 
 <!-- Portal to .target within #container2 -->
-<div portal="target: .target; renderContext: #container2">
+<div portal="target: .target; render-context: #container2">
   This will go to Target 2, not Target 1
 </div>
 ```
@@ -149,7 +149,7 @@ You can also bind to element references for render context:
   <div class="nested-target">Nested element</div>
 </div>
 
-<div portal="target: .nested-target; renderContext.bind: myContainer">
+<div portal="target: .nested-target; render-context.bind: myContainer">
   Portalled within myContainer scope
 </div>
 ```
@@ -162,6 +162,8 @@ Internally the render context bindable is wired up with the `targetChanged` call
 The portal attribute supports lifecycle callbacks that are called during the portal activation and deactivation process. These callbacks receive the target element and the synthetic view as parameters.
 
 ```typescript
+import type { ISyntheticView } from '@aurelia/runtime-html';
+
 export class MyComponent {
   onPortalActivating(target: Element, view: ISyntheticView) {
     console.log('Portal is about to activate', target);
@@ -214,7 +216,7 @@ export class PortalHost {
 ```html
 <div portal="target: #destination;
             activated.bind: analyticsService.trackActivation;
-            callbackContext.bind: analyticsService">
+            callback-context.bind: analyticsService">
   Analytics-aware content
 </div>
 ```
@@ -251,13 +253,12 @@ By default, the portal attribute is forgiving - if a target cannot be found, it 
 ```
 {% endcode %}
 
-The runtime surfaces three dedicated error types when strict mode is enabled:
+The runtime surfaces two dedicated error types when strict mode is enabled:
 
 1. `portal_query_empty` when the selector string is empty
 2. `portal_no_target` when a selector or bound element cannot be found
-3. `portal_invalid_insert_position` when you provide a position outside of the valid `InsertPosition` union
 
-Regardless of strict mode, `position: beforebegin` and `position: afterend` throw [AUR0830](../developer-guides/error-messages/runtime-html/aur0830.md) when the target has no parent node. For a target or position change, the content stays where it was.
+Regardless of strict mode, a position outside of the valid `InsertPosition` union throws `portal_invalid_insert_position`, and `position: beforebegin` and `position: afterend` throw [AUR0830](../developer-guides/error-messages/runtime-html/aur0830.md) when the target has no parent node. For a target or position change, the content stays where it was.
 
 ## Dynamic targeting
 
@@ -284,7 +285,7 @@ export class DynamicPortal {
 <button click.trigger="switchTarget()">Switch Target</button>
 ```
 
-The same mechanism powers `position.bind` and `renderContext.bind`. When either value changes, the controller re-runs the lightweight move logic instead of destroying and recreating the synthetic view, so updates stay cheap even inside loops.
+The same mechanism powers `position.bind` and `render-context.bind`. When either value changes, the controller re-runs the lightweight move logic instead of destroying and recreating the synthetic view, so updates stay cheap even inside loops.
 
 ## Integration with template controllers
 
@@ -361,13 +362,13 @@ type PortalLifecycleCallback = (target: Element, view: ISyntheticView) => void |
 ```html
 <div portal="target: #destination; 
             position: afterbegin;
-            renderContext: #scope;
+            render-context: #scope;
             strict: true;
             activating.bind: onActivating;
             activated.bind: onActivated;
             deactivating.bind: onDeactivating;
             deactivated.bind: onDeactivated;
-            callbackContext.bind: this">
+            callback-context.bind: this">
   Fully configured portal
 </div>
 ```

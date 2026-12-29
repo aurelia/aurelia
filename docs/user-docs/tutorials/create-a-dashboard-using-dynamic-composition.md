@@ -7,7 +7,7 @@ description: >-
 # Building a widget-based dashboard
 
 {% hint style="info" %}
-**Just want the code?** You can find the code for this tutorial on GitHub [here](https://github.com/Vheissu/aurelia-2-dashboard-tutorial). Feel free to use this code as a guide or even starting point for your own Aurelia applications.
+**Just want the code?** You can find the code for this tutorial on GitHub [here](https://github.com/aurelia/docs-demos/tree/main/examples/tutorials/dashboard). Feel free to use this code as a guide or even starting point for your own Aurelia applications.
 {% endhint %}
 
 ## What we will be building
@@ -16,9 +16,9 @@ A simple dashboard application using dynamic composition to render a dynamic das
 
 The dashboard will be comprised of a handful of different widgets and by leveraging a configuration-based approach, you learn how you can use the `<au-compose>` element to achieve this.
 
-{% hint style="success" %}
-**Try before you buy?** See a working example of the app you will be building [here](https://jovial-ritchie-56d617.netlify.app/).
-{% endhint %}
+**Try before you buy?** Here is the finished app that you will be building. It shows sample data instead of calling the public APIs.
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/tutorials/dashboard?file=src/my-app.ts" %}
 
 ## Prerequisites
 
@@ -33,10 +33,10 @@ Before going any further, you should be familiar with some basic Aurelia concept
 When creating a new Aurelia 2 application, it is considered best practice to use the CLI. You can simply type `npx makes aurelia` to do this, but for the purposes of this tutorial, we are going to give you the shorthand syntax to do this faster.
 
 ```bash
-npx makes aurelia aurelia-2-dashboard -s dev,typescript,css-module
+npx makes aurelia aurelia-2-dashboard -s typescript
 ```
 
-For this tutorial application, we will be using TypeScript for writing our view models and CSS Modules for our CSS to keep things neat. If you are interested in using Shadow DOM, please see our other tutorial [Building a realtime cryptocurrency price tracker](building-a-realtime-cryptocurrency-price-tracker.md) to see Shadow DOM in action.
+For this tutorial application, we will be using TypeScript for writing our view models and plain CSS files for our styles. If you are interested in using Shadow DOM, please see our other tutorial [Building a realtime cryptocurrency price tracker](building-a-realtime-cryptocurrency-price-tracker.md) to see Shadow DOM in action.
 
 We now have the barebones Aurelia starter for the basis of our dashboard application.
 
@@ -106,8 +106,8 @@ export class DogComponent {
     private http: IHttpClient = resolve(IHttpClient);
 
     fetchDog() {
-        return this.http.fetch('https://random.dog/woof.json')
-        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch doggo :(') }))
+        return this.http.fetch('https://random.dog/woof.json?filter=mp4,webm')
+        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch doggo :(') })())
     }
 }
 ```
@@ -136,7 +136,7 @@ If you have [read up on the promise controller](../templates/template-syntax/tem
 
 ## Base styling
 
-Our dashboard application is going to be a series of components with varied sizes. Because this isn't a CSS tutorial, here are the styles to make everything look pretty. Add these into your `my-app.css` file as they will form the basis of the core dashboard styling.
+Our dashboard application is going to be a series of components with varied sizes. Because this isn't a CSS tutorial, here are the styles to make everything look pretty. Create a `my-app.css` file next to `my-app.html` and add these to it, as they will form the basis of the core dashboard styling.
 
 If you are comfortable with CSS, feel free to change things. For this tutorial, this merely serves to make the dashboard feel like a dashboard and look nicer.
 
@@ -273,7 +273,7 @@ The missing piece is now adding the actual dynamic composition to our view. Open
 * We use the `<au-compose>` element and pass in the component class to `component` which will then render it
 * The `<au-compose>` element is containerless by default, meaning it won't appear in the rendered DOM—only the composed component itself will be visible
 
-If you were to run this app using `npm start` you would see something like this so far:
+If you were to run this app using `npm install` and then `npm start` you would see something like this so far:
 
 ![](<../.gitbook/assets/image (2) (1).png>)
 
@@ -293,8 +293,8 @@ export class GeoipComponent {
     private http: IHttpClient = resolve(IHttpClient);
 
     getUserInfo() {
-        return this.http.fetch('https://freegeoip.app/json/')
-        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to contact API') }))
+        return this.http.fetch('https://get.geojs.io/v1/ip/geo.json')
+        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to contact API') })())
     }
 }
 ```
@@ -309,8 +309,8 @@ Now, let's create the view for our geoip component. Create an HTML file called `
 
     <ul then="details">
         <li><h3>IP address:</h3> <span> ${details.ip}</span></li>
-        <li><h3>Country:</h3> <span> ${details.country_name}</span></li>
-        <li><h3>Timezone:</h3> <span> ${details.time_zone}</span></li>
+        <li><h3>Country:</h3> <span> ${details.country}</span></li>
+        <li><h3>Timezone:</h3> <span> ${details.timezone}</span></li>
     </ul>
 
     <template catch="err">
@@ -377,7 +377,7 @@ export class NotesComponent {
 * The class property called `note` is where our in-progress notes are stored (bound to a textarea)
 * The `addNote` method puts the value of `note` bound to our textarea into our array, using `unshift` to push it to the beginning
 * We can then set the `note` value to be an empty string (you will see the textarea empty)
-* The `remoteNote` method takes a numeric index of a note
+* The `removeNote` method takes a numeric index of a note
 * Using `splice` on the notes array, we delete our not based on its index value
 
 We now need the markup for our component. Create a new file called `notes-component.html` alongside our `notes-component.ts` file and add the following:
@@ -455,12 +455,12 @@ export class ExchangeComponent {
 
     getExchangeData() {
         return this.http.fetch('https://api.exchangerate-api.com/v4/latest/USD')
-        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch exchange rates') }))
+        .then(r => r.ok ? r.json() : (() => { throw new Error('Unable to fetch exchange rates') })())
     }
 }
 ```
 
-Like component 4 and component 2, the code is basically the same (the method name is different and the endpoint is different, but that's it).
+Like component 3 and component 2, the code is basically the same (the method name is different and the endpoint is different, but that's it).
 
 Now, we create the view for our component `exchange-component.html`
 
@@ -482,7 +482,7 @@ Now, we create the view for our component `exchange-component.html`
 </div>
 ```
 
-Like the other promise-based examples before this one (component 4 and component 2), we use the promise controller syntax. Inside  `then` we assign the response to a variable called `data` and then we can access the properties. In our case, we are accessing exchange rates.
+Like the other promise-based examples before this one (component 3 and component 2), we use the promise controller syntax. Inside  `then` we assign the response to a variable called `data` and then we can access the properties. In our case, we are accessing exchange rates.
 
 Now, let's create the accompanying CSS file for our component of the same name, `exchange-component.css`
 
@@ -539,7 +539,7 @@ export class Api {
 
     fetchData(url: string, error = 'Unable to fetch data') {
         return this.http.fetch(url)
-            .then(r => r.ok ? r.json() : (() => { throw new Error(error) }))
+            .then(r => r.ok ? r.json() : (() => { throw new Error(error) })())
     }
 }
 ```
@@ -561,7 +561,7 @@ export class DogComponent {
 Inside of `dog-component.html` replace the existing `promise.bind` with this one:
 
 ```html
-promise.bind="api.fetchData('https://random.dog/woof.json', 'Unable to fetch doggo :(')"
+promise.bind="api.fetchData('https://random.dog/woof.json?filter=mp4,webm', 'Unable to fetch doggo :(')"
 ```
 
 Because our API is injected into the view model, it becomes available to the view. We can directly call the new `fetchData` method with the URL and custom error message (if we want to provide one).
@@ -597,7 +597,7 @@ export class GeoipComponent {
 Inside of `geoip-component.html` replace the existing `promise.bind` with this one:
 
 ```html
-promise.bind="api.fetchData('https://freegeoip.app/json/')"
+promise.bind="api.fetchData('https://get.geojs.io/v1/ip/geo.json')"
 ```
 
 That's it. You've just built and lightly refactored an extensive Aurelia 2 application. Well done.

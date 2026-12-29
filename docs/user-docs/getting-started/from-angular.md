@@ -84,6 +84,8 @@ export class UserSearchComponent implements OnInit, OnDestroy {
 }
 
 // Aurelia: Clean, intuitive code
+import { bindable, watch } from 'aurelia';
+
 export class UserSearch {
   @bindable users: User[];
   @bindable userEdit: (user: User) => void;
@@ -113,6 +115,8 @@ export class UserSearch {
 
 ```html
 <!-- Aurelia template: Clean HTML -->
+<import from="./user-card"></import>
+
 <div>
   <input value.bind="searchQuery & debounce:300" placeholder="Search users...">
   <div if.bind="loading">Loading...</div>
@@ -150,10 +154,19 @@ export class UserService {
 export class AppModule {}
 
 // Aurelia: Simple, powerful DI
+import { DI, resolve } from 'aurelia';
+import { IHttpClient } from '@aurelia/fetch-client';
+
+export const IApiConfig = DI.createInterface<{ baseUrl: string }>(
+  'IApiConfig',
+  x => x.instance({ baseUrl: 'https://api.example.com' })
+);
+
 export const IUserService = DI.createInterface<IUserService>(
   'IUserService',
   x => x.singleton(UserService)
 );
+export type IUserService = UserService;
 
 export class UserService {
   private http = resolve(IHttpClient);
@@ -201,6 +214,8 @@ export class UserDetailComponent {
 }
 
 // Aurelia: TypeScript-first design
+import { bindable } from 'aurelia';
+
 export class UserDetail {
   @bindable user: User | null = null;
   @bindable edit: (user: User) => void;
@@ -214,7 +229,7 @@ export class UserDetail {
 ```
 
 ```html
-<!-- Aurelia template with automatic type checking -->
+<!-- Aurelia template: by default, TypeScript does not check it -->
 <div if.bind="user">
   <h2>${user.name}</h2>
   <p>${user.email}</p>
@@ -291,6 +306,8 @@ export class TodoListComponent {
 }
 
 // Aurelia Component - much cleaner
+import { bindable } from 'aurelia';
+
 export class TodoList {
   @bindable todos: Todo[] = [];
   @bindable todoAdded: (todo: Todo) => void;
@@ -359,17 +376,26 @@ export class DataService {
 }
 
 // Aurelia Service - cleaner and more flexible
+import { DI, resolve } from 'aurelia';
+import { IHttpClient } from '@aurelia/fetch-client';
+// IApiConfig is defined in the dependency injection example above
+
 export const IDataService = DI.createInterface<IDataService>(
   'IDataService', 
   x => x.singleton(DataService)
 );
+export type IDataService = DataService;
 
 export class DataService {
   private http = resolve(IHttpClient);
   private config = resolve(IApiConfig);
 
   async getUsers(): Promise<User[]> {
-    return this.http.get(`${this.config.baseUrl}/users`);
+    const response = await this.http.get(`${this.config.baseUrl}/users`);
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
+    return response.json();
   }
 }
 ```
@@ -400,7 +426,7 @@ export class DataService {
 ```bash
 npx makes aurelia my-aurelia-app
 cd my-aurelia-app
-npm run dev
+npm start
 ```
 
 ### **2. Convert Your First Angular Component (15 minutes)**
@@ -450,6 +476,8 @@ export class UserProfileComponent {
 }
 
 // Aurelia - same functionality, cleaner code
+import { bindable } from 'aurelia';
+
 export class UserProfile {
   @bindable user: User;
   @bindable userUpdated: (user: User) => void;
@@ -491,11 +519,13 @@ export class UserProfile {
 </div>
 ```
 
+Leave out the `Component` suffix. The class is named after its file, `UserProfile` in `user-profile.ts`, and that's how Aurelia finds `user-profile.html` next to it.
+
 ### **3. Experience the Improvements**
 - **No change detection cycles** - updates happen directly
-- **No modules to configure** - components work immediately
+- **No modules to configure** - an `<import>` in the template makes a component available
 - **Better TypeScript support** - everything is typed by default
-- **Cleaner templates** - HTML without framework-specific syntax
+- **Cleaner templates** - ordinary HTML plus bindings, such as `if.bind` and `${user.name}`
 
 ## Angular vs Aurelia: Feature Comparison
 
@@ -519,7 +549,7 @@ export class UserProfile {
 ✅ **Services** - Same patterns, less boilerplate  
 ✅ **Routing** - More powerful, type-safe navigation  
 ✅ **Testing** - Simpler setup, same testing patterns  
-✅ **CLI Tools** - Full-featured CLI for scaffolding and building  
+✅ **CLI Tools** - `npx makes aurelia` creates the project, and Vite builds it  
 
 ## Ready for a Better Angular Experience?
 
@@ -527,7 +557,7 @@ export class UserProfile {
 # Start your Aurelia journey
 npx makes aurelia my-angular-to-aurelia-app
 cd my-angular-to-aurelia-app
-npm run dev
+npm start
 ```
 
 **Next Steps:**

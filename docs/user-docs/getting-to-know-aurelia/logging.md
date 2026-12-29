@@ -31,6 +31,8 @@ Just like `console.log` the Aurelia logger supports the following methods:
 * debug
 * info
 * warn
+* error
+* fatal
 * trace
 
 These methods are called on the logger instance you injected into your component.
@@ -46,6 +48,8 @@ export class MyComponent {
   }
 }
 ```
+
+By default, the logger writes only warnings and errors, so the `debug` call above writes nothing. To see it, register `LoggerConfiguration.create({ level: LogLevel.debug })` when your application starts, as in [Environment-specific configuration](app-configuration-and-startup.md#environment-specific-configuration). Chrome also hides debug messages until you select the level "Verbose" in its console. A production build writes nothing without a sink. To log there too, add `sinks: [ConsoleSink]`.
 
 Just like `console.log` you can also pass in values such as strings, booleans, arrays and objects.
 
@@ -75,7 +79,7 @@ const PLATFORM = BrowserPlatform.getOrCreate(globalThis);
 
 const staticContainer = DI.createContainer();
 staticContainer.register(Registration.instance(IPlatform, PLATFORM));
-staticContainer.register(LoggerConfiguration.create({ sinks: [ConsoleSink], level: LogLevel.fatal }));
+staticContainer.register(LoggerConfiguration.create({ sinks: [ConsoleSink], level: LogLevel.debug }));
 
 export const log = staticContainer.get(ILogger).scopeTo('My App');
 

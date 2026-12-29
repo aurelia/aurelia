@@ -153,6 +153,12 @@ Action handlers (reducers) are pure functions that take the current state and an
 
 ## 4. Register the state plugin
 
+Install the plugin:
+
+```bash
+npm install @aurelia/state
+```
+
 Update `src/main.ts` to register the state configuration:
 
 ```typescript
@@ -169,6 +175,7 @@ import { enGB } from './locales/en-gb';
 import { enUS } from './locales/en-us';
 import { initialState } from './state/app-state';
 import { appReducer } from './state/handlers';
+import './dialogs/dialog.css';
 
 Aurelia
   .register(
@@ -213,7 +220,7 @@ import { AppState } from '../state/app-state';
 import { AppAction } from '../state/actions';
 
 export class AuthStatus {
-  private readonly store = resolve<IStore<AppState, AppAction>>(IStore);
+  private readonly store = resolve(IStore) as IStore<AppState, AppAction>;
   private readonly i18n = resolve(I18N);
 
   get user() {
@@ -262,7 +269,7 @@ import { AppState } from './state/app-state';
 
 @lifecycleHooks()
 export class RoleHook {
-  private readonly store = resolve<IStore<AppState>>(IStore);
+  private readonly store = resolve(IStore) as IStore<AppState>;
 
   canLoad(_viewModel: IRouteViewModel, _params: Params, next: RouteNode): boolean | string {
     const requiredRoles = next.data?.roles as string[] | undefined;
@@ -295,7 +302,7 @@ import { AppState } from '../state/app-state';
 import { AppAction } from '../state/actions';
 
 export class LocaleSwitcher {
-  private readonly store = resolve<IStore<AppState, AppAction>>(IStore);
+  private readonly store = resolve(IStore) as IStore<AppState, AppAction>;
   private readonly i18n = resolve(I18N);
 
   locales = ['en-GB', 'en-US'];
@@ -340,7 +347,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
 
   private readonly ea = resolve(IEventAggregator);
   private readonly router = resolve(IContextRouter);
-  private readonly store = resolve<IStore<AppState, AppAction>>(IStore);
+  private readonly store = resolve(IStore) as IStore<AppState, AppAction>;
   private subscription?: IDisposable;
 
   get projects(): Project[] {
@@ -363,6 +370,7 @@ export class ProjectsOverviewPage implements IRouteViewModel {
       const status = done ? 'completed' : 'reopened';
       this.recentActivity.unshift(`${project.name}: ${task.title} ${status}`);
       this.recentActivity = this.recentActivity.slice(0, 5);
+      this.applyFilter();
     });
   }
 
@@ -424,7 +432,7 @@ export class ProjectCard {
   @bindable onUpdate?: (project: Project) => void;
 
   private readonly dialogService = resolve(IProjectDialogService);
-  private readonly store = resolve<IStore<AppState, AppAction>>(IStore);
+  private readonly store = resolve(IStore) as IStore<AppState, AppAction>;
 
   async remove(): Promise<void> {
     const confirmed = await this.dialogService.confirmDelete(this.project.name);
@@ -467,7 +475,7 @@ export class TaskItem {
   @bindable projectId = '';
 
   private readonly ea = resolve(IEventAggregator);
-  private readonly store = resolve<IStore<AppState, AppAction>>(IStore);
+  private readonly store = resolve(IStore) as IStore<AppState, AppAction>;
 
   toggleTask(): void {
     this.store.dispatch({
@@ -490,7 +498,7 @@ Update `src/components/task-item.html`:
 
 ```html
 <label class="task-item">
-  <input type="checkbox" checked.bind="task.done" change.trigger="toggleTask()" />
+  <input type="checkbox" checked.to-view="task.done" change.trigger="toggleTask()" />
   <span class.bind="task.done ? 'task-item__done' : ''">
     ${task.title}
   </span>
@@ -502,9 +510,10 @@ Update `src/components/task-item.html`:
 Update `src/pages/project-form-page.ts`:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IContextRouter, IRouteViewModel, Params } from '@aurelia/router';
-import { IValidationRules, IValidationController } from '@aurelia/validation-html';
+import { IValidationRules } from '@aurelia/validation';
+import { IValidationController } from '@aurelia/validation-html';
 import { IStore } from '@aurelia/state';
 import { I18N } from '@aurelia/i18n';
 import { AppState } from '../state/app-state';
@@ -519,8 +528,8 @@ type ProjectFormData = {
 export class ProjectFormPage implements IRouteViewModel {
   private readonly router = resolve(IContextRouter);
   private readonly rules = resolve(IValidationRules);
-  private readonly controller = resolve(IValidationController);
-  private readonly store = resolve<IStore<AppState, AppAction>>(IStore);
+  private readonly controller = resolve(newInstanceForScope(IValidationController));
+  private readonly store = resolve(IStore) as IStore<AppState, AppAction>;
   private readonly i18n = resolve(I18N);
 
   project: ProjectFormData = {
@@ -556,15 +565,15 @@ export class ProjectFormPage implements IRouteViewModel {
     this.rules
       .on(this.project)
       .ensure('name')
-        .displayName(this.i18n.tr('validation.displayNames.projectName'))
+        .displayName(() => this.i18n.tr('validation.displayNames.projectName'))
         .required()
         .minLength(3)
         .maxLength(50)
       .ensure('description')
-        .displayName(this.i18n.tr('validation.displayNames.description'))
+        .displayName(() => this.i18n.tr('validation.displayNames.description'))
         .maxLength(500)
       .ensure('budget')
-        .displayName(this.i18n.tr('validation.displayNames.budget'))
+        .displayName(() => this.i18n.tr('validation.displayNames.budget'))
         .required()
         .min(0)
         .max(1000000);
@@ -582,7 +591,7 @@ export class ProjectFormPage implements IRouteViewModel {
         type: 'projects/update',
         projectId: this.editingProjectId,
         name: this.project.name,
-        budget: this.project.budget
+        budget: Number(this.project.budget)
       });
     } else {
       const id = this.project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -593,7 +602,7 @@ export class ProjectFormPage implements IRouteViewModel {
           name: this.project.name,
           tasks: [],
           createdAt: new Date(),
-          budget: this.project.budget
+          budget: Number(this.project.budget)
         }
       });
     }
@@ -607,7 +616,93 @@ export class ProjectFormPage implements IRouteViewModel {
 }
 ```
 
-## 12. Clean up unused files
+## 12. Refactor the detail and activity pages
+
+Update `src/pages/project-detail-page.ts`:
+
+```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouteViewModel, Params } from '@aurelia/router';
+import { IStore } from '@aurelia/state';
+import { I18N } from '@aurelia/i18n';
+import { Project } from '../models';
+import { AppState } from '../state/app-state';
+
+export class ProjectDetailPage implements IRouteViewModel {
+  private readonly store = resolve(IStore) as IStore<AppState>;
+  private readonly i18n = resolve(I18N);
+
+  projectId = '';
+  notes = '';
+  savedNotes = '';
+
+  get project(): Project | undefined {
+    return this.store.getState().projects.find(item => item.id === this.projectId);
+  }
+
+  canLoad(params: Params): boolean | string {
+    const candidate = this.store.getState().projects.find(item => item.id === params.id);
+    return candidate ? true : 'projects';
+  }
+
+  loading(params: Params): void {
+    this.projectId = params.id ?? '';
+    this.notes = '';
+    this.savedNotes = '';
+  }
+
+  get hasUnsavedChanges(): boolean {
+    return this.notes !== this.savedNotes;
+  }
+
+  save(): void {
+    this.savedNotes = this.notes;
+  }
+
+  canUnload(): boolean {
+    if (this.hasUnsavedChanges) {
+      return confirm(this.i18n.tr('detail.unsavedChanges'));
+    }
+    return true;
+  }
+}
+```
+
+Update `src/pages/projects-activity-page.ts`:
+
+```typescript
+import { resolve } from '@aurelia/kernel';
+import { IStore } from '@aurelia/state';
+import { Project } from '../models';
+import { AppState } from '../state/app-state';
+
+export class ProjectsActivityPage {
+  private readonly store = resolve(IStore) as IStore<AppState>;
+
+  get projects(): Project[] {
+    return this.store.getState().projects;
+  }
+
+  get totalProjects(): number {
+    return this.projects.length;
+  }
+
+  get totalTasks(): number {
+    return this.projects.reduce((total, project) => total + project.tasks.length, 0);
+  }
+
+  get completedTasks(): number {
+    return this.projects.reduce(
+      (total, project) => total + project.tasks.filter(task => task.done).length,
+      0
+    );
+  }
+}
+```
+
+Both pages now read the same projects as the overview page.
+
+## 13. Clean up unused files
 
 You can now remove the auth service since we're using state instead:
 

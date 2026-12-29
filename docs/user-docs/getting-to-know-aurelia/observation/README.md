@@ -34,7 +34,7 @@ Unlike other forms of observation, HTML observation is when you want to watch fo
 
 ## The observer locator approach
 
-The observer locator API allows you to observe properties for changes manually. In many instances, you will want to use `@observer` or `@watch` however, the observer locator can be useful in situations where you want to watch the properties of objects.
+The observer locator API allows you to observe properties for changes manually. In many instances, you will want to use `@observable` or `@watch` however, the observer locator can be useful in situations where you want to watch the properties of objects.
 
 {% content-ref url="using-observerlocator.md" %}
 [using-observerlocator.md](using-observerlocator.md)
@@ -42,12 +42,14 @@ The observer locator API allows you to observe properties for changes manually. 
 
 ## Controlling Binding Flush Order
 
-Aurelia batches `to-view`/`from-view` updates through the `IFlushQueue` service that ships in `@aurelia/runtime-html`. The default implementation (`FlushQueue`) ensures breadth-first ordering so two-way bindings stay in sync even when nested deeply, but you can replace it when you need deterministic ordering or to integrate with custom schedulers.
+Aurelia passes the target-to-source updates of `two-way` and `from-view` bindings through the `IFlushQueue` service that ships in `@aurelia/runtime-html`. The default implementation (`FlushQueue`) ensures breadth-first ordering so two-way bindings stay in sync even when nested deeply, but you can replace it when you need deterministic ordering or to integrate with custom schedulers.
 
 ### Swapping the Flush Queue
 
 ```typescript
 import { IFlushQueue, IFlushable } from '@aurelia/runtime-html';
+import { MyApp } from './my-app';
+import Aurelia from 'aurelia';
 import { Registration } from '@aurelia/kernel';
 
 class IdleFlushQueue implements IFlushQueue {
@@ -76,7 +78,9 @@ class IdleFlushQueue implements IFlushQueue {
 }
 
 Aurelia
-  .register(Registration.singleton(IFlushQueue, IdleFlushQueue));
+  .register(Registration.singleton(IFlushQueue, IdleFlushQueue))
+  .app(MyApp)
+  .start();
 ```
 
 Registering a singleton for `IFlushQueue` causes every `PropertyBinding` to use your implementation when it needs to schedule target-to-source writes. Advanced scenarios include:
@@ -85,4 +89,4 @@ Registering a singleton for `IFlushQueue` causes every `PropertyBinding` to use 
 - Syncing binding updates with browser painting (`requestAnimationFrame`, `requestIdleCallback`)
 - Instrumenting `count` to detect runaway binding loops during testing
 
-Because `IFlushQueue` is a regular interface, you can also inject it manually (`resolve(IFlushQueue)`) inside diagnostics tools to inspect or drain queued updates on demand.
+Because `IFlushQueue` is a regular interface, you can also inject it manually (`resolve(IFlushQueue)`) inside diagnostics tools to inspect how many updates are queued.

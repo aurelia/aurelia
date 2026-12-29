@@ -8,6 +8,12 @@ In this step you will add modal dialogs to Project Pulse. You will create a reus
 
 ## 1. Register the dialog plugin
 
+Install the plugin:
+
+```bash
+npm install @aurelia/dialog
+```
+
 Update `src/main.ts` to register the dialog configuration:
 
 ```typescript
@@ -136,7 +142,7 @@ export class ConfirmDialog {
 Create `src/dialogs/confirm-dialog.html`:
 
 ```html
-<dialog class="dialog confirm-dialog">
+<div class="dialog confirm-dialog">
   <header class="dialog__header">
     <h2>${title}</h2>
   </header>
@@ -156,7 +162,7 @@ Create `src/dialogs/confirm-dialog.html`:
       ${confirmLabel}
     </button>
   </footer>
-</dialog>
+</div>
 ```
 
 The `activate` method receives the model passed when opening the dialog. `dialogController.ok()` closes the dialog with a successful result, while `dialogController.cancel()` closes it as cancelled.
@@ -166,9 +172,10 @@ The `activate` method receives the model passed when opening the dialog. `dialog
 Create `src/dialogs/edit-project-dialog.ts`:
 
 ```typescript
-import { IDialogController } from '@aurelia/dialog';
-import { resolve } from '@aurelia/kernel';
-import { IValidationRules, IValidationController } from '@aurelia/validation-html';
+import { DialogCloseResult, IDialogController } from '@aurelia/dialog';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
+import { IValidationRules } from '@aurelia/validation';
+import { IValidationController } from '@aurelia/validation-html';
 import { I18N } from '@aurelia/i18n';
 import { Project } from '../models';
 
@@ -184,7 +191,7 @@ export type EditProjectDialogResult = {
 export class EditProjectDialog {
   private readonly dialogController = resolve(IDialogController);
   private readonly rules = resolve(IValidationRules);
-  private readonly validationController = resolve(IValidationController);
+  private readonly validationController = resolve(newInstanceForScope(IValidationController));
   private readonly i18n = resolve(I18N);
 
   originalProject!: Project;
@@ -224,7 +231,7 @@ export class EditProjectDialog {
   get hasChanges(): boolean {
     return (
       this.editedProject.name !== this.originalProject.name ||
-      this.editedProject.budget !== this.originalProject.budget
+      Number(this.editedProject.budget) !== this.originalProject.budget
     );
   }
 
@@ -237,7 +244,7 @@ export class EditProjectDialog {
 
     const output: EditProjectDialogResult = {
       name: this.editedProject.name,
-      budget: this.editedProject.budget
+      budget: Number(this.editedProject.budget)
     };
 
     this.dialogController.ok(output);
@@ -247,8 +254,8 @@ export class EditProjectDialog {
     this.dialogController.cancel();
   }
 
-  canDeactivate(): boolean | Promise<boolean> {
-    if (this.hasChanges) {
+  canDeactivate(result: DialogCloseResult): boolean | Promise<boolean> {
+    if (result.status !== 'ok' && this.hasChanges) {
       return confirm(this.i18n.tr('dialog.unsavedChanges'));
     }
     return true;
@@ -259,32 +266,32 @@ export class EditProjectDialog {
 Create `src/dialogs/edit-project-dialog.html`:
 
 ```html
-<dialog class="dialog edit-dialog">
+<div class="dialog edit-dialog">
   <header class="dialog__header">
     <h2>${title}</h2>
   </header>
 
   <form class="dialog__body" submit.trigger="save()">
-    <div class="form-field">
+    <div class="form-field" validation-errors.from-view="nameErrors">
       <label for="editName" t="form.projectName">Project name</label>
       <input
         id="editName"
         type="text"
         value.bind="editedProject.name & validate" />
-      <span class="validation-errors" validation-errors="for.bind: 'name'; controller.bind: validationController">
-        <span repeat.for="error of $errors">${error.message}</span>
+      <span class="validation-errors">
+        <span repeat.for="error of nameErrors">${error.result.message}</span>
       </span>
     </div>
 
-    <div class="form-field">
+    <div class="form-field" validation-errors.from-view="budgetErrors">
       <label for="editBudget" t="form.budget">Budget</label>
       <input
         id="editBudget"
         type="number"
         value.bind="editedProject.budget & validate"
         step="100" />
-      <span class="validation-errors" validation-errors="for.bind: 'budget'; controller.bind: validationController">
-        <span repeat.for="error of $errors">${error.message}</span>
+      <span class="validation-errors">
+        <span repeat.for="error of budgetErrors">${error.result.message}</span>
       </span>
     </div>
   </form>
@@ -297,7 +304,7 @@ Create `src/dialogs/edit-project-dialog.html`:
       Update
     </button>
   </footer>
-</dialog>
+</div>
 ```
 
 The `canDeactivate` lifecycle method prevents the dialog from closing when there are unsaved changes. This works the same way as route guards but for dialogs.
@@ -357,7 +364,7 @@ export class ProjectDialogService {
 }
 ```
 
-The helper service simplifies dialog usage throughout the app. `dialogService.open()` returns immediately with a reference to the dialog. Awaiting `dialog.closed` waits for the user to close the dialog and returns the result.
+The helper service simplifies dialog usage throughout the app. Awaiting `dialogService.open()` waits for the dialog to open and returns a reference to it. Awaiting `dialog.closed` waits for the user to close the dialog and returns the result.
 
 ## 6. Register the dialog service
 
@@ -456,13 +463,13 @@ Update `src/components/project-card.html`:
   <div class="project-card__meta">
     <span t="projects.createdOn">Created on</span>: ${project.createdAt | df}
     <br />
-    <span t="projects.budget">Budget</span>: ${project.budget | nf:'currency'}
+    <span t="projects.budget">Budget</span>: ${project.budget | nf:{ style: 'currency', currency: 'USD' }}
   </div>
 
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: project-detail; params.bind: { id: project.id }" t="projects.openProject">
+    <a load="../detail/${project.id}" t="projects.openProject">
       Open project
     </a>
     <button type="button" click.trigger="edit()" t="form.editProject">
@@ -576,7 +583,7 @@ Update `src/pages/projects-overview-page.html` to pass the update handler:
   <button if.bind="searchQuery" click.trigger="syncQueryToUrl()" t="projects.shareFilter">
     Share Filter
   </button>
-  <a load="route: project-create" class="btn" t="projects.addProject">
+  <a load="../new" class="btn" t="projects.addProject">
     Add project
   </a>
 </section>
@@ -600,10 +607,10 @@ Update `src/pages/projects-overview-page.html` to pass the update handler:
 
 ## 9. Add basic dialog styles
 
-Create `src/dialogs/dialog.css` and import it in your app, or add these styles to your main stylesheet:
+Create `src/dialogs/dialog.css` and add `import './dialogs/dialog.css';` to `src/main.ts`:
 
 ```css
-.dialog {
+dialog {
   border: none;
   border-radius: 8px;
   padding: 0;
@@ -612,7 +619,7 @@ Create `src/dialogs/dialog.css` and import it in your app, or add these styles t
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2);
 }
 
-.dialog::backdrop {
+dialog::backdrop {
   background: rgba(0, 0, 0, 0.5);
 }
 

@@ -3,7 +3,7 @@
 Aurelia components offer a rich **lifecycle** that lets you hook into specific moments of a component's existence—from construction, through activation, to eventual disposal. Understanding the order and intent of each hook will help you write components that are predictable, testable, and memory-leak-free.
 
 {% hint style="info" %}
-All lifecycle callbacks are **optional**. Implement only what you need. Hooks such as `binding`/`unbinding` or `attaching`/`detaching` are often implemented in pairs so you can clean up resources you set up in the first hook.
+All lifecycle callbacks are **optional**. Implement only what you need. Their names are reserved: call a date `createdAt`, for example, not `created`, because Aurelia calls whatever has the name of a hook. Hooks such as `binding`/`unbinding` or `attaching`/`detaching` are often implemented in pairs so you can clean up resources you set up in the first hook.
 {% endhint %}
 
 {% hint style="info" %}
@@ -34,6 +34,8 @@ flowchart LR
 Legend
 * **top ➞ down** – parent executes before its children
 * **bottom ➞ up** – children execute before their parent
+
+The router removes the element of a page before `detaching`. Animate a page out in [`unloading`](../router/routing-lifecycle.md#unloading) instead.
 
 ## Detailed walkthrough
 
@@ -74,7 +76,7 @@ hydrated(controller: ICompiledCustomElementController<this>): void {}
 created(controller: ICustomElementController<this> | ICustomAttributeController<this>): void {}
 ```
 
-* All child components are now constructed and hydrated.
+* All child components are now constructed and hydrated, except those inside template controllers such as `if` and `repeat`. Aurelia creates them during activation.
 * Executes **once** per instance, **children before parent**.
 * Great for logic that must run after the whole subtree is constructed but **before binding**.
 
@@ -171,10 +173,12 @@ dispose(): void {}
 For **cross-cutting concerns** like logging, analytics, or debugging, implement lifecycle hooks in a separate class using the `@lifecycleHooks` decorator. This keeps your component code focused while adding shared behavior.
 
 ```typescript
-import { lifecycleHooks, ILifecycleHooks, ICustomElementController, IHydratedController } from 'aurelia';
+import { lifecycleHooks, ILifecycleHooks } from 'aurelia';
+import type { IHydratedController } from '@aurelia/runtime-html';
+import type { MyComponent } from './my-component';
 
 @lifecycleHooks()
-export class ComponentLogger implements ILifecycleHooks<MyComponent> {
+export class ComponentLogger implements ILifecycleHooks {
   bound(vm: MyComponent, initiator: IHydratedController, parent: IHydratedController | null) {
     console.log(`${vm.constructor.name} bound with data:`, vm.someProperty);
   }
@@ -193,7 +197,7 @@ Aurelia completes a successful lifecycle phase after the component and its desce
 
 A hook failure ends the affected lifecycle transition and reaches the caller as the original thrown or rejected value. The affected component or application is then in a terminal state. Fix the hook before creating and activating a replacement.
 
-Router navigation is different. The router controls both the current route and its replacement, so it can discard a failed candidate and keep the current route active. See the [Router lifecycle](../router/routing-lifecycle.md) for its navigation behavior.
+Router navigation is different. The router controls both the current route and its replacement, so it can discard a failed candidate and try to bring the previous route back. See the [Router lifecycle](../router/routing-lifecycle.md) for its navigation behavior.
 
 The low-level Controller API is not a general transition queue. Framework structural owners serialize their own updates, and custom integrations should await a Controller transition before requesting the next one. Deactivation requested during activation stops later activation phases and proceeds toward the inactive state.
 
@@ -216,7 +220,7 @@ For low-level controller integrations, the Promise returned by a hook should rep
 ## Special cases
 
 * Values rendered by **`<au-compose>`** can implement `activate(model)`. Composed custom elements retain their standard `detaching`, `unbinding`, and `dispose` hooks. See the [dynamic composition guide](../getting-to-know-aurelia/dynamic-composition.md).
-* **Router hooks** such as `canLoad`, `loading`, `canUnload`, `unloading`, etc., are documented in the [routing lifecycle section](../router/routing-lifecycle.md) and are available even if you do not use the router.
+* **Router hooks** such as `canLoad`, `loading`, `canUnload`, `unloading`, etc., are documented in the [routing lifecycle section](../router/routing-lifecycle.md). The router calls them, and only for the components of its routes.
 
 ## Best practices
 

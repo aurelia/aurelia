@@ -20,7 +20,7 @@ Build a polished task management app while experiencing Aurelia's key advantages
 ## Prerequisites
 
 You'll need:
-- **Node.js 18+ (recommended latest LTS)** ([Download here](https://nodejs.org/))
+- [Node.js](https://nodejs.org/) 24.x and npm for this tutorial
 - **A code editor** ([VS Code](https://code.visualstudio.com/) recommended)
 - **Basic knowledge** of HTML, CSS, and JavaScript
 
@@ -40,15 +40,15 @@ npx makes aurelia
 
 When prompted:
 - **Project name**: `my-task-app`
-- Choose **TypeScript** or **JavaScript** template (TypeScript recommended)
-- **Install dependencies**: `Yes`
+- Choose **Default TypeScript Aurelia 2 App**. The task manager below uses TypeScript.
+- **Install dependencies**: **Yes, use npm**
 
 ```bash
 cd my-task-app
-npm run dev
+npm start
 ```
 
-Your app opens at `http://localhost:9000` showing "Hello World!"
+Open the URL Vite prints (usually `http://localhost:9000`). The page shows a short text such as "Delete me".
 
 ### Step 2: Project Structure
 
@@ -59,10 +59,9 @@ my-task-app/
 ├── src/
 │   ├── main.ts          # Application entry point
 │   ├── my-app.html      # Root component template
-│   ├── my-app.ts        # Root component logic
-│   └── my-app.css       # Component styles
+│   └── my-app.ts        # Root component logic
 ├── index.html           # Main HTML file
-├── vite.config.js       # Vite configuration
+├── vite.config.ts       # Vite configuration
 └── package.json         # Dependencies and scripts
 ```
 
@@ -73,7 +72,7 @@ my-task-app/
 
 ## Understanding Aurelia Components
 
-Aurelia apps are built with **components**. Each component has two parts:
+Aurelia apps are built with **components**. Each component has two parts. A root component that shows "Hello World!" looks like this:
 
 ### View-Model (Logic)
 **`src/my-app.ts`**:
@@ -92,11 +91,11 @@ export class MyApp {
 <!-- HTML template goes here -->
 ```
 
-The `${}` syntax binds data from your view-model to the template. When `message` changes, the `<h1>` automatically updates!
+If you try this example, save both files and reload the page to see **Hello World!** The `${}` syntax binds data from your view-model to the template. When `message` changes, the `<h1>` automatically updates!
 
 ## Build Your Task App
 
-Let's transform the hello world app into a task manager. We'll build it step by step.
+Let's transform the new project into a task manager. We'll build it step by step.
 
 ### Step 3: Update the Template
 
@@ -186,8 +185,7 @@ export class MyApp {
   }
 
   updateTaskCount(): void {
-    // This method triggers reactivity update for computed properties
-    // In most cases, Aurelia handles this automatically
+    // Nothing to do here: Aurelia updates completedTaskCount by itself
   }
 }
 
@@ -200,7 +198,7 @@ interface Task {
 
 ### Step 5: Add Styles
 
-Replace contents of **`src/my-app.css`**:
+Create **`src/my-app.css`**, or replace its contents if your project already has one:
 
 ```css
 /* Reset and base styles */
@@ -349,7 +347,7 @@ h1 {
 
 ### Step 6: See It Work!
 
-Save your files and check your browser. You now have a fully functional task manager! Try:
+Save your files. Stop the development server with `Ctrl+C` and start it again with `npm start`, so that it finds the new CSS file. Then check your browser. You now have a fully functional task manager! Try:
 
 - **Adding tasks** by typing and clicking "Add Task" or pressing Enter
 - **Completing tasks** by checking the checkboxes

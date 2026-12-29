@@ -9,10 +9,17 @@ describe('3-runtime-html/custom-elements.let.spec.ts', function () {
     'trigger',
     'capture',
   ]) {
-    it(`throws on non .bind/.to-view: "${command}"`, function () {
+    it(`rejects .${command} on <let>`, function () {
       assert.throws(() => createFixture(`<let a.${command}="bc">`, class { }), /AUR0704/);
     });
   }
+
+  it('rejects .to-view on <let> and recommends only .bind', function () {
+    assert.throws(
+      () => createFixture('<let total.to-view="price"></let>'),
+      /AUR0704:.*"to-view".*<let>.*Use \.bind/,
+    );
+  });
 
   for (const command of ['bind']) {
     it(`camel-cases the target with binding command [${command}]`, function () {

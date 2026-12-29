@@ -477,7 +477,7 @@ export class ClassBindingCommand implements BindingCommandInstance {
         .filter(c => c.length > 0);
 
       if (classes.length === 0) {
-        throw createMappedError(ErrorNames.compiler_invalid_class_binding_syntax);
+        throw createMappedError(ErrorNames.compiler_invalid_class_binding_syntax, target);
       }
 
       target = classes.join(' ');

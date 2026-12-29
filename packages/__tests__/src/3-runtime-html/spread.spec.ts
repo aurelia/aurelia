@@ -342,6 +342,13 @@ describe('3-runtime-html/spread.spec.ts', function () {
       bindables: ['id', 'class'],
     });
 
+    for (const [tag, target] of [['p', '...$attr'], ['el', '...$element']]) {
+      it(`reports the original spread target "${target}" on <${tag}>`, function () {
+        assert.throws(() => createFixture(`<${tag} ${target}></${tag}>`, {}, [El]), (e: Error) =>
+          e.message.startsWith('AUR0720:') && e.message.includes(`"${target}"`));
+      });
+    }
+
     it('throws when trying to using invalid spread', async function () {
       assert.throws(() => createFixture('<div ...$bindables="">'));
       assert.throws(() => createFixture('<div $bindables.spread="">'));

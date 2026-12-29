@@ -364,20 +364,10 @@ describe('3-runtime-html/binding-command.class.spec.ts', function () {
     );
   });
 
-  it('[UNIT] Throws error for invalid multi-class binding syntax (empty after split)', async function () {
-    const invalidClassNames = ',,,';
-    const template = `<div ${invalidClassNames}.class="value"></div>`;
-
-    await assert.rejects(
-      async () => {
-        createFixture(
-          template,
-          class App { public value: unknown = true; },
-          [ClassAttributePattern]
-        );
-      },
-      /AUR0723/
-      , 'Should throw invalid class binding syntax error'
+  it('reports the original class target when it contains only commas', function () {
+    assert.throws(
+      () => createFixture('<div ,,,.class="active"></div>', { active: true }, [ClassAttributePattern]),
+      /AUR0723:.*",,,".*\.class/,
     );
   });
 

@@ -60,13 +60,13 @@ const errorsMap: Record<ErrorNames, string> = {
   [ErrorNames.compiler_root_is_local]: `Template compilation error in element "{{0:name}}": the root <template> cannot be a local element template.`,
   [ErrorNames.compiler_invalid_surrogate_attr]: `Template compilation error: attribute "{{0}}" is invalid on element surrogate.`,
   [ErrorNames.compiler_no_tc_on_surrogate]: `Template compilation error: template controller "{{0}}" is invalid on element surrogate.`,
-  [ErrorNames.compiler_invalid_let_command]: `Template compilation error: Invalid command "{{0:.command}}" for <let>. Only to-view/bind supported.`,
+  [ErrorNames.compiler_invalid_let_command]: `Template compilation error: Invalid command "{{0}}" on <let>. Use .bind for expressions.`,
   [ErrorNames.compiler_au_slot_on_non_element]: `Template compilation error: detected projection with [au-slot="{{0}}"] attempted on a non custom element {{1}}.`,
   [ErrorNames.compiler_binding_to_non_bindable]: `Template compilation error: creating binding to non-bindable property {{0}} on {{1}}.`,
   [ErrorNames.compiler_template_only_local_template]: `Template compilation error: the custom element "{{0}}" does not have any content other than local template(s).`,
   [ErrorNames.compiler_local_el_not_under_root]: `Template compilation error: local element template needs to be defined directly under root of element "{{0}}".`,
   [ErrorNames.compiler_local_el_bindable_not_under_root]: `Template compilation error: bindable properties of local element "{{0}}" template needs to be defined directly under <template>.`,
-  [ErrorNames.compiler_local_el_bindable_name_missing]: `Template compilation error: the attribute 'property' is missing in {{0:outerHTML}} in local element "{{1}}"`,
+  [ErrorNames.compiler_local_el_bindable_name_missing]: `Template compilation error: Missing "name" attribute on {{0:.outerHTML}} in local element "{{1}}".`,
   [ErrorNames.compiler_local_el_bindable_duplicate]: `Template compilation error: Bindable property and attribute names must be unique; found property: {{0}}, attribute: {{1}}`,
   [ErrorNames.compiler_unknown_binding_command]: `Template compilation error: unknown binding command: "{{0}}".{{0:bindingCommandHelp}}`,
   [ErrorNames.compiler_local_name_empty]: `Template compilation error: the value of "as-custom-element" attribute cannot be empty for local element in element "{{0}}"`,
@@ -74,10 +74,10 @@ const errorsMap: Record<ErrorNames, string> = {
   [ErrorNames.compiler_slot_without_shadowdom]: `Template compilation error: detected a usage of "<slot>" element without specifying shadow DOM options in element: {{0}}`,
   [ErrorNames.compiler_no_spread_tc]: `Spreading template controller "{{0}}" is not supported.`,
   [ErrorNames.compiler_attr_mapper_duplicate_mapping]: `Attribute {{0}} has been already registered for {{1:element}}`,
-  [ErrorNames.compiler_no_reserved_spread_syntax]: `Spreading syntax "...xxx" is reserved. Encountered "...{{0}}"`,
+  [ErrorNames.compiler_no_reserved_spread_syntax]: `Spreading syntax "...xxx" is reserved. Encountered "{{0}}"`,
   [ErrorNames.compiler_no_reserved_$bindable]: `Usage of $bindables is only allowed on custom element. Encountered: <{{0}} {{1}}="{{2}}">`,
   [ErrorNames.compiler_no_dom_api]: 'Invalid platform object provided to the compilation, no DOM API found.',
-  [ErrorNames.compiler_invalid_class_binding_syntax]: `Template compilation error: Invalid comma-separated class binding syntax in {{0}}. It resulted in no valid class names after parsing.`,
+  [ErrorNames.compiler_invalid_class_binding_syntax]: `Template compilation error: "{{0}}" contains no class names. Specify at least one class name before .class.`,
 
   [ErrorNames.no_spread_template_controller]: 'Spread binding does not support spreading custom attributes/template controllers. Did you build the spread instruction manually?',
 };
@@ -85,7 +85,7 @@ const errorsMap: Record<ErrorNames, string> = {
 const getMessageByCode = (name: ErrorNames, ...details: unknown[]) => {
   let cooked: string = errorsMap[name];
   for (let i = 0; i < details.length; ++i) {
-    const regex = new RegExp(`{{${i}(:.*)?}}`, 'g');
+    const regex = new RegExp(`{{${i}(:[^}]*)?}}`, 'g');
     // AUR0713 uses the same argument for the command name and its help text.
     // Editing the string between matches can move the second placeholder behind lastIndex.
     cooked = cooked.replace(regex, (_, suffix: string | undefined) => {

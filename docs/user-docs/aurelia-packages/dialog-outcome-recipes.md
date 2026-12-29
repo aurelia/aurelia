@@ -209,7 +209,6 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
    ```typescript
    dialogService.open({
      component: CreateUserDialog,
-     rejectOnCancel: true, // throw when cancelled
      options: { keyboard: ['Escape', 'Enter'] } // Enter calls ok() without a value
    });
    ```
@@ -254,10 +253,9 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
 
 ### Steps
 
-1. Use `DialogConfiguration*.customize` for broad defaults (reject-on-cancel behavior, animation hooks, overlay styling):
+1. Use `DialogConfiguration*.customize` for broad defaults (modal behavior, animation hooks, overlay styling):
    ```typescript
    Aurelia.register(DialogConfigurationStandard.customize(settings => {
-     settings.rejectOnCancel = true;
      settings.options.modal = true;
    })).app(MyApp).start();
    ```
@@ -265,7 +263,6 @@ export class EditProfileDialog implements IDialogComponentCanDeactivate {
    ```typescript
    dialogService.open({
      component: TermsDialog,
-     rejectOnCancel: false,            // one-off change
      options: { modal: false }         // temporary non-modal behavior
    });
    ```

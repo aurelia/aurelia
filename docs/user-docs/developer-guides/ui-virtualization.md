@@ -705,7 +705,8 @@ Avoid selectors that rely on DOM order:
 - `created` and `attached` fire on initial view creation  
 - Views are reused on scroll; `binding` and the other hooks don't run again. Only the bindings get the new item  
 - Use reactive change handlers instead of relying on lifecycle timing  
-- When the list is removed (an `if` hides it, the route changes, or the app stops), every rendered row runs `detaching` and `unbinding`, and its bindings stop observing the items. Release anything a row sets up in those hooks. When the list is shown again, rows run `attached` again  
+- When the list is removed (an `if` hides it, the route changes, or the app stops), every rendered row runs `detaching` and `unbinding`, and its bindings stop observing the items. Release anything a row sets up in those hooks. When the list is shown again, rows run `attached` again.
+  On 2.0.0-rc.2, hiding the list or stopping the app skips the rows’ `detaching` and `unbinding` hooks. Showing the list again skips `attached` too.
 
 ### Integration with Other Features
 

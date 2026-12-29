@@ -362,6 +362,8 @@ Therefore, in the above example, the HTML tags will be escaped, and the output w
 
 This will set the `innerHTML` of the element instead of the `textContent` property, so HTML-markup won't be escaped.
 
+On 2.0.0-rc.2, both examples render the bold text. Keep markup out of translation strings you want to display as plain text in that release.
+
 **\[append] or \[prepend] translations**
 
 So far, we have seen that the contents are replaced. There are two special attributes, `[append]`, and `[prepend]` which can be used to append or prepend content to the element's existing content. These also support HTML content.

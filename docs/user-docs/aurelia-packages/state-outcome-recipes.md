@@ -170,7 +170,7 @@ Use these guides when you know the behavior you want and need the exact combinat
 ### Checklist
 
 - All micro-frontends react to state changes regardless of which app dispatched the action.
-- Only one store instance exists (inspect via logging middleware).
+- Both apps use the same store named `shared`. Each still has its own default store.
 - Unmounting one micro-frontend leaves the store intact for the others.
 
 ## 5. Server-side pagination cache

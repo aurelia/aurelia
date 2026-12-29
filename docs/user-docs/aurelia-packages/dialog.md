@@ -192,7 +192,7 @@ import { Aurelia } from 'aurelia';
 Aurelia
   .register(DialogConfigurationStandard.customize((settings) => {
     // Global service settings
-    settings.rejectOnCancel = true; // Treat cancellation as promise rejection
+    settings.rejectOnCancel = false; // Read the answer from the closing status
 
     // Global Standard renderer options
     settings.options.modal = true; // Always open as modal by default
@@ -231,7 +231,7 @@ import { Aurelia } from 'aurelia';
 Aurelia
   .register(DialogConfigurationClassic.customize((settings) => {
     // Global service settings
-    settings.rejectOnCancel = true; // Treat cancellation as promise rejection
+    settings.rejectOnCancel = false; // Read the answer from the closing status
 
     // Global Classic renderer options
     settings.options.lock = false; // Allow ESC key and overlay clicks

@@ -71,7 +71,7 @@ These recipes start with the result you want and walk through the minimal steps 
 
 ### Steps
 
-1. Model each step separately and register them with the controller:
+1. Model each step separately and define its rules:
    ```typescript
    import { IValidationRules } from '@aurelia/validation';
    import { IValidationController } from '@aurelia/validation-html';

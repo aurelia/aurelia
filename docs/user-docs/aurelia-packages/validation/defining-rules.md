@@ -70,18 +70,18 @@ validationRules
 {% endtab %}
 {% endtabs %}
 
-Specifying the target serves two purposes. Firstly, this initiates an empty collection of rules (ruleset) for the target. Secondly, this helps providing the typing information from the target to the subsequent methods which in turn provides with intellisense for the property names (see next section).
+Specifying the target serves two purposes. Firstly, this selects the target’s ruleset, creating one if needed. Secondly, this helps providing the typing information from the target to the subsequent methods which in turn provides with intellisense for the property names (see next section).
 
-Rules stay on their target. If a form defines them each time it opens, and it opens for the same object again, each message appears once more. Remove the rules when the form closes, with `validationRules.off()` in `detaching()`. Define the rules of a class only once, not in the constructor of a component.
+Rules stay on their target. If a form defines them each time it opens, and it opens for the same object again, each message appears once more. If the form adds its own rules in `attaching()`, remove them with `validationRules.off()` in `detaching()`. Define the rules of a class only once, not in the constructor of a component.
 
 A field looks for its rules on a single object:
 
 - For `value.bind="person.address.line1 & validate"`, that's `person`, the first object in the path. Write `.on(this.person).ensure((p) => p.address.line1)`.
 - For `value.bind="name & validate"`, it's the component. Write `.on(this).ensure('name')`.
 
-A rule on any other object, such as `this.person.address`, never runs for the field. The field then counts as valid, and nothing warns you. Watch out for two cases:
+A rule on `this.person.address` alone won't run for `person.address.line1 & validate`. The field can look valid even though validating `this.person.address` directly would fail. Watch out for two cases:
 
-- **The object is replaced.** Before you assign another person, for example one from the server, remove the old rules and messages with `validationRules.off(this.person)` and `validationController.reset()`. Then define the rules for the new person. Rules on the class `Person` apply to all of its objects, but not to plain JSON.
+- **The object is replaced.** Before you assign another person, for example one from the server, remove the old rules and messages with `validationRules.off(this.person)` and `validationController.reset()`. If you used `addObject` and no longer want to validate the old person, call `removeObject` for that person and register the new one. Define the rules for the new person. Rules on the class `Person` apply to all of its objects, but not to plain JSON.
 - **A property of the component is bound inside a `repeat`, a `promise`, or a `with`.** The field doesn't find its rules there. For radio buttons or checkboxes from a list, bind `order.color` instead of `color`, and write `.on(this.order).ensure('color')`.
 
 ## Specifying target property for validation using `.ensure`
@@ -708,8 +708,13 @@ So far we have seen how to define validation rules on properties. Validation rul
 validationRules
   .on(person)
     .ensureObject()
-      .satisfies((p: any) => p.name === 'Foo' && p.age === 42);
+      .satisfies((p: any) => p.name === 'Foo' && p.age === 42)
+        .withMessage('The person must be Foo and 42 years old.'); // the default message needs a property name
 ```
+
+To check this rule when you call `validationController.validate()` without an argument, [register the same object](validation-controller.md#addobject-and-removeobject) with `validationController.addObject(person)`. Binding `person.name & validate` registers the field, not the whole person.
+
+The demo uses `value-as-number.bind="person.age"` on a number input so the rule compares numbers. Submit Bar and 41 to see the message in `validationController.results`, then try Foo and 42.
 
 {% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/object-rule?file=src/my-app.ts" %}
 

@@ -34,7 +34,7 @@ export class ChildCe {
 {% hint style="info" %}
 The design decision is made keeping the following frequent use case in mind. The manual/final validation happens in the "root"/"parent" component/custom element. The child components, such as other custom elements, define the necessary validation rules at the custom element level, as well as uses the `validate` binding behavior to mark the validation targets in the view/markup. This helps show the validation messages near the validation targets.\
 \
-Creating a new instance of the validation controller and registering the instance with the dependency injection container makes the same instance available to the child components level. The instance can then be used for registering the validation targets (see [`validate` binding behavior](validate-binding-behavior.md)), which makes it possible to execute all the validation rules defined in the children with a single instance of the controller.
+Creating a new instance of the validation controller and registering the instance with the dependency injection container makes the same instance available to the child components level. The instance can then be used for registering the validation targets (see [`validate` binding behavior](validate-binding-behavior.md)), so a single controller can validate the registered fields and objects.
 {% endhint %}
 
 A new instance of validation controller can always be injected using the `newInstanceOf(IValidationController)` resolver. See this action in the demo below.
@@ -72,7 +72,7 @@ await validationController.revalidateErrors();
 
 ## `addObject` and `removeObject`
 
-The method `addObject` registers an object explicitly to the validation controller. The validation controller automatically validates the object every time the `validate` method is called. This is useful when you can validate some object in your view model that does not have any direct reference to the view.
+The method `addObject` registers an object explicitly to the validation controller. Calling `validate()` without an argument checks all registered objects, even those without a field in the view. Passing `new ValidateInstruction(person, 'name')` checks just that property.
 
 The object can be unregistered by calling the `removeObject` method. This also removes the associated errors of the object.
 

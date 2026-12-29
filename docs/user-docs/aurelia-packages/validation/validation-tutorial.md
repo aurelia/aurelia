@@ -239,7 +239,7 @@ We could end things here. Our form has validation, and it shows error messages a
   &#x3C;div validation-errors.from-view="emailErrors">
   &#x3C;input class="${emailErrors.length ? 'error' : ''}" type="email" placeholder="Email Address" value.bind="email &#x26; validate">&#x3C;/div>
   &#x3C;br>
-<strong>  &#x3C;div validation-errors.from-view="websiteErrors" if.bind="type == 'user'">
+<strong>  &#x3C;div validation-errors.from-view="websiteErrors" if="value.bind: type == 'user'; cache: false">
 </strong>  &#x3C;input class="${websiteErrors.length ? 'error' : ''}" type="url" placeholder="http://google.com" value.bind="website &#x26; validate">&#x3C;/div>
   &#x3C;br>
   &#x3C;button type="button" click.trigger="add()">Add&#x3C;/button>
@@ -248,7 +248,7 @@ We could end things here. Our form has validation, and it shows error messages a
 
 We have highlighted the changes to our form. We have added in a DIV with two radio inputs and a hidden input. The hidden input allows us to validate the value or the validator will see each radio input as a separate thing to validate.
 
-We also add an `if.bind` to our website field as we are making the URL only mandatory for new users, not new customers.
+The website field is required only for users. On 2.0.0-rc.2, switching to Customer and back can leave a corrected website red. The linked demo uses `if.bind`; here `cache: false` gives us a fresh field each time.
 
 <pre class="language-typescript" data-title="my-app.ts" data-overflow="wrap"><code class="lang-typescript">
 import { newInstanceForScope, resolve } from '@aurelia/kernel';

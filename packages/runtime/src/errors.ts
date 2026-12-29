@@ -155,7 +155,7 @@ const errorsMap: Record<ErrorNames, string> = {
   [ErrorNames.dirty_check_setter_not_allowed]: `Trying to set value for property {{0}} in dirty checker`,
 
   [ErrorNames.assign_readonly_size]: `Map/Set "size" is a readonly property`,
-  [ErrorNames.assign_readonly_readonly_property_from_computed]: `Trying to assign value to readonly property "{{0}}" through computed observer.`,
+  [ErrorNames.assign_readonly_readonly_property_from_computed]: `Cannot assign to a computed property without a setter.`,
   [ErrorNames.invalid_observable_decorator_usage]: `Invalid @observable decorator usage, cannot determine property name`,
   [ErrorNames.stopping_a_stopped_effect]: `Trying to stop an effect that has already been stopped`,
   [ErrorNames.effect_maximum_recursion_reached]: `Maximum number of recursive effect run reached. Consider handle effect dependencies differently.`,

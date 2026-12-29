@@ -6,7 +6,7 @@ description: Common router issues, debugging techniques, and solutions for troub
 
 This guide covers common router issues, debugging techniques, and solutions to help you quickly resolve routing problems in your Aurelia applications.
 
-If your application ran on a release candidate of Aurelia 2, start with the [router migration guide](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md): it lists what changes, how each change shows up, and what to write instead.
+If your application ran on a release candidate of Aurelia 2, start with the [router migration guide](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md): it lists what changes, how each change shows up, and what to write instead. The examples below target 2.0.0. RC.2 doesn't have the new path suggestions or the same route-id lookup.
 
 ## Common Issues and Solutions
 
@@ -17,7 +17,7 @@ If your application ran on a release candidate of Aurelia 2, start with the [rou
 **Symptoms**:
 - Blank viewport
 - No component loaded
-- "Route not found" errors
+- The error [AUR3401](../developer-guides/error-messages/router/aur3401.md)
 
 **Solutions**:
 
@@ -59,15 +59,21 @@ export class App {
 
 #### Debug Route Matching
 ```typescript
-// Enable router debugging
-import { ILogger, LogLevel } from '@aurelia/kernel';
+// Enable router debugging in main.ts
+// For debugging only. RC.2 needs an explicit sink.
+// Chrome hides the debug messages until the level "Verbose" is selected there
+import Aurelia from 'aurelia';
+import { ConsoleSink, LoggerConfiguration, LogLevel } from '@aurelia/kernel';
+import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
-// In main.ts
-container.register(
-  Registration.instance(ILogger, 
-    new Logger().scopeTo('Router').setLevel(LogLevel.trace)
+Aurelia
+  .register(
+    RouterConfiguration,
+    LoggerConfiguration.create({ level: LogLevel.trace, sinks: [ConsoleSink] })
   )
-);
+  .app(MyApp)
+  .start();
 ```
 
 ### 2. Component Not Loading
@@ -110,6 +116,8 @@ au.register(
 
 #### 3. Check Component Lifecycle
 ```typescript
+import type { IRouteViewModel, Params } from '@aurelia/router';
+
 export class MyComponent implements IRouteViewModel {
   canLoad(params: Params): boolean | Promise<boolean> {
     console.log('canLoad called', params);
@@ -153,16 +161,18 @@ export class MyComponent implements IRouteViewModel {
 
 #### 3. Router Configuration Issues
 ```typescript
-// ❌ Router not started
-const router = container.get(IRouter);
-// Missing: router.start(true);
+// ❌ RouterConfiguration not registered: the router handles no link, and every viewport stays empty
+Aurelia.app(MyApp).start();
 
 // ✅ Proper router startup
-RouterConfiguration.customize({
-  // Your config
-})
+Aurelia
+  .register(RouterConfiguration.customize({
+    // Your config
+  }))
+  .app(MyApp)
+  .start();
 
-// Router starts automatically with AppTask
+// The router starts with the application. Don't call `router.start(true)` yourself
 ```
 
 #### 4. A relative path in code starts at the root component
@@ -241,7 +251,9 @@ In `settings.html`, `<a load="billing">` opens the same route, because `billing`
 
 #### 6. A `route:` value is a path
 
-**Symptom**: `<a load="route: orders/42">` logs [AUR3405](../developer-guides/error-messages/router/aur3405.md) and renders no `href`. In code, `load({ route: 'orders/42' })` rejects with the same error. The message says that the value looks like a path, and that `route` takes a route id or a component.
+On RC.2, a `route` value can still be read as a path. The object call below can throw AUR3400 there. Use `load="/orders/42"` and `router.load('/orders/42')` on either version.
+
+**Symptom**: `<a load="route: orders/42">` logs [AUR3405](../developer-guides/error-messages/router/aur3405.md) and renders no `href`. In code, `load({ route: 'orders/42' })` rejects with the same error. In a development build, the message says that the value looks like a path, and that `route` takes a route id or a component.
 
 **Why it happens**: `route:` takes a route id or a component, never a path. A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. So a page reaches a route of its layout, and a route of the root, by the route id alone.
 
@@ -276,7 +288,7 @@ If this appeared after an upgrade from a release candidate, see the [router migr
 
 #### 7. A route id is not found from this component
 
-**Symptom**: `<a load="route: invoice; params.bind: { id: 7 }">` logs [AUR3405](../developer-guides/error-messages/router/aur3405.md) and renders no `href`, or `load({ route: 'invoice', params: { id: '7' } })` rejects with it, although a route with that route id exists elsewhere in the application. The message lists the routing contexts that were searched, nearest first, with the route ids that each one knows, and says how a route elsewhere in the application is reached.
+**Symptom**: `<a load="route: invoice; params.bind: { id: 7 }">` logs [AUR3405](../developer-guides/error-messages/router/aur3405.md) and renders no `href`, or `load({ route: 'invoice', params: { id: '7' } })` rejects with it, although a route with that route id exists elsewhere in the application. In a development build, the message lists the routing contexts that were searched, nearest first, with the route ids that each one knows, and says how a route elsewhere in the application is reached.
 
 **Why it happens**: A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. The lookup goes up and never down or sideways. A route id that is not found is never retried as a path and never lands on a `fallback` route.
 
@@ -350,7 +362,7 @@ The same route id among the routes of two different components is not a conflict
 
 #### 9. A link uses a route id as a string
 
-**Symptom**: `<a load="home">`, `<a href="home">`, or `load('home')` fails with [AUR3401](../developer-guides/error-messages/router/aur3401.md) or shows the `fallback` route, where `home` is the `id` of a route but not one of its route paths. In a development build, the router also logs the warning [AUR3413](../developer-guides/error-messages/router/aur3413.md), which gives the path to the route and its route id in `route`, even when a `fallback` route handles the path. AUR3401 names the same two.
+**Symptom**: `<a load="home">`, `<a href="home">`, or `load('home')` fails with [AUR3401](../developer-guides/error-messages/router/aur3401.md) or shows the `fallback` route, where `home` is the `id` of a route but not one of its route paths. In a development build, the router also logs the warning [AUR3413](../developer-guides/error-messages/router/aur3413.md), which gives the path to the route and its route id in `route`, even when a `fallback` route handles the path. In that build, AUR3401 names the same two.
 
 **Why it happens**: A string is a path. It is matched against the route paths of the configured routes and never against their route ids.
 
@@ -406,8 +418,11 @@ If this appeared after an upgrade from a release candidate, see the [router migr
 
 #### 2. Access Parameters Correctly
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { ICurrentRoute, type IRouteViewModel, type Params } from '@aurelia/router';
+
 export class ProductComponent implements IRouteViewModel {
-  private productId: string;
+  private productId?: string;
 
   canLoad(params: Params): boolean {
     console.log('All params:', params); // Debug output
@@ -416,9 +431,12 @@ export class ProductComponent implements IRouteViewModel {
   }
 
   // ✅ Alternative: Use ICurrentRoute
-  attached() {
-    const currentRoute = resolve(ICurrentRoute);
-    const paramInfo = currentRoute.parameterInformation[0];
+  private currentRoute = resolve(ICurrentRoute);
+
+  // Call this after the navigation, for example when a button is clicked.
+  // In `attached()`, the values are still those of the previous page.
+  logParameters() {
+    const paramInfo = this.currentRoute.parameterInformation[0];
     console.log('Parameter info:', paramInfo?.params);
   }
 }
@@ -449,21 +467,24 @@ await this.router.load('?page=2');
 
 A string that starts with `?` names no route. It keeps the page that is open and replaces its query.
 
-The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or `IContextRouter`: a query belongs to the URL, not to a level.
+On 2.0.0, with the default transition plan, a query-only navigation keeps the page and its viewports. On RC.2 it can take you back to the start page instead. In the newer router, no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. The components that are shown can read the new query from `ICurrentRoute`. It does not matter which component makes the call, or whether it uses `IRouter` or `IContextRouter`: a query belongs to the URL, not to a level.
 
 #### 2. Reading Query Parameters
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { ICurrentRoute } from '@aurelia/router';
+
 export class SearchComponent {
   private currentRoute = resolve(ICurrentRoute);
 
-  attached() {
-    // ✅ Read from URLSearchParams
-    const query = this.currentRoute.query;
-    const searchTerm = query.get('q');
-    const page = parseInt(query.get('page') || '1');
+  // ✅ Read from URLSearchParams
+  // In `attached()`, the query is still that of the previous page
+  get searchTerm() {
+    return this.currentRoute.query.get('q');
+  }
 
-    console.log('Search term:', searchTerm);
-    console.log('Page:', page);
+  get page() {
+    return parseInt(this.currentRoute.query.get('page') || '1');
   }
 }
 ```
@@ -472,15 +493,17 @@ export class SearchComponent {
 
 **Problem**: Hash routing not working correctly.
 
-**Configuration Check**:
+Register this configuration in `main.ts` instead of `RouterConfiguration`:
+
 ```typescript
-// ✅ Enable hash routing
 RouterConfiguration.customize({
   useUrlFragmentHash: true
 })
+```
 
-// ✅ Ensure base tag is correct for hash routing
-// index.html
+In the `head` of `index.html`, for an app served at the root:
+
+```html
 <base href="/">
 ```
 
@@ -496,7 +519,7 @@ In hash mode the router keeps its path behind the `#` of the URL, so a string th
 ```typescript
 // ✅ Configure your server for SPA routing
 // Example: Express.js
-app.get('*', (req, res) => {
+app.get(/.*/, (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 ```
@@ -541,6 +564,8 @@ If the viewports are independent of each other and all of them must be in the UR
 
 ### 9. Old URLs That Contain `@name` or `+`
 
+Use the following registration only after upgrading all your Aurelia packages together. `LegacyUrlSyntax` is not exported by RC.2.
+
 The examples in this section use these routes. In the legacy URL syntax, `items(id=42)` names the route by its route id, `items`, and `@main` names the viewport `main`.
 
 ```typescript
@@ -573,8 +598,12 @@ In a production build, the code of such an error ends with the parameter `Legacy
 ```typescript
 import Aurelia from 'aurelia';
 import { RouterConfiguration, LegacyUrlSyntax } from '@aurelia/router';
+import { MyApp } from './my-app';
 
-Aurelia.register(RouterConfiguration, LegacyUrlSyntax);
+Aurelia
+  .register(RouterConfiguration, LegacyUrlSyntax)
+  .app(MyApp)
+  .start();
 ```
 
 See [Legacy URL syntax](./router-configuration.md#legacy-url-syntax). If the URLs were written by a release candidate of Aurelia 2, the [router migration guide](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md) has the rest of what changes.
@@ -587,20 +616,34 @@ See [Legacy URL syntax](./router-configuration.md#legacy-url-syntax). If the URL
 
 ```typescript
 // main.ts - Enable detailed router logging
-import { ILogger, LoggerConfiguration, LogLevel } from '@aurelia/kernel';
+// For debugging only. RC.2 needs an explicit sink.
+// Chrome hides the debug messages until the level "Verbose" is selected there
+import Aurelia from 'aurelia';
+import { ConsoleSink, LoggerConfiguration, LogLevel } from '@aurelia/kernel';
+import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
-container.register(
-  LoggerConfiguration.create({
-    level: LogLevel.trace,
-    colorOptions: 'colors'
-  })
-);
+Aurelia
+  .register(
+    RouterConfiguration,
+    LoggerConfiguration.create({
+      level: LogLevel.trace,
+      sinks: [ConsoleSink],
+      colorOptions: 'colors'
+    })
+  )
+  .app(MyApp)
+  .start();
 ```
 
 ### 2. Router Event Monitoring
 
 ```typescript
 // Debug navigation with events
+// Create it in the root component: routerDebugger = resolve(RouterDebugger);
+import { resolve } from '@aurelia/kernel';
+import { IRouterEvents } from '@aurelia/router';
+
 export class RouterDebugger {
   constructor() {
     const routerEvents = resolve(IRouterEvents);
@@ -628,6 +671,10 @@ export class RouterDebugger {
 
 ```typescript
 // Inspect current router state
+// Create it in the root component: routerInspector = resolve(RouterInspector);
+import { resolve } from '@aurelia/kernel';
+import { ICurrentRoute, IRouter } from '@aurelia/router';
+
 export class RouterInspector {
   private router = resolve(IRouter);
   private currentRoute = resolve(ICurrentRoute);
@@ -647,6 +694,8 @@ export class RouterInspector {
 ### 4. Component Lifecycle Debugging
 
 ```typescript
+import type { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+
 export class DebugComponent implements IRouteViewModel {
   canLoad(params: Params, next: RouteNode, current: RouteNode | null): boolean {
     console.log('canLoad:', { params, next: next.path, current: current?.path });
@@ -708,7 +757,9 @@ export class OptimizedComponent implements IRouteViewModel {
   }
 
   async loading(params: Params): Promise<void> {
-    // Heavy operations here don't block navigation decision
+    // Heavy operations here don't block navigation decision,
+    // but the page still appears only when the data is there.
+    // To show the page first, start them without `await` and catch their errors
     await this.loadHeavyData();
   }
 }
@@ -720,8 +771,17 @@ export class OptimizedComponent implements IRouteViewModel {
 
 #### 1. Event Subscriptions Not Cleaned Up
 ```typescript
+import { type IDisposable, resolve } from '@aurelia/kernel';
+import { IRouterEvents, NavigationEndEvent } from '@aurelia/router';
+
 export class ComponentWithSubscription {
+  private routerEvents = resolve(IRouterEvents);
   private subscription?: IDisposable;
+
+  // An arrow function keeps `this`
+  private handleNavigation = (event: NavigationEndEvent) => {
+    console.log('Navigation completed:', event.id);
+  };
 
   attached() {
     this.subscription = this.routerEvents.subscribe(
@@ -740,7 +800,12 @@ export class ComponentWithSubscription {
 #### 2. Large Route Trees
 ```typescript
 // ✅ Monitor route tree size
+import { resolve } from '@aurelia/kernel';
+import { IRouter, RouteNode } from '@aurelia/router';
+
 export class RouteTreeMonitor {
+  private router = resolve(IRouter);
+
   inspectRouteTree() {
     const routeTree = this.router.routeTree;
     const nodeCount = this.countNodes(routeTree.root);
@@ -789,9 +854,9 @@ RouterConfiguration.customize({
 
 ```typescript
 // ✅ Test both modes during development
-// Use environment variable to switch
+// Use environment variable to switch (Vite passes only variables that start with VITE_)
 RouterConfiguration.customize({
-  useUrlFragmentHash: process.env.USE_HASH_ROUTING === 'true'
+  useUrlFragmentHash: import.meta.env.VITE_USE_HASH_ROUTING === 'true'
 });
 ```
 
@@ -799,31 +864,35 @@ RouterConfiguration.customize({
 
 ### Common Error Messages
 
-1. **"No route found for path"**
+1. **[AUR3401](../developer-guides/error-messages/router/aur3401.md): "Neither the route ... matched any configured route"**
    - Check route configuration
    - Verify fallback routes
    - Enable route logging
 
-2. **"Component not found"**
+2. **[AUR3552](../developer-guides/error-messages/router/aur3552.md): "Could not find a CustomElement named ..."**
    - Verify component registration
    - Check import statements
    - Confirm component exports
 
-3. **"Navigation cancelled"**
+3. **The event [`au:router:navigation-cancel`](./router-events.md)**
    - Check lifecycle hooks
    - Verify canLoad/canUnload return values
    - Look for thrown exceptions
 
-4. **"Viewport not found"**
+4. **[AUR3174](../developer-guides/error-messages/router/aur3174.md): "Failed to resolve ..."**
    - Ensure `<au-viewport>` is present
    - Check viewport names match
    - Verify viewport hierarchy
+
+5. **"... `.loading is not a function`", or another name of a [router hook](./routing-lifecycle.md#hook-summary)**
+   - The page has a field with the name of a hook, such as `loading = false`
+   - Rename the field, for example to `isLoading`
 
 ## Quick Debugging Checklist
 
 ### ✅ Router Setup
 - [ ] RouterConfiguration registered
-- [ ] Router started with `router.start(true)`
+- [ ] No call to `router.start(true)`: the router starts with the application
 - [ ] Base tag configured correctly
 - [ ] Server configured for SPA (if using push state)
 

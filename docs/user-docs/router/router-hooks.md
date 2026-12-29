@@ -7,7 +7,7 @@ description: >-
 # Router Hooks
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 {% hint style="warning" %}
@@ -42,8 +42,10 @@ Aurelia 2 provides five router hooks (similar to router guards in other framewor
 
 **Returns:** `boolean`, `NavigationInstruction`, `NavigationInstruction[]`, or Promise of these types
 
+With `false`, the page that is open stays. For a page inside a layout, return a path such as `'login'` instead: if the layout isn't on the screen yet, `false` leaves the viewport empty until the next navigation.
+
 ### loading
-**Purpose:** Performs actions after navigation is confirmed but before the component is fully loaded.
+**Purpose:** Performs actions after `canLoad` has allowed the component but before the component is fully loaded.
 **Use Cases:**
 - Loading required data
 - Setting up application state
@@ -280,7 +282,8 @@ export class AuthenticationHook {
       return true;
     // we add the current url to the return_url query to the login page,
     // so that login page can redirect to that url after successful login.
-    return `login?return_url=${next.computeAbsolutePath()}`;
+    const query = next.queryParams.toString();
+    return `login?return_url=${encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''))}`;
   }
 }
 ```
@@ -336,7 +339,7 @@ import { AuthorizationHook } from './authorization-hook';
 import { MyApp as component } from './my-app';
 
 (async function () {
-  const host = document.querySelector<HTMLElement>('my-app');
+  const host = document.querySelector<HTMLElement>('my-app')!;
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
@@ -438,7 +441,7 @@ export class DataLoadingHook {
     params: Params,
     next: RouteNode
   ): Promise<void> {
-    // Show loading state
+    // Only visible if the component is reused: a new one is not on the screen until its data is loaded
     (viewModel as any).isLoading = true;
 
     try {
@@ -555,7 +558,8 @@ export class MyApp {}
 ### Example 5: Navigation Direction-Aware Animations
 
 You can leverage the `isBack` property from the `options: INavigationOptions` parameter in the lifecycle hooks to animate page transitions for forward and backward navigation.
-The `isBack` property will be `true` if the navigation is a backward navigation (e.g., user clicked the browser's back button) and `false` for forward navigation.
+Treat `isBack` as a hint, not proof of the direction.
+The router can't always tell the two apart. If the user goes back and then opens new pages, the next Back to one of these new pages reports `false`. The first Forward after a reload reports `true`. In [hash mode](./route-expression-syntax.md#hash-mode), Back and Forward both report `true`.
 
 Here's a comprehensive example that implements smooth page transitions using AnimeJS, with different animations based on navigation direction:
 
@@ -599,11 +603,11 @@ const exitToLeft = (el: HTMLElement) =>
 
 @lifecycleHooks()
 export class AnimationHooks {
-  private element: HTMLElement;
+  private element!: HTMLElement;
   private isBack: boolean = false;
 
   public created(vm: IRouteViewModel, controller: IController): void {
-    this.element = controller.host;
+    this.element = controller.host!;
   }
 
   public loading(
@@ -614,7 +618,7 @@ export class AnimationHooks {
     options: INavigationOptions
   ): void | Promise<void> {
     // Store the navigation direction for use in the attaching hook
-    this.isBack = options.isBack;
+    this.isBack = options.isBack === true;
   }
 
   public async unloading(
@@ -633,7 +637,7 @@ export class AnimationHooks {
     // Apply enter animation based on navigation direction
     // Forward navigation: enter from the right
     // Backward navigation: enter from the left
-    return this.isBack ? enterFromLeft(this.element) : enterFromRight(this.element);
+    return this.isBack ? enterFromLeft(this.element).then() : enterFromRight(this.element).then();
   }
 }
 ```
@@ -655,7 +659,7 @@ export class Home {}
 
 ## Global registration vs local dependencies
 
-The lifecycle hooks can be registered either globally (as it is done in the [previous example](#example-1-authentication-and-authorization) or as [local dependencies](../components/components.md#dependencies).
+The lifecycle hooks can be registered either globally (as it is done in the [previous example](#example-1-authentication-and-authorization) or as [local dependencies](../components/components.md#configuration-options).
 
 The globally registered lifecycle hooks are invoked for every components.
 Thus, it is recommended to use those sparsely.
@@ -738,7 +742,7 @@ You may get a different log depending on your test run.
 However, it can still be clearly observed that both `hook1` and `hook2` are invoked for every components.
 Depending on your use-case, that might not be optimal.
 
-To achieve a granular control on the lifecycle hooks, you can register the hooks as the [`dependencies`](../components/components.md#dependencies) for individual routed view models.
+To achieve a granular control on the lifecycle hooks, you can register the hooks as the [`dependencies`](../components/components.md#configuration-options) for individual routed view models.
 This ensures that the lifecycle hooks are invoked only for the components where those are registered as dependencies.
 This shown in the example below where there are three hooks, and one component has two hooks registered as `dependencies` and another component has only hook registered.
 
@@ -754,13 +758,15 @@ import { Hook1, Hook3 } from './hooks';
   dependencies: [Hook1, Hook3],
 })
 export class ChildOne implements IRouteViewModel {
-  private id: string;
+  private id: string | undefined;
 
   public loading(params: Params) {
     this.id = params.id;
   }
 }
+```
 
+```typescript
 // child2.ts
 import { IRouteViewModel, Params } from '@aurelia/router';
 import { customElement } from '@aurelia/runtime-html';
@@ -772,7 +778,7 @@ import { Hook2 } from './hooks';
   dependencies: [Hook2],
 })
 export class ChildTwo implements IRouteViewModel {
-  private id: string;
+  private id: string | undefined;
 
   public loading(params: Params) {
     this.id = params.id;
@@ -805,7 +811,7 @@ The following example shows that `Hook3` is registered globally and therefore is
 
 ## Preemption
 
-When using multiple lifecycle hooks, if any hook returns a non-`true` value (either a `false` or a navigation instruction) from `canLoad` or `canUnload`, it preempts invocation of the other hooks in the routing pipeline.
+When using multiple lifecycle hooks, if any hook returns `false` from `canLoad` or `canUnload`, or a navigation instruction from `canLoad`, it preempts invocation of the other hooks in the routing pipeline.
 
 This is shown in the following example.
 The example shows that there are two hooks, namely `hook1` and `hook2`.
@@ -841,7 +847,7 @@ You can see this in the example of [hooks as dependencies](https://stackblitz.co
 When using both globally registered hooks as well as local dependencies, the global hooks are invoked before the locally registered hooks.
 You can see this in action in [this example](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/mixed-hooks?file=src/main.ts).
 
-Lastly, the shared lifecycle hooks are invoked before the instance lifecycle hooks.
+Lastly, the shared lifecycle hooks start before the instance hooks. The guards run in sequence. For `unloading`, `loading` and `loaded`, the component hook can start while a shared hook is still awaiting a promise. Do not rely on that promise having finished in the component hook.
 
 ## Reading raw route or query parameters in hooks
 
@@ -866,7 +872,7 @@ export class QueryReadingHooks {
 }
 ```
 
-You can also do similar reading in `loading`, `canUnload`, etc. Hooks that receive the next `RouteNode` before navigation commits can assign `next.title` to set that node's title part. This approach can be combined with injecting `ICurrentRoute` if your logic is broader than a single hook.
+In `canUnload` and `unloading`, `next` can be `null`. Read `current.params` for the id of the page you’re leaving. If the id belongs to a layout above it, [check whether the page is reused](./routing-lifecycle.md#unloading) before choosing a draft key. Hooks that receive the next `RouteNode` before navigation commits can assign `next.title` to set that node's title part. `ICurrentRoute` still describes the previous page until navigation ends.
 
 ## Best Practices
 
@@ -899,6 +905,7 @@ For complex applications, you might want to combine multiple concerns in a singl
 import { resolve } from '@aurelia/kernel';
 import { lifecycleHooks } from '@aurelia/runtime-html';
 import { IRouteViewModel, Params, RouteNode, NavigationInstruction } from '@aurelia/router';
+import { IAuthService, IDataService } from './services';
 
 @lifecycleHooks()
 export class ComprehensiveHook {
@@ -912,7 +919,8 @@ export class ComprehensiveHook {
   ): Promise<boolean | NavigationInstruction> {
     // 1. Check authentication. The login page needs data: { public: true }, or it redirects to itself forever
     if (!next.data?.public && !this.authService.isAuthenticated()) {
-      return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
+      const query = next.queryParams.toString();
+      return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''))}`;
     }
 
     // 2. Check authorization

@@ -115,6 +115,7 @@ export class AdminStatsStore {
 ```typescript
 import { IRouteViewModel, Params } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
+import { AdminStatsStore } from './admin-stats-store';
 
 export class AdminLayout implements IRouteViewModel {
   private readonly store = resolve(AdminStatsStore);
@@ -128,6 +129,7 @@ export class AdminLayout implements IRouteViewModel {
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
+import { AdminStatsStore } from '../admin-stats-store';
 
 export class UsersPage {
   private readonly store = resolve(AdminStatsStore);
@@ -171,13 +173,15 @@ The `../` prefix climbs up one routing context before evaluating the rest of the
 
 ## 5. Combine child routes with parameters
 
-Child routes can declare their own parameters and still reuse parent parameters. The router merges them automatically when you call `IRouteContext.getRouteParameters({ includeQueryParams: true })` or receive the `Params` argument in lifecycle hooks. See the [Route parameters guide](./route-parameters.md) for a complete walkthrough.
+Child routes can declare their own parameters and still reuse parent parameters. The router merges them automatically when you call `IRouteContext.getRouteParameters({ includeQueryParams: true })`. The `Params` argument of the lifecycle hooks doesn't include the parameters of parent routes. See the [Route parameters guide](./route-parameters.md) for a complete walkthrough.
 
 ## 6. Lazy-load nested modules
 
 You can reference dynamic imports inside any `component` slot. The router will `await` the module before instantiating the component.
 
 ```typescript
+import { route } from '@aurelia/router';
+
 @route({
   routes: [
     {
@@ -190,7 +194,7 @@ You can reference dynamic imports inside any `component` slot. The router will `
 export class AdminLayout {}
 ```
 
-This works at every level of the tree, so you pay the cost only when users actually navigate there.
+With the default configuration the router can wait until the first visit to load this module. Looking up a component by its class can also start the import. On RC.2 the import starts when the parent's routes are set up.
 
 ## 7. Test nested layouts in isolation
 

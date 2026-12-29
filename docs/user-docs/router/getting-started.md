@@ -1,7 +1,7 @@
 # Getting started
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 Routing with Aurelia feels like a natural part of the framework. It can easily be implemented into your applications in a way that feels familiar if you have worked with other frameworks and library routers.
@@ -11,14 +11,18 @@ The following getting started guide assumes you have an Aurelia application alre
 
 ## Installation
 
+Use the same version of `@aurelia/router` as `aurelia`. Check with `npm ls aurelia`. If your app uses the latest version, run:
+
 ```bash
 npm i @aurelia/router
 ```
 
+Otherwise specify the version, for example `npm i @aurelia/router@2.0.0-rc.2` for an RC.2 app. If the matching router is already installed, skip this step.
+
 ## Configure the `router`
 
 To use the `router`, we have to register it with Aurelia.
-We do this at the bootstrapping phase.
+Register it before `.app(MyApp)` in `main.ts`. Keep your other registrations.
 
 {% code title="main.ts" %}
 ```typescript

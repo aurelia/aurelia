@@ -1,6 +1,6 @@
 # Router Quick Reference
 
-Navigate your Aurelia 2 application with confidence using this task-focused quick reference.
+These examples target 2.0.0. On 2.0.0-rc.2, use paths such as `'/users/42'` in calls to `load()`. The `{ route: ... }` and `{ path: ... }` instructions below were added later.
 
 If your application uses a release candidate of the router, read [Migrating from the release candidates](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md) first: it lists what changes in your templates and code, and how to find it.
 
@@ -18,12 +18,20 @@ If your application uses a release candidate of the router, read [Migrating from
 ## Getting Started
 
 ### How do I install and configure the router?
-```typescript
-// Install
-npm i @aurelia/router
+Use the same version of `@aurelia/router` as `aurelia`. Check with `npm ls aurelia`. If your app uses the latest version, run:
 
-// Configure in main.ts
+```bash
+npm i @aurelia/router
+```
+
+Otherwise specify the version, for example `npm i @aurelia/router@2.0.0-rc.2` for an RC.2 app. If the matching router is already installed, skip this step.
+
+In `main.ts`, register the router before starting the app. Keep your existing registrations.
+
+```typescript
+import Aurelia from 'aurelia';
 import { RouterConfiguration } from '@aurelia/router';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(RouterConfiguration.customize({
@@ -36,6 +44,8 @@ Aurelia
 [Full configuration options →](./router-configuration.md)
 
 ### How do I define routes?
+Add the route table to your root component. Import your `Home`, `About` and `UserDetail` page classes first.
+
 ```typescript
 import { route } from '@aurelia/router';
 
@@ -90,29 +100,40 @@ The **route id** is a name for the route that does not appear in the URL. You na
 [Navigation methods →](./navigating.md) | [Path syntax →](./route-expression-syntax.md)
 
 ### How do I navigate programmatically?
+
+With the routes above, this method opens `/users/42` when you pass `'42'`:
+
 ```typescript
 import { IContextRouter } from '@aurelia/router';
-import { resolve } from '@aurelia/kernel';
+import { resolve } from 'aurelia';
 
 export class MyComponent {
   private readonly router = resolve(IContextRouter);
 
   navigateToUser(id: string) {
-    this.router.load(`/users/${id}`);
-
-    // Or by route id, with options
-    this.router.load(
-      { route: 'user', params: { id } },
-      { queryParams: { tab: 'profile' } }
-    );
+    return this.router.load(`/users/${encodeURIComponent(id)}`);
   }
 }
 ```
+
+**On 2.0.0**, to use the route id and open the profile tab, replace the `return` statement with this one. On RC.2, keep the path above: the object below gives AUR3400.
+
+```typescript
+return this.router.load(
+  { route: 'user', params: { id } },
+  { queryParams: { tab: 'profile' } }
+);
+```
+
+A caller can `await` the returned promise in a `try` block. Returning it from a click handler doesn't handle a rejection. See [Handling navigation errors](./error-handling.md).
+
 In a component, inject `IContextRouter`, so that a path in your code means what the same path means in the component's template. `IRouter` is the router of the application. Use it in the root component and in code that belongs to no component, such as a service, and give it paths that start with `/`.
 
 [Using the Router API →](./navigating.md#using-the-router-api)
 
 ### How do I highlight the active link?
+On RC.2 use the second link below, `load="home"`. That release has no `path:` binding on `load` and can mark a different path of the same route as inactive.
+
 ```typescript
 // Configure active class globally
 RouterConfiguration.customize({
@@ -126,11 +147,13 @@ RouterConfiguration.customize({
 <!-- Or use the configured active class -->
 <a load="home">Home</a>  <!-- Gets 'active' class automatically -->
 ```
-A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is. With the routes above, `load="home"` is active at `/` and at `/home`.
+A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is. On 2.0.0, with the routes above, `load="home"` is active at `/` and at `/home`.
 
 [Active CSS class →](./router-configuration.md#configure-active-class)
 
 ### How do I navigate to parent routes from nested components?
+For a sibling page, go up one level with `../`. On RC.2 use the first link below. The second looks up a route id on the parent in 2.0.0. See [Which link to write](./route-expression-syntax.md#which-link-to-write).
+
 ```html
 <!-- Each ../ at the start goes up one level before the lookup begins -->
 <a href="../sibling">Go to sibling route</a>
@@ -148,8 +171,11 @@ router.load('/search', {
   queryParams: { q: 'aurelia', page: '1' }
 });
 // Result: /search?q=aurelia&page=1
+```
 
-// A string that starts with ? names no route. It keeps the page that is open and replaces its query
+To replace the query later on 2.0.0, use a query-only string. On RC.2 include the path, as in the first example: a call from the root with only a query can leave the search page.
+
+```typescript
 router.load('?q=aurelia&page=2');
 // Result, while /search is open: /search?q=aurelia&page=2
 ```
@@ -202,10 +228,10 @@ router.load('?q=aurelia&page=2');
 
 ### How do I access route parameters in my component?
 ```typescript
-import { IRouteViewModel, Params } from '@aurelia/router';
+import type { IRouteViewModel, Params } from '@aurelia/router';
 
 export class UserDetail implements IRouteViewModel {
-  userId: string;
+  userId: string | undefined;
 
   canLoad(params: Params) {
     this.userId = params.id;
@@ -249,9 +275,11 @@ export class NestedComponent {
 ## Route Protection
 
 ### How do I protect routes (authentication)?
+Save this example as `auth-hook.ts`. Import `AuthHook` in `main.ts` and [register it alongside the router](./router-hooks.md#quick-start-guide) before `.app(MyApp)`. Defining the class alone doesn’t run it. This example only checks for a stored value. For an asynchronous check, [wait for the result on reload](./outcome-recipes.md#id-1.-global-authentication-guard-for-all-routes).
+
 ```typescript
 import { lifecycleHooks } from '@aurelia/runtime-html';
-import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+import type { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 
 @lifecycleHooks()
 export class AuthHook {
@@ -274,11 +302,13 @@ A string that a hook returns is a path and never a route id ([Redirect from canL
 [Router hooks →](./router-hooks.md)
 
 ### How do I implement authorization (role-based access)?
+Use the same imports as above and register `AuthorizationHook` with the router. **Replace `hasPermission` before relying on this hook.** The stub allows everyone through. Define a `forbidden` route that doesn’t require the permission.
+
 ```typescript
 @lifecycleHooks()
 export class AuthorizationHook {
   canLoad(viewModel: IRouteViewModel, params: Params, next: RouteNode) {
-    const requiredPermission = next.data?.permission;
+    const requiredPermission = next.data?.permission as string | undefined;
 
     if (requiredPermission && !this.hasPermission(requiredPermission)) {
       return 'forbidden';
@@ -304,23 +334,18 @@ export class AuthorizationHook {
 [Router hooks example →](./router-hooks.md#example-1-authentication-and-authorization)
 
 ### How do I prevent navigation away from unsaved forms?
+Add this method to your form component. Have `hasUnsavedChanges` compare the current fields with the last values loaded or saved. When a save succeeds, compare with what you sent: the user may have kept typing. For a working example and the limits of Back, see [the unsaved changes recipe](./outcome-recipes.md#id-3.-preventing-navigation-with-unsaved-changes).
+
 ```typescript
-import { IRouteViewModel, RouteNode } from '@aurelia/router';
-
-export class EditForm implements IRouteViewModel {
-  private isDirty = false;
-
-  canUnload(next: RouteNode | null, current: RouteNode) {
-    if (this.isDirty) {
-      return confirm('You have unsaved changes. Leave anyway?');
-    }
-    return true;
-  }
+canUnload(): boolean {
+  return !this.hasUnsavedChanges
+    || confirm('You have unsaved changes. Are you sure you want to leave?');
 }
 ```
 [canUnload hook →](./routing-lifecycle.md#canunload)
 
 ### How do I redirect based on conditions?
+This guard uses your application's `authService` and assumes the destination routes exist at the root.
 ```typescript
 export class Dashboard implements IRouteViewModel {
   canLoad(params: Params) {
@@ -391,6 +416,7 @@ export class Dashboard implements IRouteViewModel {
 export class MyComponent implements IRouteViewModel {
   canLoad(params: Params) {
     // Runs only for this component
+    return true;
   }
 }
 
@@ -436,6 +462,8 @@ export class MyApp {}
 [Redirects →](./configuring-routes.md#redirect-to-another-path)
 
 ### How do I work with multiple viewports (sibling routes)?
+These instructions and the plain URL below are for 2.0.0. On RC.2 use the [sibling viewport example](./viewports.md#sibling-viewports) with the relative link.
+
 ```html
 <au-viewport name="left"></au-viewport>
 <au-viewport name="right"></au-viewport>
@@ -501,7 +529,7 @@ export class UserLayout {}
 })
 ```
 
-With the default `useEagerLoading: false`, a route configured with a path and a component factory is registered without invoking the factory. Navigation by ID or path loads the selected route. If its import fails, that navigation rejects through the router's error handling, and a later navigation can try again.
+On RC.2 the import can start as soon as the routes are configured. In the newer router, with the default `useEagerLoading: false`, a route configured with a path and a component factory is registered without invoking the factory. Navigation by ID or path loads the selected route. If its import fails, that navigation rejects through the router's error handling, and a later navigation can try again.
 
 Put the `id` and menu metadata (`title`, `nav`, and `data`) needed before loading in the parent route config. Parent values take precedence; the loaded component's `@route` can supply omitted values. An ID declared only on the component is unavailable until its factory resolves.
 
@@ -510,6 +538,7 @@ Looking up a component type with `router.load(Type)`, `generatePath(Type)`, or `
 [Using inline import() →](./configuring-routes.md#using-inline-import)
 
 ### How do I set/change the page title?
+These are separate excerpts: the route config, a call, a page hook and the router configuration.
 ```typescript
 // Set a route node title part in route configuration
 {
@@ -537,6 +566,8 @@ RouterConfiguration.customize({
 [Setting titles →](./configuring-routes.md#setting-the-title) | [Customizing titles →](./router-configuration.md#customizing-title)
 
 ### How do I generate URLs without navigating?
+On RC.2, pass a path such as `'/users/42'` to `generatePath()`. The object below gives AUR3404 on that version.
+
 ```typescript
 import { IRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
@@ -573,6 +604,7 @@ RouterConfiguration.customize({
 [Base path configuration →](./router-configuration.md#configuring-basepath)
 
 ### How do I handle browser back/forward buttons?
+If a guard can refuse to leave, [check the address and the page](./outcome-recipes.md#id-3.-preventing-navigation-with-unsaved-changes) after Back.
 ```typescript
 // The router handles this automatically with historyStrategy
 
@@ -580,7 +612,11 @@ RouterConfiguration.customize({
 router.load('/page', {
   historyStrategy: 'replace'  // Don't create history entry
 });
+```
 
+Or, to add an entry instead:
+
+```typescript
 router.load('/page', {
   historyStrategy: 'push'  // Create history entry (default)
 });
@@ -640,7 +676,7 @@ export class MyComponent {
 ### Navigation isn't working from nested components
 **Problem**: Links to sibling routes not working. A sibling route is not a child route of the component that owns the link.
 
-**Solution**: Use `../` prefix for parent context. When a development build reports AUR3401 for such a link, the message names the path with `../` that leads to the route.
+**Solution**: Use `../` prefix for parent context. In a development build of the newer router, AUR3401 can suggest the path with `../`. RC.2 doesn't give that hint.
 ```html
 <a href="../sibling">Sibling Route</a>
 ```
@@ -649,12 +685,12 @@ export class MyComponent {
 ### My lifecycle hooks aren't being called
 **Problem**: `canLoad`, `loading`, etc. not executing
 
-**Solution**: Implement the `IRouteViewModel` interface
+**Solution**: Make sure that a route shows the component. The router doesn't call these hooks on a component that is used as an element in a template. The `IRouteViewModel` interface is optional: it only adds type checks
 ```typescript
-import { IRouteViewModel } from '@aurelia/router';
+import { IRouteViewModel, Params } from '@aurelia/router';
 
 export class MyComponent implements IRouteViewModel {
-  canLoad(params: Params) { /* ... */ }
+  canLoad(params: Params) { /* ... */ return true; }
 }
 ```
 [Lifecycle hooks →](./routing-lifecycle.md)
@@ -662,7 +698,7 @@ export class MyComponent implements IRouteViewModel {
 ### Route parameters aren't updating when navigating between same routes
 **Problem**: Navigating from `/users/1` to `/users/2` doesn't update component
 
-**Solution**: Configure transition plan
+**Solution**: By default, the router creates the component again when a parameter changes, unless it has the transition plan `none`, set on its route or inherited from a component above it. Remove that plan, or use `invoke-lifecycles` to keep the component and run its hooks again
 ```typescript
 {
   path: 'users/:id',

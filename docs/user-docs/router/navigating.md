@@ -87,6 +87,8 @@ Clicking those links the users can navigate to the desired components, as it is 
   <a href="home">Home</a>
   <a href="about">About</a>
 </nav>
+
+<au-viewport></au-viewport>
 ```
 {% endtab %}
 {% tab title="my-app.ts" %}
@@ -129,6 +131,8 @@ The markup has three anchor tags as follows:
   <a href="about">About</a>
   <a href="about/42">About/42</a>
 </nav>
+
+<au-viewport></au-viewport>
 ```
 {% endtab %}
 {% tab title="my-app.ts" %}
@@ -171,8 +175,10 @@ This is shown in the example below.
 {% tab title="my-app.ts" %}
 ```typescript
 import { route } from '@aurelia/router';
+import { customElement } from '@aurelia/runtime-html';
 import { ChildOne } from './child1';
 import { ChildTwo } from './child2';
+import template from './my-app.html?raw';
 import { NotFound } from './not-found';
 
 @route({
@@ -475,7 +481,7 @@ it by its path. The empty route path of the root is the path `/`: `<a load="/">`
 
 Each of these is an error:
 
-- No route with that route id is found, also where `route` holds a path ([AUR3405](../developer-guides/error-messages/router/aur3405.md)). The message lists the routing contexts that were searched, and says so where `route` holds a path.
+- No route with that route id is found, also where `route` holds a path ([AUR3405](../developer-guides/error-messages/router/aur3405.md)). In a development build, the message lists the routing contexts that were searched, and says so where `route` holds a path.
 - The component in which the route id is found gives it to more than one of its routes ([AUR3406](../developer-guides/error-messages/router/aur3406.md)).
 - The route path needs a value that `params` does not have ([AUR3166](../developer-guides/error-messages/router/aur3166.md)).
 
@@ -533,6 +539,8 @@ export class MyApp {}
 
 <!-- constructed path: /c2/9/foo/10/bar/11?p4=awesome&p5=possum -->
 <a load="route: r2; params.bind: {p1: 9, p2: 10, p3: 11, p4: 'awesome', p5: 'possum'};">C2 {p1: 9, p2: 10, p3: 11, p4: 'awesome', p5: 'possum'}</a>
+
+<au-viewport></au-viewport>
 ```
 {% endtab %}
 {% endtabs %}
@@ -551,11 +559,11 @@ One last point to note here is that when un-configured parameters are included i
 
 ### Binding to a different DOM attribute
 
-The `load` custom attribute exposes an `attribute` bindable that defaults to `href`. Whatever attribute name you supply becomes the target for the generated URL (or instruction object), while routing still works because the `load` behavior listens for clicks on the host element rather than relying on `href`.
+The `load` custom attribute exposes an `attribute` bindable that defaults to `href`. Whatever attribute name you supply becomes the target for the generated URL, while routing still works because the `load` behavior listens for clicks on the host element rather than relying on `href`.
 
 ```html
-<!-- Drive aria-controls with the generated URL -->
-<button load="route: settings; attribute: aria-controls">
+<!-- Keep the generated URL on the button -->
+<button load="route: settings; attribute: data-url">
   Open settings
 </button>
 
@@ -565,7 +573,7 @@ The `load` custom attribute exposes an `attribute` bindable that defaults to `hr
 </button>
 ```
 
-When these elements bind, the router sets `aria-controls` on the first button and `data-route` on the second to the resolved URL, such as `http://localhost/settings` and `http://localhost/reports/2024` for an application at `http://localhost/` with the route paths `settings` and `reports/:year`. Because click handling is managed by `load`, you can still navigate with buttons, spans, or any element that makes sense for your UI, and the `active.bind` flag remains available no matter which attribute you choose.
+When these elements bind, the router sets `data-url` on the first button and `data-route` on the second to the resolved URL, such as `http://localhost/settings` and `http://localhost/reports/2024` for an application at `http://localhost/` with the route paths `settings` and `reports/:year`, where the second route has the route id `reports`. Because click handling is managed by `load`, you can still navigate with buttons, spans, or any element that makes sense for your UI, and the `active.bind` flag remains available no matter which attribute you choose.
 
 ### Using the route view-model class as `route`
 
@@ -574,9 +582,22 @@ The following example demonstrates [the `params`-example](#binding-the-route-par
 
 ```typescript
 // my-app.ts
+import { route } from '@aurelia/router';
 import { ChildOne } from './child1';
 import { ChildTwo } from './child2';
 
+@route({
+  routes: [
+    {
+      path: ['', 'c1'],
+      component: ChildOne,
+    },
+    {
+      path: ['c2/:p1/foo/:p2?', 'c2/:p1/foo/:p2/bar/:p3'],
+      component: ChildTwo,
+    },
+  ],
+})
 export class MyApp {
   private readonly child1: typeof ChildOne = ChildOne;
   private readonly child2: typeof ChildTwo = ChildTwo;
@@ -591,6 +612,8 @@ export class MyApp {
 <a load="route.bind: child2; params.bind: {p1: 4, p3: 5};">C2 {p1: 4, p3: 5}</a>
 <a load="route.bind: child2; params.bind: {p1: 6, p2: 7, p3: 8};">C2 {p1: 6, p2: 7, p3: 8}</a>
 <a load="route.bind: child2; params.bind: {p1: 9, p2: 10, p3: 11, p4: 'awesome', p5: 'possum'};">C2 {p1: 9, p2: 10, p3: 11, p4: 'awesome', p5: 'possum'}</a>
+
+<au-viewport></au-viewport>
 ```
 
 You can see this in action below.
@@ -666,12 +689,13 @@ Then one can use `context.parent`, `context.parent?.parent` etc. to select an an
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
+import { IRouteContext } from '@aurelia/router';
 
 export class ChildOne {
-  private readonly parentCtx: IRouteContext = resolve(IRouteContext).parent;
+  readonly parentCtx = resolve(IRouteContext).parent;
 }
 ```
-Such ancestor context can then be used to bind the `context` property of the `load` attribute as follows.
+Here `ChildOne` is a child of the root, so it has a parent. At the root, `parent` is `null`. Bind the parent as the starting context:
 
 ```html
 <a load="route: r2; context.bind: parentCtx">c2</a>
@@ -1090,7 +1114,7 @@ When a custom `buildTitle` is configured, the builder controls document title ge
 **`titleSeparator`**
 
 As the name suggests, this provides a configuration option to customize the separator for the [title parts](./configuring-routes.md#setting-the-title).
-By default router uses `|` (pipe) as separator.
+By default router uses a pipe between two spaces (`' | '`) as separator.
 For example if the root component defines a title `'Aurelia'` and has a route `/home` with title `Home`, then the resulting title would be `Home | Aurelia` when navigating to the route `/home`.
 Using this option, you can customize the separator.
 
@@ -1119,6 +1143,8 @@ router.load(
 ```
 
 To change only the query, use a query-only string. The examples use the routes of [Navigate by route id](#navigate-by-route-id).
+
+On RC.2 a query-only string can leave the page when the call starts in a layout or at the root. For a single path, pass the path with the new query instead: `this.router.load('/orders/42/items', { queryParams: { page: '2' } })`.
 
 A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
 
@@ -1182,7 +1208,7 @@ router.load('child-route', { context: this });
 ```
 
 You can also use an **instance of `IRouteContext`** directly.
-One way to grab the instance of `IRouteContext` is to get it inject via `constructor` using `resolve(IRouteContext)`.
+One way to grab the instance of `IRouteContext` is to inject it with `resolve(IRouteContext)`.
 An example looks like as follows.
 
 ```typescript
@@ -1321,6 +1347,12 @@ Using this navigation option, you can override the [configured transition plan](
 The following example demonstrates that even though the routes are configured with a specific transition plans, using the router API, the transition plans can be overridden.
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter, route } from '@aurelia/router';
+import { customElement } from '@aurelia/runtime-html';
+import { CeOne } from './ce-one';
+import { CeTwo } from './ce-two';
+
 @route({
   transitionPlan: 'replace',
   routes: [
@@ -1404,7 +1436,7 @@ export class MyApp {
 
   public logParams() {
     // For example, you might want the existing query:
-    console.log('Query string is:', this.currentRoute.url.split('?')[1]);
+    console.log('Query string is:', this.currentRoute.query.toString());
   }
 }
 ```
@@ -1427,8 +1459,8 @@ export class UserManagementComponent {
       // An absolute path does not depend on where this component sits in the route tree
       const success = await this.router.load(`/user/${userId}`);
       if (!success) {
-        // Navigation was blocked by guards or failed
-        console.log('Navigation was blocked or failed');
+        // Navigation was blocked by guards
+        console.log('Navigation was blocked');
         this.showErrorMessage('Unable to access user profile');
       }
     } catch (error) {
@@ -1575,6 +1607,9 @@ export class NavigationMenuComponent {
 ### Navigation with Loading States
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class AppComponent {
   private readonly router = resolve(IRouter);
   private isNavigating = false;
@@ -1603,6 +1638,9 @@ export class AppComponent {
 For applications that need to perform multiple navigation operations:
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class NavigationBatchService {
   private readonly router = resolve(IRouter);
   private navigationQueue: Array<{ route: string; options?: any }> = [];
@@ -1760,8 +1798,13 @@ When a deeply nested component needs the value of the route parameters that were
 import { resolve } from '@aurelia/kernel';
 import { IRouteContext } from '@aurelia/router';
 
-const ctx = resolve(IRouteContext);
-const allParams = ctx.getRouteParameters({ mergeStrategy: 'parent-first', includeQueryParams: true });
+export class ProjectView {
+  private readonly ctx = resolve(IRouteContext);
+
+  binding() {
+    const allParams = this.ctx.getRouteParameters({ mergeStrategy: 'parent-first', includeQueryParams: true });
+  }
+}
 ```
 
 ```ts
@@ -1770,9 +1813,7 @@ import { IRouteContext } from '@aurelia/router';
 
 export class DetailsView {
   private readonly params = resolve(IRouteContext)
-    .getRouteParameters<{ companyId: string; projectId: string; userId: string; detailId: string }>({
-      includeQueryParams: true,
-    });
+    .getRouteParameters<{ companyId: string; projectId: string; userId: string; detailId: string }>();
 }
 ```
 
@@ -1785,10 +1826,10 @@ const allValues = routeContext.getRouteParameters({ mergeStrategy: 'append' });
 // allValues.id -> ['parent', 'child']
 
 const byRoute = routeContext.getRouteParameters({ mergeStrategy: 'by-route' });
-// perRoute.id -> { 'company-route': 'parent', 'details-route': 'child' }
+// byRoute.id -> { 'company-route': 'parent', 'details-route': 'child' }
 ```
 
-Because the returned object uses the same identity for the lifetime of the navigation, you can safely cache it on the instance (as above) or read it on demand inside lifecycle hooks.
+The returned object holds the values at the time of the call and is not updated later. By default, the router creates a component again when a parameter of its route or of a route above it changes, so you can cache the route parameters on the instance (as above). The component stays when only the query changes, or when the [transition plan](./transition-plans.md) is `invoke-lifecycles`. In these cases, call `getRouteParameters()` again to get the new values, but not in `canUnload` or `unloading`: there it can already [return values of the next page](./route-parameters.md#id-2.-access-parent-and-child-parameters-together).
 
 ## Best Practices and Common Patterns
 
@@ -1819,6 +1860,9 @@ Call it on `IContextRouter` in a component, and on `IRouter` in the root compone
 Always handle navigation failures gracefully:
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class NavigationService {
   private readonly router = resolve(IRouter);
 
@@ -1857,6 +1901,9 @@ export class NavigationService {
 2. **Cache generated paths** when generating many URLs:
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class LinkGeneratorService {
   private readonly router = resolve(IRouter);
   private readonly pathCache = new Map<string, string>();

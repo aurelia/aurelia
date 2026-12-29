@@ -19,16 +19,18 @@ A plan that you pass with a call, in the `transitionPlan` [navigation option](./
 
 ## How does it work
 
-The child routes inherits the `transitionPlan` from the parent.
+To inherit the parent's `transitionPlan`, list the child as `{ component: Child }`. A class listed directly, as in `routes: [Child]`, doesn't inherit the plan.
 
-When the `transitionPlan` property in the [routing configuration](./configuring-routes.md#advanced-route-configuration-options) is not configured, router uses `replace` when the parameters are changed and `none` otherwise.
+When the `transitionPlan` property in the [routing configuration](./configuring-routes.md#advanced-route-configuration-options) is not configured, router uses `replace` when the route path or the parameters are changed and `none` otherwise.
 
 {% hint style="info" %}
 It might be normal to think that the default selection of the `replace` transition plan when the parameter changes, to be an overkill and the default selection should have been `invoke-lifecycles` instead.
 `replace` is the default because it causes fewer surprises than `invoke-lifecycles`.
 {% endhint %}
 
-A string that starts with `?` names no route. It keeps the page that is open and replaces its query. The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. A configured transition plan is not read for such a navigation. A plan that you pass with the call, in the `transitionPlan` [navigation option](./navigating.md#using-navigation-options), applies to every level of the page: in a page below a layout, `router.load('?page=2', { transitionPlan: 'invoke-lifecycles' })` runs the hooks of the layout and of the page, and `'replace'` creates both again.
+On 2.0.0-rc.2, include the path when changing the query. For example, use `router.load('/shop/c/1?page=2')` at `/shop/c/1`. A call to `IRouter.load('?page=2')` can leave that page.
+
+In the newer router, a string that starts with `?` names no route. It keeps the page that is open and replaces its query. The whole page stays as it is, with everything that its viewports show: no component is created again and no `canLoad`, `loading`, `canUnload` or `unloading` hook runs. A configured transition plan is not read for such a navigation. A plan that you pass with the call, in the `transitionPlan` [navigation option](./navigating.md#using-navigation-options), applies to every level of the page: in a page below a layout, `router.load('?page=2', { transitionPlan: 'invoke-lifecycles' })` runs the hooks of the layout and of the page, and `'replace'` creates both again.
 
 ## Transition plans are inherited
 

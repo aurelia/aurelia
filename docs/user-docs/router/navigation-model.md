@@ -34,7 +34,7 @@ interface INavigationRoute {
 The navigation model contains a view-friendly subset of each route's configuration (`id`, `path`, `title`, and `data`) plus an `isActive` flag. Redirect-only routes are excluded.
 
 {% hint style="info" %}
-With the default lazy configuration, routes that declare a path and a component factory can appear in the navigation model without loading the module. Until the factory resolves, the entry uses the parent route config. Declare the `id`, `title`, `nav`, and `data` needed at startup there.
+On RC.2 a component factory starts when its parent's routes are set up. In the newer router, with the default lazy configuration, routes that declare a path and a component factory can appear in the navigation model without loading the module. Until the factory resolves, the entry uses the parent route config. Declare the `id`, `title`, `nav`, and `data` needed at startup there.
 
 Once the module loads, the entry uses the resolved route configuration: parent-provided values take precedence, and the component's own `@route` supplies omitted values. For example, a component's `title` is used when the parent omits it, and its `nav: false` removes the entry unless the parent overrides it with `nav: true`. A parent `data` object is used as a whole; missing keys are not filled from the component's `data`.
 
@@ -57,7 +57,7 @@ import { resolve } from '@aurelia/kernel';
 import { INavigationModel, IRouteContext } from '@aurelia/router';
 
 export class NavBar {
-  private readonly navModel: INavigationModel = resolve(IRouteContext).routeConfigContext.navigationModel;
+  private readonly navModel: INavigationModel = resolve(IRouteContext).routeConfigContext.navigationModel!;
 
   public async binding() {
     await this.navModel.resolve()
@@ -170,13 +170,19 @@ import { resolve } from '@aurelia/kernel';
 
 export class NavBar {
   // same as regular usage of navigation model
-  private readonly navModel: INavigationModel = resolve(IRouteContext).routeConfigContext.navigationModel;
+  private readonly navModel: INavigationModel = resolve(IRouteContext).routeConfigContext.navigationModel!;
   private readonly currentRoute = resolve(ICurrentRoute);
 
   public async binding() {
     await this.navModel.resolve();
-    console.log('Active segment:', this.currentRoute.path);
-    console.log('Active query:', this.currentRoute.url.split('?')[1]);
+  }
+
+  public get activeSegment() {
+    return this.currentRoute.path;
+  }
+
+  public get activeQuery() {
+    return this.currentRoute.query.toString();
   }
 }
 ```

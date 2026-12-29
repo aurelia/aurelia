@@ -22,16 +22,22 @@ If you have questions about how to use Aurelia, please direct these to [Discord]
 
 ## Found an Issue?
 
-If you find a bug in the source code or a mistake in the documentation, you can help us by submitting an issue. Or, even better, you can submit a Pull Request with a fix.
+You can report a bug or documentation error, share a reproduction or test case, join the discussion, or send a typo fix without waiting. To report a problem, [search the issues](https://github.com/aurelia/aurelia/issues) and open one if it's new.
 
-**Please see the Submission Guidelines below**.
+## Before you start a code change
+
+While we prepare Aurelia 2.0, the public API is frozen and review time is limited. Check the [issue labels](https://github.com/aurelia/aurelia/labels), latest comments and related pull requests.
+
+* If someone has started the same change, ask how you can help.
+* If not, go ahead with the agreed change when a maintainer has invited you or the issue is marked [**PR welcome**](https://github.com/aurelia/aurelia/labels/PR%20welcome).
+* Otherwise, propose the change on the issue and wait for a maintainer to confirm the scope and that they can review it. A suggested fix alone isn't an invitation.
 
 ## Want a Feature?
 
 You can request a new feature by submitting an issue. If you would like to implement a new feature then consider what kind of change it is.
 
 * **Major Changes** that you wish to contribute to the project should be discussed first via an RFC so that we can better coordinate our efforts, prevent duplication of work, and help you to craft the change so that it is successfully accepted into the project.
-* **Small Changes** can be crafted and submitted to [the GitHub Repository](https://github.com/aurelia/aurelia) as a Pull Request.
+* **Small Changes**: While we prepare 2.0, [check the scope with us first](#before-you-start-a-code-change).
 
 ## Developing
 

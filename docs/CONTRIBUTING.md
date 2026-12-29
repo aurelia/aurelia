@@ -8,16 +8,25 @@ If you have questions about how to use Aurelia, please direct these to Gitter, D
 
 ## Found an Issue?
 
-If you find a bug in the source code or a mistake in the documentation, you can help us by submitting an issue. Or, even better, you can submit a Pull Request with a fix.
+You can report a bug or documentation error, share a reproduction or test case, join the discussion, or send a typo fix without waiting. To report a problem, [search the issues](https://github.com/aurelia/aurelia/issues) and open one if it's new.
 
-**Please see the Submission Guidelines below**.
+## Before you start a code change
+
+While we prepare Aurelia 2.0, the public API is frozen and review time is limited. Check the latest comments and related pull requests. If someone has started the same change, ask how you can help instead of duplicating their work.
+
+For work that hasn't started, a **PR welcome** label or a direct invitation from a maintainer means you can go ahead with the agreed change. Otherwise, describe what you'd change on the issue and wait for a maintainer to confirm the scope and that they can review it. A **Bug** label or a suggested fix alone isn't an invitation.
+
+* [**PR welcome**](https://github.com/aurelia/aurelia/labels/PR%20welcome): We've agreed on the scope and can review a pull request. This doesn't guarantee a merge or inclusion in 2.0.
+* **In discussion**: We're still deciding what should happen or how much to change.
+* **In progress**: Work has started or a pull request is awaiting review.
+* **Post-GA**: Outside the 2.0 release, with no commitment to ship it later.
 
 ## Want a Feature?
 
 You can request a new feature by submitting an issue. If you would like to implement a new feature then consider what kind of change it is.
 
 * **Major Changes** that you wish to contribute to the project should be discussed first via an RFC so that we can better coordinate our efforts, prevent duplication of work, and help you to craft the change so that it is successfully accepted into the project.
-* **Small Changes** can be crafted and submitted to the GitHub Repository as a Pull Request.
+* **Small Changes**: While we prepare 2.0, [check the scope with us first](#before-you-start-a-code-change).
 
 ## Developing
 

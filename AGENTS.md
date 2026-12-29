@@ -1,5 +1,9 @@
 # Working on Aurelia
 
+While we prepare 2.0, the public API is frozen. [Before starting a code change](docs/CONTRIBUTING.md#before-you-start-a-code-change), check the issue and related pull requests. If someone has started the same change, ask your user how to help rather than starting a second implementation.
+
+If a maintainer asked you or your user to make this change, or the issue is marked **PR welcome**, stick to the agreed scope. Otherwise, ask your user to confirm the scope and review availability with a maintainer on the issue first. Investigation, reproductions, test cases and typo fixes can go ahead.
+
 Before you edit, read the instructions for the area you change and for the tests that observe it, even if your tool didn't load them.
 
 | You change | Read |

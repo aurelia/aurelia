@@ -39,7 +39,7 @@ const errorsMap: Record<ErrorNames, string> = {
   [ErrorNames.http_client_more_than_one_retry_interceptor]: `Only one RetryInterceptor is allowed.`,
   [ErrorNames.http_client_retry_interceptor_not_last]: 'The retry interceptor must be the last interceptor defined.',
   [ErrorNames.http_client_configure_invalid_header]: 'Default headers must be a plain object.',
-  [ErrorNames.http_client_invalid_request_from_interceptor]: `An invalid result was returned by the interceptor chain. Expected a Request or Response instance, but got [{{{0}}]`,
+  [ErrorNames.http_client_invalid_request_from_interceptor]: `An invalid result was returned by the interceptor chain. Expected a Request or Response instance, but got [{{0}}]`,
 
   [ErrorNames.retry_interceptor_invalid_exponential_interval]: 'An interval less than 1 second is not allowed when using the exponential retry strategy. Received: {{0}}',
   [ErrorNames.retry_interceptor_invalid_strategy]: 'Invalid retry strategy: {{0}}',

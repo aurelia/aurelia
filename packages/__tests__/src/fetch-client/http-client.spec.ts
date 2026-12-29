@@ -61,6 +61,13 @@ describe('fetch-client/http-client.spec.ts', function () {
     return promise.then(() => { throw new Error('expected the fetch to reject'); }, e => e);
   }
 
+  it('reports the invalid request interceptor result without a stray brace (AUR5006)', async function () {
+    const { client } = createTestClient(() => assert.fail('an invalid request must not reach the transport'));
+    client.configure(config => config.withInterceptor({ request: () => 'invalid' as unknown as Request }));
+
+    await assert.rejects(() => client.fetch(baseUrl), /AUR5006:.*\[invalid\]/);
+  });
+
   describe('retry', function () {
     it('throws AUR5004 when multiple retry interceptors are defined', function () {
       const { client } = createTestClient(() => Promise.resolve(new Response('ok')));

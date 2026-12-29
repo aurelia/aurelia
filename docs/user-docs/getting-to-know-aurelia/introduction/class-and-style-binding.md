@@ -26,11 +26,11 @@ Here is a working example of a boolean value being toggled using `.class` bindin
 
 ### Binding to multiple classes
 
-Unlike singular class binding, you cannot use the `.class` binding syntax to conditionally bind multiple CSS classes. However, there is a multitude of different ways in which this can be achieved.
+You can also bind several classes to one boolean value: write their names separated by commas, without spaces, as in `<div alert,bold-text.class="hasError">`. There are other ways to set several classes as well.
 
 | Syntax | Input Type | Example |
 | :--- | :--- | :--- |
-| `class.bind="someString"` | `string` | `'col-md-4 bg-${bgColor}'` |
+| `class.bind="someString"` | `string` | `` `col-md-4 bg-${bgColor}` `` |
 | `class="${someString}"` | `string` | `col-md-4 ${someString}` |
 
 ## Binding to the style attribute
@@ -79,14 +79,15 @@ You can also bind a string from your view model to the `style` property instead 
 
 #### Style binding using objects
 
-Styles can be passed into an element by binding to the styles property and using `.bind` to pass in an object of style properties. We can rewrite the above example to use style objects.
+Styles can be passed into an element by binding to the `style` property and using `.bind` to pass in an object of style properties. We can rewrite the above example to use style objects.
 
 {% code title="my-app.ts" %}
 ```typescript
 export class MyApp {
   private styleObject = {
     background: 'black',
-    color: '#FFF'
+    color: '#FFF',
+    fontWeight: 'bold'
   };
 }
 ```

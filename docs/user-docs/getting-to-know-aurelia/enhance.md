@@ -86,9 +86,12 @@ const enhanceRoot = await Aurelia.enhance({
 ### Key Enhancement Concepts
 
 1. **Existing DOM is preserved**: Enhancement connects Aurelia behavior to your current HTML.
-2. **Existing event handlers remain**: Any JavaScript event listeners you've already attached stay functional  
+2. **Existing event handlers remain**: Any JavaScript event listeners you've already attached stay functional, except on elements that Aurelia renders from a copy. These are elements with a template controller such as `if.bind` or `repeat.for`, the content of a custom element with `<au-slot>`, and everything inside them  
 3. **Manual lifecycle management**: Deactivate and dispose the enhancement root during permanent cleanup.
-4. **Template compilation**: Aurelia compiles the existing HTML for bindings and directives
+4. **Forms without an `action`**: By default, Aurelia prevents a form inside the enhanced element from submitting if its `action` is missing or empty. Give each form that the server handles a nonempty `action`
+5. **Template compilation**: Aurelia compiles the existing HTML for bindings and directives. This includes text from users that the server wrote into the page. Even when it is escaped for HTML, `${...}` in it runs as an expression. Keep such text out of the enhanced element, or load it as data and bind it
+6. **Bindings on the element itself**: Aurelia connects what's inside the enhanced element. A binding on the element itself, as in `<button id="save" click.trigger="save()">`, stops with [AUR0757](../developer-guides/error-messages/runtime-html/aur0757.md). Put an element around it and enhance that one
+7. **Plugins with app tasks**: With `Aurelia.register(plugin).enhance(...)`, the app tasks of a plugin don't run. The state plugin, for example, fails without them. Register such a plugin in the container that you [pass to `enhance`](#using-custom-containers)
 
 ### Proper Cleanup
 
@@ -125,7 +128,7 @@ You can enhance it to make it interactive:
 import Aurelia from 'aurelia';
 
 // Your existing server-rendered element
-const profileElement = document.querySelector('#user-profile');
+const profileElement = document.querySelector<HTMLElement>('#user-profile');
 
 // Enhance with Aurelia interactivity
 const enhanceRoot = await Aurelia.enhance({
@@ -175,7 +178,7 @@ Create interactive widgets within existing pages:
 
 ```typescript
 // Enhance just the comment widget
-const commentWidget = document.querySelector('#comment-widget');
+const commentWidget = document.querySelector<HTMLElement>('#comment-widget');
 
 const enhanceRoot = await Aurelia.enhance({
   host: commentWidget,
@@ -226,12 +229,21 @@ Enhancement is perfect for content that gets added to the page after initial loa
 ### Enhancing Dynamically Loaded Content
 
 ```typescript
-import { Aurelia, resolve } from 'aurelia';
+import { IAurelia, resolve } from 'aurelia';
 
 export class DynamicContentComponent {
   private enhancedRoots: Array<any> = [];
+  private currentUser = 'Ann';
   
-  constructor(private au = resolve(Aurelia)) {}
+  constructor(private au = resolve(IAurelia)) {}
+
+  private likePost(postId: number) {
+    console.log('Like', postId);
+  }
+
+  private sharePost(postId: number) {
+    console.log('Share', postId);
+  }
 
   async loadMoreContent() {
     // Load HTML from server
@@ -258,10 +270,11 @@ export class DynamicContentComponent {
   }
   
   // Clean up when component is destroyed
-  async unbinding() {
+  async detaching() {
     for (const root of this.enhancedRoots) {
       await root.deactivate();
       root.dispose();
+      root.host.remove();
     }
     this.enhancedRoots = [];
   }
@@ -271,6 +284,8 @@ export class DynamicContentComponent {
 ### Enhancing Modal or Dialog Content
 
 ```typescript
+import Aurelia from 'aurelia';
+
 export class ModalService {
   private currentModal: any = null;
   
@@ -290,10 +305,9 @@ export class ModalService {
     // Enhance the modal content
     this.currentModal = await Aurelia.enhance({
       host: modal,
-      component: {
-        ...viewModel,
+      component: Object.assign(viewModel, {
         closeModal: () => this.closeModal()
-      }
+      })
     });
   }
   
@@ -301,7 +315,7 @@ export class ModalService {
     if (this.currentModal) {
       await this.currentModal.deactivate();
       this.currentModal.dispose();
-      document.querySelector('.modal')?.remove();
+      this.currentModal.host.remove();
       this.currentModal = null;
     }
   }
@@ -316,11 +330,13 @@ When you need specific services or configurations for enhanced content:
 
 ```typescript
 import { DI, Registration } from '@aurelia/kernel';
-import { LoggerConfiguration, LogLevel } from 'aurelia';
+import { StandardConfiguration } from '@aurelia/runtime-html';
+import Aurelia, { LoggerConfiguration, LogLevel } from 'aurelia';
 
 // Create custom container for widget
 const widgetContainer = DI.createContainer()
   .register(
+    StandardConfiguration,
     Registration.singleton('ApiService', MyApiService),
     LoggerConfiguration.create({ level: LogLevel.debug })
   );

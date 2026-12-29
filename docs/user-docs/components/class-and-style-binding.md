@@ -37,14 +37,14 @@ export class MyComponent {
 **How it works**: The syntax is `className.class="booleanExpression"`. When the expression is truthy, the class is added. When it's falsy, the class is removed.
 
 {% hint style="info" %}
-**Note**: You can use any valid CSS class name, including ones with special characters like `my-awesome-class.class="isAwesome"` or Unicode characters like `✓.class="isComplete"`.
+**Note**: The class name can have special characters like `my-awesome-class.class="isAwesome"` or Unicode characters like `✓.class="isComplete"`. HTML turns attribute names into lowercase and ends them at a slash. For a class name with capital letters or a slash, use the object form: `class.bind="{ myClass: isAwesome }"`.
 {% endhint %}
 
 {% hint style="warning" %}
-**TailwindCSS note**: Tailwind’s content scanner won’t pick up class names that only appear in attribute names. For Tailwind classes that include special characters (for example `width-[360px]`), prefer the object form with `class.bind` so the class token appears in an attribute value:
+**TailwindCSS note**: Tailwind’s content scanner won’t pick up class names that only appear in attribute names. For Tailwind classes that include special characters (for example `w-[360px]`), prefer the object form with `class.bind` so the class token appears in an attribute value:
 
 ```html
-<div class.bind="{ 'width-[360px]': condition }"></div>
+<div class.bind="{ 'w-[360px]': condition }"></div>
 ```
 {% endhint %}
 
@@ -103,11 +103,11 @@ Aurelia supports two equivalent syntaxes for style binding:
 ```html
 <!-- These do exactly the same thing! -->
 <div background-color.style="myColor"></div>
-<div style.background-color="myColor"></div>
+<div style="background-color: ${myColor}"></div>
 
 <!-- Works with any CSS property -->
 <div font-size.style="textSize"></div>
-<div style.font-size="textSize"></div>
+<div style="font-size: ${textSize}"></div>
 ```
 
 Use whichever feels more natural to you. Some developers prefer the first syntax because it reads like "set the background-color style to myColor", while others prefer the second because it's more similar to traditional CSS.
@@ -122,7 +122,7 @@ Aurelia fully supports CSS custom properties (CSS variables), enabling powerful 
 </div>
 
 <!-- Or with the alternative syntax -->
-<div style.--primary-color="brandColor">
+<div style="--primary-color: ${brandColor}">
   <p style="color: var(--primary-color)">Same result!</p>
 </div>
 ```
@@ -143,7 +143,7 @@ Aurelia supports vendor-prefixed CSS properties for cross-browser compatibility:
 
 ```html
 <div -webkit-user-select.style="userSelectValue">Non-selectable content</div>
-<div style.-webkit-user-select="userSelectValue">Alternative syntax</div>
+<div style="-webkit-user-select: ${userSelectValue}">Alternative syntax</div>
 ```
 
 ### The `!important` Declaration
@@ -178,6 +178,7 @@ For scenarios requiring more flexibility than boolean toggling, you can bind cla
 export class FlexibleComponent {
   dynamicClasses = 'btn btn-primary active';
   additionalClasses = 'fade-in hover-effect';
+  isSuccess = true;
 
   updateClasses() {
     this.dynamicClasses = `btn btn-${this.isSuccess ? 'success' : 'danger'}`;
@@ -196,7 +197,7 @@ Advanced style binding techniques enable sophisticated styling patterns and bett
 
 ### Object-Based Style Binding
 
-For complex styling scenarios, bind an entire style object:
+For complex styling scenarios, bind an entire style object. In 2.0.0-rc.2, `style.bind` ignores numeric values in an object. Use strings, for example `opacity: '0.5'` and `width: '12px'`. Object bindings also ignore vendor-prefixed properties, so set those with `.style`.
 
 ```html
 <div style.bind="cardStyles">Beautifully styled card</div>
@@ -204,7 +205,7 @@ For complex styling scenarios, bind an entire style object:
 
 ```typescript
 export class StylishComponent {
-  cardStyles = {
+  cardStyles: Record<string, string> = {
     backgroundColor: '#ffffff',
     border: '1px solid #e1e1e1',
     borderRadius: '8px',
@@ -287,7 +288,7 @@ This means you can focus on writing CSS without worrying about imports:
 
 ```css
 /* my-awesome-component.css */
-:host {
+my-awesome-component {
   display: block;
   padding: 16px;
 }
@@ -300,16 +301,18 @@ This means you can focus on writing CSS without worrying about imports:
 
 ### Shadow DOM
 
-For complete style isolation, use Shadow DOM:
+For style isolation, use Shadow DOM. Selectors don't match across its boundary, but inherited properties such as `color` still get in:
 
 ```typescript
 import { useShadowDOM } from 'aurelia';
 
 @useShadowDOM()
 export class IsolatedComponent {
-  // Styles are completely encapsulated
+  // Styles of this component don't leak out
 }
 ```
+
+The stylesheet that is imported by convention still goes into the document and doesn't style the shadow root. Give the file a different name, and pass its styles to `shadowCSS()`, as shown in the [Shadow DOM guide](shadow-dom.md#id-7.-convention-based-css-does-not-auto-inject-into-shadow-dom).
 
 **Shadow DOM Configuration Options**:
 
@@ -342,7 +345,7 @@ Shadow DOM provides special CSS selectors for enhanced styling control:
   background-color: #f8f9fa;
 }
 
-/* Style the host based on ancestor context */
+/* Style the host based on ancestor context (not supported in Firefox and Safari) */
 :host-context(.dark-theme) {
   background-color: #2d3748;
   color: #ffffff;
@@ -363,8 +366,9 @@ To share styles across Shadow DOM components, configure shared styles in your ap
 // main.ts
 import Aurelia, { StyleConfiguration } from 'aurelia';
 import { MyApp } from './my-app';
-import bootstrap from 'bootstrap/dist/css/bootstrap.css';
-import customTheme from './theme.css';
+// In Vite, `?inline` imports the CSS as a string
+import bootstrap from 'bootstrap/dist/css/bootstrap.css?inline';
+import customTheme from './theme.css?inline';
 
 Aurelia
   .register(StyleConfiguration.shadowDOM({
@@ -423,8 +427,16 @@ export class ResponsiveComponent {
     };
   }
 
-  @listener('resize', window)
-  updateScreenSize() {
+  binding() {
+    this.updateScreenSize();
+    window.addEventListener('resize', this.updateScreenSize);
+  }
+
+  unbinding() {
+    window.removeEventListener('resize', this.updateScreenSize);
+  }
+
+  updateScreenSize = () => {
     const width = window.innerWidth;
     if (width < 768) {
       this.screenSize = 'mobile';
@@ -433,7 +445,7 @@ export class ResponsiveComponent {
     } else {
       this.screenSize = 'desktop';
     }
-  }
+  };
 }
 ```
 
@@ -511,7 +523,6 @@ export class LoadingComponent {
       transition: 'width 0.1s ease'
     };
   }
-}
 }
 ```
 
@@ -602,21 +613,14 @@ export class ValidationForm {
 
 ```typescript
 export class OptimizedComponent {
-  private _cachedStyles: any = null;
-  private _lastTheme: string = '';
+  currentTheme = 'light';
 
-  // Cache expensive style calculations
+  // Bindings cache the result until currentTheme changes
   get expensiveStyles() {
-    if (this._cachedStyles && this._lastTheme === this.currentTheme) {
-      return this._cachedStyles;
-    }
-
-    this._cachedStyles = this.calculateComplexStyles();
-    this._lastTheme = this.currentTheme;
-    return this._cachedStyles;
+    return this.calculateComplexStyles(this.currentTheme);
   }
 
-  private calculateComplexStyles() {
+  private calculateComplexStyles(theme: string) {
     // Your expensive calculations here
     return { /* styles */ };
   }
@@ -682,9 +686,7 @@ The syntax is mostly the same, with some improvements:
 
 ### Browser Support
 
-All binding features work in modern browsers. For older browsers:
-- Shadow DOM requires a polyfill for older browsers
-- CSS Modules work everywhere (they're processed at build time)
+All binding features work in all current browsers. Shadow DOM is built into them, and CSS Modules are processed at build time.
 
 ## Summary
 
@@ -700,4 +702,4 @@ These techniques provide the foundation for building maintainable, dynamic user 
 
 ---
 
-**Additional Resources**: For more information on binding syntax, see the [template syntax guide](../templates/template-syntax/). To understand when styles are applied, refer to the [component lifecycles](./component-lifecycles.md) documentation.
+**Additional Resources**: For more information on binding syntax, see the [template syntax guide](../templates/template-syntax/overview.md). To understand when styles are applied, refer to the [component lifecycles](./component-lifecycles.md) documentation.

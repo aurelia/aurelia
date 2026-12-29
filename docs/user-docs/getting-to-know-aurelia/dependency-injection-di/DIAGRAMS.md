@@ -3,13 +3,13 @@
 Visual explanations of Aurelia 2's dependency injection system.
 
 ## Table of Contents
-1. [Container Hierarchy and Resolution](#1-container-hierarchy-and-resolution)
-2. [Service Lifetimes](#2-service-lifetimes)
-3. [Injection Methods Comparison](#3-injection-methods-comparison)
-4. [Registration Flow](#4-registration-flow)
-5. [Resolver Pipeline](#5-resolver-pipeline)
-6. [Property vs Constructor Injection](#6-property-vs-constructor-injection)
-7. [Interface Token Creation](#7-interface-token-creation)
+1. [Container Hierarchy and Resolution](#id-1.-container-hierarchy-and-resolution)
+2. [Service Lifetimes](#id-2.-service-lifetimes)
+3. [Injection Methods Comparison](#id-3.-injection-methods-comparison)
+4. [Registration Flow](#id-4.-registration-flow)
+5. [Resolver Pipeline](#id-5.-resolver-pipeline)
+6. [Property vs Constructor Injection](#id-6.-property-vs-constructor-injection)
+7. [Interface Token Creation](#id-7.-interface-token-creation)
 
 ---
 
@@ -109,7 +109,8 @@ Step 2: Check parent container
                ↓
 Step 3: No more parents
 ┌────────────────────────────────────┐
-│ ❌ ERROR: Cannot resolve key       │
+│ ❌ AUR0012: Attempted to           │
+│    jitRegister an interface:       │
 │    IUnknownService                 │
 └────────────────────────────────────┘
 
@@ -346,7 +347,7 @@ Result: Each component gets its own validator!
 Use cases:
 - Form validation per form
 - State management per feature
-- Cleanup when component disposed
+- State that goes away with the component (the service's dispose() isn't called)
 ```
 
 **Decision Guide**:
@@ -354,7 +355,7 @@ Use cases:
 - **Transient**: When each consumer needs independent instances
 - **Scoped**: When you need per-component or per-feature instances
 
-[Service lifetimes documentation →](./creating-services.md)
+[Service lifetimes documentation →](./README.md#service-lifetimes)
 
 ---
 
@@ -492,6 +493,7 @@ MIXING METHODS (ALLOWED)
 
 You can mix approaches in the same class:
 
+@inject(IUserService)
 export class MixedComponent {
   // resolve() for simple cases
   private logger = resolve(ILogger);
@@ -499,7 +501,7 @@ export class MixedComponent {
 
   // Constructor injection for required dependencies
   constructor(
-    @inject(IUserService) private userService: IUserService
+    private userService: IUserService
   ) {}
 }
 
@@ -570,7 +572,7 @@ export class Component {
 
 **Recommendation**: Use `resolve()` for new Aurelia 2 code. It's cleaner, more flexible, and works better with modern JavaScript/TypeScript.
 
-[Injection patterns documentation →](./overview.md#constructor-injection--declaring-injectable-dependencies)
+[Injection patterns documentation →](./overview.md#constructor-injection-and-declaring-injectable-dependencies)
 
 ---
 
@@ -586,7 +588,7 @@ Code:
 ────────────────────────────────────────────────────
 export const IUserService = DI.createInterface<IUserService>(
   'IUserService',
-  x => x.singleton(UserService)  ← Auto-register callback
+  x => x.singleton(UserService)  // ← Auto-register callback
 );
 
 Flow:
@@ -598,14 +600,14 @@ Flow:
                    ↓
 ┌─────────────────────────────────────────────────┐
 │ 2. DI.createInterface() executes                │
-│    • Creates token: Symbol('IUserService')      │
+│    • Creates token named 'IUserService'         │
 │    • Stores callback: x => x.singleton(...)     │
 │    • Returns token                              │
 └──────────────────┬──────────────────────────────┘
                    ↓
 ┌─────────────────────────────────────────────────┐
 │ 3. First time token is requested                │
-│    const service = resolve(IUserService)        │
+│    private service = resolve(IUserService)      │
 └──────────────────┬──────────────────────────────┘
                    ↓
 ┌─────────────────────────────────────────────────┐
@@ -748,7 +750,7 @@ Container state:
 
 5. Alias
 ────────────────────────────────────────────────────
-Registration.aliasTo(INewKey, IExistingKey)
+Registration.aliasTo(IExistingKey, INewKey)
 
 Container state:
 {
@@ -822,7 +824,7 @@ BASIC RESOLUTION (No Resolver)
 ══════════════════════════════════════════════════════
 
 Code:
-const service = resolve(IUserService);
+private service = resolve(IUserService);
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -851,7 +853,7 @@ RESOLUTION WITH optional() RESOLVER
 ══════════════════════════════════════════════════════
 
 Code:
-const service = resolve(optional(IAnalyticsService));
+private service = resolve(optional(IAnalyticsService));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -891,7 +893,7 @@ RESOLUTION WITH lazy() RESOLVER
 ══════════════════════════════════════════════════════
 
 Code:
-const getService = resolve(lazy(IHeavyService));
+private getService = resolve(lazy(IHeavyService));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -926,7 +928,7 @@ RESOLUTION WITH all() RESOLVER
 ══════════════════════════════════════════════════════
 
 Code:
-const plugins = resolve(all(IPlugin));
+private plugins = resolve(all(IPlugin));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -942,8 +944,8 @@ Pipeline:
 ┌─────────────────────────────────────────────────┐
 │ 3. Find all registrations for IPlugin           │
 │    • Check current container                    │
-│    • Check parent containers                    │
-│    • Collect all matches                        │
+│    • None there? Check parent containers        │
+│    • Collect all from the first that has any    │
 └──────────────────┬──────────────────────────────┘
                    ↓
 ┌─────────────────────────────────────────────────┐
@@ -963,7 +965,7 @@ RESOLUTION WITH newInstanceOf() RESOLVER
 ══════════════════════════════════════════════════════
 
 Code:
-const processor = resolve(newInstanceOf(DataProcessor));
+private processor = resolve(newInstanceOf(DataProcessor));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -999,7 +1001,7 @@ RESOLVER CHAIN
 Resolvers can be chained (though rare):
 
 Code:
-const getPlugins = resolve(lazy(all(IPlugin)));
+private getPlugins = resolve(lazy(all(IPlugin)));
 
 Pipeline:
 ┌─────────────────────────────────────────────────┐
@@ -1009,7 +1011,7 @@ Pipeline:
                    ↓
 ┌─────────────────────────────────────────────────┐
 │ 2. Factory function wraps:                      │
-│    () => resolve(all(IPlugin))                  │
+│    () => container.get(all(IPlugin))            │
 └─────────────────────────────────────────────────┘
 
 When called:
@@ -1190,7 +1192,7 @@ class UserController extends BaseController {
 
   async loadUsers() {
     this.logger.debug('Loading...');  // ✓ Works!
-    return this.userService.getAll();
+    return this.userService.getUsers();
   }
 }
 
@@ -1267,7 +1269,8 @@ it('loads users', () => {
 
   const container = DI.createContainer();
   container.register(
-    Registration.instance(IUserService, mockService)
+    Registration.instance(IUserService, mockService),
+    Registration.instance(IAppConfig, { apiUrl: '/test' })
   );
 
   const component = container.get(UserComponent);
@@ -1336,17 +1339,17 @@ What Happens Internally:
 ┌─────────────────────────────────────────────────┐
 │ DI.createInterface() execution:                 │
 │                                                 │
-│ 1. Create unique symbol                         │
-│    const symbol = Symbol.for('IUserService');   │
+│ 1. Create unique token object                   │
+│    const token = { $isInterface: true };        │
 │                                                 │
 │ 2. Store callback                               │
-│    symbol.$callback = x => x.singleton(...);    │
+│    token.register = c => callback(...);         │
 │                                                 │
 │ 3. Store friendly name                          │
-│    symbol.$friendlyName = 'IUserService';       │
+│    token.friendlyName = 'IUserService';         │
 │                                                 │
-│ 4. Return symbol                                │
-│    return symbol;                               │
+│ 4. Return token                                 │
+│    return token;                                │
 └─────────────────────────────────────────────────┘
 
 
@@ -1355,10 +1358,10 @@ What You Get:
 
 IUserService is now:
 ┌──────────────────────────────────────────┐
-│ Symbol {                                 │
-│   description: 'IUserService',           │
-│   $callback: x => x.singleton(...),      │
-│   $friendlyName: 'IUserService'          │
+│ Object {                                 │
+│   $isInterface: true,                    │
+│   friendlyName: 'IUserService',          │
+│   register: c => callback(...)           │
 │ }                                        │
 └──────────────────────────────────────────┘
 
@@ -1374,7 +1377,7 @@ THE THREE PIECES
 ══════════════════════════════════════════════════════
 
 1. Runtime Token (const):
-   export const IUserService = Symbol(...)
+   export const IUserService = DI.createInterface(...)
    ↓
    Used at runtime for DI resolution
    • container.get(IUserService)
@@ -1412,7 +1415,7 @@ Why Three Pieces?
 ┌─────────────────────────────────────────────────┐
 │ JavaScript Runtime (Run-Time)                   │
 │                                                 │
-│  const IUserService = Symbol('IUserService')   │
+│  const IUserService = DI.createInterface(...)  │
 │     ↑                                           │
 │     │                                           │
 │  Token for DI lookup                            │
@@ -1433,12 +1436,12 @@ In your component:
 import { resolve } from '@aurelia/kernel';
 import { IUserService } from './services/user-service';
 //         ↑                         ↑
-//      Symbol token             Module with token
+//      Runtime token            Module with token
 
 export class UserList {
   private userService = resolve(IUserService);
   //                            ↑
-  //                        Runtime: Symbol for DI
+  //                        Runtime: token for DI
   //      ↓
   // Compile: type UserService for TypeScript
 
@@ -1467,10 +1470,10 @@ import { Registration } from '@aurelia/kernel';
 
 Aurelia.register(
   Registration.singleton(IUserService, UserService)
-);
+).app(MyApp).start();
 
 
-First request:
+First request without this registration:
 ┌─────────────────────────────────────────────────┐
 │ Component: resolve(IUserService)                │
 │     ↓                                           │
@@ -1480,7 +1483,8 @@ First request:
 │     ↓                                           │
 │ NO callback (you didn't provide one)            │
 │     ↓                                           │
-│ ❌ ERROR: Cannot resolve IUserService           │
+│ ❌ AUR0012: Attempted to jitRegister an         │
+│    interface: IUserService                      │
 └─────────────────────────────────────────────────┘
 
 
@@ -1489,7 +1493,7 @@ WITH AUTO-REGISTRATION
 
 export const IUserService = DI.createInterface<IUserService>(
   'IUserService',
-  x => x.singleton(UserService)  ← Callback provided
+  x => x.singleton(UserService)  // ← Callback provided
 );
 
 First request:
@@ -1564,27 +1568,27 @@ Friendly names help in error messages:
 ────────────────────────────────────────────────────
 
 // Without friendly name:
-❌ Error: Cannot resolve key Symbol()
+❌ AUR0012: Attempted to jitRegister an interface: (anonymous)
 
 // With friendly name:
-✓ Error: Cannot resolve key 'IUserService'
+✓ AUR0012: Attempted to jitRegister an interface: IUserService
 
 
 In debugger:
 ────────────────────────────────────────────────────
 
 // Without friendly name:
-container._registrations:
-  Symbol(): { ... }
+container._resolvers:
+  { friendlyName: '(anonymous)', ... }: { ... }
 
 // With friendly name:
-container._registrations:
-  Symbol('IUserService'): { ... }
+container._resolvers:
+  { friendlyName: 'IUserService', ... }: { ... }
   ↑ Easier to identify!
 ```
 
 **Key Takeaways**:
-- `DI.createInterface()` creates a Symbol token + auto-registration
+- `DI.createInterface()` creates a token + auto-registration
 - Type alias copies the shape of the implementation class
 - Auto-registration is lazy (happens on first request)
 - Friendly names improve debugging experience

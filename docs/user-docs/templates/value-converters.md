@@ -52,7 +52,7 @@ Use the pipe symbol (`|`) to apply a converter in templates:
 ```html
 <!-- String interpolation -->
 <h1>${userName | capitalize}</h1>
-<p>${price | currency:'USD'}</p>
+<p>${price | currency:'en-US':'USD'}</p>
 
 <!-- Property binding -->
 <input value.bind="searchTerm | normalize">
@@ -88,23 +88,23 @@ Converters accept parameters using colons (`:`) for configuration:
 #### Static Parameters
 ```html
 <!-- Fixed locale -->
-<span>${date | dateFormat:'en-GB'}</span>
+<span>${date | date:'en-GB'}</span>
 
 <!-- Multiple parameters -->
-<span>${price | currency:'EUR':'symbol':'1.2-2'}</span>
+<span>${price | currency:'en-IE':'EUR'}</span>
 ```
 
 #### Bound Parameters
 ```html
-<span>${date | dateFormat:userLocale}</span>
-<span>${text | truncate:maxLength:appendEllipsis}</span>
+<span>${date | date:userLocale}</span>
+<span>${text | truncate:maxLength:suffix}</span>
 ```
 
 ```typescript
 export class MyComponent {
   userLocale = 'fr-FR';
   maxLength = 50;
-  appendEllipsis = true;
+  suffix = '...';
 }
 ```
 
@@ -134,10 +134,10 @@ Chain multiple converters for complex transformations:
 <span>${userInput | sanitize | capitalize | truncate:100}</span>
 
 <!-- With parameters -->
-<span>${rawText | normalize | highlight:searchTerm | capitalize}</span>
+<span innerHTML.bind="rawText | normalize | capitalize | highlight:searchTerm"></span>
 ```
 
-**Chain execution order**: Left to right, where each converter receives the output of the previous one.
+**Chain execution order**: Left to right, where each converter receives the output of the previous one. From the view to the model, the order is reversed: the `fromView` of the last converter runs first.
 
 ### Advanced Template Patterns
 
@@ -162,7 +162,7 @@ Chain multiple converters for complex transformations:
 
 By default, value converters receive only the value to transform and any configuration parameters. In some advanced scenarios, you may need to know more about the *binding* or *calling context* that invoked the converter—for example, to adjust the transformation based on the host element, attributes, or other binding-specific state.
 
-Aurelia 2 provides an **opt-in** mechanism to receive the binding instance itself as an additional parameter. To enable this feature:
+Aurelia 2 provides an **opt-in** mechanism to receive an object with the view model and the binding instance as an additional parameter. To enable this feature:
 
 1.  Add `withContext: true` to your value converter class:
     ```typescript
@@ -197,11 +197,11 @@ Then use your converter in templates as usual:
 <p>${ someValue | myConverter }</p>
 ```
 
-At runtime, Aurelia will detect `withContext: true` in the value converter and pass the binding instance as the second parameter. Depending on how the converter is used:
+At runtime, Aurelia will detect `withContext: true` in the value converter and pass an object with `source` and `binding` as the second parameter. Depending on how the converter is used:
 
-- **Property Binding** (`foo.bind` or `attr.bind`): the caller is a `PropertyBinding` instance
-- **Interpolation** (`${ }` with converters): the caller is an `InterpolationPartBinding` instance
-- **Other Bindings**: the caller corresponds to the specific binding type in use
+- **Property Binding** (`foo.bind` or `attr.bind`): `caller.binding` is a `PropertyBinding` instance
+- **Interpolation** (`${ }` with converters): `caller.binding` is a `ContentBinding` instance in text, and an `InterpolationPartBinding` instance in an attribute
+- **Other Bindings**: `caller.binding` corresponds to the specific binding type in use
 
 ### Common Use Cases
 
@@ -296,6 +296,8 @@ Usage in template:
 </button>
 ```
 
+The converter runs again when its value or a parameter changes. Changes to properties that it reads from `caller.source` don't make it run again. If `currentUser` can change while the page is shown, pass it as an additional parameter: `'edit' | userPermission:'edit-posts':currentUser`.
+
 ## Registration Patterns
 
 Aurelia 2 provides flexible registration patterns for different use cases and architectural preferences.
@@ -321,12 +323,15 @@ export class CapitalizeConverter {
 For advanced options including aliases:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter({ 
   name: 'currency', 
   aliases: ['money', 'cash'] 
 })
 export class CurrencyConverter {
-  toView(value: number, locale = 'en-US', currency = 'USD'): string {
+  toView(value: number | null | undefined, locale = 'en-US', currency = 'USD'): string {
+    if (value == null) return '';
     return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency
@@ -334,7 +339,8 @@ export class CurrencyConverter {
   }
   
   fromView(value: string): number {
-    // Parse currency string back to number for two-way binding
+    // Parse currency string back to number for two-way binding.
+    // This only works for locales that use a period as the decimal separator.
     const numericValue = parseFloat(value.replace(/[^\d.-]/g, ''));
     return isNaN(numericValue) ? 0 : numericValue;
   }
@@ -353,6 +359,8 @@ Usage with aliases:
 Using the static `$au` property (alternative registration approach):
 
 ```typescript
+import { type ValueConverterStaticAuDefinition } from '@aurelia/runtime-html';
+
 export class DateFormatConverter {
   static readonly $au: ValueConverterStaticAuDefinition = {
     type: 'value-converter',
@@ -373,7 +381,8 @@ export class DateFormatConverter {
 For dynamic or runtime registration scenarios:
 
 ```typescript
-import { ValueConverter, IContainer } from 'aurelia';
+import Aurelia, { ValueConverter } from 'aurelia';
+import { MyApp } from './my-app';
 
 // Method 1: ValueConverter.define()
 const DynamicConverter = ValueConverter.define('dynamic', class {
@@ -389,15 +398,21 @@ export class RuntimeConverter {
   }
 }
 
-// Register manually in main.ts or configure function
-container.register(ValueConverter.define('runtime', RuntimeConverter));
+// Register manually in main.ts
+Aurelia
+  .register(DynamicConverter, ValueConverter.define('runtime', RuntimeConverter))
+  .app(MyApp)
+  .start();
 ```
 
 ### 5. Local vs Global Registration
 
 #### Global Registration (Application-wide)
 ```typescript
-// Available throughout the entire application
+import { valueConverter } from 'aurelia';
+
+// Available throughout the entire application once it is registered in main.ts:
+// Aurelia.register(GlobalConverter).app(MyApp).start();
 @valueConverter('global')
 export class GlobalConverter {
   toView(value: string): string {
@@ -408,12 +423,13 @@ export class GlobalConverter {
 
 #### Local Registration (Component-specific)
 ```typescript
+import { customElement } from 'aurelia';
 import { LocalConverter } from './local-converter';
 
 @customElement({
   name: 'my-element',
   template: '<span>${data | localConverter}</span>',
-  dependencies: [LocalConverter] // Only available in this component tree
+  dependencies: [LocalConverter] // Only available in the template of this component
 })
 export class MyElement {
   data = 'hello world';
@@ -423,13 +439,17 @@ export class MyElement {
 #### Scoped Registration (Feature Module)
 ```typescript
 // feature-module.ts
-import { IContainer } from 'aurelia';
+import { IContainer, ValueConverter } from 'aurelia';
+import { FeatureConverter } from './feature-converter';
 
-export function configure(container: IContainer) {
-  container.register(
-    ValueConverter.define('featureSpecific', FeatureConverter)
-  );
-}
+// List it in the `dependencies` of a component, or register it in main.ts
+export const FeatureModule = {
+  register(container: IContainer) {
+    container.register(
+      ValueConverter.define('featureSpecific', FeatureConverter)
+    );
+  }
+};
 ```
 
 ### 6. Conditional Registration
@@ -438,19 +458,22 @@ Register converters based on environment or feature flags:
 
 ```typescript
 // main.ts
-import { IContainer } from 'aurelia';
+import { Aurelia } from 'aurelia';
+import { MyApp } from './my-app';
 
-export function configure(container: IContainer) {
-  // Production vs Development converters
-  if (process.env.NODE_ENV === 'development') {
-    container.register(DebugConverter);
-  }
-  
-  // Feature flag based registration
-  if (featureFlags.enableAdvancedFormatting) {
-    container.register(AdvancedFormattingConverter);
-  }
+const au = new Aurelia();
+
+// Production vs Development converters
+if (process.env.NODE_ENV === 'development') {
+  au.register(DebugConverter);
 }
+
+// Feature flag based registration
+if (featureFlags.enableAdvancedFormatting) {
+  au.register(AdvancedFormattingConverter);
+}
+
+au.app(MyApp).start();
 ```
 
 ### Best Practices for Registration
@@ -496,6 +519,8 @@ export class ConverterNameValueConverter {
 
 #### Strong Typing
 ```typescript
+import { valueConverter } from 'aurelia';
+
 interface FormattingOptions {
   locale?: string;
   style?: 'decimal' | 'currency' | 'percent';
@@ -522,6 +547,7 @@ export class NumberFormatConverter {
     }).format(value);
   }
 
+  // This only works for the styles `decimal` and `currency`, and for locales that use a period as the decimal separator
   fromView(value: string, options: FormattingOptions = {}): number {
     const numericValue = parseFloat(value.replace(/[^\d.-]/g, ''));
     return isNaN(numericValue) ? 0 : numericValue;
@@ -531,6 +557,8 @@ export class NumberFormatConverter {
 
 #### Generic Converters
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('arrayJoin')
 export class ArrayJoinConverter<T = unknown> {
   toView(array: T[] | null | undefined, separator = ', ', formatter?: (item: T) => string): string {
@@ -551,6 +579,8 @@ Perfect for form inputs that need both display formatting and input parsing:
 
 #### Phone Number Formatter
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('phoneNumber')
 export class PhoneNumberConverter {
   toView(value: string | null | undefined): string {
@@ -581,6 +611,8 @@ Usage with two-way binding:
 
 #### Credit Card Formatter
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('creditCard')
 export class CreditCardConverter {
   toView(value: string | null | undefined): string {
@@ -601,9 +633,14 @@ export class CreditCardConverter {
 ### Error Handling and Validation
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('safeJson')
 export class SafeJsonConverter {
   toView(value: unknown, pretty = false): string {
+    // Show strings unchanged, also text that fromView could not parse
+    if (typeof value === 'string') return value;
+    
     try {
       return JSON.stringify(value, null, pretty ? 2 : undefined);
     } catch (error) {
@@ -663,6 +700,8 @@ export class ExpensiveTransformConverter {
 
 #### Null-Safe Converter
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('nullSafe')
 export class NullSafeConverter {
   toView(value: unknown, fallback = ''): string {
@@ -674,6 +713,8 @@ export class NullSafeConverter {
 
 #### Debug Converter
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('debug')
 export class DebugConverter {
   toView(value: unknown, label = 'Debug'): unknown {
@@ -735,7 +776,7 @@ Now all `localeDate` converters automatically update when the locale changes, wi
 
 ### Built-in Signal-Aware Converters
 
-Aurelia 2 includes several built-in converters that leverage signals:
+The `@aurelia/i18n` plugin includes several converters that leverage signals:
 
 ```html
 <!-- Automatically updates when locale changes -->
@@ -747,14 +788,16 @@ Aurelia 2 includes several built-in converters that leverage signals:
 
 ## Built-in Value Converters
 
-Aurelia 2 includes several built-in converters ready for use:
+Aurelia 2 includes the `sanitize` converter. The `@aurelia/i18n` plugin adds more:
 
 ### Sanitize Converter
 
 Aurelia 2 includes a `sanitize` converter, but it requires you to provide your own sanitizer implementation:
 
 ```typescript
-import { ISanitizer } from 'aurelia';
+import Aurelia, { Registration } from 'aurelia';
+import { ISanitizer } from '@aurelia/runtime-html';
+import { MyApp } from './my-app';
 
 // You must register your own sanitizer implementation
 export class MyHtmlSanitizer implements ISanitizer {
@@ -766,7 +809,10 @@ export class MyHtmlSanitizer implements ISanitizer {
 }
 
 // Register it in your main configuration
-container.register(singletonRegistration(ISanitizer, MyHtmlSanitizer));
+Aurelia
+  .register(Registration.singleton(ISanitizer, MyHtmlSanitizer))
+  .app(MyApp)
+  .start();
 ```
 
 Then you can use the sanitize converter:
@@ -791,8 +837,8 @@ Then you can use the sanitize converter:
 <!-- Number formatting -->
 <p>${price | nf:{ style: 'currency', currency: 'USD' }}</p>
 
-<!-- Relative time -->
-<p>${timestamp | rt}</p>
+<!-- Relative time, for a Date object -->
+<p>${date | rt}</p>
 ```
 
 ## Advanced Configuration Options
@@ -845,6 +891,8 @@ You can see this in action below.
 Convert bytes to human-readable file sizes:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('fileSize')
 export class FileSizeConverter {
   private units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
@@ -872,6 +920,8 @@ export class FileSizeConverter {
 Display time relative to now (e.g., "2 hours ago"):
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('timeAgo')
 export class TimeAgoConverter {
   readonly signals = ['time-tick'];
@@ -913,6 +963,8 @@ export class TimeAgoConverter {
 Truncate text with full text available on hover:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('truncate')
 export class TruncateConverter {
   readonly withContext = true;
@@ -923,25 +975,28 @@ export class TruncateConverter {
     maxLength = 50, 
     suffix = '...'
   ): string {
-    if (!text || text.length <= maxLength) return text || '';
+    const isTruncated = !!text && text.length > maxLength;
     
-    const truncated = text.substring(0, maxLength - suffix.length) + suffix;
-    
-    // Add full text as tooltip if binding target supports it
-    if (caller.binding?.target && 'title' in caller.binding.target) {
-      caller.binding.target.title = text;
+    // Add full text as tooltip if the binding target is an element
+    // In an interpolation, the binding target is a text node, and its parent gets the tooltip
+    const target = caller.binding.target;
+    const element = target instanceof Text ? target.parentElement : target;
+    if (element instanceof HTMLElement) {
+      element.title = isTruncated ? text : '';
     }
     
-    return truncated;
+    return isTruncated ? text.substring(0, maxLength - suffix.length) + suffix : text || '';
   }
 }
 ```
 
 ### Markdown to HTML Converter
 
-Convert markdown text to HTML (using marked library):
+Convert markdown text to HTML (using the marked and DOMPurify libraries):
 
 ```typescript
+import { valueConverter } from 'aurelia';
+import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
 @valueConverter('markdown')
@@ -949,10 +1004,8 @@ export class MarkdownConverter {
   private renderer = new marked.Renderer();
   
   constructor() {
-    // Configure marked for security
     marked.setOptions({
-      breaks: true,
-      sanitize: true
+      breaks: true
     });
   }
   
@@ -960,13 +1013,20 @@ export class MarkdownConverter {
     if (!markdown) return '';
     
     try {
-      return marked(markdown);
+      // marked doesn't sanitize the HTML
+      return DOMPurify.sanitize(marked.parse(markdown, { async: false }));
     } catch (error) {
       console.error('MarkdownConverter error:', error);
-      return markdown; // Fallback to original text
+      return DOMPurify.sanitize(markdown); // Fallback to original text
     }
   }
 }
+```
+
+The result is HTML, so bind it to `innerHTML`:
+
+```html
+<div innerHTML.bind="text | markdown"></div>
 ```
 
 ### Search Highlight Converter
@@ -974,6 +1034,8 @@ export class MarkdownConverter {
 Highlight search terms in text:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('highlight')
 export class HighlightConverter {
   toView(
@@ -981,10 +1043,20 @@ export class HighlightConverter {
     searchTerm: string | null | undefined, 
     className = 'highlight'
   ): string {
-    if (!text || !searchTerm) return text || '';
+    if (!text) return '';
+    if (!searchTerm) return this.escapeHtml(text);
     
+    // The parentheses make split() keep the matches, at the odd positions
     const regex = new RegExp(`(${this.escapeRegex(searchTerm)})`, 'gi');
-    return text.replace(regex, `<span class="${className}">$1</span>`);
+    return text.split(regex)
+      .map((part, i) => i % 2 === 1
+        ? `<span class="${className}">${this.escapeHtml(part)}</span>`
+        : this.escapeHtml(part))
+      .join('');
+  }
+  
+  private escapeHtml(str: string): string {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
   
   private escapeRegex(str: string): string {
@@ -993,11 +1065,19 @@ export class HighlightConverter {
 }
 ```
 
+The result is HTML, so bind it to `innerHTML`:
+
+```html
+<p innerHTML.bind="text | highlight:searchTerm"></p>
+```
+
 ### Sort Array Converter
 
 Sort arrays by property or custom function:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 interface SortConfig<T = unknown> {
   property?: keyof T;
   direction?: 'asc' | 'desc';
@@ -1046,7 +1126,7 @@ export class SortConverter {
       });
     }
     
-    return direction === 'desc' ? sorted.reverse() : sorted;
+    return compareFunction && direction === 'desc' ? sorted.reverse() : sorted;
   }
 }
 ```
@@ -1056,6 +1136,8 @@ export class SortConverter {
 Convert between color formats:
 
 ```typescript
+import { valueConverter } from 'aurelia';
+
 @valueConverter('color')
 export class ColorConverter {
   toView(
@@ -1143,7 +1225,7 @@ export class ExpensiveFormatConverter {
     
     const result = this.performExpensiveTransformation(value, config);
     
-    // Implement LRU cache behavior
+    // Remove the oldest entry when the cache is full
     if (this.cache.size >= this.maxCacheSize) {
       const firstKey = this.cache.keys().next().value;
       this.cache.delete(firstKey);
@@ -1184,6 +1266,15 @@ export class LazyTransformConverter {
     return 'transformed result';
   }
 }
+```
+
+The converter returns a promise, so use it with `promise.bind`:
+
+```html
+<div promise.bind="data | lazyTransform">
+  <span pending>Loading...</span>
+  <span then="result">${result}</span>
+</div>
 ```
 
 ### Memory Management
@@ -1231,7 +1322,7 @@ export class ProfiledConverter {
     
     // Track performance metrics
     const key = `${operation}-${typeof value}`;
-    const existing = this.performanceMetrics.get(key) || 0;
+    const existing = this.performanceMetrics.get(key) ?? duration;
     this.performanceMetrics.set(key, (existing + duration) / 2);
     
     return result;
@@ -1291,6 +1382,8 @@ export class LogAndMultiplyConverter {
 
 **Strong Typing**
 ```typescript
+import { valueConverter } from 'aurelia';
+
 interface DateFormatOptions {
   locale?: string;
   dateStyle?: 'full' | 'long' | 'medium' | 'short';
@@ -1316,6 +1409,8 @@ export class DateFormatConverter {
 
 **Generic Constraints**
 ```typescript
+import { valueConverter } from 'aurelia';
+
 interface Filterable {
   [key: string]: unknown;
 }
@@ -1369,7 +1464,7 @@ describe('CurrencyConverter', () => {
   });
   
   it('should format USD currency correctly', () => {
-    const result = converter.toView(1234.56, { locale: 'en-US', currency: 'USD' });
+    const result = converter.toView(1234.56, 'en-US', 'USD');
     expect(result).toBe('$1,234.56');
   });
   
@@ -1389,7 +1484,7 @@ describe('CurrencyConverter', () => {
 
 ### Issue: Converter Not Found
 
-**Problem**: Template shows error "No ValueConverter named 'myConverter' was found"
+**Problem**: The application throws `AUR0009` for `au:resource:value-converter:myConverter`
 
 **Solutions**:
 1. **Import the converter**:
@@ -1406,6 +1501,8 @@ describe('CurrencyConverter', () => {
 3. **Global registration**:
    ```typescript
    // In main.ts
+   import Aurelia from 'aurelia';
+   import { MyApp } from './my-app';
    import { MyConverter } from './my-converter';
    
    Aurelia.register(MyConverter).app(MyApp).start();
@@ -1428,7 +1525,7 @@ describe('CurrencyConverter', () => {
 2. **Use signals for global updates**:
    ```typescript
    readonly signals = ['data-changed'];
-   // Update only when signal is dispatched
+   // Runs when the value or a parameter changes, and when the signal is dispatched
    ```
 
 3. **Optimize template usage**:
@@ -1497,10 +1594,10 @@ describe('CurrencyConverter', () => {
 
 | Converter | Purpose | Parameters | Example |
 |-----------|---------|-------------|---------|
-| `t` | Translation | `key`, `options` | `${'hello' | t}` |
-| `df` | Date formatting | `options` | `${date | df:{ dateStyle: 'long' }}` |
-| `nf` | Number formatting | `options` | `${price | nf:{ style: 'currency', currency: 'USD' }}` |
-| `rt` | Relative time | None | `${timestamp | rt}` |
+| `t` | Translation | `key`, `options` | `${'hello' \| t}` |
+| `df` | Date formatting | `options` | `${date \| df:{ dateStyle: 'long' }}` |
+| `nf` | Number formatting | `options` | `${price \| nf:{ style: 'currency', currency: 'USD' }}` |
+| `rt` | Relative time | `options` | `${date \| rt}` |
 
 ### Usage Examples
 
@@ -1525,7 +1622,7 @@ Value converters in Aurelia 2 provide a powerful, flexible system for data trans
 - **Bidirectional support** - Handle both display formatting and input parsing
 - **Signal-based reactivity** - Automatic updates on global state changes  
 - **Context awareness** - Access binding context when needed
-- **Performance optimization** - Built-in caching and lazy evaluation support
+- **Performance optimization** - Supports your own caching and lazy evaluation
 - **Type safety** - Full TypeScript support with strong typing
 - **Flexible registration** - Multiple registration patterns for different needs
 - **Extensibility** - Easy to create custom converters for specific requirements

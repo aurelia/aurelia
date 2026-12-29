@@ -4,7 +4,7 @@ Learn how to work with checkboxes, radio buttons, select elements, and advanced 
 
 ## Overview
 
-Aurelia provides sophisticated support for collection-based form controls, going beyond simple arrays to support Sets, Maps, and custom collection types with optimal performance.
+Aurelia provides sophisticated support for collection-based form controls, going beyond simple arrays to support Sets and Maps with optimal performance.
 
 ## Checkboxes
 
@@ -143,11 +143,11 @@ For high-performance scenarios with frequent additions/removals, use Set collect
 ```typescript
 export class TagSelectionForm {
   availableTags = [
-    { id: 'frontend', name: 'Frontend Development', color: '#blue' },
-    { id: 'backend', name: 'Backend Development', color: '#green' },
-    { id: 'database', name: 'Database Design', color: '#orange' },
-    { id: 'devops', name: 'DevOps', color: '#purple' },
-    { id: 'mobile', name: 'Mobile Development', color: '#red' }
+    { id: 'frontend', name: 'Frontend Development', color: 'blue' },
+    { id: 'backend', name: 'Backend Development', color: 'green' },
+    { id: 'database', name: 'Database Design', color: 'orange' },
+    { id: 'devops', name: 'DevOps', color: 'purple' },
+    { id: 'mobile', name: 'Mobile Development', color: 'red' }
   ];
 
   // Set-based selection for O(1) lookups
@@ -510,17 +510,29 @@ export class AdvancedCountryForm {
 
 ### Select with Optgroups
 
+Add one getter for each group to `AdvancedCountryForm`:
+
+```typescript
+get northAmericanCountries(): Country[] {
+  return this.countries.filter(country => country.region === 'North America');
+}
+
+get europeanCountries(): Country[] {
+  return this.countries.filter(country => country.region === 'Europe');
+}
+```
+
 ```html
 <select value.bind="selectedCountry" matcher.bind="countryMatcher">
   <option model.bind="null">-- Select Country --</option>
   <optgroup label="North America">
-    <option repeat.for="country of countries | filter:isNorthAmerica"
+    <option repeat.for="country of northAmericanCountries"
             model.bind="country">
       ${country.name}
     </option>
   </optgroup>
   <optgroup label="Europe">
-    <option repeat.for="country of countries | filter:isEurope"
+    <option repeat.for="country of europeanCountries"
             model.bind="country">
       ${country.name}
     </option>
@@ -661,6 +673,6 @@ export class BulkSelectionForm {
 ## Related
 
 - [Form Basics](README.md) - Basic form inputs
-- [Validation](validation.md) - Validate form inputs
-- [Form Examples](examples.md) - Complete examples
+- [Validation](../../aurelia-packages/validation/README.md) - Validate form inputs
+- [Form Examples](advanced-patterns.md) - Complete examples
 - [List Rendering](../repeats-and-list-rendering.md) - Using repeat.for

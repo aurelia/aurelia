@@ -39,10 +39,10 @@ Find what you need quickly with this task-based guide:
 
 ### Conditional Logic
 
-- **Show content based on a condition?** → [Conditional Rendering: if.bind](conditional-rendering.md#using-ifbind)
-- **Toggle visibility frequently?** → [Conditional Rendering: show.bind](conditional-rendering.md#using-showbind)
-- **Handle multiple conditions?** → [Conditional Rendering: switch.bind](conditional-rendering.md#using-switchbind)
-- **Show if/else branches?** → [Conditional Rendering: else](conditional-rendering.md#ifelse-structures) - Use `else` after `if.bind`
+- **Show content based on a condition?** → [Conditional Rendering: if.bind](conditional-rendering.md#using-if.bind)
+- **Toggle visibility frequently?** → [Conditional Rendering: show.bind](conditional-rendering.md#using-show.bind)
+- **Handle multiple conditions?** → [Conditional Rendering: switch.bind](conditional-rendering.md#using-switch.bind)
+- **Show if/else branches?** → [Conditional Rendering: else](conditional-rendering.md#if-else-structures) - Use `else` after `if.bind`
 
 ### Styling
 
@@ -52,8 +52,8 @@ Find what you need quickly with this task-based guide:
 
 ### Components
 
-- **Use a component in my template?** → [Component Basics: Importing](../components/components.md#importing-components) - Use `<import from="./my-component"></import>`
-- **Make a component available globally?** → [Component Basics: Global Registration](../components/components.md#global-registration)
+- **Use a component in my template?** → [Component Basics: Importing](../components/components.md#using-components) - Use `<import from="./my-component"></import>`
+- **Make a component available globally?** → [Component Basics: Global Registration](../components/components.md#using-components)
 - **Pass data to a component?** → [Bindable Properties](../components/bindable-properties.md) - Use `@bindable` and bind in parent
 - **Get a reference to an element?** → [Template References](template-syntax/template-references.md) - Use `ref="elementName"`
 - **Slot content into a component?** → [Slotted Content](../components/shadow-dom-and-slots.md)
@@ -167,7 +167,7 @@ Not sure where to start? Follow this path:
 ## Performance Tips
 
 - Use `.to-view` binding for display-only data
-- Add `key` to `repeat.for` for dynamic lists
+- Add `key` to `repeat.for` when a refresh creates new objects
 - Use `show.bind` for frequent visibility toggles
 - Use `if.bind` for infrequent changes
 - Debounce rapid input events
@@ -178,7 +178,7 @@ Not sure where to start? Follow this path:
 - **Components not appearing?** → Don't forget `<import from="./component"></import>` (or register globally)
 - **Array changes not detected?** → Use array methods like `push()`, `splice()`, not direct index assignment
 - **Form input not updating?** → Use `.bind` or `.two-way`, not `.to-view`
-- **Performance issues with large lists?** → Add `key.bind` or `key:` to `repeat.for`
+- **Performance issues with large lists?** → Add `key.bind` or `key:` to `repeat.for` if a refresh creates new objects. Otherwise, use virtual scrolling or pagination
 - **Bindings not working?** → Check for typos in property names and binding commands
 
 ## Need Help?

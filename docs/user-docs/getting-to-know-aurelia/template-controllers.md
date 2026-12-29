@@ -4,7 +4,7 @@ description: Encapsulate templating logic in reusable controllers that coordinat
 
 # Template Controllers
 
-Template controllers are custom attributes that control how Aurelia renders the children of an element. Built-ins such as `if.bind`, `repeat.for`, `with.bind`, `switch.case`, `portal`, and `promise` live under `packages/runtime-html/src/resources/template-controllers` and all follow the same pattern:
+Template controllers are custom attributes that control how Aurelia renders the children of an element. Built-ins such as `if.bind`, `repeat.for`, `with.bind`, `switch.bind`, `portal`, and `promise` live under `packages/runtime-html/src/resources/template-controllers` and all follow the same pattern:
 
 1. The template compiler detects an attribute whose definition sets `isTemplateController: true` (see `packages/template-compiler/src/template-compiler.ts`).
 2. It emits a `HydrateTemplateController` instruction that carries the element's compiled view.
@@ -13,11 +13,12 @@ Template controllers are custom attributes that control how Aurelia renders the 
 Because template controllers sit in the compilation pipeline, they obey a few structural rules:
 
 - If you place several template controllers on the same element, Aurelia processes them from **right to left** so that the right-most controller receives the compiled template while the others receive markers that point at the inner instruction stack.
-- They cannot live on a surrogate `<template as-element="...">` and they cannot be applied via spread bindings (`...attrs`); both cases raise the `no_tc_on_surrogate` / `no_spread_template_controller` compiler errors.
+- They cannot live on the root `<template>` of a component, which is called the surrogate. That raises the `compiler_no_tc_on_surrogate` error.
+- They are not passed on by spread attributes (`...$attrs`). When you put `if.bind` on a component that captures its attributes, it controls the component itself.
 
 ## Declaring a Template Controller
 
-A template controller is just a custom attribute whose definition sets `isTemplateController: true`. There is **no implicit naming convention**—you must provide metadata via one of the following:
+A template controller is just a custom attribute whose definition sets `isTemplateController: true`. With the conventions of the bundler plugins, a class whose name ends in `TemplateController` becomes one without any metadata: `UnlessTemplateController` defines `unless`. In all other cases, you must provide metadata via one of the following:
 
 ### 1. `@templateController()` decorator
 
@@ -116,7 +117,7 @@ If you already use the `@customAttribute` decorator, add the `isTemplateControll
 
 ### 3. Static `$au` definition / `CustomAttribute.define`
 
-For generated code or library helpers, provide a static `$au` definition or call `CustomAttribute.define({ name: 'x', isTemplateController: true }, Type)`. Every built-in template controller uses this approach so the compiler can tree-shake unused controllers while still providing strongly typed metadata.
+For generated code or library helpers, provide a static `$au` definition or call `CustomAttribute.define({ name: 'x', isTemplateController: true }, Type)`. Every built-in template controller uses this approach so the compiler can tree-shake unused controllers while still providing strongly typed metadata. With the conventions of the bundler plugins, the name of a class with `$au` must not end in `TemplateController`, or the plugin replaces the definition.
 
 ## Managing the Hosted View
 
@@ -170,7 +171,7 @@ Because the same view gets reused, you can cache work (see `If.cache` and `Promi
 
 ## Coordinating Multiple Template Controllers
 
-When several template controllers decorate the same element, Aurelia walks the instruction list from **right to left** (`packages/template-compiler/src/template-compiler.ts`, section 4.1). Only the right-most controller receives the original compiled template. The controllers to its left only see the marker emitted by the inner controller. This is why sequences like `repeat.for="item of items" if.bind="item.visible"` behave predictably—the `if` sees the repeated view because it is to the right of `repeat`.
+When several template controllers decorate the same element, Aurelia walks the instruction list from **right to left** (`packages/template-compiler/src/template-compiler.ts`). Only the right-most controller receives the original compiled template. The controllers to its left only see the marker emitted by the inner controller. This is why sequences like `repeat.for="item of items" if.bind="item.visible"` behave predictably—the `if` sees the repeated view because it is to the right of `repeat`.
 
 Template controllers can also cooperate via the optional `link()` hook. The built-in `else` controller uses it to register its `IViewFactory` with the nearest preceding `if`:
 
@@ -217,9 +218,9 @@ The structural rule is strict:
 
 ## Restrictions and Gotchas
 
-- **No surrogate usage** – Placing a template controller on `<template as-element="foo">` throws `compiler_no_tc_on_surrogate` because surrogates do not own render locations.
-- **No spread bindings** – `...attrs="bindable"` intentionally skips template controllers since spreading could hide structural markup (`packages/template-compiler/src/errors.ts`, `no_spread_template_controller`). Register them explicitly instead.
-- **One template per controller** – The compiler only emits one `IViewFactory` per controller. If you need secondary content (like the `else` branch), capture another controller's factory in `link()` or build an additional view manually using `ViewFactory`/`CustomElementDefinition` as shown earlier.
+- **No surrogate usage** – Placing a template controller on the root `<template>` of a component throws `compiler_no_tc_on_surrogate` because surrogates do not own render locations.
+- **No spread bindings** – `...$attrs` intentionally skips template controllers since spreading could hide structural markup. Write them explicitly on the inner element instead.
+- **One template per controller** – The compiler only emits one `IViewFactory` per controller. If you need secondary content (like the `else` branch), capture another controller's factory in `link()` or build an additional view manually using `ViewFactory`/`CustomElementDefinition`.
 - **Container strategy matters** – Disposing one synthetic view leaves the factory's registrations intact. With `'new'`, explicitly disposable registrations in the private container are released with the template controller, after its owned views are disposed. With `'reuse'`, the borrowed container stays with its existing owner.
 - **Lifecycle ownership** – A created view remains with its template controller through teardown. Deactivate it during `detaching`, include it in `accept(visitor)`, and release it from `dispose()`.
 

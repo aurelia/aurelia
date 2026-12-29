@@ -27,7 +27,7 @@ For content projection without Shadow DOM, use [`<au-slot>`](#au-slot) instead.
 Before using `<slot>`, enable Shadow DOM on your component:
 
 {% tabs %}
-{% tab title="modal.ts" %}
+{% tab title="au-modal.ts" %}
 ```typescript
 import { customElement, useShadowDOM } from 'aurelia';
 
@@ -37,7 +37,7 @@ export class AuModal {}
 ```
 {% endtab %}
 
-{% tab title="modal.html" %}
+{% tab title="au-modal.html" %}
 ```html
 <div class="modal">
     <div class="modal-inner">
@@ -58,11 +58,11 @@ Because we named our component `au-modal` we will then use it like this:
 </au-modal>
 ```
 
-Notice how we add `slot="content"` to the projected node? This tells Aurelia to send that markup to the `<slot name="content">` target. When you target the default slot you omit the `slot` attribute entirely. Custom elements can have multiple slots, so how do we tell Aurelia where to project our content?
+Notice how there's no `slot` attribute on the projected node? When you target the default slot you omit the `slot` attribute entirely. Custom elements can have multiple slots, so how do we tell Aurelia where to project our content?
 
 ### Named slots
 
-A named slot is no different to a conventional slot. The only difference is the slot has a name we can reference. A slot without a name gets the name `default` by default.
+A named slot is no different to a conventional slot. The only difference is the slot has a name we can reference. A slot without a name is the default slot.
 
 ```html
 <div class="modal">
@@ -106,9 +106,12 @@ The `<slot>` element comes with an event based way to listen to its changes. Thi
 ```
 {% endcode %}
 
-{% code title="my-app.ts overflow="wrap" lineNumbers="true" %}
+{% code title="my-app.ts" overflow="wrap" lineNumbers="true" %}
 ```typescript
-class MyApp {
+import { useShadowDOM } from 'aurelia';
+
+@useShadowDOM()
+export class MyApp {
   handleSlotChange(nodes: Node[]) {
     console.log('new nodes are:', nodes);
   }
@@ -118,11 +121,12 @@ class MyApp {
 
 #### At the projection source (custom element host), with the `@children` decorator
 
-In case where it's not desirable to go to listen to projection change at the targets (`<slot>` elements), it's also possible to listen to projection at the source with `@children` decorator. Decorating a property on a custom element class with `@children` decorator will setup mutation observer to notify of any changes, like the following example:
+In case where it's not desirable to go to listen to projection change at the targets (`<slot>` elements), it's also possible to listen to projection at the source with `@children` decorator. Decorating a property on a custom element class with `@children` decorator will setup mutation observer to notify of any changes to the direct children of the host, like the following example. Use it on a component with Shadow DOM. Without Shadow DOM, the content moves into the component's own template, where `@children` usually doesn't find it. In that case, use `@slotted`.
 {% code title="my-details.ts" overflow="wrap" lineNumbers="true" %}
 ```typescript
-import { children } from 'aurelia';
+import { children, useShadowDOM } from 'aurelia';
 
+@useShadowDOM()
 export class MyDetails {
   @children('div') divs: HTMLElement[];
 }
@@ -168,9 +172,10 @@ export class MyItem {
 {% endcode %}
 {% code title="my-list.ts" overflow="wrap" lineNumbers="true" %}
 ```typescript
-import { children } from 'aurelia';
+import { children, useShadowDOM } from 'aurelia';
 import { MyItem } from './my-item';
 
+@useShadowDOM()
 export class MyList {
   @children('my-item') items: MyItem[];
 }
@@ -179,7 +184,8 @@ export class MyList {
 
 {% code title="my-app.html" overflow="wrap" lineNumbers="true" %}
 ```html
-<import from="my-list">
+<import from="./my-item"></import>
+<import from="./my-list"></import>
 
 <my-list>
   <my-item repeat.for="option of options" value.bind="option.value"></my-item>
@@ -191,9 +197,10 @@ As `items` property is decorated with `@children('my-item')`, its values is alwa
 
 {% code title="my-list.ts" overflow="wrap" lineNumbers="true" %}
 ```typescript
-import { children } from 'aurelia';
+import { children, useShadowDOM } from 'aurelia';
 import { MyItem } from './my-item';
 
+@useShadowDOM()
 export class MyList {
   @children({
     query: 'my-item',
@@ -363,7 +370,7 @@ It is possible to inject an instance of `IAuSlotsInfo` in a element component vi
 import { resolve } from 'aurelia';
 import { IAuSlotsInfo } from '@aurelia/runtime-html';
 
-class MyElement {
+export class MyElement {
   private readonly slotInfo = resolve(IAuSlotsInfo);
 
   binding() {
@@ -497,6 +504,8 @@ ${foo}
 
 {% tab title="foo-bar.ts" %}
 ```typescript
+import { bindable } from 'aurelia';
+
 export class FooBar {
   @bindable public foo: string;
 }
@@ -591,6 +600,8 @@ ${foo}
 
 {% tab title="foo-bar.ts" %}
 ```typescript
+import { bindable } from 'aurelia';
+
 export class FooBar {
   @bindable public foo: string;
 }
@@ -690,6 +701,8 @@ ${foo}
 
 {% tab title="foo-bar.ts" %}
 ```typescript
+import { bindable } from 'aurelia';
+
 export class FooBar {
   @bindable public foo: string;
 }
@@ -710,7 +723,7 @@ Let's consider another example of `$host` which highlights the communication bet
       <h4>Last Name</h4>
     </au-slot>
     <template repeat.for="person of people">
-      <au-slot name="content" expose.bind="{ person, $event, $odd, $index }">
+      <au-slot name="content" expose.bind="{ person, $even, $odd, $index }">
         <div>${person.firstName}</div>
         <div>${person.lastName}</div>
       </au-slot>
@@ -811,7 +824,7 @@ It is possible to provide multiple projections to a single slot.
 
 This is useful for many cases. One evident example would a 'tabs' custom element.
 
-{% code title="my-element.html" %}
+{% code title="my-tabs.html" %}
 ```html
 <au-slot name="header"></au-slot>
 <au-slot name="content"></au-slot>
@@ -894,22 +907,22 @@ One way to subscribe to `au-slot` changes is via the `@slotted` decorator, like 
 ```typescript
 import { slotted } from 'aurelia';
 
-export class MySummaryElement {
+export class MySummary {
   @slotted('p') paragraphs // assert paragraphs.length === 2
 }
 ```
 {% endcode %}
 
-After rendering, the `MySummaryElement` instance will have paragraphs value as an array of 2 `<p>` element as seen in the `app.html`.
+After rendering, the `MySummary` instance will have paragraphs value as an array of 2 `<p>` element as seen in the `app.html`.
 
-The `@slotted` decorator will invoke change handler upon initial rendering, and whenever there's a mutation after wards, while the owning custom element is still active.
+The `@slotted` decorator will invoke change handler whenever the list of matching nodes changes, while the owning custom element is still active. This includes the initial rendering, if there are matching nodes.
 By default, the callback will be selected based on the name of the decorated property. For example: `paragraphs` -> `paragraphsChanged`, like the following example:
 
 {% code title="my-summary.ts" overflow="wrap" lineNumbers="true" %}
 ```typescript
 import { slotted } from 'aurelia';
 
-export class MySummaryElement {
+export class MySummary {
   @slotted('p') paragraphs // assert paragraphs.length === 2
 
   paragraphsChanged(ps: HTMLParagraphElement[]) {
@@ -939,8 +952,8 @@ export class MySummaryElement {
 
 {% hint style="info" %}
 ### Change handler callback reminders
-- The change handler will be called upon the initial rendering, and after every mutation afterwards while the custom element is still active
-{% %}
+- The change handler will be called upon the initial rendering if there are matching nodes, and afterwards whenever the list of matching nodes changes while the custom element is still active
+{% endhint %}
 
 #### `@slotted` usage
 
@@ -961,7 +974,7 @@ The `@slotted` decorator can be used in multiple forms:
 
 {% hint style="info" %}
 Note: the `@slotted` decorator won't be notified if the children of a slotted node change — only if you change (e.g. add or delete) the actual nodes themselves.
-{% %}
+{% endhint %}
 
 ### With `slotchange` binding
 
@@ -999,16 +1012,16 @@ An example of using `slotchange` behavior may look like the following:
 ```typescript
 import { slotted } from 'aurelia';
 
-export class MySummaryElement {
-  @slotted('p') paragraphs // assert paragraphs.length === 1
+export class MySummary {
+  @slotted('p') paragraphs // assert paragraphs.length === 2, one for each <au-slot>
 
   onContentChange = (name: string, nodes: Node[]) => {
     // handle the new set of nodes here
-    console.assert(this === undefined);
+    console.assert(this instanceof MySummary);
   }
 
   doSomething(name: string, nodes: Node[]) {
-    console.assert(this instanceof MySummaryElement);
+    console.assert(this instanceof MySummary);
   }
 }
 ```

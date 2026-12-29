@@ -21,7 +21,7 @@ You can call functions defined on your view model. For example:
 ```typescript
 export class MyApp {
   adder(val1: number, val2: number): number {
-    return parseInt(val1) + parseInt(val2);
+    return val1 + val2;
   }
 }
 ```
@@ -292,17 +292,11 @@ Aurelia automatically observes arrays used in interpolation. For large arrays th
 {% code title="Large array optimization" %}
 ```typescript
 export class MyApp {
-  private _cachedResult: string = '';
-  private _lastArrayLength: number = 0;
-
+  // Aurelia keeps the result until the data that the getter reads changes
   get expensiveArrayComputation() {
-    if (this.largeArray.length !== this._lastArrayLength) {
-      this._cachedResult = this.largeArray
-        .filter(/* complex filter */)
-        .reduce(/* expensive operation */, '');
-      this._lastArrayLength = this.largeArray.length;
-    }
-    return this._cachedResult;
+    return this.largeArray
+      .filter(/* complex filter */)
+      .reduce(/* expensive operation */, '');
   }
 }
 ```
@@ -350,12 +344,12 @@ export class MyApp {
 
 ### Error-Prone Expressions
 
-Some expressions can throw runtime errors. Use defensive patterns:
+Some expressions can throw runtime errors or render nothing. Use defensive patterns:
 
-{% code title="❌ Can throw errors" %}
+{% code title="❌ Can throw errors or render nothing" %}
 ```html
-<p>${user.profile.name}</p>           <!-- Error if user or profile is null -->
-<p>${items[selectedIndex].title}</p>  <!-- Error if index out of bounds -->
+<p>${user.profile.name}</p>           <!-- Renders empty if user or profile is null -->
+<p>${items[selectedIndex].title}</p>  <!-- Renders empty if index out of bounds -->
 <p>${calculateTotal()}</p>            <!-- Error if method throws -->
 ```
 {% endcode %}

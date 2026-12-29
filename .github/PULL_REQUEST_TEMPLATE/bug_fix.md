@@ -23,6 +23,8 @@ What goes wrong for someone using Aurelia? Show the shortest template or call th
 
 <!---
 * List and link relevant issues here.
+For code changes while we prepare 2.0, link the "PR welcome" issue or mention what a maintainer agreed to review.
+If neither applies, check with a maintainer on the issue first. See docs/CONTRIBUTING.md.
 -->
 
 ## 💁 Your Solution

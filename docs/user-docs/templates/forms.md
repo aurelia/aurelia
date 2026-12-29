@@ -177,7 +177,7 @@ export class ProfileForm {
 }
 ```
 
-`value-as-number` binds to the input's `valueAsNumber`, so `age` is a `number` (or `NaN` when the field is empty/invalid).
+`value-as-number.bind` reads the input's `valueAsNumber`. Clearing the field sets `age` to `NaN`. Entering 17 sets it to the number `17`, even though that's below `min="18"`.
 
 With `value.bind`, selecting February 29, 2024 sets `birthDate` to `'2024-02-29'` (`YYYY-MM-DD`), regardless of how the browser displays it. The `datetime-local` field sets `appointmentTime` to a string such as `'2026-01-15T09:30'`, without a time zone. Clearing either date field sets the corresponding property to `''`.
 
@@ -2777,12 +2777,12 @@ export class RealTimeValidationForm {
 
   private async validateEmail(email: string) {
     try {
-      const valid = await this.isEmailValid(email);
+      const { valid } = await this.validationController.validate({ object: this.user, propertyName: 'email' });
       if (email !== this.user.email) return; // The value has changed since
       this.validationStates.email = {
         checking: false,
         valid,
-        message: valid ? 'Email is valid' : 'Email format is invalid'
+        message: valid ? 'Email is valid' : 'Email is invalid'
       };
     } catch (error) {
       this.validationStates.email = {

@@ -127,10 +127,10 @@ export class OnboardingWizard {
       .ensure('dateOfBirth')
         .required()
         .satisfies((value: string) => {
-          const age = this.calculateAge(new Date(value));
+          const age = this.calculateAge(value);
           return age >= 18 && age <= 120;
         })
-        .withMessage('You must be at least 18 years old')
+        .withMessage('You must be between 18 and 120 years old')
         .when(() => this.currentStep === 2 || this.isLastStep)
       .ensure('phone')
         .required()
@@ -139,12 +139,13 @@ export class OnboardingWizard {
         .when(() => this.currentStep === 2 || this.isLastStep);
   }
 
-  private calculateAge(birthDate: Date): number {
+  private calculateAge(birthDate: string): number {
+    const [year, month, day] = birthDate.split('-').map(Number);
     const today = new Date();
-    let age = today.getFullYear() - birthDate.getFullYear();
-    const monthDiff = today.getMonth() - birthDate.getMonth();
+    let age = today.getFullYear() - year;
+    const monthDiff = today.getMonth() + 1 - month;
 
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < day)) {
       age--;
     }
 

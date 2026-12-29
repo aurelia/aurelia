@@ -197,7 +197,7 @@ Advanced style binding techniques enable sophisticated styling patterns and bett
 
 ### Object-Based Style Binding
 
-For complex styling scenarios, bind an entire style object. It ignores vendor-prefixed properties, so set those with `.style`.
+For complex styling scenarios, bind an entire style object. In 2.0.0-rc.2, `style.bind` ignores numeric values in an object. Use strings, for example `opacity: '0.5'` and `width: '12px'`. Object bindings also ignore vendor-prefixed properties, so set those with `.style`.
 
 ```html
 <div style.bind="cardStyles">Beautifully styled card</div>

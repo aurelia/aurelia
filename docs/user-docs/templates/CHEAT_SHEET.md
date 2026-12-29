@@ -506,7 +506,7 @@ Need to toggle visibility?
 ### Which binding mode?
 
 ```
-Binding to form input?
+Binding a native field's value (checked for a checkbox or radio button)?
 ├─ YES → Use .bind (auto two-way)
 └─ NO  → Displaying data only?
          ├─ YES → Use .to-view (better performance)

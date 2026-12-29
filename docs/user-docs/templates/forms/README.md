@@ -158,7 +158,7 @@ export class ProfileForm {
 }
 ```
 
-`value-as-number` binds to the input's `valueAsNumber`, so `age` is a `number` (or `NaN` when the field is empty/invalid).
+`value-as-number.bind` reads the input's `valueAsNumber`. Clearing the field sets `age` to `NaN`. Entering 17 sets it to the number `17`, even though that's below `min="18"`.
 
 With `value.bind`, selecting February 29, 2024 sets `birthDate` to `'2024-02-29'` (`YYYY-MM-DD`), regardless of how the browser displays it. The `datetime-local` field sets `appointmentTime` to a string such as `'2026-01-15T09:30'`, without a time zone. Clearing either date field sets the corresponding property to `''`.
 
@@ -185,7 +185,7 @@ Aurelia supports all HTML5 input types:
 
 ### Binding Modes
 
-While `value.bind` is automatic two-way binding, you can be explicit:
+On a native text input, `value.bind` is two-way. On a component's `value` property, `.bind` is to-view unless the component sets a different mode. You can also choose a direction explicitly:
 
 ```html
 <!-- Two-way binding (default for inputs) -->
@@ -336,8 +336,8 @@ Now that you understand basic form inputs, explore:
 
 ## Common Pitfalls
 
-- **Forgetting `.bind`** - Must use `.bind` for two-way binding
-- **Type mismatches** - Number inputs return strings, convert if needed
+- **Forgetting the binding** - On a text input, `value="username"` displays the word `username`. Use `value.bind="username"` to edit the property.
+- **Type mismatches** - On a number input, `value.bind` gives you a string. Use `value-as-number.bind` for a number.
 - **Array index assignment** - Use `this.items.splice(index, 1, value)`, not `this.items[index] = value`
 - **Missing labels** - Always include labels for accessibility
 

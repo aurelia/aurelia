@@ -80,6 +80,15 @@ describe('fetch-client/http-client.spec.ts', function () {
       );
     });
 
+    it('throws AUR5007 when the exponential retry interval is less than one second', function () {
+      const { client } = createTestClient(() => Promise.resolve(new Response('ok')));
+
+      assert.throws(
+        () => client.configure(config => config.withRetry({ maxRetries: 3, interval: 999, strategy: RetryStrategy.exponential })),
+        /AUR5007/,
+      );
+    });
+
     it('retries the request maxRetries times', async function () {
       const { client, requests } = createTestClient(async (req, record) => {
         await record(req);
@@ -424,17 +433,27 @@ describe('fetch-client/http-client.spec.ts', function () {
       assert.deepStrictEqual(delays, [250, 500]);
     });
 
-    it('waits doubling intervals with the exponential retry strategy', async function () {
-      const { client, delays } = createTestClient(async () => serverError());
-      client.configure(config => config
-        .withBaseUrl(baseUrl)
-        .rejectErrorResponses()
-        .withRetry({ maxRetries: 2, interval: 2000, strategy: RetryStrategy.exponential }));
+    for (const [options, expected] of [
+      [{}, [1000, 2000, 4000]],
+      [{ interval: 1000 }, [1000, 2000, 4000]],
+      [{ interval: 1500 }, [1500, 3000, 6000]],
+      [{ interval: 2000 }, [2000, 4000, 8000]],
+    ] as const) {
+      const start = 'interval' in options ? `${options.interval} ms` : 'the default interval';
+      it(`doubles the delay for exponential retries starting at ${start}`, async function () {
+        const { client, delays } = createTestClient(serverError);
+        client.configure(config => config
+          .withBaseUrl(baseUrl)
+          .rejectErrorResponses()
+          .withRetry({ maxRetries: 3, strategy: RetryStrategy.exponential, ...options }));
 
-      await rejector(client.fetch('users/1'));
+        const error = await rejector(client.fetch('users/1'));
 
-      assert.deepStrictEqual(delays, [2000, 4000]);
-    });
+        assert.instanceOf(error, Response);
+        assert.strictEqual((error as Response).status, 500);
+        assert.deepStrictEqual(delays, expected);
+      });
+    }
 
     it('waits random intervals within the configured bounds with the random retry strategy', async function () {
       const originalRandom = Math.random;

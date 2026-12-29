@@ -10,7 +10,7 @@ Get Aurelia up and running in 5 minutes or less. If you already have a website, 
 ## Prerequisites
 
 - A code editor of your choice
-- [Node.js](https://nodejs.org/en/) (latest version recommended) for the scaffolded app path
+- [Node.js](https://nodejs.org/en/) 24.x and npm for the scaffolded app path
 
 ## Option 1: Try Aurelia in the browser
 
@@ -27,9 +27,9 @@ npx makes aurelia
 ```
 
 When prompted:
-- **Project name**: Enter your project name
-- **Setup**: Choose TypeScript (recommended) or ESNext
-- **Install dependencies**: Select "Yes"
+- **Project name**: Use `hello-world` to follow the tutorial below, or enter your own name.
+- **Setup**: Choose **Default TypeScript Aurelia 2 App** or **Default ESNext Aurelia 2 App** (JavaScript).
+- **Install dependencies**: Select **Yes, use npm**.
 
 {% hint style="info" %}
 **Why TypeScript?** Get intellisense, type safety, and better tooling support out of the box.
@@ -37,14 +37,14 @@ When prompted:
 
 ### Run Your App
 
-Navigate to your project and start the development server:
+Start the development server in your project folder. If you chose a different name, use it instead of `hello-world`:
 
 ```bash
-cd your-project-name
+cd hello-world
 npm start
 ```
 
-Your browser will automatically open to `http://localhost:9000` showing your new Aurelia app.
+If the browser doesn't open, follow the URL Vite prints, usually `http://localhost:9000`.
 
 ## Verify Everything Works
 
@@ -52,7 +52,7 @@ You should see a short text such as "Delete me" in your browser. The development
 
 ## What's Next?
 
-- **New to Aurelia?** Try our [Hello World Tutorial](quick-start-guide/) for a hands-on introduction
+- **New to Aurelia?** Keep the server running and continue with [Step 2 of the Hello World Tutorial](quick-start-guide/README.md#step-2-understand-the-basics).
 - **Ready for more?** Explore our [developer guides](../developer-guides/bundlers/README.md) and [tutorials](../tutorials/building-a-todo-application.md)
 - **Need help?** Check out [troubleshooting](../developer-guides/debugging-and-troubleshooting.md)
 

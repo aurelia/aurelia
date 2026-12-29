@@ -15,7 +15,7 @@ Aurelia 2 provides official support for modern build tools that offer fast devel
 
 ## Vite (Recommended)
 
-Vite provides lightning-fast development with instant hot module replacement and optimized production builds. **Recommended for new projects.**
+Vite supports hot module replacement (HMR) during development and optimized production builds. **Recommended for new projects.**
 
 ### Why Vite?
 - ⚡ Instant server start and HMR
@@ -53,6 +53,8 @@ export default defineConfig({
 ```
 
 With Vite 7 and a `target` of `ES2022` or later in `tsconfig.json`, also add `esbuild: { target: 'es2022' }` to the configuration. Vite 8 doesn't need it.
+
+For production, remove `useDev: true` if your configuration sets it. With `@aurelia/vite-plugin` 2.0.0-rc.2, also run `vite build --mode production` (`npm run build -- --mode production` in the starter). Without the explicit mode, even `aurelia()` can bundle the development files.
 
 ### TypeScript Support
 
@@ -360,7 +362,9 @@ export class MyComponent {
 }
 ```
 
-With `@aurelia/vite-plugin`, static relative asset URLs in conventional HTML templates are also processed through the vite asset pipeline:
+With `@aurelia/vite-plugin` 2.0.0-rc.2, import the image as above and bind the URL with `<img src.bind="logoUrl" alt="Logo">`. The static template URL handling below isn't in RC.2.
+
+In newer builds, the plugin also passes static relative asset URLs in conventional HTML templates through Vite's asset pipeline:
 
 ```html
 <template>
@@ -889,9 +893,10 @@ Webpack also needs a rule:
 
 #### Slow development builds
 - For Webpack: Enable `experiments.lazyCompilation` and proper development aliases
-- For Vite: Leave `useDev` unset in the Aurelia plugin options. Development mode already uses the development bundles, and `true` also puts them into the production build
+- For Vite: Leave `useDev` unset. On 2.0.0-rc.2, use `vite build --mode production` to select the production bundles.
 
 #### HMR not working
+- With Vite, editing an existing child template can update the page in place. If you edit the root template or add a new `<import>` to a child template, reload the page. Vite can report a hot update even when the new content is missing.
 - Verify HMR is enabled in both bundler and Aurelia loader configurations
 - Check browser console for HMR-related warnings
 

@@ -20,7 +20,7 @@ Build a polished task management app while experiencing Aurelia's key advantages
 ## Prerequisites
 
 You'll need:
-- **Node.js, the latest LTS version** ([Download here](https://nodejs.org/))
+- [Node.js](https://nodejs.org/) 24.x and npm for this tutorial
 - **A code editor** ([VS Code](https://code.visualstudio.com/) recommended)
 - **Basic knowledge** of HTML, CSS, and JavaScript
 
@@ -40,15 +40,15 @@ npx makes aurelia
 
 When prompted:
 - **Project name**: `my-task-app`
-- Choose **TypeScript** or **JavaScript** template (TypeScript recommended)
-- **Install dependencies**: `Yes`
+- Choose **Default TypeScript Aurelia 2 App**. The task manager below uses TypeScript.
+- **Install dependencies**: **Yes, use npm**
 
 ```bash
 cd my-task-app
 npm start
 ```
 
-Your app opens at `http://localhost:9000` and shows a short text such as "Delete me".
+Open the URL Vite prints (usually `http://localhost:9000`). The page shows a short text such as "Delete me".
 
 ### Step 2: Project Structure
 
@@ -91,7 +91,7 @@ export class MyApp {
 <!-- HTML template goes here -->
 ```
 
-The `${}` syntax binds data from your view-model to the template. When `message` changes, the `<h1>` automatically updates!
+If you try this example, save both files and reload the page to see **Hello World!** The `${}` syntax binds data from your view-model to the template. When `message` changes, the `<h1>` automatically updates!
 
 ## Build Your Task App
 

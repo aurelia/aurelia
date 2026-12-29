@@ -73,6 +73,8 @@ my-aurelia-library/
 
 ### Package.json Configuration
 
+The `^2.0.0` ranges and the `aurelia@2.0.0` URL below assume the stable release. To try the example on 2.0.0-rc.2, use `2.0.0-rc.2` for Aurelia in the peer and development dependencies, in the consuming app, and in the import map. Replace the sample library name and URL with your own.
+
 ```json
 {
   "name": "@yourorg/aurelia-ui-library",

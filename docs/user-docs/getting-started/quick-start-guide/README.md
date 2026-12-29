@@ -21,7 +21,7 @@ An interactive hello world app where typing in a text field instantly updates th
 
 ## Step 1: Create Your Project
 
-Open your terminal and create a new Aurelia project:
+If you already started a Default app in the Quick Install Guide, keep it running and go to Step 2. Use your project folder wherever the tutorial says `hello-world`. Otherwise, open a terminal and create a new project:
 
 ```bash
 npx makes aurelia
@@ -31,8 +31,6 @@ When prompted:
 - Project name: `hello-world`
 - Setup: Choose **Default TypeScript Aurelia 2 App** or **Default ESNext Aurelia 2 App** (JavaScript)
 - Install dependencies: **Yes, use npm**
-
-If you chose JavaScript, use `.js` wherever the tutorial says `.ts`. Edit the existing `src/my-app.js` and create `src/hello-name.js` in Step 3. Don't add a second file called `my-app.ts`.
 
 Navigate to your project and start the development server:
 
@@ -44,6 +42,8 @@ npm start
 A browser window opens with a short text such as "Delete me". Congratulations! You just ran your first Aurelia app.
 
 ## Step 2: Understand the Basics
+
+If you chose JavaScript, use `.js` wherever the tutorial says `.ts`. Edit the existing `src/my-app.js` and create `src/hello-name.js` in Step 3. Don't add a second file called `my-app.ts`.
 
 Aurelia apps are built with **components** that have two parts:
 - **View-model** (`.ts`/`.js`): Your logic and data
@@ -62,6 +62,8 @@ And replace the contents of `src/my-app.html` with the view:
 ```html
 <div class="message">${message}</div>
 ```
+
+Save both files and reload the page. You should see **Hello World!**
 
 The `${message}` syntax is **string interpolation** - it displays the value from your view-model.
 
@@ -104,7 +106,7 @@ Update `src/my-app.html` to use your new component:
 </div>
 ```
 
-**Important:** The `<import>` element is required to use your component. It tells Aurelia to load the `hello-name` component from the specified path. Without it, the `<hello-name>` tag won't work and nothing will render (with no error message).
+**Important:** The `<import>` element is required to use your component. It tells Aurelia to load the `hello-name` component from the specified path. Without it, `<hello-name>` stays empty unless you registered the component elsewhere.
 
 **Alternative:** You can also [register components globally](../../essentials/components.md#option-2-global-registration) in `main.ts` if you want to use them everywhere without imports.
 

@@ -503,7 +503,7 @@ Update `src/pages/projects-overview-page.html` to replace the inline project cre
   <button if.bind="searchQuery" click.trigger="syncQueryToUrl()" t="projects.shareFilter">
     Share Filter
   </button>
-  <a load="route: project-create" class="btn" t="projects.addProject">
+  <a load="../new" class="btn" t="projects.addProject">
     Add project
   </a>
 </section>
@@ -625,10 +625,10 @@ Update `src/components/project-card.html`:
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: project-detail; params.bind: { id: project.id }" t="projects.openProject">
+    <a load="../detail/${project.id}" t="projects.openProject">
       Open project
     </a>
-    <a load="route: project-edit; params.bind: { id: project.id }" t="form.editProject">
+    <a load="../edit/${project.id}" t="form.editProject">
       Edit
     </a>
     <button class="project-card__remove" click.trigger="remove()" t="projects.remove">

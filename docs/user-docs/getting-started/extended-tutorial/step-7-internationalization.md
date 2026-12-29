@@ -410,7 +410,7 @@ Update `src/components/project-card.html`:
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: project-detail; params.bind: { id: project.id }" t="projects.openProject">
+    <a load="../detail/${project.id}" t="projects.openProject">
       Open project
     </a>
     <button class="project-card__remove" click.trigger="remove()" t="projects.remove">

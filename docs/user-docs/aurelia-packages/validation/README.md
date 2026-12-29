@@ -127,4 +127,4 @@ Looking for end-to-end scenarios? Jump to the [validation outcome recipes](./out
 
 A playable demo can be seen below if you want to see the validation plugin in action. You can try adding new properties and playing around with the code to learn how to use the validation plugin.
 
-{% embed url="https://stackblitz.com/edit/au2-validation-required" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/validation/quick-rundown?file=src/awesome-component.ts" %}

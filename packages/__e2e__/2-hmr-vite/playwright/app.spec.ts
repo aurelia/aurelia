@@ -23,8 +23,12 @@ test.describe.serial('examples/hmr-webpack-e2e/app.spec.ts', function () {
     let appFilePath: string;
     let inputFilePath: string;
     let textFilePath: string;
+    const rootTemplate = path.resolve(__dirname, '../src/app.html');
+    const childTemplate = path.resolve(__dirname, '../src/components/my-input.html');
 
     [
+      rootTemplate,
+      childTemplate,
       appFilePath = '../src/app.ts',
       inputFilePath = '../src/components/my-input.ts',
       textFilePath = '../src/components/my-text.html',
@@ -35,10 +39,77 @@ test.describe.serial('examples/hmr-webpack-e2e/app.spec.ts', function () {
       contentMap.set(filePath, originalContent);
     });
 
-    test.afterEach(() => {
+    let reloads: number;
+    test.beforeEach(({ page }) => {
+      reloads = 0;
+      page.on('framenavigated', frame => {
+        if (frame === page.mainFrame()) ++reloads;
+      });
+    });
+
+    async function save(file: string, contents: string) {
+      // Vite's watcher coalesces writes to the same file within 50 ms.
+      await new Promise(resolve => setTimeout(resolve, 100));
+      fs.writeFileSync(file, contents);
+    }
+
+    test.afterEach(async () => {
       for (const [filePath, originalContent] of contentMap) {
-        fs.writeFileSync(filePath, originalContent, { encoding: 'utf-8' });
+        if (fs.readFileSync(filePath, 'utf8') !== originalContent) {
+          await save(filePath, originalContent);
+        }
       }
+    });
+
+    test('reloads once per root template edit without recreating the app on the old page', async ({ page }) => {
+      await expect(page.locator('app > div')).toHaveText('Hello World!');
+      await save(rootTemplate, '<h1>First</h1>');
+      await expect(page.locator('app > h1')).toHaveText('First');
+      expect(reloads).toBe(1);
+
+      await save(rootTemplate, '<h1>Second</h1>');
+      await expect(page.locator('app > h1')).toHaveText('Second');
+      expect(reloads).toBe(2);
+      expect(await page.evaluate(() => sessionStorage.getItem('appCreations'))).toBe('3');
+    });
+
+    test('recovers after a root template edit prevents startup', async ({ page }) => {
+      await expect(page.locator('app > div')).toHaveText('Hello World!');
+      const error = page.waitForEvent('pageerror');
+      await save(rootTemplate, '<h1 textcontent.bind="("></h1>');
+      expect((await error).message).toContain('AUR0155');
+      expect(reloads).toBe(1);
+
+      await save(rootTemplate, '<h1>Corrected</h1>');
+      await expect(page.locator('app > h1')).toHaveText('Corrected');
+      expect(reloads).toBe(2);
+    });
+
+    test('reloads when a separate edit adds only the root template import', async ({ page }) => {
+      await expect(page.locator('app > div')).toHaveText('Hello World!');
+      const element = '<my-text text="hello"></my-text>';
+      await save(rootTemplate, element);
+      await expect(page.locator('app > my-text')).toHaveText('');
+      expect(reloads).toBe(1);
+
+      await save(rootTemplate, `<import from="./components/my-text.html"></import>${element}`);
+      await expect(page.locator('app > my-text')).toHaveText('42');
+      expect(reloads).toBe(2);
+    });
+
+    test('preserves input through repeated child template edits and a root class edit', async ({ page }) => {
+      await expect(page.locator('app p')).toHaveText('Hello 2!');
+      await page.fill('input', 'draft');
+      await save(childTemplate, `<p>Updated: \${value}</p>`);
+      await expect(page.locator('app p')).toHaveText('Updated: Hello 2!');
+      await save(childTemplate, `<p>Updated again: \${value}</p>`);
+      await expect(page.locator('app p')).toHaveText('Updated again: Hello 2!');
+      expect(await page.evaluate(() => sessionStorage.getItem('inputCreations'))).toBe('3');
+      const app = path.resolve(__dirname, appFilePath);
+      await save(app, contentMap.get(app)!.replace('export class App {', 'export class App { id = 1;'));
+      await page.waitForFunction(() => sessionStorage.getItem('appCreations') === '2');
+      await expect(page.locator('input')).toHaveValue('draft');
+      expect(reloads).toBe(0);
     });
 
     test(`rerenders without flushing <input> state`, async function ({ page }) {

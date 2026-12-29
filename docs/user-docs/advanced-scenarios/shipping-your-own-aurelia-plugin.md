@@ -78,6 +78,8 @@ Aurelia
 
 ### Configurable Plugin
 
+This version replaces the basic plugin. Supply your own `MyComponent`. To use the theme in that component, read `resolve(IMyPluginOptions).theme` in a field initializer, importing `resolve` from `aurelia`.
+
 ```typescript
 import { DI, IContainer, Registration } from '@aurelia/kernel';
 
@@ -200,18 +202,20 @@ my-aurelia-plugin/
 
 ## Package.json for npm
 
+Use the paths your build emits. This package provides ES modules and CommonJS. If you only build ES modules, omit the CommonJS entry and point `main` to your ES module. The ranges below are for stable 2.x. If you also support RC.2, use `>=2.0.0-rc.2 <3` for each Aurelia peer instead.
+
 ```json
 {
   "name": "@your-org/aurelia-plugin",
   "version": "1.0.0",
-  "main": "dist/cjs/index.js",
-  "module": "dist/esm/index.js",
+  "main": "dist/cjs/index.cjs",
+  "module": "dist/esm/index.mjs",
   "types": "dist/types/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/types/index.d.ts",
-      "import": "./dist/esm/index.js",
-      "require": "./dist/cjs/index.js"
+      "import": "./dist/esm/index.mjs",
+      "require": "./dist/cjs/index.cjs"
     }
   },
   "peerDependencies": {
@@ -226,7 +230,7 @@ my-aurelia-plugin/
 }
 ```
 
-`@aurelia/kernel` is listed because the examples above import from it. [Let the application choose the version](../developer-guides/migrating-to-aurelia-2/for-plugin-authors.md#let-the-application-choose-the-version) explains why it's optional.
+The configurable plugin above imports from `@aurelia/kernel`. Check the imports in the published JavaScript and type declarations. Marking a peer optional stops npm from installing it for you. It still has to resolve where you use it. If necessary, have the application install it directly at the same version as `aurelia`. [Let the application choose the version](../developer-guides/migrating-to-aurelia-2/for-plugin-authors.md#let-the-application-choose-the-version) explains why it's optional.
 
 ## Publishing Checklist
 

@@ -126,14 +126,18 @@ export const MyConfigurablePlugin = createConfiguration(() => {
 
 ### Using the Configurable Plugin
 
+Here the application also registers the `Greeting` element defined below. Put `<greeting></greeting>` in `my-app.html` to see **Bonjour, World!** with the class `theme-dark`. The earlier `HelloWorld` element doesn't read these options.
+
 ```typescript
 // main.ts
 import Aurelia from 'aurelia';
+import { Greeting } from './greeting';
 import { MyApp } from './my-app';
 import { MyConfigurablePlugin } from './my-configurable-plugin';
 
 await Aurelia
   .register(
+    Greeting,
     MyConfigurablePlugin.customize(options => {
       options.greeting = 'Bonjour';
       options.debug = true;
@@ -794,13 +798,16 @@ export interface IMyPluginBuilder {
 
 ### Unit Testing Plugin Registration
 
+Put the spec next to `my-configurable-plugin.ts`. Use the [Vitest setup](testing/overview.md#mocha-vitest-setup) in `setupFiles` and choose `jsdom` as the environment. Add `@aurelia/testing` and `@aurelia/platform-browser` to your development dependencies at the same version as `aurelia`.
+
 ```typescript
 // plugin.spec.ts
-import { IContainer } from '@aurelia/kernel';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { IContainer } from '@aurelia/kernel';
 import { TestContext } from '@aurelia/testing';
-import { MyPlugin, IMyPluginOptions } from './my-plugin';
+import { MyConfigurablePlugin, IMyPluginOptions } from './my-configurable-plugin';
 
-describe('MyPlugin', () => {
+describe('MyConfigurablePlugin', () => {
   let container: IContainer;
 
   beforeEach(() => {
@@ -809,7 +816,7 @@ describe('MyPlugin', () => {
   });
 
   it('registers with default options', () => {
-    container.register(MyPlugin);
+    container.register(MyConfigurablePlugin);
 
     const options = container.get(IMyPluginOptions);
     expect(options.greeting).toBe('Hello');
@@ -817,7 +824,7 @@ describe('MyPlugin', () => {
 
   it('registers with custom options', () => {
     container.register(
-      MyPlugin.customize(options => {
+      MyConfigurablePlugin.customize(options => {
         options.greeting = 'Bonjour';
       })
     );
@@ -848,18 +855,20 @@ my-aurelia-plugin/
 
 ### Package.json Configuration
 
+Use the paths your build emits. This package provides ES modules and CommonJS. If you only build ES modules, omit the CommonJS entry and point `main` to your ES module. The ranges below are for stable 2.x. If you also support RC.2, use `>=2.0.0-rc.2 <3` for each Aurelia peer instead.
+
 ```json
 {
   "name": "@my-org/aurelia-plugin",
   "version": "1.0.0",
-  "main": "dist/cjs/index.js",
-  "module": "dist/esm/index.js",
+  "main": "dist/cjs/index.cjs",
+  "module": "dist/esm/index.mjs",
   "types": "dist/types/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/types/index.d.ts",
-      "import": "./dist/esm/index.js",
-      "require": "./dist/cjs/index.js"
+      "import": "./dist/esm/index.mjs",
+      "require": "./dist/cjs/index.cjs"
     }
   },
   "peerDependencies": {
@@ -876,7 +885,7 @@ my-aurelia-plugin/
 }
 ```
 
-Most examples on this page import from `@aurelia/kernel` and `@aurelia/runtime-html`, so both packages are listed. If you import everything from `'aurelia'`, leave them out. [Let the application choose the version](migrating-to-aurelia-2/for-plugin-authors.md#let-the-application-choose-the-version) explains why they are optional.
+The configurable plugin above imports from `@aurelia/kernel` and `@aurelia/runtime-html`. If you also ship the label command below, include `@aurelia/template-compiler` in the same way. Check the imports in the published JavaScript and type declarations. Marking a peer optional stops npm from installing it for you. It still has to resolve where you use it. If necessary, have the application install it directly at the same version as `aurelia`. [Let the application choose the version](migrating-to-aurelia-2/for-plugin-authors.md#let-the-application-choose-the-version) explains why they are optional.
 
 ### Mono-Repository Setup
 

@@ -230,7 +230,7 @@ export const SharedPlugin = {
 };
 ```
 
-Import `SharedPlugin` in `main.ts` and use it in place of `resources` in the same `register` call.
+Import `SharedPlugin` in `main.ts` and use it in place of `resources` in the same `register` call. This registry needs no options. For a plugin that takes a setting from the application, see [the configurable tooltip](for-plugin-authors.md#an-example-before-and-after).
 {% endtab %}
 {% endtabs %}
 

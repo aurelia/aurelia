@@ -6,7 +6,7 @@ description: Understand the @aurelia/router package, its core concepts, and how 
 
 Aurelia's primary router gives you a declarative, component-first navigation system with strong type safety, multi-viewport layouts, and deep integration with dependency injection. If you have used Angular's router or the classic Aurelia 1 router, the mental model will feel familiar: define routes, map URLs to components, nest layouts, guard navigation, lazy-load feature areas, and respond to lifecycle events. The Aurelia router stays HTML-friendly and convention-driven, letting you compose navigation without wrapper modules or excessive configuration.
 
-> Still deciding between routers? Start with [Choosing the right Aurelia router](./choosing-a-router.md).
+> Looking for a specific task? Open the [router quick reference](../../router/README.md).
 
 ## Highlights
 
@@ -60,6 +60,6 @@ Keep the [live StackBlitz examples](https://github.com/aurelia/docs-demos/tree/m
 
 ## Where to go next
 
-- Explore targeted recipes in the [developer guides](../../developer-guides/routing/configured-routing.md).
+- Try the [router outcome recipes](../../router/outcome-recipes.md).
 - Pair routing with state management via [the store plugin](../../aurelia-packages/store/README.md) or your preferred data layer.
 - Review the [router package CHANGELOG](https://github.com/aurelia/aurelia/blob/master/packages/router/CHANGELOG.md) when upgrading between versions.

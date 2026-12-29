@@ -16,8 +16,6 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
 
 1. Create an authentication service to track user state:
    ```typescript
-   import { observable } from '@aurelia/runtime';
-
    export interface User {
      id: string;
      name: string;
@@ -26,7 +24,7 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
    }
 
    export class AuthService {
-     @observable isAuthenticated = false;
+     isAuthenticated = false;
      currentUser: User | null = null;
      // Resolves when the stored token has been checked
      readonly ready: Promise<void>;
@@ -262,7 +260,6 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
    import type { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
    import { IHttpClient } from '@aurelia/fetch-client';
    import { resolve } from '@aurelia/kernel';
-   import { observable } from '@aurelia/runtime';
 
    interface Product {
      id: string;
@@ -280,7 +277,7 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
    export class ProductDetail implements IRouteViewModel {
      private http = resolve(IHttpClient);
 
-     @observable loadingState: 'loading' | 'loaded' | 'error' = 'loading';
+     loadingState: 'loading' | 'loaded' | 'error' = 'loading';
      loadError: string | null = null;
 
      product: Product | null = null;
@@ -381,12 +378,11 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
 3. Create a reusable preloading base class for consistency:
    ```typescript
    import type { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
-   import { observable } from '@aurelia/runtime';
 
    export type LoadState = 'idle' | 'loading' | 'loaded' | 'error';
 
    export abstract class PreloadingViewModel implements IRouteViewModel {
-     @observable loadState: LoadState = 'idle';
+     loadState: LoadState = 'idle';
      loadError: string | null = null;
 
      // Override this to define what data to preload
@@ -448,24 +444,23 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
 
 ### Steps
 
-1. Create a form component with change tracking. Return the load promise so the user can't type into an empty form while the request is in flight. This example edits three strings and assumes the server saves the submitted values without changing them.
+1. Use one getter for the warning and the guard. Compare the three fields with the last values loaded or saved. Return the load promise so the user can't type into an empty form while the request is in flight. This example assumes the server saves the three strings as submitted.
    ```typescript
-   import type { IRouteViewModel, RouteNode } from '@aurelia/router';
-   import { observable, resolve } from 'aurelia';
+   import type { IRouteViewModel } from '@aurelia/router';
+   import { resolve } from 'aurelia';
    import { IHttpClient } from '@aurelia/fetch-client';
 
    export class EditProfile implements IRouteViewModel {
      private http = resolve(IHttpClient);
 
-     @observable hasUnsavedChanges = false;
      saving = false;
-     private originalData: any = null;
 
      user = {
        name: '',
        email: '',
        bio: ''
      };
+     private originalData = { ...this.user };
 
      loading() {
        return this.loadUserData();
@@ -478,16 +473,16 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
        this.originalData = { ...this.user };
      }
 
-     // Track changes
-     userChanged() {
-       this.hasUnsavedChanges = JSON.stringify(this.user) !== JSON.stringify(this.originalData);
+     get hasUnsavedChanges(): boolean {
+       const saved = this.originalData;
+       return this.user.name !== saved.name
+         || this.user.email !== saved.email
+         || this.user.bio !== saved.bio;
      }
 
-     canUnload(next: RouteNode, current: RouteNode): boolean | Promise<boolean> {
-       if (this.hasUnsavedChanges) {
-         return confirm('You have unsaved changes. Are you sure you want to leave?');
-       }
-       return true;
+     canUnload(): boolean {
+       return !this.hasUnsavedChanges
+         || confirm('You have unsaved changes. Are you sure you want to leave?');
      }
 
      async save() {
@@ -507,7 +502,6 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
 
          // Edits made while the save was in flight are still unsaved.
          this.originalData = submitted;
-         this.userChanged();
 
          return true;
        } catch {
@@ -519,7 +513,7 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
    }
    ```
 
-2. Bind form inputs to track changes:
+2. Bind the inputs to the fields the getter reads:
    ```html
    <form class="edit-profile">
      <div class="unsaved-indicator" if.bind="hasUnsavedChanges">
@@ -528,30 +522,17 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
 
      <div class="form-group">
        <label for="name">Name</label>
-       <input
-         id="name"
-         value.bind="user.name"
-         input.trigger="userChanged()"
-       >
+       <input id="name" value.bind="user.name">
      </div>
 
      <div class="form-group">
        <label for="email">Email</label>
-       <input
-         id="email"
-         type="email"
-         value.bind="user.email"
-         input.trigger="userChanged()"
-       >
+       <input id="email" type="email" value.bind="user.email">
      </div>
 
      <div class="form-group">
        <label for="bio">Bio</label>
-       <textarea
-         id="bio"
-         value.bind="user.bio"
-         input.trigger="userChanged()"
-       ></textarea>
+       <textarea id="bio" value.bind="user.bio"></textarea>
      </div>
 
      <button type="button" disabled.bind="saving" click.trigger="save()">Save Changes</button>
@@ -609,15 +590,14 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
      message: 'Discard unsaved changes?'
    })
    export class EditProfile implements IRouteViewModel {
-     hasUnsavedChanges = false;
-     // ... rest of implementation
+     // Keep the hasUnsavedChanges getter and the rest of the form. Omit canUnload().
    }
    ```
 
 ### Checklist
 
 - Users are warned before navigating away with unsaved changes
-- Confirmation dialog is shown on navigation attempt
+- Change a field, then put the original value back. The warning disappears and you can leave without a prompt.
 - A successful save clears the warning only if there are no newer edits. Try editing while a save is pending and check that a failed save leaves the warning in place.
 - Cancelling a link keeps the form. If the user cancels **Back**, the form can stay while the address shows the previous page.
 - Separately, refuse a link and then press Back to that same destination. [Check both the address and the record on screen](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md#what-the-console-does-not-report): the address can change without another prompt.
@@ -644,7 +624,6 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
    import { type IRouteViewModel, type Params, type RouteNode, IContextRouter } from '@aurelia/router';
    import { resolve } from '@aurelia/kernel';
    import { IHttpClient } from '@aurelia/fetch-client';
-   import { observable } from '@aurelia/runtime';
 
    export class ProductList implements IRouteViewModel {
      private router = resolve(IContextRouter);
@@ -652,7 +631,7 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
 
      products: any[] = [];
 
-     @observable filters = {
+     filters = {
        search: '',
        category: 'all',
        minPrice: 0,

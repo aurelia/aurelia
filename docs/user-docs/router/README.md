@@ -334,20 +334,12 @@ export class AuthorizationHook {
 [Router hooks example →](./router-hooks.md#example-1-authentication-and-authorization)
 
 ### How do I prevent navigation away from unsaved forms?
-Set `isDirty` when the user edits the form and reset it after a successful save. For a working example and the limits of Back, see [the unsaved changes recipe](./outcome-recipes.md#id-3.-preventing-navigation-with-unsaved-changes).
+Add this method to your form component. Have `hasUnsavedChanges` compare the current fields with the last values loaded or saved. When a save succeeds, compare with what you sent: the user may have kept typing. For a working example and the limits of Back, see [the unsaved changes recipe](./outcome-recipes.md#id-3.-preventing-navigation-with-unsaved-changes).
 
 ```typescript
-import type { IRouteViewModel, RouteNode } from '@aurelia/router';
-
-export class EditForm implements IRouteViewModel {
-  private isDirty = false;
-
-  canUnload(next: RouteNode | null, current: RouteNode) {
-    if (this.isDirty) {
-      return confirm('You have unsaved changes. Leave anyway?');
-    }
-    return true;
-  }
+canUnload(): boolean {
+  return !this.hasUnsavedChanges
+    || confirm('You have unsaved changes. Are you sure you want to leave?');
 }
 ```
 [canUnload hook →](./routing-lifecycle.md#canunload)

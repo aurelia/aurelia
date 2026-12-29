@@ -277,7 +277,6 @@ Show a loading spinner during navigation:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { observable } from '@aurelia/runtime';
 import { customElement } from '@aurelia/runtime-html';
 import { IRouter, IRouterEvents, NavigationStartEvent, NavigationEndEvent, pathUrlParser } from '@aurelia/router';
 
@@ -304,8 +303,8 @@ import { IRouter, IRouterEvents, NavigationStartEvent, NavigationEndEvent, pathU
   `
 })
 export class LoadingApp {
-  @observable isNavigating: boolean = false;
-  @observable breadcrumbs: string[] = [];
+  isNavigating = false;
+  breadcrumbs: string[] = [];
   private readonly router = resolve(IRouter);
 
   private readonly subscriptions = [
@@ -556,7 +555,6 @@ Track and manage complex navigation states:
 
 ```typescript
 import { singleton, resolve } from '@aurelia/kernel';
-import { observable } from '@aurelia/runtime';
 import { IRouterEvents, NavigationStartEvent, NavigationEndEvent, pathUrlParser } from '@aurelia/router';
 
 interface NavigationHistoryEntry {
@@ -569,9 +567,9 @@ interface NavigationHistoryEntry {
 
 @singleton
 export class NavigationStateService {
-  @observable currentNavigation: NavigationHistoryEntry | null = null;
-  @observable navigationHistory: NavigationHistoryEntry[] = [];
-  @observable isNavigating: boolean = false;
+  currentNavigation: NavigationHistoryEntry | null = null;
+  navigationHistory: NavigationHistoryEntry[] = [];
+  isNavigating = false;
 
   private pendingNavigations = new Map<number, NavigationHistoryEntry>();
 

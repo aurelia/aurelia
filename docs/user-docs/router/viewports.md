@@ -875,7 +875,7 @@ Create viewports dynamically based on configuration or user preferences:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { observable, tasksSettled } from '@aurelia/runtime';
+import { tasksSettled } from '@aurelia/runtime';
 import { customElement } from '@aurelia/runtime-html';
 import { IRouter, route } from '@aurelia/router';
 
@@ -920,7 +920,7 @@ interface PanelConfig {
 })
 export class DynamicLayout {
   private readonly router: IRouter = resolve(IRouter);
-  @observable activePanels: string[] = ['main'];
+  activePanels: string[] = ['main'];
 
   availablePanels: PanelConfig[] = [
     { id: 'main', name: 'Main Content', component: 'main-content', defaultSize: 2 },
@@ -967,7 +967,6 @@ Create layouts with auxiliary content areas that can show contextual information
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { observable } from '@aurelia/runtime';
 import { customElement } from '@aurelia/runtime-html';
 import { route, IRouter } from '@aurelia/router';
 
@@ -1017,8 +1016,8 @@ import { route, IRouter } from '@aurelia/router';
 export class WorkspaceApp {
   // WorkspaceApp is the root component, so IRouter resolves the paths below among its routes.
   private readonly router: IRouter = resolve(IRouter);
-  @observable showToolsPanel: boolean = false;
-  @observable showSidebarPanel: boolean = false;
+  showToolsPanel = false;
+  showSidebarPanel = false;
 
   async showTools(toolsRoute: string): Promise<void> {
     await this.router.load(toolsRoute);
@@ -1052,7 +1051,6 @@ The URL names only one of these routes; refer to [Sibling viewports and the URL]
 Adapt viewport layouts based on screen size:
 
 ```typescript
-import { observable } from '@aurelia/runtime';
 import { customElement } from '@aurelia/runtime-html';
 import { route } from '@aurelia/router';
 
@@ -1091,8 +1089,8 @@ import { route } from '@aurelia/router';
   `
 })
 export class ResponsiveLayout {
-  @observable isMobile: boolean = false;
-  @observable showMobileMenu: boolean = false;
+  isMobile = false;
+  showMobileMenu = false;
 
   private readonly onResize = (): void => this.checkScreenSize();
 

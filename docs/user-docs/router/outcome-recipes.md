@@ -257,7 +257,7 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
 
 1. Create a component with data preloading in `loading` hook:
    ```typescript
-   import type { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
+   import type { IRouteViewModel, Params } from '@aurelia/router';
    import { IHttpClient } from '@aurelia/fetch-client';
    import { resolve } from '@aurelia/kernel';
 
@@ -285,7 +285,7 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
      relatedProducts: Product[] = [];
      private params: Params = {};
 
-     async loading(params: Params, next: RouteNode, current: RouteNode | null) {
+     async loading(params: Params) {
        this.params = params;
        this.loadingState = 'loading';
        this.loadError = null;
@@ -314,8 +314,8 @@ Use matching versions of `aurelia` and the packages these examples import, inclu
        }
      }
 
-     async retryLoad() {
-       await this.loading(this.params, null as any, null);
+     retryLoad() {
+       return this.loading(this.params);
      }
    }
    ```

@@ -692,10 +692,10 @@ import { resolve } from '@aurelia/kernel';
 import { IRouteContext } from '@aurelia/router';
 
 export class ChildOne {
-  private readonly parentCtx: IRouteContext = resolve(IRouteContext).parent;
+  readonly parentCtx = resolve(IRouteContext).parent;
 }
 ```
-Such ancestor context can then be used to bind the `context` property of the `load` attribute as follows.
+Here `ChildOne` is a child of the root, so it has a parent. At the root, `parent` is `null`. Bind the parent as the starting context:
 
 ```html
 <a load="route: r2; context.bind: parentCtx">c2</a>

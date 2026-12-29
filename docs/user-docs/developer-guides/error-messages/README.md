@@ -2,7 +2,7 @@
 
 ## Error message format
 
-Encountered an error and looking for answers? You've come to the right place.
+Search for the code before the colon, for example `AUR0016`. If the code appears in more than one package, follow the link in the development message or check the package in the stack trace.
 
 {% hint style="danger" %}
 This section is a work in progress and not yet complete. If you would like to help us document errors in Aurelia, we welcome all contributions.
@@ -23,18 +23,21 @@ In development builds, Aurelia errors typically include a human-readable message
 
 ### Vite
 
-`@aurelia/vite-plugin` automatically picks the development build when `process.env.NODE_ENV` is not `production`. You can also override this using the `useDev` option:
+`@aurelia/vite-plugin` automatically picks the development build unless Vite's mode is `production`, as it is for `vite build`. You can also override this using the `useDev` option:
 
 ```ts
 import { defineConfig } from 'vite';
 import aurelia from '@aurelia/vite-plugin';
 
 export default defineConfig({
+  esbuild: { target: 'es2022' },
   plugins: [
     aurelia({ useDev: true }),
   ],
 });
 ```
+
+Use `useDev: true` only for debugging. Remove it before building for production. With `@aurelia/vite-plugin` 2.0.0-rc.2, plain `vite build` can still bundle the development files. Run `vite build --mode production` instead.
 
 ### Webpack
 

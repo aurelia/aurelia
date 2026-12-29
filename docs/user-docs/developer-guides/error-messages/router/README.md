@@ -1,5 +1,5 @@
 ---
-description: Errors 3155 to 3558 are @aurelia/router package related errors.
+description: Errors 3105 to 3558 are @aurelia/router package related errors.
 ---
 
 # @aurelia/router error messages
@@ -8,6 +8,8 @@ This section documents error codes emitted by [@aurelia/router](https://github.c
 
 ## RouteContext / Router setup
 
+* [AUR3105](aur3105.md) - History state that can't be written as JSON (development warning)
+* [AUR3106](aur3106.md) - Replaced history state that can't be written as JSON (development warning)
 * [AUR3155](aur3155.md) - RouteContext resolution failed
 * [AUR3166](aur3166.md) - Eager path generation failed
 * [AUR3167](aur3167.md) - No IAppRoot registered
@@ -19,6 +21,9 @@ This section documents error codes emitted by [@aurelia/router](https://github.c
 * [AUR3173](aur3173.md) - Lazy import requires path
 * [AUR3174](aur3174.md) - No available ViewportAgent
 * [AUR3175](aur3175.md) - Invalid lazy import component
+* [AUR3176](aur3176.md) - Empty route path with eager loading (development warning)
+* [AUR3177](aur3177.md) - Parameter that can take the path of a child route (development warning)
+* [AUR3178](aur3178.md) - Path without a routing context
 * [AUR3179](aur3179.md) - Route id changed when its component was loaded (development warning)
 * [AUR3180](aur3180.md) - Route id that is a route path of another route (development warning)
 

@@ -977,7 +977,7 @@ Configure `RouterConfiguration.customize({ activeClass: 'active' })` to have the
 
 A link with the `load` attribute is active while the routes that its target names are shown, with the values that the target has for their parameters. The `href` attribute does not track this: use `load` for a link that shows where the user is.
 
-A path that starts with `/` starts at the root of your application, wherever you write it. Every other path is relative. A relative path starts at the component that owns it, never at the current URL. `products` in the template of `AppRoot` is looked up among the routes of `AppRoot`. Each `../` at the start goes up one level before the lookup begins. If the About page has no child routes, the route next to it is `load="../products"`. When the router reports [AUR3401](error-messages/router/aur3401.md) for a link whose path belongs to a route above, the message of a development build names the path that works, such as `../products`.
+A path that starts with `/` starts at the root of your application, wherever you write it. Every other path is relative. A relative path starts at the component that owns it, never at the current URL. `products` in the template of `AppRoot` is looked up among the routes of `AppRoot`. Each `../` at the start goes up one level before the lookup begins. If the About page has no child routes, the route next to it is `load="../products"`. When the router reports [AUR3401](error-messages/router/aur3401.md) for a link whose path belongs to a route above, the newer router can suggest the path in a development build, such as `../products`. On RC.2, count the levels yourself.
 
 
 ## Validation

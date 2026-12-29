@@ -21,15 +21,21 @@ The Event Aggregator provides a subscribe method to subscribe to published event
 
 ```typescript
 import { ICustomElementViewModel } from '@aurelia/runtime-html';
-import { IEventAggregator, resolve } from '@aurelia/kernel';
+import { IEventAggregator, IDisposable, resolve } from '@aurelia/kernel';
 
 export class MyComponent implements ICustomElementViewModel {
+    private myEvent: IDisposable;
+
     readonly ea: IEventAggregator = resolve(IEventAggregator);
 
     bound() {
-        this.ea.subscribe('event name', payload => {
+        this.myEvent = this.ea.subscribe('event name', payload => {
             // Do stuff inside of this callback
         });
+    }
+
+    unbinding() {
+        this.myEvent.dispose();
     }
 }
 ```
@@ -38,15 +44,21 @@ In some situations, you might only want to subscribe to an event once. To do tha
 
 ```typescript
 import { ICustomElementViewModel } from '@aurelia/runtime-html';
-import { IEventAggregator, resolve } from '@aurelia/kernel';
+import { IEventAggregator, IDisposable, resolve } from '@aurelia/kernel';
 
 export class MyComponent implements ICustomElementViewModel {
+    private myEvent: IDisposable;
+
     readonly ea: IEventAggregator = resolve(IEventAggregator);
 
     bound() {
-        this.ea.subscribeOnce('event name', payload => {
+        this.myEvent = this.ea.subscribeOnce('event name', payload => {
             // Do stuff inside of this callback just once
         });
+    }
+
+    unbinding() {
+        this.myEvent.dispose();
     }
  }
 ```

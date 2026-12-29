@@ -1,8 +1,88 @@
-import { computed, ICoercionConfiguration, ISubscriberCollection, ProxyObservable, runTasks } from '@aurelia/runtime';
+import { computed, ICoercionConfiguration, ISubscriberCollection, ProxyObservable, runTasks, tasksSettled } from '@aurelia/runtime';
 import { AppTask, bindable } from '@aurelia/runtime-html';
-import { assert, createFixture } from '@aurelia/testing';
+import { assert, createFixture, TestContext } from '@aurelia/testing';
 
 describe('3-runtime-html/computed-decorator.spec.ts', function () {
+  describe('paired accessors', function () {
+    for (const [mode, decorate] of [
+      ['automatic', computed()],
+      ['synchronous', computed({ flush: 'sync' })],
+      ['explicit dependency', computed('saved')],
+    ] as const) {
+      class Entry {
+        public saved = 'original';
+
+        @decorate
+        public get label() { return this.saved; }
+        public set label(value: string) { this.saved = value.trim(); }
+      }
+
+      it(`keeps the setter after observer lookup without a subscription (${mode})`, function () {
+        const { observerLocator } = TestContext.create();
+        const entry = new Entry();
+        entry.label = ' before ';
+        assert.strictEqual(entry.saved, 'before');
+        const observer = observerLocator.getObserver(entry, 'label');
+        entry.label = ' after ';
+        assert.strictEqual(entry.saved, 'after');
+        observer.setValue(' observed ');
+        runTasks();
+        assert.strictEqual(entry.saved, 'observed');
+      });
+
+      it(`tracks and edits an inherited accessor and keeps it writable after unbinding (${mode})`, async function () {
+        class Draft extends Entry {}
+        const entry = new Draft();
+        const fixture = await createFixture(
+          '<input value.two-way="entry.label"><output>${entry.label}</output>',
+          { entry },
+        ).started;
+        const input = fixture.getBy('input');
+        try {
+          fixture.assertValue('input', 'original');
+          entry.saved = 'changed';
+          await tasksSettled();
+          fixture.assertValue('input', 'changed');
+          fixture.type(input, ' edited ');
+          await tasksSettled();
+          assert.strictEqual(entry.saved, 'edited');
+          fixture.assertText('output', 'edited');
+          fixture.assertValue('input', 'edited');
+        } finally {
+          await fixture.tearDown();
+        }
+        entry.label = ' detached ';
+        await tasksSettled();
+        assert.strictEqual(entry.saved, 'detached');
+        assert.strictEqual(input.value, 'edited');
+      });
+    }
+
+    it('does not use a setter hidden by a getter-only override', async function () {
+      class Entry {
+        public saved = 'original';
+        public get label() { return this.saved; }
+        public set label(value: string) { this.saved = value; }
+      }
+      class Locked extends Entry {
+        @computed()
+        public override get label() { return this.saved; }
+      }
+      const entry = new Locked();
+      const fixture = await createFixture('${entry.label}', { entry }).started;
+      try {
+        const observer = fixture.observerLocator.getObserver(entry, 'label');
+        assert.throws(() => observer.setValue('rejected'), /AUR0221/);
+        assert.strictEqual(entry.saved, 'original');
+        entry.saved = 'changed';
+        await tasksSettled();
+        fixture.assertText('changed');
+      } finally {
+        await fixture.tearDown();
+      }
+    });
+  });
+
   describe('async', function () {
     it('works with normal property dependency', async function () {
       let i = 0;

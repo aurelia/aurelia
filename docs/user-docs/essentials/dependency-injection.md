@@ -18,7 +18,7 @@ export class UserService {
     const response = await this.http.fetch('/api/users');
     const payload = await response.json();
     this.cache.splice(0, this.cache.length, ...payload);
-    return this.cache;
+    return [...this.cache];
   }
 
   async createUser(userData: CreateUserRequest): Promise<User> {
@@ -27,6 +27,9 @@ export class UserService {
       body: JSON.stringify(userData),
       headers: { 'Content-Type': 'application/json' },
     });
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
     const user = await response.json();
     this.cache.push(user);
     return user;
@@ -96,6 +99,9 @@ export class UserService {
   async getUsers(): Promise<User[]> {
     try {
       const response = await this.http.fetch('/api/users');
+      if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+      }
       return await response.json();
     } catch (error) {
       this.logger.error('Failed to fetch users', error);
@@ -126,6 +132,8 @@ export type IEventLogger = EventLogger;
 Create configuration objects for your services:
 
 ```typescript
+import { DI } from '@aurelia/kernel';
+
 export interface ApiConfig {
   baseUrl: string;
   timeout: number;
@@ -137,14 +145,18 @@ export const IApiConfig = DI.createInterface<ApiConfig>('IApiConfig');
 // Register in main.ts
 import Aurelia, { Registration } from 'aurelia';
 import { IApiConfig } from './services/api-config';
+import { MyApp } from './my-app';
 
-Aurelia.register(
-  Registration.instance(IApiConfig, {
-    baseUrl: 'https://api.example.com',
-    timeout: 5000,
-    retries: 3,
-  })
-);
+Aurelia
+  .register(
+    Registration.instance(IApiConfig, {
+      baseUrl: 'https://api.example.com',
+      timeout: 5000,
+      retries: 3,
+    })
+  )
+  .app(MyApp)
+  .start();
 ```
 
 ```typescript
@@ -159,7 +171,12 @@ export class ApiService {
   constructor() {
     this.http.configure((cfg) => {
       cfg.baseUrl = this.config.baseUrl;
-      cfg.timeout = this.config.timeout;
+      cfg.withInterceptor({
+        request: (request) =>
+          new Request(request, {
+            signal: AbortSignal.any([request.signal, AbortSignal.timeout(this.config.timeout)]),
+          }),
+      });
     });
   }
 }
@@ -167,7 +184,7 @@ export class ApiService {
 
 ## Resolver toolbox
 
-The DI container ships a set of resolver helpers in `@aurelia/kernel`. Resolvers change *how* a dependency is located at runtime—perfect for optional services, per-scope instances, or discovering every implementation of an interface. Every resolver works both as a decorator (`@all(IMetricSink)`) and inside `resolve(...)`.
+The DI container ships a set of resolver helpers in `@aurelia/kernel`. Resolvers change *how* a dependency is located at runtime—perfect for optional services, per-scope instances, or discovering every implementation of an interface. Every resolver works both with `@inject` on a class (`@inject(all(IMetricSink))`, for a constructor parameter) and inside `resolve(...)`.
 
 | Resolver | Example | What it does |
 | --- | --- | --- |
@@ -178,8 +195,8 @@ The DI container ships a set of resolver helpers in `@aurelia/kernel`. Resolvers
 | `factory(key)` | `resolve(factory(MyModelClass))` | Gives you a function that constructs the service manually (passing constructor args if needed). |
 | `newInstanceForScope(key)` | `resolve(newInstanceForScope(IValidationController))` | Creates and registers a brand-new instance in the current component scope, making it available to descendants via `resolve(IValidationController)`. |
 | `newInstanceOf(Type)` | `resolve(newInstanceOf(Logger))` | Constructs a fresh instance of a concrete class or interface implementation without polluting the container. |
-| `resource(key)` / `optionalResource(key)` / `allResources(key)` | `resolve(optionalResource(MyElement))` | Resolves using resource semantics (look in the current component first, then root) which is handy for templating resources. |
-| `ignore` | `@ignore private unused?: Foo` | Tells the container to skip a constructor parameter completely. |
+| `resource(key)` / `optionalResource(key)` / `allResources(key)` | `this.container.get(optionalResource(ValueConverter.keyFrom('currency')))` | Resolves using resource semantics (look in the current component first, then root) which is handy for templating resources. Ask the container (`resolve(IContainer)`) in a lifecycle hook: in a field, the component's own `dependencies` aren't registered yet. |
+| `ignore` | `@inject(ILogger, ignore)` | Tells the container to skip a constructor parameter completely. |
 
 ```typescript
 import { all, resolve } from '@aurelia/kernel';
@@ -200,11 +217,11 @@ export class MetricsPanel {
 If none of the built-ins fit, use `createResolver` to craft your own semantics. The helper wires up decorator + runtime support automatically:
 
 ```typescript
-import { createResolver, resolve } from '@aurelia/kernel';
+import { createResolver, ILogger, resolve } from '@aurelia/kernel';
 
 const newest = createResolver((key, handler, requestor) => {
   const instances = requestor.getAll(key);
-  return instances[instances.length - 1];
+  return instances[instances.length - 1] ?? requestor.get(key);
 });
 
 export const newestLogger = newest(ILogger);
@@ -214,7 +231,7 @@ export class AuditTrail {
 }
 ```
 
-Because resolvers are plain DI registrations, you can package them inside libraries or register them globally via `Aurelia.register(...)`, keeping consumption ergonomic in templates and services alike.
+A resolver is a plain value that you pass to `resolve(...)`. You can export it from a library and use it in components and services alike, without registering it.
 
 ## Testing with DI
 

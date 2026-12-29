@@ -1,6 +1,7 @@
 import { Aurelia, CustomElement } from '@aurelia/runtime-html';
 import { tasksSettled } from '@aurelia/runtime';
 import { assert, createFixture, TestContext } from '@aurelia/testing';
+import { observeUnhandledRejections, waitForUnhandledRejection } from '../util.js';
 
 class Deferred<T = void> {
   public readonly promise: Promise<T>;
@@ -13,31 +14,6 @@ class Deferred<T = void> {
       this.reject = reject;
     });
   }
-}
-
-function observeUnhandledRejections(): { readonly reasons: unknown[]; readonly dispose: () => void } {
-  const reasons: unknown[] = [];
-  let dispose: () => void;
-
-  if (typeof process !== 'undefined' && typeof process.on === 'function') {
-    const handler = (reason: unknown): void => { reasons.push(reason); };
-    process.on('unhandledRejection', handler);
-    dispose = () => { process.off('unhandledRejection', handler); };
-  } else {
-    const handler = (event: PromiseRejectionEvent): void => {
-      reasons.push(event.reason);
-      event.preventDefault();
-    };
-    addEventListener('unhandledrejection', handler);
-    dispose = () => { removeEventListener('unhandledrejection', handler); };
-  }
-
-  return { reasons, dispose };
-}
-
-function waitForUnhandledRejection(): Promise<void> {
-  // Chrome reports unhandled rejections on a later host turn than Node.
-  return new Promise(resolve => setTimeout(resolve, 50));
 }
 
 describe('3-runtime-html/promise.async-lifecycle.spec.ts', function () {
@@ -162,6 +138,44 @@ describe('3-runtime-html/promise.async-lifecycle.spec.ts', function () {
       }
     });
   }
+  it('waits for pending content to detach before disposing it and completing stop', async function () {
+    const load = new Deferred();
+    const first = new Deferred();
+    const second = new Deferred();
+    const loading = new Deferred();
+    const exiting = new Deferred();
+    const exit = new Deferred();
+    const events: string[] = [];
+    const Chart = CustomElement.define({ name: 'pending-chart', template: 'chart' }, class {
+      public attaching(): Promise<void> { return first.promise; }
+      public detaching(): Promise<void> { exiting.resolve(); return exit.promise; }
+      public unbinding(): void { events.push('unbind'); }
+      public dispose(): void { events.push('dispose'); }
+    });
+    const Legend = CustomElement.define({ name: 'pending-legend', template: 'legend' }, class {
+      public attaching(): Promise<void> { loading.resolve(); return second.promise; }
+    });
+    const fixture = await createFixture(
+      '<div promise.bind="load"><template pending><pending-chart></pending-chart><pending-legend></pending-legend></template><span then>done</span></div>',
+      class { public load = load.promise; },
+      [Chart, Legend],
+    ).started;
+
+    await loading.promise;
+    const stop = Promise.resolve(fixture.stop(true)).then(() => { events.push('stop'); });
+    first.resolve();
+    await exiting.promise;
+    second.resolve();
+    // Give an early continuation a chance to run while the exit is still blocked.
+    await new Promise(resolve => fixture.ctx.platform.requestAnimationFrame(resolve));
+    const beforeExit = events.slice();
+    exit.resolve();
+    await stop;
+    assert.deepStrictEqual(beforeExit, []);
+    assert.deepStrictEqual(events, ['unbind', 'dispose', 'stop']);
+    fixture.assertText('');
+  });
+
   it('does not activate the settled branch when the pending branch was still attaching at detach', async function () {
     const deferred = new Deferred<number>();
     const gate = new Deferred();

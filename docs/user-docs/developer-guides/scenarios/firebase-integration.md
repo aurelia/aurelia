@@ -1,10 +1,10 @@
 # Firebase Integration
 
-Integrate Firebase into your Aurelia 2 application for authentication, Cloud Firestore, and cloud storage using the current modular Firebase JavaScript SDK. This recipe shows a minimal-yet-production-ready setup that honors Aurelia's dependency injection patterns and Firebase's best practices.
+Integrate Firebase into your Aurelia 2 application for authentication and Cloud Firestore using the current modular Firebase JavaScript SDK. This recipe shows a minimal-yet-production-ready setup that honors Aurelia's dependency injection patterns and Firebase's best practices.
 
 ## Prerequisites
 - Aurelia 2 workspace (the Vite + TypeScript starter works great)
-- Node and npm versions that match the Aurelia workspace template (use `npm run env` in the root if you need to confirm)
+- Node and npm versions that match the Aurelia workspace template (use `node --version` and `npm --version` if you need to confirm)
 - Firebase project with the following enabled in the console:
   - Web App registration (App ID + config object)
   - Authentication → Email/Password provider
@@ -22,7 +22,7 @@ npm install -D firebase-tools
 
 ## Configure environment secrets
 
-Firebase config values should never be hard-coded. With the Vite-powered Aurelia starter, define them in `.env.local` (never commit this file):
+Firebase config values should never be hard-coded. They aren't secret, though: Vite writes them into the JavaScript that every visitor downloads, so only your security rules protect the data. With the Vite-powered Aurelia starter, define them in `.env.local` (never commit this file):
 
 ```dotenv
 # .env.local
@@ -33,6 +33,12 @@ VITE_FIREBASE_STORAGE_BUCKET=my-app.appspot.com
 VITE_FIREBASE_MESSAGING_SENDER_ID=1234567890
 VITE_FIREBASE_APP_ID=1:1234567890:web:abcdef123456
 VITE_USE_FIREBASE_EMULATORS=false # flip to true locally if you run emulators
+```
+
+Add the types of Vite to `src/env.d.ts`, so that TypeScript knows `import.meta.env`:
+
+```ts
+/// <reference types="vite/client" />
 ```
 
 Then expose a typed config object:
@@ -100,15 +106,16 @@ export class FirebaseService implements IFirebaseService {
     });
 
     this.db = getFirestore(this.app);
+    // Connect the emulators first. Once persistence is on, Firestore refuses other settings.
+    if (import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true') {
+      connectAuthEmulator(this.auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      connectFirestoreEmulator(this.db, '127.0.0.1', 8080);
+    }
+
     if (typeof window !== 'undefined') {
       enableIndexedDbPersistence(this.db).catch((err) => {
         console.warn('Firestore persistence unavailable', err);
       });
-    }
-
-    if (import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true') {
-      connectAuthEmulator(this.auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-      connectFirestoreEmulator(this.db, '127.0.0.1', 8080);
     }
   }
 
@@ -317,6 +324,8 @@ export class TodoList {
 </div>
 ```
 
+Put `<todo-list>` where only a signed-in user sees it, such as in the `<div if.bind="user">` of `login.html`, and add `<import from="./todo-list"></import>` at the top of that file. The security rules below refuse the listener for everybody else, and a refused listener doesn't start again after the login.
+
 ## Sync Firebase with @aurelia/state
 
 Use `@aurelia/state` when you want Firebase-authenticated users and Firestore documents to feed a single app-wide state tree that templates can bind to with `.state` and `.dispatch`.
@@ -369,6 +378,7 @@ export function appStateHandler(state: AppState, action: AppAction): AppState {
 
 ```typescript
 // src/main.ts
+import { IContainer } from '@aurelia/kernel';
 import { Aurelia, StandardConfiguration, AppTask } from '@aurelia/runtime-html';
 import { StateDefaultConfiguration, IStore } from '@aurelia/state';
 import { collection, onSnapshot, orderBy, query, Timestamp } from 'firebase/firestore';
@@ -377,34 +387,50 @@ import { FirebaseServiceRegistration, IFirebaseService } from './services/fireba
 import { initialState, appStateHandler } from './state/app-state';
 import { MyApp } from './my-app';
 
+let stopSync = () => {};
+
 await new Aurelia()
   .register(
     StandardConfiguration,
     FirebaseServiceRegistration,
     StateDefaultConfiguration.init(initialState, appStateHandler),
-    AppTask.activated(IStore, IFirebaseService, (store, firebase) => {
-      const disposeAuth = firebase.onAuthChange((user) => store.dispatch({ type: 'userChanged', user }));
+    AppTask.activated(IContainer, (container) => {
+      const store = container.get(IStore);
+      const firebase = container.get(IFirebaseService);
+      let unsubscribeTodos = () => {};
 
-      const todosRef = query(collection(firebase.db, 'todos'), orderBy('createdAt', 'desc'));
-      const unsubscribeTodos = onSnapshot(todosRef, (snapshot) => {
-        const todos = snapshot.docs.map((docSnap) => {
-          const data = docSnap.data();
-          const createdAt = (data.createdAt as Timestamp | undefined)?.toDate() ?? new Date();
-          return {
-            id: docSnap.id,
-            text: data.text as string,
-            completed: Boolean(data.completed),
-            createdAt,
-          } satisfies Todo;
+      const disposeAuth = firebase.onAuthChange((user) => {
+        store.dispatch({ type: 'userChanged', user });
+        unsubscribeTodos();
+        if (!user) {
+          unsubscribeTodos = () => {};
+          store.dispatch({ type: 'todosSynced', todos: [] });
+          return;
+        }
+
+        // The security rules refuse a listener that starts before the login
+        const todosRef = query(collection(firebase.db, 'todos'), orderBy('createdAt', 'desc'));
+        unsubscribeTodos = onSnapshot(todosRef, (snapshot) => {
+          const todos = snapshot.docs.map((docSnap) => {
+            const data = docSnap.data();
+            const createdAt = (data.createdAt as Timestamp | undefined)?.toDate() ?? new Date();
+            return {
+              id: docSnap.id,
+              text: data.text as string,
+              completed: Boolean(data.completed),
+              createdAt,
+            } satisfies Todo;
+          });
+          store.dispatch({ type: 'todosSynced', todos });
         });
-        store.dispatch({ type: 'todosSynced', todos });
       });
 
-      return () => {
+      stopSync = () => {
         disposeAuth();
         unsubscribeTodos();
       };
-    })
+    }),
+    AppTask.deactivating(() => stopSync())
   )
   .app({ host: document.querySelector('my-app')!, component: MyApp })
   .start();
@@ -449,10 +475,10 @@ Tighten the predicate to match your data model (e.g., ensure a `ownerId` matches
 ## Local development & testing
 
 1. Authenticate the CLI once: `npx firebase login`.
-2. Configure emulators: `npx firebase init emulators --only firestore,auth`.
+2. Configure emulators: `npx firebase init emulators`, and select the Authentication and Firestore emulators.
 3. Start them alongside Aurelia:
    ```bash
-   npm run dev    # Aurelia/Vite
+   npm start    # Aurelia/Vite
    npx firebase emulators:start
    ```
 4. Point the SDKs to emulators during development (set `VITE_USE_FIREBASE_EMULATORS=true` in `.env.local` so the service snippet can detect it):
@@ -460,7 +486,7 @@ Tighten the predicate to match your data model (e.g., ensure a `ownerId` matches
    import { connectAuthEmulator } from 'firebase/auth';
    import { connectFirestoreEmulator } from 'firebase/firestore';
 
-   if (import.meta.env.DEV) {
+   if (import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true') {
      connectAuthEmulator(this.auth, 'http://127.0.0.1:9099');
      connectFirestoreEmulator(this.db, '127.0.0.1', 8080);
    }

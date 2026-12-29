@@ -566,12 +566,12 @@ Get IntelliSense, code completion, and go-to-definition for Aurelia templates.
 
 1. Open VS Code
 2. Go to Extensions (`Ctrl+Shift+X` or `Cmd+Shift+X`)
-3. Search for "Aurelia"
-4. Install **"Aurelia"** by AureliaEffect
+3. Search for "Aurelia 2"
+4. Install **"Aurelia 2"** by AureliaEffect
 
 **Or install via command line:**
 ```bash
-code --install-extension AureliaEffect.aurelia
+code --install-extension AureliaEffect.aurelia-2
 ```
 
 #### Features
@@ -593,7 +593,7 @@ code --install-extension AureliaEffect.aurelia
 
 **🐛 Error Detection**
 - Invalid binding syntax
-- Typos in element names
+- Unknown binding commands and view-model properties
 - Missing closing tags
 
 #### Example Workflow
@@ -645,9 +645,7 @@ code --install-extension esbenp.prettier-vscode
 
 ```json
 {
-  "aurelia.featureToggles": {
-    "smartAutocomplete": true
-  },
+  "aurelia.inlayHints.bindingMode": true,
   "files.associations": {
     "*.html": "html"
   },

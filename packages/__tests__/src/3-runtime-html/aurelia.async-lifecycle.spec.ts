@@ -85,6 +85,54 @@ describe('3-runtime-html/aurelia.async-lifecycle.spec.ts', function () {
       au.dispose();
     });
 
+    for (const timing of ['synchronous start', 'asynchronous start', 'earlier stop', 'listener microtask']) {
+      it(`honors stop(true) from au-started (${timing})`, async function () {
+        const ctx = TestContext.create();
+        const host = ctx.createElement('div');
+        const calls: string[] = [];
+        const App = CustomElement.define({ name: 'started-stop', template: 'ready' }, class {
+          public detaching(): void { calls.push('detaching'); }
+          public dispose(): void { calls.push('dispose'); }
+        });
+        const au = new Aurelia(ctx.container);
+        if (timing !== 'synchronous start') {
+          au.register(AppTask.activated(() => Promise.resolve()));
+        }
+        au.app({ host, component: App });
+        const root = au.root;
+        let stop: void | Promise<void> = void 0;
+        host.addEventListener('au-started', (event: CustomEvent<Aurelia>) => {
+          calls.push('started');
+          const requestStop = () => { stop = event.detail.stop(true); };
+          if (timing === 'listener microtask') queueMicrotask(requestStop);
+          else requestStop();
+        });
+        host.addEventListener('au-stopped', () => { calls.push('stopped'); });
+
+        const start = au.start();
+        if (timing === 'synchronous start') {
+          assert.strictEqual(start, void 0);
+        } else {
+          assert.instanceOf(start, Promise);
+          const earlier = timing === 'earlier stop' ? au.stop() : void 0;
+          await start;
+          if (timing === 'earlier stop') assert.strictEqual(stop, earlier);
+          assert.deepStrictEqual(calls, ['started']);
+          assert.strictEqual(host.textContent, 'ready');
+          assertPublished(ctx, au, { host, root });
+        }
+
+        assert.instanceOf(stop, Promise);
+        assert.notStrictEqual(stop, start);
+        await stop;
+        assert.deepStrictEqual(calls, ['started', 'detaching', 'dispose', 'stopped']);
+        assert.strictEqual(host.textContent, '');
+        assertIdle(au);
+        assertUnpublished(ctx, host);
+        au.dispose();
+      });
+    }
+
     it('reports a synchronous queued-stop failure on the stop boundary', async function () {
       const ctx = TestContext.create();
       const au = new Aurelia(ctx.container);

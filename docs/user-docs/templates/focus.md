@@ -34,7 +34,7 @@ Two-way focus can be surprising if you don’t want a `blur` to change your stat
 <input focus.to-view="shouldFocusSearch">
 ```
 
-Now the input won’t write back to `shouldFocusSearch` when it blurs.
+Now the input won’t write back to `shouldFocusSearch` when it blurs. To focus the input again while it stays on the page, set the property to `false` first.
 
 ## Common pattern: focus when showing a panel
 

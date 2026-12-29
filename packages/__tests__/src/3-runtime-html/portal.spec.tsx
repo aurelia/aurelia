@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-expressions */
 import { Constructable, IRegistry } from '@aurelia/kernel';
-import { runTasks } from '@aurelia/runtime';
+import { runTasks, tasksSettled } from '@aurelia/runtime';
 import { CustomElement, Aurelia } from '@aurelia/runtime-html';
 import {
   assert,
@@ -128,6 +128,86 @@ describe('3-runtime-html/portal.spec.tsx', function () {
         }
       }
     }
+
+    for (const explicit of [false, true]) {
+      it(`uses the ${explicit ? 'explicit' : 'current binding'} context when a cached with view reopens`, async function () {
+        const calls: string[] = [];
+        const receivers: object[] = [];
+        const callback = (name: string) => function (this: object) {
+          calls.push(name);
+          receivers.push(this);
+        };
+        const model = (label: string) => ({
+          label,
+          activating: callback(`${label}:activating`),
+          activated: callback(`${label}:activated`),
+          deactivating: callback(`${label}:deactivating`),
+          deactivated: callback(`${label}:deactivated`),
+        });
+        const first = model('first');
+        const second = model('second');
+        const service = {};
+        const context = explicit ? '; callback-context.bind: service' : '';
+        const fixture = await createFixture(
+          '<aside id="sink"></aside><div if.bind="open"><section with.bind="selected">' +
+            `<span portal="target: #sink; ${callbacks}${context}">\${label}</span>` +
+          '</section></div>',
+          class { public open = true; public selected = first; public service = service; },
+        ).started;
+        try {
+          const content = fixture.getBy('#sink > span');
+          assert.strictEqual(content.textContent, 'first');
+          fixture.component.open = false;
+          await tasksSettled();
+          assert.strictEqual(fixture.queryBy('#sink > span'), null);
+
+          fixture.component.selected = second;
+          fixture.component.open = true;
+          await tasksSettled();
+          assert.strictEqual(fixture.getBy('#sink > span'), content);
+          assert.strictEqual(content.textContent, 'second');
+        } finally {
+          await fixture.stop(true);
+        }
+
+        assert.deepStrictEqual(calls, [
+          'first:activating', 'first:activated', 'first:deactivating', 'first:deactivated',
+          'second:activating', 'second:activated', 'second:deactivating', 'second:deactivated',
+        ]);
+        const names = new Map<object, string>([[first, 'first'], [second, 'second'], [service, 'service']]);
+        assert.deepStrictEqual(receivers.map(receiver => names.get(receiver)), explicit
+          ? Array<string>(8).fill('service')
+          : ['first', 'first', 'first', 'first', 'second', 'second', 'second', 'second']);
+      });
+    }
+
+    it('uses the current scope without writing the fallback to a two-way callback context', async function () {
+      const receivers: unknown[] = [];
+      const fixture = await createFixture(
+        '<aside id="a"></aside><aside id="b"></aside>' +
+        '<span portal="target.bind: target; activated.bind: activated; callback-context.two-way: receiver"></span>',
+        class {
+          public target = '#a';
+          public receiver: object | null | undefined;
+          public activated() { receivers.push(this); }
+        },
+      ).started;
+      try {
+        const { component } = fixture;
+        const service = {};
+        assert.strictEqual(component.receiver, void 0);
+        assert.strictEqual(receivers[0], component);
+        component.receiver = service;
+        component.target = '#b';
+        assert.strictEqual(receivers[1], service);
+        component.receiver = null;
+        component.target = '#a';
+        assert.strictEqual(receivers[2], component);
+        assert.strictEqual(component.receiver, null);
+      } finally {
+        await fixture.tearDown();
+      }
+    });
 
     it('uses the latest target for queued moves without replaying intermediate targets', async function () {
       const fixture = createFixture(

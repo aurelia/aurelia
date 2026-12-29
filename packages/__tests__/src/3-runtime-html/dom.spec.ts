@@ -1,4 +1,4 @@
-import { customElement, FragmentNodeSequence, isRenderLocation, refs, IRenderLocation, findMatchingEndMarker, partitionSiblingNodes } from '@aurelia/runtime-html';
+import { customElement, FragmentNodeSequence, isRenderLocation, refs, IRenderLocation, IRendering, findMatchingEndMarker, partitionSiblingNodes } from '@aurelia/runtime-html';
 import { TestContext, assert, createFixture } from '@aurelia/testing';
 
 describe('3-runtime-html/dom.spec.ts', function () {
@@ -405,6 +405,19 @@ describe('[UNIT] partitionSiblingNodes', function () {
 
 describe('[UNIT] FragmentNodeSequence.adoptChildren', function () {
   const ctx = TestContext.create();
+
+  it('captures targets and links render locations when standalone adoption returns', function () {
+    const host = ctx.createElement('main');
+    host.innerHTML = '<section><!--au--><input></section><!--au--><!--au-start--><!--au-end-->';
+    const input = host.querySelector('input')!;
+    const end = host.lastChild as IRenderLocation;
+    const seq = ctx.container.get(IRendering).adoptNodes(host);
+    assert.strictEqual(end.$start, host.childNodes[2]);
+    input.before(ctx.createElement('span'));
+    const targets = seq.findTargets();
+    assert.strictEqual(targets[0], input);
+    assert.strictEqual(targets[1], end);
+  });
 
   it('adopts all children from host element', function () {
     const host = ctx.doc.createElement('div');

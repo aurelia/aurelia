@@ -1,4 +1,4 @@
-import { IContainer, ILogger, DI, IDisposable, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction, optional } from '@aurelia/kernel';
+import { IContainer, ILogger, DI, IDisposable, noop, onResolve, Writable, onResolveAll, Registration, resolve, isObjectOrFunction, optional } from '@aurelia/kernel';
 import { CustomElement, CustomElementDefinition, IPlatform } from '@aurelia/runtime-html';
 
 import { IRouteContext, RouteConfigContext, RouteContext, validateEagerInstructions } from './route-context';
@@ -141,6 +141,8 @@ export class Transition {
    */
   public _restoresPage?: boolean;
 
+  /** @internal */ public _restoreAttempts: number = 0;
+
   private constructor(
     public readonly id: number,
     public readonly prevInstructions: ViewportInstructionTree,
@@ -160,7 +162,7 @@ export class Transition {
   ) { }
 
   /** @internal */
-  public static _create(input: Omit<Transition, '_run' | '_handleError' | '_onUnresolved' | '_keepsPage' | '_restoresPage' | 'erredWithUnknownRoute'>): Transition {
+  public static _create(input: Omit<Transition, '_run' | '_handleError' | '_onUnresolved' | '_keepsPage' | '_restoresPage' | '_restoreAttempts' | 'erredWithUnknownRoute'>): Transition {
     return new Transition(
       input.id,
       input.prevInstructions,
@@ -973,6 +975,8 @@ export class Router {
       error: void 0,
     });
     if (__DEV__) nextTr._restoresPage = restoresPage;
+    // A redirect during a restore inherits its attempt count. Starting over could repeat the restore indefinitely.
+    if (failedTr !== null) nextTr._restoreAttempts = failedTr._restoreAttempts + (restoresPage ? 1 : 0);
 
     // What the legacy URL syntax read from a URL is an attempt, with the plain reading of the URL behind it.
     const plain = instructions._plain;
@@ -1001,7 +1005,6 @@ export class Router {
     }).catch(err => {
       // The transition that failed is `nextTr`, or the last guard redirect that continued on its promise.
       const tr = this.currentTr.promise === promise ? this.currentTr : nextTr;
-      error(logger, Events.rtrTrFailed, tr, err);
       // The router is busy until the failure is handled: a navigation that a subscriber of the error event asks for
       // waits, like one that was asked for while the failed navigation ran, and starts afterwards. It is still busy
       // here, unless the navigation failed after it had ended (a subscriber of the end event threw, say).
@@ -1010,6 +1013,7 @@ export class Router {
       const superseded = this.currentTr !== tr;
       if (!superseded) this._isNavigating = true;
       try {
+        error(logger, Events.rtrTrFailed, tr, err);
         if (tr.erredWithUnknownRoute) {
           this._cancelNavigation(tr);
         } else {
@@ -1021,7 +1025,7 @@ export class Router {
           }
         }
       } catch (handlingErr) {
-        // A subscriber or the cancellation threw. The handling ends here, and the router is no longer busy.
+        // A sink, a subscriber or cancellation itself can throw. Don't leave later navigations waiting.
         this._endFailedNavigation(tr);
         throw handlingErr;
       }
@@ -1413,14 +1417,14 @@ export class Router {
       restoreRouteTreeContextNodes(tr.previousRouteTree.root);
 
       const guardsResult = tr.guardsResult;
-      // A navigation that a guard refused or redirected ends before this event, as it always did. After a failure
-      // (the guards passed) the router is busy during the event as well: a navigation that a subscriber asks for
-      // waits, and comes after the restore.
+      // On guard refusal or redirect, clear the busy flag before the cancel event.
+      // Clearing it again could mark a subscriber's new navigation idle.
+      // After a failure, stay busy through the event so subscriber loads wait for any restore.
       if (guardsResult !== true) this._isNavigating = false;
       try {
         this._events.publish(new NavigationCancelEvent(tr.id, tr.instructions, `guardsResult is ${guardsResult}`));
       } finally {
-        this._isNavigating = false;
+        if (guardsResult === true) this._isNavigating = false;
       }
 
       if (guardsResult === false) {
@@ -1429,13 +1433,16 @@ export class Router {
         // In case a new navigation was requested in the meantime, immediately start processing it
         this._runNextTransition();
       } else {
-        // After a failure, the navigation that waits gives way to the restore and starts after it.
         const queued = guardsResult === true ? this._nextTr : null;
         if (queued !== null) this._nextTr = null;
 
         let instructions: ViewportInstructionTree;
         let state = tr.managedState;
-        const restoresPage = this._navigated && (tr.erredWithUnknownRoute || (tr.error != null && this.options.restorePreviousRouteTreeOnError));
+        // The first restore takes precedence. A retry shouldn't displace a navigation that's still waiting.
+        const restoresPage = this._navigated
+          && tr._restoreAttempts < 2
+          && (tr._restoreAttempts === 0 || queued === null)
+          && (tr.erredWithUnknownRoute || (tr.error != null && this.options.restorePreviousRouteTreeOnError));
         if (restoresPage) {
           instructions = tr.prevInstructions;
           // The request failed and the previous page is restored. The entry that the restore writes gets the state that
@@ -1451,9 +1458,12 @@ export class Router {
         } else if (guardsResult === true) return this._requeue(queued);
         else instructions = guardsResult;
 
-        void onResolve(this._enqueue(instructions, 'api', state, tr, void 0, restoresPage), () => {
+        // An 'api' transition always returns a promise. The caller gets the original navigation error.
+        // No caller awaits the restore, and the router has already reported its failure.
+        const completion = this._enqueue(instructions, 'api', state, tr, void 0, restoresPage) as Promise<boolean>;
+        void completion.then(() => {
           if (__DEV__) trace(this._logger, Events.rtrCancelNavigationCompleted, tr);
-        });
+        }, noop);
         this._requeue(queued);
       }
     })._start();
@@ -1464,9 +1474,12 @@ export class Router {
     // throws right away does not get here: its error reaches the caller.)
     // The cast: the first step of a batch runs at once, so `pending` is assigned by now, which the compiler cannot see.
     (pending as void | Promise<void>)?.catch((cancelErr: unknown) => {
-      error(logger, Events.rtrTrFailed, tr, cancelErr);
-      if (tr.guardsResult !== true) tr.resolve!(false);
-      this._endFailedNavigation(tr);
+      try {
+        error(logger, Events.rtrTrFailed, tr, cancelErr);
+      } finally {
+        if (tr.guardsResult !== true) tr.resolve!(false);
+        this._endFailedNavigation(tr);
+      }
     });
   }
 

@@ -6,7 +6,9 @@ description: Multi-step Project Pulse tutorial that introduces routing, componen
 
 Build a small but realistic app while learning the Aurelia router, component communication, and real-world navigation patterns.
 
-{% embed url="https://codesandbox.io/p/devbox/bold-cache-cyn542?embed=1" %}
+This is the finished application, after the last step:
+
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/tutorials/projects?file=src/my-app.ts" %}
 
 ## What you will build
 

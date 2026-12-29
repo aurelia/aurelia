@@ -19,6 +19,37 @@ function getNormalizedStyle(el: HTMLElement, ruleName: string): string {
 
 // TemplateCompiler - Binding Commands integration
 describe('3-runtime-html/binding-command.style.spec.ts', function () {
+  it('sets numeric values from a style object without adding units', async function () {
+    const fixture = await createFixture(
+      `<div style.bind="{ opacity: 0.5, zIndex: 5, margin: 0, '--columns': 3, width: 100 }"></div>`,
+    ).started;
+    const { style } = fixture.getBy('div');
+
+    assert.strictEqual(style.opacity, '0.5');
+    assert.strictEqual(style.zIndex, '5');
+    assert.strictEqual(style.margin, '0px');
+    assert.strictEqual(style.getPropertyValue('--columns'), '3');
+    assert.strictEqual(style.width, '');
+  });
+
+  it('updates and clears numeric properties when a style array is replaced', async function () {
+    const fixture = await createFixture('<div style.bind="styles"></div>', {
+      styles: [{ opacity: 0.5, zIndex: 5 }, { margin: 0, '--columnCount': 3 }],
+    }).started;
+    const { style } = fixture.getBy('div');
+    const values = () => [style.opacity, style.zIndex, style.margin, style.getPropertyValue('--columnCount')];
+
+    assert.deepStrictEqual(values(), ['0.5', '5', '0px', '3']);
+
+    fixture.component.styles = [{ opacity: 0, zIndex: -1 }, { margin: null, '--columnCount': 4 }];
+    runTasks();
+    assert.deepStrictEqual(values(), ['0', '-1', '', '4']);
+
+    fixture.component.styles = [{ opacity: null, zIndex: undefined }, { margin: 0, '--columnCount': undefined }];
+    runTasks();
+    assert.deepStrictEqual(values(), ['', '', '0px', '']);
+  });
+
   it('updates style on collection change', async function () {
     const { component, assertAttr } = createFixture
       .component({ paddings: ['20px', '15px', '10px', '5px'] })

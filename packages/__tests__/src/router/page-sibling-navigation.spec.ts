@@ -181,13 +181,11 @@ describe('router/page-sibling-navigation.spec.ts', function () {
       // application-level router starts at the root unless it is given a context, and nothing is above the root: there
       // the ../ has no effect, and the call fails or opens another page. A development build says so.
       describe('a development build warns where a path with ../ is given to the application-level router without a context', function () {
-        // What a developer reads in the console: the first line of each warning. One warning is left out, which every
-        // application with a start page gets for its empty route path.
+        // What a developer reads in the console: the first line of each warning.
         class WarningLog implements ISink {
           public readonly lines: string[] = [];
           public handleEvent(event: ILogEvent): void {
-            const message = String(event.message);
-            if (event.severity === LogLevel.warn && !message.startsWith('AUR3176:')) this.lines.push(message.split('\n')[0]);
+            if (event.severity === LogLevel.warn) this.lines.push(String(event.message).split('\n')[0]);
           }
         }
 

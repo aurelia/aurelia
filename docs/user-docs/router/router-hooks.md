@@ -7,7 +7,7 @@ description: >-
 # Router Hooks
 
 {% hint style="info" %}
-**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite/esbuild). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
+**Bundler note:** These examples import '.html' files as raw strings (showing '?raw' for Vite). Configure your bundler as described in [Importing external HTML templates with bundlers](../components/components.md#importing-external-html-templates-with-bundlers) so the imports resolve to strings on Webpack, Parcel, etc.
 {% endhint %}
 
 {% hint style="warning" %}
@@ -42,8 +42,10 @@ Aurelia 2 provides five router hooks (similar to router guards in other framewor
 
 **Returns:** `boolean`, `NavigationInstruction`, `NavigationInstruction[]`, or Promise of these types
 
+With `false`, the page that is open stays. For a page inside a layout, return a path such as `'login'` instead: if the layout isn't on the screen yet, `false` leaves the viewport empty until the next navigation.
+
 ### loading
-**Purpose:** Performs actions after navigation is confirmed but before the component is fully loaded.
+**Purpose:** Performs actions after `canLoad` has allowed the component but before the component is fully loaded.
 **Use Cases:**
 - Loading required data
 - Setting up application state
@@ -164,12 +166,19 @@ export class AuthenticationHook {
     // Optional: Log navigation direction
     console.log(`Navigation direction: ${options.isBack ? 'back' : 'forward'}`);
 
-    return isLoggedIn;
+    // Every page needs a signed-in user, unless its route is marked as public
+    return isLoggedIn || next.data?.public === true;
   }
 }
 ```
 
-Then register it in your main configuration:
+Mark the login page as public, or nobody can open it. If it's inside a layout, mark the route of the layout as well, because the hook runs for both:
+
+```typescript
+{ path: 'login', component: Login, data: { public: true } }
+```
+
+Then register the hook in your main configuration:
 
 ```typescript
 import { RouterConfiguration } from '@aurelia/router';
@@ -273,7 +282,8 @@ export class AuthenticationHook {
       return true;
     // we add the current url to the return_url query to the login page,
     // so that login page can redirect to that url after successful login.
-    return `login?return_url=${next.computeAbsolutePath()}`;
+    const query = next.queryParams.toString();
+    return `login?return_url=${encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''))}`;
   }
 }
 ```
@@ -329,7 +339,7 @@ import { AuthorizationHook } from './authorization-hook';
 import { MyApp as component } from './my-app';
 
 (async function () {
-  const host = document.querySelector<HTMLElement>('app');
+  const host = document.querySelector<HTMLElement>('my-app')!;
   const au = new Aurelia();
   au.register(
     StandardConfiguration,
@@ -357,7 +367,7 @@ To know more about the order of invocation, please refer the respective [section
 And that's the crux of it.
 You can see this example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-lifecycle-hooks-auth?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/auth-hooks?file=src/my-app.ts" %}
 
 Note that even though in the example we limit the the hooks to only `canLoad` method, more than one lifecycle methods/hooks can also be leveraged in a shared lifecycle hook (a class decorated by the `@lifecycleHooks()` decorator).
 
@@ -411,14 +421,16 @@ export class FormHook {
 This example demonstrates loading required data before the component is displayed:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 import { lifecycleHooks } from '@aurelia/runtime-html';
 import { IRouteViewModel, Params, RouteNode } from '@aurelia/router';
 
-interface IDataService {
+export interface IDataService {
   loadUserProfile(userId: string): Promise<any>;
   loadUserPermissions(userId: string): Promise<string[]>;
 }
+// Register your implementation at startup: Registration.singleton(IDataService, DataService)
+export const IDataService = DI.createInterface<IDataService>('IDataService');
 
 @lifecycleHooks()
 export class DataLoadingHook {
@@ -429,7 +441,7 @@ export class DataLoadingHook {
     params: Params,
     next: RouteNode
   ): Promise<void> {
-    // Show loading state
+    // Only visible if the component is reused: a new one is not on the screen until its data is loaded
     (viewModel as any).isLoading = true;
 
     try {
@@ -460,15 +472,17 @@ export class DataLoadingHook {
 This example shows how to implement fine-grained role-based access control:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 import { lifecycleHooks } from '@aurelia/runtime-html';
 import { IRouteViewModel, Params, RouteNode, NavigationInstruction } from '@aurelia/router';
 
-interface IUserService {
+export interface IUserService {
   getCurrentUser(): { roles: string[]; permissions: string[] } | null;
   hasRole(role: string): boolean;
   hasPermission(permission: string): boolean;
 }
+// Register your implementation at startup: Registration.singleton(IUserService, UserService)
+export const IUserService = DI.createInterface<IUserService>('IUserService');
 
 @lifecycleHooks()
 export class RoleHook {
@@ -484,7 +498,8 @@ export class RoleHook {
     const fallbackRoute = next.data?.fallbackRoute as string;
 
     const user = this.userService.getCurrentUser();
-    if (!user) {
+    // Public pages need no user. The login page has to be one, or it redirects to itself forever
+    if (!user && !next.data?.public) {
       return 'login';
     }
 
@@ -532,6 +547,9 @@ Usage with route configuration:
         fallbackRoute: 'access-denied'
       },
     },
+    { path: 'login', component: Login, data: { public: true } },
+    { path: 'unauthorized', component: Unauthorized },
+    { path: 'access-denied', component: AccessDenied },
   ],
 })
 export class MyApp {}
@@ -540,7 +558,8 @@ export class MyApp {}
 ### Example 5: Navigation Direction-Aware Animations
 
 You can leverage the `isBack` property from the `options: INavigationOptions` parameter in the lifecycle hooks to animate page transitions for forward and backward navigation.
-The `isBack` property will be `true` if the navigation is a backward navigation (e.g., user clicked the browser's back button) and `false` for forward navigation.
+Treat `isBack` as a hint, not proof of the direction.
+The router can't always tell the two apart. If the user goes back and then opens new pages, the next Back to one of these new pages reports `false`. The first Forward after a reload reports `true`. In [hash mode](./route-expression-syntax.md#hash-mode), Back and Forward both report `true`.
 
 Here's a comprehensive example that implements smooth page transitions using AnimeJS, with different animations based on navigation direction:
 
@@ -584,11 +603,11 @@ const exitToLeft = (el: HTMLElement) =>
 
 @lifecycleHooks()
 export class AnimationHooks {
-  private element: HTMLElement;
+  private element!: HTMLElement;
   private isBack: boolean = false;
 
   public created(vm: IRouteViewModel, controller: IController): void {
-    this.element = controller.host;
+    this.element = controller.host!;
   }
 
   public loading(
@@ -599,7 +618,7 @@ export class AnimationHooks {
     options: INavigationOptions
   ): void | Promise<void> {
     // Store the navigation direction for use in the attaching hook
-    this.isBack = options.isBack;
+    this.isBack = options.isBack === true;
   }
 
   public async unloading(
@@ -618,7 +637,7 @@ export class AnimationHooks {
     // Apply enter animation based on navigation direction
     // Forward navigation: enter from the right
     // Backward navigation: enter from the left
-    return this.isBack ? enterFromLeft(this.element) : enterFromRight(this.element);
+    return this.isBack ? enterFromLeft(this.element).then() : enterFromRight(this.element).then();
   }
 }
 ```
@@ -640,7 +659,7 @@ export class Home {}
 
 ## Global registration vs local dependencies
 
-The lifecycle hooks can be registered either globally (as it is done in the [previous example](#example-1-authentication-and-authorization) or as [local dependencies](../components/components.md#dependencies).
+The lifecycle hooks can be registered either globally (as it is done in the [previous example](#example-1-authentication-and-authorization) or as [local dependencies](../components/components.md#configuration-options).
 
 The globally registered lifecycle hooks are invoked for every components.
 Thus, it is recommended to use those sparsely.
@@ -648,7 +667,7 @@ On the other hand, when a hook is registered as a dependency of a particular com
 
 This is shown in the example below, where there are two globally registered hooks, which are invoked for every components.
 
-{% embed url="https://stackblitz.com/edit/router-lite-globally-registered-hooks?ctl=1&embed=1&file=src/hooks.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/global-hooks?file=src/hooks.ts" %}
 
 Note that the globally registered hooks in the example above do nothing significant other than logging the invocations.
 This is shown below.
@@ -682,7 +701,7 @@ export class Hook1 {
 @lifecycleHooks()
 export class Hook2 {
   public static readonly scope = 'hook2';
-  private readonly logger: ILogger = resolve(ILogger).scopeTo(Hook1.scope);
+  private readonly logger: ILogger = resolve(ILogger).scopeTo(Hook2.scope);
 
   public canLoad(_vm: IRouteViewModel, _params: Params, next: RouteNode): boolean {
     this.logger.debug(`canLoad '${next.computeAbsolutePath()}'`);
@@ -723,28 +742,48 @@ You may get a different log depending on your test run.
 However, it can still be clearly observed that both `hook1` and `hook2` are invoked for every components.
 Depending on your use-case, that might not be optimal.
 
-To achieve a granular control on the lifecycle hooks, you can register the hooks as the [`dependencies`](../components/components.md#dependencies) for individual routed view models.
+To achieve a granular control on the lifecycle hooks, you can register the hooks as the [`dependencies`](../components/components.md#configuration-options) for individual routed view models.
 This ensures that the lifecycle hooks are invoked only for the components where those are registered as dependencies.
 This shown in the example below where there are three hooks, and one component has two hooks registered as `dependencies` and another component has only hook registered.
 
 ```typescript
 // child1.ts
+import { IRouteViewModel, Params } from '@aurelia/router';
 import { customElement } from '@aurelia/runtime-html';
 import { Hook1, Hook3 } from './hooks';
 
 @customElement({
+  name: 'c-one',
+  template: `c1 \${id}`,
   dependencies: [Hook1, Hook3],
 })
-export class ChildOne {}
+export class ChildOne implements IRouteViewModel {
+  private id: string | undefined;
 
+  public loading(params: Params) {
+    this.id = params.id;
+  }
+}
+```
+
+```typescript
 // child2.ts
+import { IRouteViewModel, Params } from '@aurelia/router';
 import { customElement } from '@aurelia/runtime-html';
 import { Hook2 } from './hooks';
 
 @customElement({
+  name: 'c-two',
+  template: `c2 \${id}`,
   dependencies: [Hook2],
 })
-export class ChildTwo {}
+export class ChildTwo implements IRouteViewModel {
+  private id: string | undefined;
+
+  public loading(params: Params) {
+    this.id = params.id;
+  }
+}
 ```
 
 When `ChildOne` or `ChildTwo` is loaded or unloaded you can observe that only `Hook2` is invoked for `ChildTwo`, whereas both `Hook1` and `Hook3` are invoked for `ChildOne`.
@@ -763,16 +802,16 @@ Below is an example log from one of such test runs.
 
 You can see the example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hook-as-dependencies?ctl=1&embed=1&file=src/child1.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/hook-dependencies?file=src/child1.ts" %}
 
 You can of course choose to use both kind of registrations.
 The following example shows that `Hook3` is registered globally and therefore is invoked for every components whereas `Hook1` is only invoked for `ChildOne` and `Hook2` is only invoked for `ChildTwo`.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hook-mixed-registration?ctl=1&embed=1&file=src/child1.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/mixed-hooks?file=src/main.ts" %}
 
 ## Preemption
 
-When using multiple lifecycle hooks, if any hook returns a non-`true` value (either a `false` or a navigation instruction) from `canLoad` or `canUnload`, it preempts invocation of the other hooks in the routing pipeline.
+When using multiple lifecycle hooks, if any hook returns `false` from `canLoad` or `canUnload`, or a navigation instruction from `canLoad`, it preempts invocation of the other hooks in the routing pipeline.
 
 This is shown in the following example.
 The example shows that there are two hooks, namely `hook1` and `hook2`.
@@ -781,7 +820,7 @@ The example shows that there are two hooks, namely `hook1` and `hook2`.
 
 You can see the example in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-hooks-preemption?ctl=1&embed=1&file=src/hooks.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/hook-preemption?file=src/hooks.ts" %}
 
 If you run the example and try clicking the links, you can observe that once `hook1` returns `false`, `hook2` is not invoked.
 One such example log is shown below.
@@ -800,15 +839,15 @@ One such example log is shown below.
 
 The thumb rule is that the hooks are invoked in the order they are registered.
 That is if some `Hook1` is registered before `Hook2` in DI then `Hook1` will be invoked before the `Hook2`.
-You can see this in the example of [globally registered hooks](https://stackblitz.com/edit/router-lite-globally-registered-hooks?ctl=1&embed=1&file=src/hooks.ts).
+You can see this in the example of [globally registered hooks](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/global-hooks?file=src/main.ts).
 
 That is also true, when registering hooks as one of the `dependencies` for a custom element.
-You can see this in the example of [hooks as dependencies](https://stackblitz.com/edit/router-lite-hook-as-dependencies?ctl=1&embed=1&file=src/child1.ts).
+You can see this in the example of [hooks as dependencies](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/hook-dependencies?file=src/child1.ts).
 
 When using both globally registered hooks as well as local dependencies, the global hooks are invoked before the locally registered hooks.
-You can see this in action in [this example](https://stackblitz.com/edit/router-lite-hook-mixed-registration?ctl=1&embed=1&file=src/child1.ts).
+You can see this in action in [this example](https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/mixed-hooks?file=src/main.ts).
 
-Lastly, the shared lifecycle hooks are invoked before the instance lifecycle hooks.
+Lastly, the shared lifecycle hooks start before the instance hooks. The guards run in sequence. For `unloading`, `loading` and `loaded`, the component hook can start while a shared hook is still awaiting a promise. Do not rely on that promise having finished in the component hook.
 
 ## Reading raw route or query parameters in hooks
 
@@ -833,7 +872,7 @@ export class QueryReadingHooks {
 }
 ```
 
-You can also do similar reading in `loading`, `canUnload`, etc. Hooks that receive the next `RouteNode` before navigation commits can assign `next.title` to set that node's title part. This approach can be combined with injecting `ICurrentRoute` if your logic is broader than a single hook.
+In `canUnload` and `unloading`, `next` can be `null`. Read `current.params` for the id of the page you’re leaving. If the id belongs to a layout above it, [check whether the page is reused](./routing-lifecycle.md#unloading) before choosing a draft key. Hooks that receive the next `RouteNode` before navigation commits can assign `next.title` to set that node's title part. `ICurrentRoute` still describes the previous page until navigation ends.
 
 ## Best Practices
 
@@ -866,6 +905,7 @@ For complex applications, you might want to combine multiple concerns in a singl
 import { resolve } from '@aurelia/kernel';
 import { lifecycleHooks } from '@aurelia/runtime-html';
 import { IRouteViewModel, Params, RouteNode, NavigationInstruction } from '@aurelia/router';
+import { IAuthService, IDataService } from './services';
 
 @lifecycleHooks()
 export class ComprehensiveHook {
@@ -877,9 +917,10 @@ export class ComprehensiveHook {
     params: Params,
     next: RouteNode
   ): Promise<boolean | NavigationInstruction> {
-    // 1. Check authentication
-    if (!this.authService.isAuthenticated()) {
-      return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
+    // 1. Check authentication. The login page needs data: { public: true }, or it redirects to itself forever
+    if (!next.data?.public && !this.authService.isAuthenticated()) {
+      const query = next.queryParams.toString();
+      return `login?returnUrl=${encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''))}`;
     }
 
     // 2. Check authorization

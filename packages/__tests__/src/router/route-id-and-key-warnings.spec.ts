@@ -30,7 +30,7 @@ import { TestRouterConfiguration } from './_shared/configuration.js';
 // run of `./` and `../` before it, which is a form that is deprecated (AUR3418).
 describe('router/route-id-and-key-warnings.spec.ts', function () {
   // What a developer reads in the console: the first line of each warning and of each error. One warning is left
-  // out, which every application with a start page gets for its empty route path.
+  // out: the empty path warning with useEagerLoading.
   class ConsoleLog implements ISink {
     public readonly warnings: string[] = [];
     public readonly errors: string[] = [];

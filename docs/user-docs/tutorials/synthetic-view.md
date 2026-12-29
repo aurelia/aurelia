@@ -122,6 +122,8 @@ This code demonstrates the basic pattern for creating and managing synthetic vie
 5. **Activation**: Activate the view with a scope containing your view model
 6. **Cleanup**: Properly deactivate the view when done
 
+The components in the examples below need the same imports.
+
 ## Working with Scopes and Bindings
 
 Understanding how to handle scopes and bindings properly is crucial when creating synthetic views. The scope provides the context for all bindings within your dynamic template.
@@ -197,6 +199,13 @@ export class ScopeExample {
             Scope.create(viewModel)
         );
     }
+
+    async detaching() {
+        if (this.view) {
+            await this.view.deactivate(this.view, this.$controller);
+            this.view = null;
+        }
+    }
 }
 ```
 
@@ -271,6 +280,13 @@ export class ParentScopeExample {
             childScope
         );
     }
+
+    async detaching() {
+        if (this.view) {
+            await this.view.deactivate(this.view, this.$controller);
+            this.view = null;
+        }
+    }
 }
 ```
 
@@ -332,6 +348,13 @@ export class DynamicUpdateExample {
             Scope.create(newData)
         );
     }
+
+    async detaching() {
+        if (this.view) {
+            await this.view.deactivate(this.view, this.$controller);
+            this.view = null;
+        }
+    }
 }
 ```
 
@@ -375,7 +398,7 @@ async detaching() {
 
 ### 1. Server-Rendered Content with Aurelia Bindings
 
-This example shows how to take HTML content from a server (like a CMS) and make it interactive with Aurelia bindings:
+This example shows how to take HTML content from a server (like a CMS) and make it interactive with Aurelia bindings. Only use HTML that you trust, because its expressions and event handlers run in your application:
 
 ```typescript
 @customElement({
@@ -394,6 +417,9 @@ export class CmsContent {
         try {
             // Fetch content from CMS/server
             const response = await fetch('/api/content/page-123');
+            if (!response.ok) {
+                throw new Error(`Request failed with status ${response.status}`);
+            }
             const html = await response.text();
             
             await this.renderContent(html);
@@ -437,6 +463,7 @@ export class CmsContent {
             submitForm: async (formData: any) => {
                 const response = await fetch('/api/submit', {
                     method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(formData)
                 });
                 return response.json();
@@ -461,10 +488,10 @@ export class CmsContent {
 
 ### 2. Dynamic Form Builder with Validation
 
-This example creates forms dynamically based on a schema, with validation:
+This example creates forms dynamically based on a schema, with validation. It also imports `bindable` from `aurelia`:
 
 ```typescript
-interface FormField {
+export interface FormField {
     type: 'text' | 'number' | 'select' | 'date';
     name: string;
     label: string;
@@ -493,15 +520,19 @@ export class DynamicForm {
 
     $controller!: ICustomElementController<this>;
 
+    async attached() {
+        await this.renderForm();
+    }
+
     async schemaChanged() {
         await this.renderForm();
     }
 
     private generateFieldHtml(field: FormField): string {
         const validationAttrs = field.validation ? `
-            pattern="${field.validation.pattern || ''}"
-            min="${field.validation.min || ''}"
-            max="${field.validation.max || ''}"
+            ${field.validation.pattern ? `pattern="${field.validation.pattern}"` : ''}
+            min="${field.validation.min ?? ''}"
+            max="${field.validation.max ?? ''}"
         ` : '';
 
         switch (field.type) {
@@ -596,7 +627,7 @@ export class DynamicForm {
                     // Return false if validation fails
                 }
 
-                delete viewModel.errors[name];
+                viewModel.errors[name] = '';
                 return true;
             },
             submitForm: async (event: Event) => {
@@ -626,12 +657,24 @@ export class DynamicForm {
             Scope.create(viewModel)
         );
     }
+
+    async detaching() {
+        if (this.view) {
+            await this.view.deactivate(this.view, this.$controller);
+            this.view = null;
+        }
+    }
 }
 ```
 
 Usage:
 ```typescript
+import { customElement } from 'aurelia';
+import { DynamicForm, type FormField } from './dynamic-form';
+
 @customElement({
+    name: 'form-page',
+    dependencies: [DynamicForm],
     template: `
         <dynamic-form 
             schema.bind="formSchema"
@@ -665,10 +708,14 @@ export class FormPage {
 
     async handleSubmit(formData: any) {
         try {
-            await fetch('/api/users', {
+            const response = await fetch('/api/users', {
                 method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(formData)
             });
+            if (!response.ok) {
+                throw new Error(`Request failed with status ${response.status}`);
+            }
         } catch (error) {
             console.error('Submit failed:', error);
         }
@@ -761,12 +808,19 @@ export class ComponentLoader {
             Scope.create(config.props)
         );
     }
+
+    async detaching() {
+        if (this.view) {
+            await this.view.deactivate(this.view, this.$controller);
+            this.view = null;
+        }
+    }
 }
 ```
 
 ### 2. Interactive Dashboard Builder
 
-This example demonstrates building a dashboard with draggable widgets:
+This example demonstrates building a dashboard with draggable widgets. The charts need Chart.js. Run `npm install chart.js` and add `import Chart from 'chart.js/auto';` to the file:
 
 ```typescript
 interface DashboardWidget {
@@ -779,7 +833,7 @@ interface DashboardWidget {
 
 @customElement({
     name: 'dashboard-builder',
-    template: '<div ref="container" class="dashboard-container"></div>'
+    template: '<div ref="container" class="dashboard-container" style="position: relative"></div>'
 })
 export class DashboardBuilder {
     private container!: HTMLElement;
@@ -790,6 +844,7 @@ export class DashboardBuilder {
     $controller!: ICustomElementController<this>;
     private widgets: DashboardWidget[] = [];
     private draggingWidgetId: string | null = null;
+    private charts: Chart[] = [];
 
     private generateWidgetHtml(widget: DashboardWidget): string {
         const style = `
@@ -819,9 +874,9 @@ export class DashboardBuilder {
     private generateWidgetContent(widget: DashboardWidget): string {
         switch (widget.type) {
             case 'chart':
-                // Note: Initialize chart in component's attached() lifecycle using the ref
+                // Note: renderDashboard() initializes the chart using the ref
                 return `
-                    <canvas ref="chart-${widget.id}">
+                    <canvas ref="canvases['${widget.id}']">
                     </canvas>
                 `;
             case 'table':
@@ -835,9 +890,9 @@ export class DashboardBuilder {
                             </tr>
                         </thead>
                         <tbody>
-                            <tr repeat.for="row of widget.config.data">
+                            <tr repeat.for="row of widgets[${this.widgets.indexOf(widget)}].config.data">
                                 ${widget.config.columns.map(col => 
-                                    `<td>\${row[col.field]}</td>`
+                                    `<td>\${row.${col.field}}</td>`
                                 ).join('')}
                             </tr>
                         </tbody>
@@ -863,7 +918,21 @@ export class DashboardBuilder {
         await this.renderDashboard();
     }
 
+    async detaching() {
+        this.destroyCharts();
+        if (this.view) {
+            await this.view.deactivate(this.view, this.$controller);
+            this.view = null;
+        }
+    }
+
+    private destroyCharts() {
+        this.charts.forEach(chart => chart.destroy());
+        this.charts = [];
+    }
+
     private async renderDashboard() {
+        this.destroyCharts();
         if (this.view) {
             await this.view.deactivate(this.view, this.$controller);
             this.view = null;
@@ -901,6 +970,7 @@ export class DashboardBuilder {
 
         const viewModel = {
             widgets: this.widgets,
+            canvases: {} as Record<string, HTMLCanvasElement>,
             startDrag: (_event: DragEvent, widgetId: string) => {
                 this.draggingWidgetId = widgetId;
             },
@@ -913,9 +983,10 @@ export class DashboardBuilder {
                 this.draggingWidgetId = null;
 
                 if (widget) {
+                    const area = this.container.getBoundingClientRect();
                     widget.position = {
-                        x: event.clientX - this.container.offsetLeft,
-                        y: event.clientY - this.container.offsetTop
+                        x: event.clientX - area.left,
+                        y: event.clientY - area.top
                     };
                     await this.renderDashboard();
                 }
@@ -924,7 +995,7 @@ export class DashboardBuilder {
                 const widget: DashboardWidget = {
                     id: `widget-${Date.now()}`,
                     type,
-                    position: { x: 0, y: 0 },
+                    position: { x: 0, y: 50 },
                     size: { width: 300, height: 200 },
                     config: await this.getDefaultConfig(type)
                 };
@@ -940,16 +1011,19 @@ export class DashboardBuilder {
                 if (widget && widget.type === 'chart') {
                     // Initialize chart using your preferred library
                     // Example with Chart.js:
-                    new Chart(element, widget.config.chartConfig);
+                    this.charts.push(new Chart(element, widget.config.chartConfig));
                 }
             },
             saveDashboard: async () => {
                 try {
-                    await fetch('/api/dashboard', {
+                    const response = await fetch('/api/dashboard', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(this.widgets)
                     });
+                    if (!response.ok) {
+                        throw new Error(`Request failed with status ${response.status}`);
+                    }
                 } catch (error) {
                     console.error('Failed to save dashboard:', error);
                 }
@@ -961,6 +1035,12 @@ export class DashboardBuilder {
             this.$controller,
             Scope.create(viewModel)
         );
+
+        for (const widget of this.widgets) {
+            if (widget.type === 'chart') {
+                viewModel.initChart(viewModel.canvases[widget.id], widget.id);
+            }
+        }
     }
 
     private async getDefaultConfig(type: DashboardWidget['type']) {

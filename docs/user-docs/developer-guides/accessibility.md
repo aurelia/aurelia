@@ -24,7 +24,7 @@ Build inclusive Aurelia 2 applications that work for everyone, including users w
 - [Forms and Validation](#forms-and-validation)
 - [Dynamic Content](#dynamic-content)
 - [Testing for Accessibility](#testing-for-accessibility)
-- [WCAG 2.1 Compliance Checklist](#wcag-21-compliance-checklist)
+- [WCAG 2.1 Compliance Checklist](#wcag-2.1-compliance-checklist)
 
 ---
 
@@ -124,7 +124,7 @@ export class AccordionItem {
     aria-labelledby.bind="headingId"
     class="accordion-panel"
     show.bind="expanded">
-    <slot></slot>
+    <au-slot></au-slot>
   </div>
 </div>
 ```
@@ -140,12 +140,12 @@ export class AccordionItem {
 
 ```typescript
 // src/components/modal-dialog.ts
-import { bindable, INode, IPlatform } from '@aurelia/runtime-html';
+import { bindable, BindingMode, INode, IPlatform } from '@aurelia/runtime-html';
 import { resolve } from '@aurelia/kernel';
 
 export class ModalDialog {
   @bindable title: string;
-  @bindable open: boolean = false;
+  @bindable({ mode: BindingMode.twoWay }) open: boolean = false;
 
   private previousActiveElement: HTMLElement | null = null;
   private dialogElement!: HTMLElement;
@@ -172,18 +172,16 @@ export class ModalDialog {
     const doc = this.platform.document;
     this.previousActiveElement = (doc?.activeElement as HTMLElement) ?? null;
 
-    // Focus the dialog
+    // Focus the dialog and trap the focus once the dialog is in the DOM
     setTimeout(() => {
       this.dialogElement?.focus();
+      this.trapFocus();
     }, 0);
 
     // Prevent body scroll
     if (doc?.body) {
       doc.body.style.overflow = 'hidden';
     }
-
-    // Trap focus within dialog
-    this.trapFocus();
   }
 
   private hideDialog() {
@@ -201,24 +199,26 @@ export class ModalDialog {
   }
 
   private trapFocus() {
-    if (!this.dialogElement) return;
-
-    const focusableElements = this.dialogElement.querySelectorAll(
-      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    );
-
-    if (focusableElements.length === 0) return;
-
-    const firstElement = focusableElements[0] as HTMLElement;
-    const lastElement = focusableElements[focusableElements.length - 1] as HTMLElement;
+    const dialog = this.dialogElement;
+    if (!dialog) return;
 
     const doc = this.platform.document;
     const handleTab = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
 
+      // Read the elements on each Tab, because a button can be enabled later
+      const focusableElements = dialog.querySelectorAll(
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+
+      if (focusableElements.length === 0) return;
+
+      const firstElement = focusableElements[0] as HTMLElement;
+      const lastElement = focusableElements[focusableElements.length - 1] as HTMLElement;
+
       if (e.shiftKey) {
-        // Shift + Tab
-        if (doc?.activeElement === firstElement) {
+        // Shift + Tab, also while the dialog itself has the focus
+        if (doc?.activeElement === firstElement || doc?.activeElement === dialog) {
           e.preventDefault();
           lastElement.focus();
         }
@@ -232,12 +232,19 @@ export class ModalDialog {
     };
 
     this.removeTabListener?.();
-    this.dialogElement.addEventListener('keydown', handleTab);
-    this.removeTabListener = () => this.dialogElement.removeEventListener('keydown', handleTab);
+    dialog.addEventListener('keydown', handleTab);
+    this.removeTabListener = () => dialog.removeEventListener('keydown', handleTab);
   }
 
   close() {
     this.open = false;
+  }
+
+  detaching() {
+    // The dialog can be removed while it is open, for example when a link in it navigates
+    if (this.open) {
+      this.hideDialog();
+    }
   }
 
   handleKeydown(event: KeyboardEvent) {
@@ -278,13 +285,13 @@ export class ModalDialog {
     </div>
 
     <div class="modal-body">
-      <slot></slot>
+      <au-slot></au-slot>
     </div>
 
     <div class="modal-footer">
-      <slot name="footer">
+      <au-slot name="footer">
         <button click.trigger="close()">Close</button>
-      </slot>
+      </au-slot>
     </div>
   </div>
 </div>
@@ -294,11 +301,11 @@ export class ModalDialog {
 
 ```typescript
 // src/components/tabs.ts
-import { bindable } from '@aurelia/runtime-html';
+import { bindable, BindingMode } from '@aurelia/runtime-html';
 
 export class Tabs {
   @bindable tabs: Array<{ id: string; label: string; content: string }> = [];
-  @bindable activeTab: string;
+  @bindable({ mode: BindingMode.twoWay }) activeTab: string;
 
   binding() {
     if (!this.activeTab && this.tabs.length > 0) {
@@ -442,7 +449,7 @@ Landmark regions help screen reader users navigate your application:
 ```html
 <!-- Header landmark (implicit with <header> in <body>) -->
 <header>
-  <h1>Site Title</h1>
+  <p>Site Title</p>
 </header>
 
 <!-- Navigation landmark (implicit with <nav>) -->
@@ -505,7 +512,7 @@ All interactive elements must be operable via keyboard alone (no mouse required)
 
 ### Tab Order and tabindex
 
-**Default Tab Order**: Interactive elements (`<a>`, `<button>`, `<input>`, etc.) are focusable by default in document order.
+**Default Tab Order**: Interactive elements (`<a href="...">`, `<button>`, `<input>`, etc.) are focusable by default in document order.
 
 ```html
 <!-- Natural tab order (1 → 2 → 3) -->
@@ -566,7 +573,7 @@ export class CustomButton {
   click.trigger="handleClick()"
   keydown.trigger="handleKeydown($event)"
   class="custom-button">
-  <slot></slot>
+  <au-slot></au-slot>
 </div>
 ```
 
@@ -587,7 +594,7 @@ Provide skip links to help keyboard users bypass repetitive navigation:
 
 ```html
 <!-- src/my-app.html -->
-<a href="#main-content" class="skip-link">
+<a href="#main-content" class="skip-link" click.trigger="mainContent.focus()">
   Skip to main content
 </a>
 
@@ -597,7 +604,7 @@ Provide skip links to help keyboard users bypass repetitive navigation:
   </nav>
 </header>
 
-<main id="main-content" tabindex="-1">
+<main id="main-content" tabindex="-1" ref="mainContent">
   <au-viewport></au-viewport>
 </main>
 ```
@@ -696,7 +703,7 @@ button:focus {
 /* Acceptable: Remove default, add custom */
 button:focus {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(74, 144, 226, 0.5);
+  box-shadow: 0 0 0 3px #4A90E2;
 }
 ```
 
@@ -712,11 +719,17 @@ When navigating between routes, focus should move to the new content:
 
 ```typescript
 // src/hooks/focus-route-hook.ts
-import { IRouter, RouteNode } from '@aurelia/router';
-import { AppTask } from '@aurelia/kernel';
+import { IRouterEvents } from '@aurelia/router';
+import { AppTask } from '@aurelia/runtime-html';
 
-export const FocusRouteHook = AppTask.hydrating(IRouter, router => {
-  router.addHook((instructions) => {
+export const FocusRouteHook = AppTask.hydrating(IRouterEvents, events => {
+  let path = location.pathname;
+
+  events.subscribe('au:router:navigation-end', () => {
+    // A new query string or #hash is not a new page
+    if (location.pathname === path) return;
+    path = location.pathname;
+
     // After navigation completes, focus the main content
     setTimeout(() => {
       const mainContent = document.querySelector('main') as HTMLElement;
@@ -724,10 +737,6 @@ export const FocusRouteHook = AppTask.hydrating(IRouter, router => {
         // Make programmatically focusable
         mainContent.setAttribute('tabindex', '-1');
         mainContent.focus();
-        // Optionally remove tabindex after focus
-        mainContent.addEventListener('blur', () => {
-          mainContent.removeAttribute('tabindex');
-        }, { once: true });
       }
     }, 0);
   });
@@ -739,11 +748,13 @@ Register the hook:
 ```typescript
 // src/main.ts
 import Aurelia from 'aurelia';
+import { RouterConfiguration } from '@aurelia/router';
 import { FocusRouteHook } from './hooks/focus-route-hook';
+import { MyApp } from './my-app';
 
 Aurelia
-  .register(FocusRouteHook)
-  .app(component)
+  .register(RouterConfiguration, FocusRouteHook)
+  .app(MyApp)
   .start();
 ```
 
@@ -768,7 +779,7 @@ export class TodoList {
     const newTodo = { id: this.nextId++, text };
     this.todos.push(newTodo);
 
-    // Focus the new todo item
+    // Focus the new todo item. Its element needs this id and tabindex="-1"
     await this.focusElement(`#todo-${newTodo.id}`);
   }
 
@@ -839,6 +850,11 @@ export class DataTable {
     } catch (error) {
       this.statusMessage = 'Failed to load data';
     }
+  }
+
+  private async fetchItems(): Promise<any[]> {
+    // Load the items from your API
+    return [];
   }
 }
 ```
@@ -988,8 +1004,8 @@ import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
 export class LoginForm {
-  private username = '';
-  private password = '';
+  username = '';
+  password = '';
   private errors: { [key: string]: string } = {};
   private validation = resolve(newInstanceForScope(IValidationController));
   private validationRules = resolve(IValidationRules);
@@ -1032,7 +1048,7 @@ export class LoginForm {
     <input
       type="text"
       id="username"
-      value.bind="username"
+      value.bind="username & validate"
       aria-invalid.bind="!!errors.username"
       aria-describedby="username-error">
     <div
@@ -1049,7 +1065,7 @@ export class LoginForm {
     <input
       type="password"
       id="password"
-      value.bind="password"
+      value.bind="password & validate"
       aria-invalid.bind="!!errors.password"
       aria-describedby="password-error">
     <div
@@ -1071,7 +1087,7 @@ export class LoginForm {
 - `role="alert"` on error to announce to screen readers
 - Visual error styling
 
-**See**: [Validation documentation](../aurelia-packages/validation/README.md)
+The example needs `ValidationHtmlConfiguration` from `@aurelia/validation-html`, registered as in the [Validation documentation](../aurelia-packages/validation/README.md).
 
 ### Fieldsets and Legends
 
@@ -1103,23 +1119,18 @@ Handle accessibility for dynamically loaded or changing content.
 Announce loading states to screen readers:
 
 ```html
-<div if.bind="loading" aria-live="polite" aria-busy="true">
-  Loading data...
-</div>
-
-<div if.bind="!loading && items.length > 0">
-  <div aria-live="polite" class="sr-only">
+<!-- Always in the DOM, only its content changes -->
+<div role="status">
+  <span if.bind="isLoading">Loading data...</span>
+  <span if.bind="!isLoading && items.length > 0" class="sr-only">
     Loaded ${items.length} items
-  </div>
-
-  <ul>
-    <li repeat.for="item of items">${item.name}</li>
-  </ul>
+  </span>
+  <span if.bind="!isLoading && items.length === 0">No items found</span>
 </div>
 
-<div if.bind="!loading && items.length === 0" role="status">
-  No items found
-</div>
+<ul if.bind="!isLoading && items.length > 0">
+  <li repeat.for="item of items">${item.name}</li>
+</ul>
 ```
 
 ### Infinite Scroll / Lazy Loading
@@ -1129,18 +1140,30 @@ Announce newly loaded content:
 ```typescript
 export class InfiniteList {
   private items: any[] = [];
-  private loading = false;
+  private isLoading = false;
   private statusMessage = '';
 
   async loadMore() {
-    this.loading = true;
+    // aria-disabled doesn't stop a click
+    if (this.isLoading) return;
+
+    this.isLoading = true;
     this.statusMessage = 'Loading more items...';
 
-    const newItems = await this.fetchItems();
-    this.items.push(...newItems);
+    try {
+      const newItems = await this.fetchItems();
+      this.items.push(...newItems);
+      this.statusMessage = `Loaded ${newItems.length} more items. Total: ${this.items.length}`;
+    } catch (error) {
+      this.statusMessage = 'Failed to load more items';
+    } finally {
+      this.isLoading = false;
+    }
+  }
 
-    this.loading = false;
-    this.statusMessage = `Loaded ${newItems.length} more items. Total: ${this.items.length}`;
+  private async fetchItems(): Promise<any[]> {
+    // Load the next items from your API
+    return [];
   }
 }
 ```
@@ -1156,9 +1179,9 @@ export class InfiniteList {
 
 <button
   click.trigger="loadMore()"
-  disabled.bind="loading"
-  aria-busy.bind="loading">
-  ${loading ? 'Loading...' : 'Load More'}
+  aria-disabled.bind="isLoading"
+  aria-busy.bind="isLoading">
+  ${isLoading ? 'Loading...' : 'Load More'}
 </button>
 ```
 
@@ -1168,8 +1191,8 @@ Announce route changes to screen readers:
 
 ```typescript
 // src/services/route-announcer.ts
-import { IRouter, RouteNode } from '@aurelia/router';
-import { AppTask } from '@aurelia/kernel';
+import { IRouterEvents } from '@aurelia/router';
+import { AppTask } from '@aurelia/runtime-html';
 
 export class RouteAnnouncer {
   private announcement = '';
@@ -1197,17 +1220,19 @@ export class RouteAnnouncer {
   }
 }
 
-export const RouteAnnouncerHook = AppTask.hydrating(IRouter, router => {
+export const RouteAnnouncerHook = AppTask.hydrating(IRouterEvents, events => {
   const announcer = new RouteAnnouncer();
   announcer.attached();
 
-  router.addHook((instructions) => {
-    const route = instructions.instructions[0]?.[0];
-    if (route?.component) {
-      // Get page title from route config or component
-      const title = route.title || route.component.name;
-      announcer.announce(`Navigated to ${title}`);
-    }
+  let path = location.pathname;
+
+  events.subscribe('au:router:navigation-end', () => {
+    // A new query string or #hash is not a new page
+    if (location.pathname === path) return;
+    path = location.pathname;
+
+    // The router sets the page title from the `title` of the route
+    announcer.announce(`Navigated to ${document.title}`);
   });
 });
 ```
@@ -1242,7 +1267,7 @@ import AxeBuilder from '@axe-core/playwright';
 
 test.describe('Accessibility tests', () => {
   test('homepage should not have accessibility violations', async ({ page }) => {
-    await page.goto('http://localhost:8080');
+    await page.goto('http://localhost:9000');
 
     const accessibilityScanResults = await new AxeBuilder({ page }).analyze();
 
@@ -1250,7 +1275,7 @@ test.describe('Accessibility tests', () => {
   });
 
   test('login page should not have accessibility violations', async ({ page }) => {
-    await page.goto('http://localhost:8080/login');
+    await page.goto('http://localhost:9000/login');
 
     const accessibilityScanResults = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa']) // Test WCAG 2.0 Level A and AA
@@ -1271,7 +1296,7 @@ Automated tools catch only ~30-40% of accessibility issues. Manual testing is es
 3. Verify all interactive elements are reachable
 4. Verify visible focus indicators
 5. Test custom components (modals, dropdowns, etc.)
-6. Verify Enter/Space activate buttons and links
+6. Verify Enter and Space activate buttons, and Enter activates links
 
 **Screen Reader Testing**:
 
@@ -1371,7 +1396,7 @@ Use this checklist to ensure WCAG 2.1 Level AA compliance.
 - [Forms](../templates/forms/README.md) - Form creation and validation
 - [Validation Plugin](../aurelia-packages/validation/README.md) - Input validation
 - [Router Hooks](../router/router-hooks.md) - Focus management on route changes
-- [Component Lifecycles](../components/component-lifecycles.md) - Managing focus in lifecycle hooks
+- [Component Lifecycles](../components/component-lifecycles.md) - When each lifecycle hook runs
 
 ---
 

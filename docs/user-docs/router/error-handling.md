@@ -13,19 +13,24 @@ Errors that occur while a navigation runs, such as a guard that throws or a comp
 
 ```typescript
 import { IRouterEvents, NavigationErrorEvent } from '@aurelia/router';
-import { resolve } from '@aurelia/kernel';
+import { type IDisposable, resolve } from '@aurelia/kernel';
 
 export class ErrorHandler {
   private routerEvents = resolve(IRouterEvents);
+  private subscription?: IDisposable;
 
   attached() {
-    this.routerEvents.subscribe('au:router:navigation-error', (event: NavigationErrorEvent) => {
+    this.subscription = this.routerEvents.subscribe('au:router:navigation-error', (event: NavigationErrorEvent) => {
       console.error('Navigation failed:', event.error);
       console.log('Failed instructions:', event.instructions);
       console.log('Navigation ID:', event.id);
       
       this.handleNavigationError(event.error);
     });
+  }
+
+  detaching() {
+    this.subscription?.dispose();
   }
 
   private handleNavigationError(error: unknown) {
@@ -46,7 +51,7 @@ export class ErrorHandler {
 `event.error` is the error that the guard or the loading of the component threw, as it was thrown, and `load()` rejects with the same error. A path that matches no route, and an error in what a link or a call names, do not reach this event: the next section has them.
 
 ### Errors in the target of a link
-Errors in what a link or a `load()` call names:
+The following diagnostics describe the 2.0.0 router. On RC.2, `load({ route: 'order', params: { orderId } })` can throw AUR3400 before navigation. Use a path such as `load('/orders/42')` for the route `orders/:orderId`. A failed link click on RC.2 can also produce an unhandled rejection. See [the router migration guide](../developer-guides/migrating-to-aurelia-2/router-from-release-candidates.md).
 
 | Error | Cause |
 | --- | --- |
@@ -82,7 +87,7 @@ try {
 
 This holds for a call in an event handler of a template, such as `click.trigger="open()"`, too: await the call in `open()` and catch the error there. The router does not log an error in what a call names (AUR3405, AUR3166), and the template does not handle a promise that `open()` returns, so without a `catch` the error is only an unhandled rejection of the promise.
 
-A link with a path gets its `href` unless the path cannot be read (AUR3408), and a path that matches no route fails when the link is clicked (AUR3401). A link with `route` whose route is not found, or whose path cannot be written, renders no `href` and logs the error. While a required parameter has no value yet (`null`, `undefined` or an empty string, or `params` bound to a value that is still `undefined`), the link logs nothing, and it gets its `href` once the value is there. A link with no `params` at all logs AUR3166, and a development build warns about a key in `params` that no parameter takes.
+A link with a path gets its `href` unless the path cannot be read (AUR3408), and a path that matches no route fails when the link is clicked (AUR3401). A link with `route` whose route is not found, or whose path cannot be written, renders no `href` and logs the error. While a required parameter has no value yet (`null`, `undefined` or an empty string, or `params` bound to a value that is still `undefined`), the link logs nothing, and it gets its `href` once the value is there. For a route that needs a parameter, a link with no `params` at all logs AUR3166. If `params` lacks a required key and has one that no parameter takes, a development build logs a warning.
 
 A `route` in a link or an object is never read as a path, and no `fallback` answers for it.
 
@@ -90,16 +95,14 @@ A `route` in a link or an object is never read as a path, and no `fallback` answ
 Errors that occur when loading route components:
 
 ```typescript
-export class ComponentErrorHandler {
-  // Handle dynamic import failures
-  private async loadComponentSafely(importFn: () => Promise<any>) {
-    try {
-      return await importFn();
-    } catch (error) {
-      console.error('Component loading failed:', error);
-      // Return fallback component
-      return { default: FallbackComponent };
-    }
+// Handle dynamic import failures
+async function loadComponentSafely(importFn: () => Promise<any>) {
+  try {
+    return await importFn();
+  } catch (error) {
+    console.error('Component loading failed:', error);
+    // Return fallback component
+    return { default: FallbackComponent };
   }
 }
 
@@ -108,7 +111,7 @@ export class ComponentErrorHandler {
   routes: [
     {
       path: 'lazy-route',
-      component: () => this.loadComponentSafely(() => import('./lazy-component'))
+      component: () => loadComponentSafely(() => import('./lazy-component'))
     }
   ]
 })
@@ -154,9 +157,12 @@ RouterConfiguration.customize({
 })
 ```
 
-With this setting enabled (default), navigation failures automatically restore the previous working route state:
+With this setting enabled (default), the router tries to restore the previous working route state after a navigation failure. `load()` can reject before the previous page is back. If the previous page fails to load as well, the viewport can stay empty until the next navigation:
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IRouter } from '@aurelia/router';
+
 export class NavigationService {
   private router = resolve(IRouter);
 
@@ -164,11 +170,11 @@ export class NavigationService {
     try {
       const success = await this.router.load(route);
       if (!success) {
-        console.log('Navigation cancelled, previous route restored');
+        console.log('Navigation did not complete');
       }
     } catch (error) {
-      console.log('Navigation failed, previous route restored automatically');
-      // The router has already restored the previous route tree
+      console.error('Navigation failed:', error);
+      // An invalid instruction can reject before there is anything to restore.
     }
   }
 }
@@ -176,7 +182,7 @@ export class NavigationService {
 
 ### Strict Error Handling
 
-For applications requiring stricter error handling, disable automatic restoration:
+For applications requiring stricter error handling, disable automatic restoration. Don't combine the following recovery handlers with the default restoration: a second navigation can compete with recovery, particularly on RC.2.
 
 ```typescript
 RouterConfiguration.customize({
@@ -184,13 +190,14 @@ RouterConfiguration.customize({
 })
 ```
 
-In strict mode, handle errors explicitly:
+Register the customized configuration instead of `RouterConfiguration`. In the root component, create the handler once with `handler = resolve(StrictErrorHandler)`. Supply your own `handleError` and an `/error` route. If recovery fails, report it without navigating again:
 
 ```typescript
 import { IRouter, IRouterEvents, NavigationErrorEvent } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 export class StrictErrorHandler {
+  private recovering = false;
   private readonly router = resolve(IRouter);
   private readonly routerEvents = resolve(IRouterEvents);
 
@@ -199,10 +206,14 @@ export class StrictErrorHandler {
       // Manual error handling required
       this.handleError(event.error);
       
+      if (this.recovering) return;
+      this.recovering = true;
+
       // Manually restore or navigate to error page
       void this.router.load('/error', {
         queryParams: { from: event.instructions.toPath() },
-      });
+      }).catch(error => console.error('Recovery failed:', error))
+        .finally(() => { this.recovering = false; });
     });
   }
 }
@@ -212,9 +223,12 @@ export class StrictErrorHandler {
 
 ### Global Error Boundary
 
-Create a global error boundary for routing errors:
+This is an alternative to the handler above. It also assumes `restorePreviousRouteTreeOnError: false`. Call `resolve(GlobalRouterErrorHandler).initialize()` once in the root component's constructor. Supply your own error checks, cancellation handler and retry dialog. Don't report a failure twice if a log sink already forwards it.
 
 ```typescript
+import { ILogger, resolve, singleton } from '@aurelia/kernel';
+import { IRouter, IRouterEvents, NavigationErrorEvent, pathUrlParser } from '@aurelia/router';
+
 @singleton
 export class GlobalRouterErrorHandler {
   private router = resolve(IRouter);
@@ -231,7 +245,22 @@ export class GlobalRouterErrorHandler {
     });
   }
 
+  private recovering = false;
+
+  private async recover(target: string, queryParams?: Record<string, string>) {
+    if (this.recovering) return;
+    this.recovering = true;
+    try {
+      await this.router.load(target, { queryParams });
+    } catch (error) {
+      this.logger.error('Recovery failed:', error);
+    } finally {
+      this.recovering = false;
+    }
+  }
+
   private handleNavigationError(event: NavigationErrorEvent) {
+    if (this.recovering) return;
     this.logger.error('Navigation error:', event.error);
 
     // Categorize and handle different error types
@@ -246,29 +275,28 @@ export class GlobalRouterErrorHandler {
 
   private handleNetworkError(event: NavigationErrorEvent) {
     // Show retry dialog
+    const url = event.instructions.toUrl(event.instructions.isAbsolute, pathUrlParser, true);
     this.showRetryDialog(() => {
-      this.router.load(event.instructions.toPath(), { context: event.instructions.options.context });
+      void this.recover(url);
     });
   }
 
   private handleAuthError(event: NavigationErrorEvent) {
     // Redirect to login with return URL
-    this.router.load('/login', {
-      queryParams: { returnUrl: event.instructions.toPath() }
+    void this.recover('/login', {
+      returnUrl: event.instructions.toUrl(event.instructions.isAbsolute, pathUrlParser, true)
     });
   }
 
   private handleGenericError(event: NavigationErrorEvent) {
     // Navigate to generic error page
     // If you need to pass error details to the error page, store them in a service/store.
-    this.router.load('/error', {
-      queryParams: { from: event.instructions.toPath() },
-    });
+    void this.recover('/error', { from: event.instructions.toPath() });
   }
 }
 ```
 
-`event.instructions.toPath()` is the path of the navigation, without a leading `/`, from the routing context of the call: a path from the root for a call on `IRouter`, and a path from the component for a call on the `IContextRouter` of a component (`reports` for a call in a layout at `/admin`). To repeat the navigation, pass that routing context along, as `handleNetworkError` does. The `returnUrl` and `from` that `handleAuthError` and `handleGenericError` keep for later are paths from the root only for a call on `IRouter`.
+`event.instructions.toPath()` is the path of the navigation, without a leading `/` and without the query, from the routing context of the call: a path from the root for a call on `IRouter` without a `context`, and a path from the component for a call on the `IContextRouter` of a component (`reports` for a call in a layout at `/admin`). `event.instructions.toUrl(event.instructions.isAbsolute, pathUrlParser, true)` is the path from the root, with the query and the fragment. `handleNetworkError` repeats the navigation with it, and `handleAuthError` keeps it for later. If `useUrlFragmentHash` is on, import and pass `fragmentUrlParser` instead of `pathUrlParser`. The `from` that `handleGenericError` keeps is a path from the root when you call `IRouter` without a `context`.
 
 ### Component-Level Error Handling
 
@@ -276,13 +304,15 @@ Handle errors at the component level for fine-grained control:
 
 ```typescript
 export class ProductListComponent implements IRouteViewModel {
+  private readonly router = resolve(IRouter);
+  private readonly currentRoute = resolve(ICurrentRoute);
   private products: Product[] = [];
   private error: string | null = null;
-  private loading = false;
+  private isLoading = false;
 
   async canLoad(params: Params): Promise<boolean> {
     try {
-      this.loading = true;
+      this.isLoading = true;
       this.error = null;
       
       // Validate parameters
@@ -303,7 +333,7 @@ export class ProductListComponent implements IRouteViewModel {
       
       return true; // Allow navigation with error state
     } finally {
-      this.loading = false;
+      this.isLoading = false;
     }
   }
 
@@ -320,7 +350,8 @@ export class ProductListComponent implements IRouteViewModel {
 
   retry() {
     // Retry current navigation
-    this.router.load('/' + this.currentRoute.path);
+    void this.router.load(this.currentRoute.url, { transitionPlan: 'invoke-lifecycles' })
+      .catch(() => { this.error = 'Could not reopen the page.'; });
   }
 }
 ```
@@ -401,14 +432,20 @@ export class RetryNavigationService {
 
 ### Graceful Degradation
 
-Provide fallback experiences when navigation fails:
+Use a fallback only if the primary navigation rejects. A guard may have refused to leave, or another navigation may be taking over. In those cases `load()` can resolve to `false`: don't start another navigation.
 
 ```typescript
+import { IEventAggregator, resolve } from 'aurelia';
+import { IRouter } from '@aurelia/router';
+
 export class ResilientNavigationService {
+  private readonly router = resolve(IRouter);
+  private readonly eventAggregator = resolve(IEventAggregator);
+
   async navigateOrDegrade(primaryRoute: string, fallbackRoute: string) {
     try {
-      const success = await this.router.load(primaryRoute);
-      if (success) return;
+      await this.router.load(primaryRoute);
+      return;
     } catch (error) {
       console.warn('Primary navigation failed:', error);
     }
@@ -437,7 +474,14 @@ export class ResilientNavigationService {
 
 ### Comprehensive Error Tracking
 
+This monitor covers **only** `au:router:navigation-error`. A call rejected before navigation and a path that matches no route can both bypass this event. Handle the call where you make it. For failed clicks and production reporting, [configure a log sink and avoid reporting the same failure twice](../developer-guides/migrating-to-aurelia-2/from-release-candidates.md#errors-in-the-console-and-in-your-error-tracker).
+
+Call `resolve(RouterErrorMonitor).initialize()` once in the root component’s constructor. Supply your own `alertHighErrorRate` method and `errorReportingService`. The counter below counts failures, not failures per minute.
+
 ```typescript
+import { resolve, singleton } from 'aurelia';
+import { IRouterEvents, type NavigationErrorEvent } from '@aurelia/router';
+
 @singleton
 export class RouterErrorMonitor {
   private errorCounts = new Map<string, number>();
@@ -455,7 +499,7 @@ export class RouterErrorMonitor {
     const count = this.errorCounts.get(route) || 0;
     this.errorCounts.set(route, count + 1);
 
-    // Alert if error rate is high
+    // Alert after five failures on this path
     if (count > 5) {
       console.warn(`High error rate for route: ${route}`);
       this.alertHighErrorRate(route, count);

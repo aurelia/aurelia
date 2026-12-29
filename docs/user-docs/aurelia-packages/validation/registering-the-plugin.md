@@ -11,25 +11,27 @@ In the previous step [here](validation-tutorial.md), we already went over this. 
 ```typescript
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(ValidationHtmlConfiguration)
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 
 This sets up the plugin with the required dependency registrations. You can also customize the validation plugin via the `customize` method, which provides an options object we can use to configure default settings.
 
 ```typescript
-import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
+import { ValidationHtmlConfiguration, ValidationTrigger } from '@aurelia/validation-html';
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(ValidationHtmlConfiguration.customize((options) => {
     // customization callback
-    options.DefaultTrigger = customDefaultTrigger;
+    options.DefaultTrigger = ValidationTrigger.changeOrFocusout;
   }))
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 
@@ -38,11 +40,11 @@ The following options are available for customization.
 * From `@aurelia/validation`
   * `ValidatorType`: Custom implementation of `IValidator`. Defaults to `StandardValidator`.
   * `MessageProviderType`: Custom implementation of `IValidationMessageProvider`. Defaults to `ValidationMessageProvider`.
-  * `ValidationControllerFactoryType`: Custom implementation of the factory for `IValidationController`; Defaults to `ValidationControllerFactory`.
   * `CustomMessages`: Custom validation messages.
-* From `@aurelia/validation-html`
   * `HydratorType`: Custom implementation of `IValidationExpressionHydrator`. Defaults to `ModelValidationExpressionHydrator`.
-  * `DefaultTrigger`: Default validation trigger. Defaults to `blur`.
+* From `@aurelia/validation-html`
+  * `ValidationControllerFactoryType`: Custom implementation of the factory for `IValidationController`; Defaults to `ValidationControllerFactory`.
+  * `DefaultTrigger`: Default validation trigger. Defaults to `focusout`.
   * `UseSubscriberCustomAttribute`: Use the `validation-errors` custom attribute. Defaults to `true`.
   * `SubscriberCustomElementTemplate`: Custom template for `validation-container` custom element. Defaults to the default template of the custom element.
 

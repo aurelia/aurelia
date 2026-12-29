@@ -12,6 +12,8 @@ The examples on this page that name `users` use this route, configured in the ro
 { id: 'users', path: 'users/:id?', component: Users }
 ```
 
+**On 2.0.0-rc.2**, `router.generatePath('/users/42')` works, but `{ route: 'users', params: { id: '42' } }` doesn't. For the `isActive` example below, RC.2 needs `{ component: 'users', params: { id: '42' } }`. It doesn't export `LegacyUrlSyntax`.
+
 ## Instruction trees (`ViewportInstructionTree`)
 
 Many advanced APIs revolve around the `ViewportInstructionTree` type (often abbreviated as “VIT”). Router events expose instruction trees, and you can also create them yourself.
@@ -22,9 +24,13 @@ Many advanced APIs revolve around the `ViewportInstructionTree` type (often abbr
 import { IRouter } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
-const router = resolve(IRouter);
+export class InstructionBuilder {
+  private readonly router = resolve(IRouter);
 
-const instructions = router.createViewportInstructions('/users', null, null);
+  public usersInstructions() {
+    return this.router.createViewportInstructions('/users', null, null);
+  }
+}
 ```
 
 ### Convert an instruction tree to a path or URL
@@ -35,22 +41,22 @@ const instructions = router.createViewportInstructions('/users', null, null);
 - `toUrl(isFinalInstruction, parser, isRooted)` returns a URL string.
 
 ```ts
-import { IRouter, IRouterEvents, fragmentUrlParser, pathUrlParser, type NavigationStartEvent } from '@aurelia/router';
+import { IRouter, IRouterEvents, fragmentUrlParser, pathUrlParser, type NavigationEndEvent } from '@aurelia/router';
 import { resolve } from '@aurelia/kernel';
 
 export class NavigationLogger {
   private readonly router = resolve(IRouter);
 
   public constructor() {
-    resolve(IRouterEvents).subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
+    resolve(IRouterEvents).subscribe('au:router:navigation-end', (event: NavigationEndEvent) => {
       // Path (example: 'users/42')
-      console.log('toPath:', event.instructions.toPath());
+      console.log('toPath:', event.finalInstructions.toPath());
 
       // URL string (example: 'users/42', or '/#/users/42' with useUrlFragmentHash)
       const parser = this.router.options.useUrlFragmentHash ? fragmentUrlParser : pathUrlParser;
       console.log(
         'toUrl:',
-        event.instructions.toUrl(false, parser, true),
+        event.finalInstructions.toUrl(true, parser, true),
       );
     });
   }
@@ -59,7 +65,7 @@ export class NavigationLogger {
 
 `toUrl` parameters:
 
-- `isFinalInstruction`: pass `true` when the instruction tree starts at the root, as the `finalInstructions` of a `NavigationEndEvent` do; pass `false` to include parent segments when the instruction tree is relative to a routing context.
+- `isFinalInstruction`: pass `true` when the instruction tree starts at the root, as the `finalInstructions` of a `NavigationEndEvent` do; pass `false` to include parent segments when the instruction tree is relative to a routing context. In a `navigation-start` subscriber, use `toPath()` instead: after a failed navigation, `toUrl(false, ...)` can throw there, and then the previous page doesn't come back.
 - `parser`: use `pathUrlParser`, or `fragmentUrlParser` when `useUrlFragmentHash` is on, to match your router configuration (hash vs pushState).
 - `isRooted`: with `fragmentUrlParser`, pass `true` to start the URL with `/#/`. `pathUrlParser` ignores it and writes no leading `/`.
 
@@ -188,7 +194,9 @@ export class HistoryMetadataService {
 }
 ```
 
-On a later Back/Forward navigation, the restored state is surfaced via `NavigationStartEvent.managedState`. With `useUrlFragmentHash` it is `null`.
+On a later Back/Forward navigation, the restored state is surfaced via `NavigationStartEvent.managedState`. With `useUrlFragmentHash` it is `null`, and the navigation removes the data from the entry.
 
-The state also survives a page reload, with or without `useUrlFragmentHash`. When the application starts on an entry that holds such data, the first navigation surfaces it the same way and keeps it in `history.state`.
+**On 2.0.0-rc.2**, `load()` doesn't write the `state` option to the history entry. You can add data with `replaceState` as above, but a reload loses it.
+
+In the newer router the state also survives a page reload, with or without `useUrlFragmentHash`. When the application starts on an entry that holds such data, the first navigation surfaces it the same way and keeps it in `history.state`.
 

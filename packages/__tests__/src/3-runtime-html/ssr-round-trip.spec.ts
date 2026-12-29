@@ -2,8 +2,11 @@ import { Registration } from '@aurelia/kernel';
 import {
   Aurelia,
   CustomElement,
+  If,
+  type IHydratedParentController,
   ISSRContext,
   type ISSRScope,
+  type PartialCustomElementDefinition,
   prepareSSRForSerialization,
   restoreSSRTextNodes,
 } from '@aurelia/runtime-html';
@@ -23,20 +26,25 @@ describe('3-runtime-html/ssr-round-trip.spec.ts', function () {
 
   async function roundTrip<T extends object>(
     name: string,
-    template: string,
+    template: string | PartialCustomElementDefinition,
     createState: () => T,
-    ssrScope: ISSRScope,
+    manifest: ISSRScope | ((root: IHydratedParentController) => ISSRScope),
     { prepare = true, alterMarkup = (markup: string) => markup } = {},
   ) {
-    const Component = CustomElement.define({ name, template }, class { public constructor() { Object.assign(this, createState()); } });
+    const def = typeof template === 'string' ? { name, template } : template;
+    const Component = CustomElement.define(def, class { public constructor() { Object.assign(this, createState()); } });
 
     const serverCtx = TestContext.create();
     serverCtx.container.register(Registration.instance(ISSRContext, { preserveMarkers: true }));
     const serverHost = serverCtx.doc.body.appendChild(serverCtx.createElement(name));
     const serverAu = new Aurelia(serverCtx.container).app({ host: serverHost, component: Component });
     let markup: string;
+    let ssrScope: ISSRScope;
     try {
       await serverAu.start();
+      ssrScope = typeof manifest === 'function'
+        ? JSON.parse(JSON.stringify(manifest(serverAu.root.controller))) as ISSRScope
+        : manifest;
       if (prepare) {
         prepareSSRForSerialization(serverHost);
       }
@@ -441,6 +449,104 @@ describe('3-runtime-html/ssr-round-trip.spec.ts', function () {
         await dispose();
       }
     });
+  });
+
+  // https://github.com/aurelia/aurelia/issues/2530
+  describe('custom element boundaries', function () {
+    function record(controller: IHydratedParentController): ISSRScope {
+      return {
+        name: controller.definition?.name,
+        children: (controller.children ?? []).map(child => {
+          if (child.vmKind === 'customElement') return record(child);
+          const branch = child.viewModel as If;
+          assert.instanceOf(branch, If);
+          const view = branch.view;
+          return {
+            type: 'if', state: { value: branch.value },
+            views: [{ ...record(view), nodeCount: view.nodes.childNodes.length }],
+          };
+        }),
+      };
+    }
+
+    for (const [kind, nested, billingFirst] of [
+      ['as-element', false, false],
+      ['as-element', false, true],
+      ['delivery-form', false, false],
+      ['web component', false, false],
+      ['shadow host', false, false],
+      ['as-element', true, false],
+      ['web component', true, false],
+      ['shadow host', true, false],
+    ] as const) {
+      it(`keeps fields independent with ${kind}${nested ? ' in an if' : ''}${billingFirst ? ' after Billing' : ''}`, async function () {
+        const ctx = TestContext.create();
+        ctx.templateCompiler.resolveResources = !nested;
+        const name = 'rt-addresses';
+        const shadow = kind === 'shadow host';
+        const billing = '<input id="billing" value.bind="billing.area">';
+        const Delivery = CustomElement.define({
+          ...ctx.templateCompiler.compile({
+            type: 'custom-element', name: 'delivery-form',
+            template: shadow ? '<slot></slot>' : '<input id="delivery" value.bind="address.area">',
+            shadowOptions: shadow ? { mode: 'open' } : null,
+          }, ctx.container),
+          bindables: ['address'],
+        }, class {});
+        ctx.container.register(Delivery);
+        const input = '<input id="delivery" value.bind="delivery.area">';
+        let delivery: string;
+        if (kind === 'web component') {
+          if (!ctx.platform.customElements.get('rt-field-group')) {
+            ctx.platform.customElements.define('rt-field-group', class extends ctx.HTMLElement {});
+          }
+          delivery = `<rt-field-group>${input}</rt-field-group>`;
+        } else {
+          delivery = kind === 'delivery-form'
+            ? '<delivery-form address.bind="delivery"></delivery-form>'
+            : `<section as-element="delivery-form" address.bind="delivery">${shadow ? input : ''}</section>`;
+        }
+        const fields = billingFirst ? billing + delivery : delivery + billing;
+        const template = nested ? `<form><template if.bind="open">${fields}</template></form>` : `<form>${fields}</form>`;
+        const def = ctx.templateCompiler.compile({ type: 'custom-element', name, template, dependencies: [Delivery] }, ctx.container);
+        assert.strictEqual(def.needsCompile, false);
+        assert.strictEqual(CustomElement.getDefinition(Delivery).needsCompile, false);
+
+        const { host, vm, parsedElements, dispose } = await roundTrip(
+          name,
+          def,
+          () => ({ open: true, delivery: { area: '' }, billing: { area: '' } }),
+          record,
+        );
+        try {
+          const original = Array.from(parsedElements);
+          const ship = original.find(el => el.id === 'delivery') as HTMLInputElement;
+          const bill = original.find(el => el.id === 'billing') as HTMLInputElement;
+          assert.strictEqual(host.querySelector('#billing'), bill);
+          assert.strictEqual(host.querySelector('#delivery') ?? host.querySelector('section')?.shadowRoot?.querySelector('#delivery'), ship);
+          const values = () => [vm.delivery.area, vm.billing.area, ship.value, bill.value];
+
+          bill.value = 'South';
+          bill.dispatchEvent(new ctx.Event('input'));
+          await tasksSettled();
+          const afterBilling = values();
+          ship.value = 'West';
+          ship.dispatchEvent(new ctx.Event('input'));
+          await tasksSettled();
+          assert.deepStrictEqual([afterBilling, values()], [
+            ['', 'South', '', 'South'],
+            ['West', 'South', 'West', 'South'],
+          ]);
+
+          vm.delivery.area = 'North';
+          vm.billing.area = 'East';
+          await tasksSettled();
+          assert.deepStrictEqual(values(), ['North', 'East', 'North', 'East']);
+        } finally {
+          await dispose();
+        }
+      });
+    }
   });
 
   it('warns in dev when the markup has no integrity marker', async function () {

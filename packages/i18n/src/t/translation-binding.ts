@@ -56,6 +56,18 @@ export interface TranslationBinding extends IAstEvaluator, IObserverLocatorBased
 
 const forOpts = { optional: true } as const;
 
+function textOptions(params: i18next.TOptions | undefined, i18n: I18N): i18next.TOptions | undefined {
+  const defaults = i18n.i18next.options.interpolation;
+  if (params?.interpolation?.escapeValue != null || defaults?.escapeValue === false
+    || (params == null && defaults?.defaultVariables == null)) {
+    return params;
+  }
+  return {
+    ...(typeof params === 'string' ? { defaultValue: params } : params),
+    interpolation: { ...params?.interpolation, escapeValue: false },
+  };
+}
+
 const isCustomExpression = (expr: unknown): expr is CustomExpression =>
   expr instanceof CustomExpression || (expr as CustomExpression | undefined)?.$kind === 'Custom';
 
@@ -230,14 +242,26 @@ export class TranslationBinding implements IBinding {
   }
 
   public updateTranslations() {
-    const results = this.i18n.evaluate(this._keyExpression!, this.parameter?.value);
+    const params = this.parameter?.value;
+    const textParams = textOptions(params, this.i18n);
+    const key = this._keyExpression!;
+    const results = textParams === params
+      ? this.i18n.evaluate(key, params)
+      : this.i18n.evaluate(key, params, attrs => this._isHtmlTarget(attrs[0]) ? params : textParams);
     const content: ContentValue = Object.create(null);
     this._targetAccessors.clear();
 
     for (const item of results) {
-      const value = item.value;
       const attributes = this._preprocessAttributes(item.attributes);
+      // [html,title] can need two translations: title displays HTML entities literally.
+      // Translate again only when needed, since postprocessors run on each call.
+      const checkTargets = attributes.length > 1 && textParams !== params;
+      const firstIsHtml = checkTargets && this._isHtmlTarget(attributes[0]);
+      let alternate: string | undefined;
       for (const attribute of attributes) {
+        const value = !checkTargets || this._isHtmlTarget(attribute) === firstIsHtml
+          ? item.value
+          : alternate ??= this.i18n.tr(item.key, firstIsHtml ? textParams : params);
         if (this._isContentAttribute(attribute)) {
           content[attribute] = value;
         } else {
@@ -254,6 +278,14 @@ export class TranslationBinding implements IBinding {
     if (Object.keys(content).length > 0) {
       this._updateContent(content);
     }
+  }
+
+  /** @internal */
+  private _isHtmlTarget(attribute: string | undefined): boolean {
+    if (attribute === 'outerHTML' || (attribute === 'srcdoc' && this.target.tagName === 'IFRAME')) {
+      return CustomElement.for(this.target, forOpts)?.definition.bindables[camelCase(attribute)] == null;
+    }
+    return attribute === 'html' || attribute === 'innerHTML' || attribute === 'prepend' || attribute === 'append';
   }
 
   /** @internal */

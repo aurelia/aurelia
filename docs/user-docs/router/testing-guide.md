@@ -6,7 +6,7 @@ description: Learn how to test routed components, navigation flows, and router e
 
 Most router behavior is best verified with integration-style tests, because routing touches view lifecycles, `<au-viewport>`, and (optionally) browser history.
 
-This page focuses on router-specific patterns. For the general testing harness, see the docs under `docs/user-docs/developer-guides/testing/`.
+This page focuses on router-specific patterns. For the general testing harness, see [Testing](../developer-guides/testing/README.md).
 
 ## 1. Minimal setup: `createFixture` + `RouterConfiguration`
 
@@ -70,7 +70,7 @@ Use the same fixture pattern, then navigate and assert the rendered result.
 
 `canLoad` can:
 - return `false` to cancel navigation
-- return a path (for example `'login'`) or an object with a route id (`{ route: 'login' }`) to redirect
+- return a path (for example `'/login'`) to redirect
 
 ```typescript
 import { customElement } from '@aurelia/runtime-html';
@@ -83,7 +83,7 @@ class LoginPage {}
 @customElement({ name: 'admin-page', template: 'Admin' })
 class AdminPage implements IRouteViewModel {
   canLoad() {
-    return 'login';
+    return '/login';
   }
 }
 
@@ -115,7 +115,7 @@ describe('guards', function () {
 
 ## 3. Testing router events (`IRouterEvents`)
 
-Subscribe to `IRouterEvents` and record what happens. When asserting URLs from instructions, call `toUrl(isFinal, parser, isRooted)`.
+Subscribe to `IRouterEvents` and record what happens. When asserting URLs from instructions, call `toUrl(isFinal, parser, isRooted)`. In a `navigation-start` subscriber, call `toPath()` instead: after a failed navigation, `toUrl(false, ...)` can throw there, and then the previous page doesn't come back.
 
 ```typescript
 import { createFixture, assert } from '@aurelia/testing';
@@ -150,7 +150,7 @@ describe('router events', function () {
     const log: string[] = [];
 
     const startSub = events.subscribe('au:router:navigation-start', e => {
-      log.push(`${e.name}:${e.instructions.toUrl(false, pathUrlParser, true)}`);
+      log.push(`${e.name}:${e.instructions.toPath()}`);
     });
     const endSub = events.subscribe('au:router:navigation-end', e => {
       log.push(`${e.name}:${e.instructions.toUrl(false, pathUrlParser, true)}`);

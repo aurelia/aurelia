@@ -150,11 +150,12 @@ export const HtmlSanitizerRegistration = Registration.singleton(ISanitizer, Html
 ```typescript
 // src/main.ts
 import Aurelia from 'aurelia';
+import { MyApp } from './my-app';
 import { HtmlSanitizerRegistration } from './services/html-sanitizer';
 
 Aurelia
   .register(HtmlSanitizerRegistration)
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 
@@ -190,9 +191,9 @@ Aurelia's binding expression parser has built-in security features:
 <div>${parseInt(value)}</div>
 
 <!-- BLOCKED: Dangerous globals not accessible -->
-<div>${window.location.href}</div> <!-- Error: window is not accessible -->
-<div>${document.cookie}</div>      <!-- Error: document is not accessible -->
-<div>${eval('malicious')}</div>    <!-- Error: eval is not accessible -->
+<div>${window.location.href}</div> <!-- Renders nothing: window is not accessible -->
+<div>${document.cookie}</div>      <!-- Renders nothing: document is not accessible -->
+<div>${eval('malicious')}</div>    <!-- Renders nothing: eval is not accessible -->
 ```
 
 **Allowed globals**: `Array`, `Boolean`, `Date`, `JSON`, `Math`, `Number`, `Object`, `RegExp`, `String`, `Intl`, `Map`, `Set`, `BigInt`, `Infinity`, `NaN`, `isFinite`, `isNaN`, `parseFloat`, `parseInt`, `decodeURI`, `decodeURIComponent`, `encodeURI`, `encodeURIComponent`
@@ -327,23 +328,23 @@ export class AuthInterceptor {
 
   register() {
     this.http.configure(config => {
-      config.useInterceptor({
-        request(request) {
+      config.withInterceptor({
+        request: (request) => {
           const token = this.auth.getToken();
-          if (token) {
+          if (token && !request.headers.has('Authorization')) {
             request.headers.set('Authorization', `Bearer ${token}`);
           }
           return request;
-        }.bind(this),
+        },
 
-        response(response) {
-          // Handle 401 Unauthorized
-          if (response.status === 401) {
+        response: (response) => {
+          // Handle 401 Unauthorized. While signed out, it is a failed login, which shows its own error
+          if (response.status === 401 && this.auth.isAuthenticated()) {
             this.auth.logout();
             window.location.href = '/login';
           }
           return response;
-        }.bind(this)
+        }
       });
     });
   }
@@ -356,12 +357,13 @@ Register the interceptor during app startup:
 // src/main.ts
 import Aurelia, { AppTask } from 'aurelia';
 import { AuthInterceptor } from './interceptors/auth-interceptor';
+import { MyApp } from './my-app';
 
 Aurelia
   .register(
     AppTask.creating(AuthInterceptor, interceptor => interceptor.register())
   )
-  .app(component)
+  .app(MyApp)
   .start();
 ```
 
@@ -376,13 +378,13 @@ import { IAuthService, Credentials } from '../services/auth-service';
 export class Login {
   private credentials: Credentials = { username: '', password: '' };
   private error: string = '';
-  private loading: boolean = false;
+  private isLoading: boolean = false;
   private auth = resolve(IAuthService);
   private router = resolve(IContextRouter);
 
   async login() {
     this.error = '';
-    this.loading = true;
+    this.isLoading = true;
 
     try {
       await this.auth.login(this.credentials);
@@ -390,7 +392,7 @@ export class Login {
     } catch (err) {
       this.error = 'Invalid username or password';
     } finally {
-      this.loading = false;
+      this.isLoading = false;
     }
   }
 }
@@ -408,19 +410,19 @@ export class Login {
   <div>
     <label>
       Username:
-      <input type="text" value.bind="credentials.username" disabled.bind="loading">
+      <input type="text" value.bind="credentials.username" disabled.bind="isLoading">
     </label>
   </div>
 
   <div>
     <label>
       Password:
-      <input type="password" value.bind="credentials.password" disabled.bind="loading">
+      <input type="password" value.bind="credentials.password" disabled.bind="isLoading">
     </label>
   </div>
 
-  <button type="submit" disabled.bind="loading">
-    ${loading ? 'Logging in...' : 'Login'}
+  <button type="submit" disabled.bind="isLoading">
+    ${isLoading ? 'Logging in...' : 'Login'}
   </button>
 </form>
 ```
@@ -447,14 +449,16 @@ export class Dashboard {
   canLoad(params: Params, next: RouteNode, current: RouteNode | null) {
     if (!this.auth.isAuthenticated()) {
       // Redirect to login
-      return `/login?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
+      const query = next.queryParams.toString();
+      const returnUrl = encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''));
+      return `/login?returnUrl=${returnUrl}`;
     }
     return true;
   }
 }
 ```
 
-A path that `canLoad` returns starts at the root, and its query goes into the URL: a visit to `/dashboard` while signed out ends at `/login?returnUrl=dashboard`. Return the path itself, not the result of `router.load()`: a `canLoad` that returns the promise of a navigation never finishes, and no navigation after it finishes either.
+A path that `canLoad` returns starts at the root, and its query goes into the URL: a visit to `/dashboard` while signed out ends at `/login?returnUrl=dashboard`. Return the path itself, not the result of `router.load()`: a `canLoad` that returns the promise of a navigation waits for itself, and the page stays as it was until the next navigation.
 
 ### Role-Based Authorization
 
@@ -469,8 +473,20 @@ export interface IAuthService {
   hasAllRoles(...roles: string[]): boolean;
 }
 
+interface AuthResponse {
+  token: string;
+  user: {
+    id: string;
+    username: string;
+    email: string;
+    roles: string[]; // Sent by the server
+  };
+}
+
 export class AuthService implements IAuthService {
-  private roles: string[] = [];
+  private get roles(): string[] {
+    return this.user?.roles ?? [];
+  }
 
   // ... existing implementation
 
@@ -491,7 +507,7 @@ export class AuthService implements IAuthService {
 Use role checks in route guards:
 
 ```typescript
-// src/pages/admin.ts
+// src/pages/admin-panel.ts
 import { resolve } from '@aurelia/kernel';
 import { IAuthService } from '../services/auth-service';
 
@@ -519,7 +535,7 @@ Create a reusable guard for multiple routes:
 
 ```typescript
 // src/guards/require-auth.ts
-import { DI } from '@aurelia/kernel';
+import { DI, resolve } from '@aurelia/kernel';
 import { RouteNode, Params } from '@aurelia/router';
 import { IAuthService } from '../services/auth-service';
 
@@ -529,7 +545,10 @@ export interface IRequireAuthOptions {
   redirectTo?: string;
 }
 
-export const IRequireAuth = DI.createInterface<IRequireAuth>('IRequireAuth');
+export const IRequireAuth = DI.createInterface<IRequireAuth>(
+  'IRequireAuth',
+  x => x.singleton(RequireAuth)
+);
 
 export interface IRequireAuth {
   canLoad(
@@ -553,7 +572,9 @@ export class RequireAuth implements IRequireAuth {
 
     // Check authentication
     if (!this.auth.isAuthenticated()) {
-      return `${redirectTo}?returnUrl=${encodeURIComponent(next.computeAbsolutePath())}`;
+      const query = next.queryParams.toString();
+      const returnUrl = encodeURIComponent(next.computeAbsolutePath() + (query ? `?${query}` : ''));
+      return `${redirectTo}?returnUrl=${returnUrl}`;
     }
 
     // Check authorization
@@ -577,6 +598,7 @@ Use the reusable guard:
 ```typescript
 // src/pages/reports.ts
 import { resolve } from '@aurelia/kernel';
+import type { RouteNode, Params } from '@aurelia/router';
 import { IRequireAuth } from '../guards/require-auth';
 
 export class Reports {
@@ -603,7 +625,7 @@ import { Login } from './pages/login';
 import { Forbidden } from './pages/forbidden';
 import { Dashboard } from './pages/dashboard';
 import { Reports } from './pages/reports';
-import { AdminPanel } from './pages/admin';
+import { AdminPanel } from './pages/admin-panel';
 
 @route({
   routes: [
@@ -683,8 +705,8 @@ export class CsrfInterceptor {
 
   register() {
     this.http.configure(config => {
-      config.useInterceptor({
-        request(request) {
+      config.withInterceptor({
+        request: (request) => {
           // Add CSRF token to state-changing requests
           if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
             const token = this.csrf.getToken();
@@ -693,7 +715,7 @@ export class CsrfInterceptor {
             }
           }
           return request;
-        }.bind(this)
+        }
       });
     });
   }
@@ -712,6 +734,7 @@ Set-Cookie: sessionId=abc123; SameSite=Strict; Secure; HttpOnly
 
 ```javascript
 app.use(session({
+  secret: process.env.SESSION_SECRET,
   cookie: {
     sameSite: 'strict', // or 'lax'
     secure: true,       // HTTPS only
@@ -738,10 +761,12 @@ Content Security Policy (CSP) is an HTTP header that tells browsers which resour
 
 ### Aurelia's CSP Compatibility
 
-Aurelia is **fully compatible** with strict CSP policies because:
+Aurelia works with strict CSP policies because:
 - ✅ No use of `eval()` or `new Function()`
-- ✅ Templates are pre-compiled, not evaluated at runtime
+- ✅ Binding expressions are parsed and interpreted, never turned into JavaScript code
 - ✅ All code is in JavaScript files, not inline scripts
+
+There is one exception. With `require-trusted-types-for 'script'`, an application doesn't start unless the page has a default Trusted Types policy, because Aurelia assigns the text of its templates to `innerHTML`.
 
 ### Recommended CSP Configuration
 
@@ -761,21 +786,21 @@ Content-Security-Policy:
 **Explanation**:
 - `default-src 'self'`: Only allow resources from same origin
 - `script-src 'self'`: Only load scripts from your domain (no inline scripts)
-- `style-src 'self' 'unsafe-inline'`: Allow inline styles (needed for style attribute bindings)
+- `style-src 'self' 'unsafe-inline'`: Allow inline styles (needed for `<style>` elements and for plain `style` attributes in templates and `innerHTML`, not for style bindings)
 - `connect-src 'self' https://api.example.com`: Allow AJAX to your API
 - `frame-ancestors 'none'`: Prevent clickjacking (same as X-Frame-Options: DENY)
 
 {% hint style="warning" %}
 **Inline Styles in Aurelia**
 
-Aurelia's `style` attribute binding generates inline styles:
+Aurelia's `style` bindings set the properties of `element.style`, which every CSP allows:
 ```html
 <div style.bind="dynamicStyles"></div>
 ```
 
-This requires `'unsafe-inline'` in `style-src`. For stricter CSP:
-- Use CSS classes instead of inline styles
-- Use `style-src 'self' 'nonce-...'` with nonces (advanced)
+They work without `'unsafe-inline'` in `style-src`. `<style>` elements and plain `style` attributes need it, in templates and in `innerHTML`. For stricter CSP:
+- Use CSS files and classes instead of `<style>` elements
+- Use style bindings instead of plain `style` attributes
 {% endhint %}
 
 ### Testing Your CSP
@@ -808,8 +833,8 @@ How you store authentication tokens affects security. Each method has trade-offs
 |----------------|----------------|-----------------|-------------------|-------------------|
 | **localStorage** | ✅ Yes | ❌ No | ✅ Yes | ✅ Yes |
 | **sessionStorage** | ✅ Yes | ❌ No | ❌ No | ✅ Yes |
-| **Cookie (HttpOnly)** | ❌ No | ✅ Yes (without SameSite) | ✅ Yes | ❌ No |
-| **Memory only** | ❌ No | ❌ No | ❌ No | ⚠️ Limited |
+| **Cookie (HttpOnly)** | ❌ No | ✅ Yes (without SameSite) | ⚠️ Only with `Max-Age` or `Expires` | ❌ No |
+| **Memory only** | ⚠️ Yes, but harder to steal | ❌ No | ❌ No | ⚠️ Limited |
 
 ### Recommended Approach: HttpOnly Cookies
 
@@ -828,9 +853,25 @@ Set-Cookie: token=abc123; HttpOnly; Secure; SameSite=Strict; Path=/
 **Client-side implementation**:
 ```typescript
 // src/services/auth-service.ts
+import { resolve } from '@aurelia/kernel';
+import { IHttpClient } from '@aurelia/fetch-client';
+
+// Credentials stays as it is. IAuthService also gets checkAuth(): Promise<boolean>
+// For role checks, keep `user` and the role methods from above, and set `user` wherever `authenticated` is set
+
 export class AuthService implements IAuthService {
   // No token storage in JavaScript!
   // Token is in HttpOnly cookie managed by server
+  private http = resolve(IHttpClient);
+  private authenticated = false;
+
+  isAuthenticated(): boolean {
+    return this.authenticated;
+  }
+
+  getToken(): string | null {
+    return null;
+  }
 
   async login(credentials: Credentials): Promise<void> {
     const response = await this.http.fetch('/api/auth/login', {
@@ -839,11 +880,13 @@ export class AuthService implements IAuthService {
       credentials: 'include' // Include cookies in request
     });
 
-    if (response.ok) {
-      // Server sets HttpOnly cookie
-      // No need to store token in JavaScript
-      this.authenticated = true;
+    if (!response.ok) {
+      throw new Error('Login failed');
     }
+
+    // Server sets HttpOnly cookie
+    // No need to store token in JavaScript
+    this.authenticated = true;
   }
 
   async logout(): Promise<void> {
@@ -854,6 +897,8 @@ export class AuthService implements IAuthService {
     this.authenticated = false;
   }
 
+  // After a reload, `authenticated` is false. Register this in main.ts, so that it runs before the router:
+  // AppTask.creating(IAuthService, auth => auth.checkAuth())
   async checkAuth(): Promise<boolean> {
     const response = await this.http.fetch('/api/auth/me', {
       credentials: 'include'
@@ -870,6 +915,7 @@ Configure fetch client to include cookies:
 // src/main.ts
 import Aurelia from 'aurelia';
 import { IHttpClient } from '@aurelia/fetch-client';
+import { MyApp } from './my-app';
 
 Aurelia.register({
   register(container) {
@@ -886,7 +932,7 @@ Aurelia.register({
         });
     });
   }
-});
+}).app(MyApp).start();
 ```
 
 ### Alternative: sessionStorage with Short Expiry
@@ -900,15 +946,34 @@ If you must store tokens in JavaScript (e.g., token-based API without cookies):
 4. Clear on logout
 
 ```typescript
+import { resolve } from '@aurelia/kernel';
+import { IHttpClient } from '@aurelia/fetch-client';
+
+// IAuthService and Credentials stay as they are
+// For role checks, keep `user` and the role methods from above, and store, restore, and remove `user` as the first AuthService does
+
 export class AuthService implements IAuthService {
   private readonly TOKEN_KEY = 'auth_token';
   private readonly REFRESH_KEY = 'refresh_token';
+  private http = resolve(IHttpClient);
+
+  isAuthenticated(): boolean {
+    return this.getToken() !== null;
+  }
+
+  getToken(): string | null {
+    return sessionStorage.getItem(this.TOKEN_KEY);
+  }
 
   async login(credentials: Credentials): Promise<void> {
     const response = await this.http.fetch('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(credentials)
     });
+
+    if (!response.ok) {
+      throw new Error('Login failed');
+    }
 
     const { accessToken, refreshToken } = await response.json();
 
@@ -928,11 +993,19 @@ export class AuthService implements IAuthService {
       headers: { 'Authorization': `Bearer ${refreshToken}` }
     });
 
-    const { accessToken } = await response.json();
+    if (!response.ok) {
+      throw new Error('Refresh failed');
+    }
+
+    // With rotation, each refresh token works only once
+    const { accessToken, refreshToken: newRefreshToken } = await response.json();
     sessionStorage.setItem(this.TOKEN_KEY, accessToken);
+    if (newRefreshToken) {
+      sessionStorage.setItem(this.REFRESH_KEY, newRefreshToken);
+    }
   }
 
-  logout(): void {
+  async logout(): Promise<void> {
     sessionStorage.removeItem(this.TOKEN_KEY);
     sessionStorage.removeItem(this.REFRESH_KEY);
   }
@@ -959,6 +1032,7 @@ Use Aurelia's validation plugin for user experience:
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
+import { isHttpUrl } from '../validation/custom-rules';
 
 export class UserForm {
   private user = {
@@ -971,6 +1045,7 @@ export class UserForm {
   private validationRules = resolve(IValidationRules);
 
   constructor() {
+    this.validation.addObject(this.user);
     this.validationRules
       .on(this.user)
       .ensure('email')
@@ -982,7 +1057,8 @@ export class UserForm {
         .satisfies((value: number) => value >= 18 && value <= 120)
         .withMessage('Age must be between 18 and 120')
       .ensure('website')
-        .satisfiesRule('url') // Custom rule
+        .satisfies(isHttpUrl) // Custom rule, see below
+        .withMessage('Must be a valid HTTP/HTTPS URL')
         .maxLength(2048);
   }
 
@@ -995,6 +1071,10 @@ export class UserForm {
     // Submit to server
     await this.saveUser(this.user);
   }
+
+  private async saveUser(user: unknown): Promise<void> {
+    // Send the user to your API
+  }
 }
 ```
 
@@ -1006,45 +1086,31 @@ Create custom validators for security-sensitive inputs:
 
 ```typescript
 // src/validation/custom-rules.ts
-import { IValidationRules } from '@aurelia/validation';
+// URL validation
+export function isHttpUrl(value: string): boolean {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol);
+  } catch {
+    return false;
+  }
+}
 
-export function registerCustomRules(rules: IValidationRules) {
-  // URL validation
-  rules.customRule(
-    'url',
-    (value: string) => {
-      if (!value) return true;
-      try {
-        const url = new URL(value);
-        return ['http:', 'https:'].includes(url.protocol);
-      } catch {
-        return false;
-      }
-    },
-    'Must be a valid HTTP/HTTPS URL'
-  );
+// Safe filename (no path traversal)
+export function isSafeFilename(value: string): boolean {
+  if (!value) return true;
+  return !/[\/\\]/.test(value) && !/^\.\./.test(value);
+}
 
-  // Safe filename (no path traversal)
-  rules.customRule(
-    'safeFilename',
-    (value: string) => {
-      if (!value) return true;
-      return !/[\/\\]/.test(value) && !/^\.\./.test(value);
-    },
-    'Invalid filename'
-  );
-
-  // No HTML tags
-  rules.customRule(
-    'noHtml',
-    (value: string) => {
-      if (!value) return true;
-      return !/<[^>]*>/.test(value);
-    },
-    'HTML tags are not allowed'
-  );
+// No HTML tags
+export function hasNoHtml(value: string): boolean {
+  if (!value) return true;
+  return !/<[^>]*>/.test(value);
 }
 ```
+
+Pass such a function to `satisfies()`, and set the message with `withMessage()`.
 
 ### Server-Side Validation (Critical)
 
@@ -1060,7 +1126,8 @@ app.post('/api/users', async (req, res) => {
     errors.push({ field: 'email', message: 'Invalid email' });
   }
 
-  if (req.body.age < 18 || req.body.age > 120) {
+  const age = Number(req.body.age);
+  if (!Number.isInteger(age) || age < 18 || age > 120) {
     errors.push({ field: 'age', message: 'Invalid age' });
   }
 
@@ -1071,7 +1138,7 @@ app.post('/api/users', async (req, res) => {
   // Sanitize input before saving
   const user = {
     email: validator.normalizeEmail(req.body.email),
-    age: parseInt(req.body.age, 10),
+    age,
     name: sanitizeHtml(req.body.name, { allowedTags: [] }) // Strip all HTML
   };
 
@@ -1142,7 +1209,7 @@ export class ApiConfig {
           response(response) {
             // Validate response
             const contentType = response.headers.get('Content-Type');
-            if (!contentType?.includes('application/json')) {
+            if (response.status !== 204 && !contentType?.includes('application/json')) {
               throw new Error('Invalid response type');
             }
             return response;

@@ -85,9 +85,6 @@ export class Portal implements ICustomAttributeViewModel {
   public attaching(
     initiator: IHydratedController,
   ): void | Promise<void> {
-    if (this.callbackContext == null) {
-      this.callbackContext = this.$controller.scope.bindingContext;
-    }
     return this._enqueue(() => {
       const target = this._resolvedTarget = this._getTarget();
       this._moveLocation(target, this._resolvedPosition = this.position);
@@ -183,17 +180,20 @@ export class Portal implements ICustomAttributeViewModel {
     );
   }
 
+  // A cached portal can reattach with a different binding context. Storing the
+  // default in callbackContext would make it look like an explicit override.
+  /** @internal */
+  private get _callbackReceiver(): unknown {
+    return this.callbackContext ?? this.$controller.scope.bindingContext;
+  }
+
   /** @internal */
   private _activating(
     initiator: IHydratedController | null,
     target: ResolvedTarget,
   ): void | Promise<void> {
-    const { activating, callbackContext, view } = this;
-
-    // view.setHost(target);
-
     return onResolve(
-      activating?.call(callbackContext, target, view),
+      this.activating?.call(this._callbackReceiver, target, this.view),
       () => {
         return this._activate(initiator, target);
       },
@@ -226,9 +226,7 @@ export class Portal implements ICustomAttributeViewModel {
   private _activated(
     target: ResolvedTarget,
   ): void | Promise<void> {
-    const { activated, callbackContext, view } = this;
-
-    return activated?.call(callbackContext, target, view);
+    return this.activated?.call(this._callbackReceiver, target, this.view);
   }
 
   /** @internal */
@@ -236,10 +234,8 @@ export class Portal implements ICustomAttributeViewModel {
     initiator: IHydratedController | null,
     target: ResolvedTarget,
   ): void | Promise<void> {
-    const { deactivating, callbackContext, view } = this;
-
     return onResolve(
-      deactivating?.call(callbackContext, target, view),
+      this.deactivating?.call(this._callbackReceiver, target, this.view),
       () => {
         return this._deactivate(initiator, target);
       },
@@ -271,10 +267,8 @@ export class Portal implements ICustomAttributeViewModel {
   private _deactivated(
     target: ResolvedTarget,
   ): void | Promise<void> {
-    const { deactivated, callbackContext, view } = this;
-
     return onResolve(
-      deactivated?.call(callbackContext, target, view),
+      this.deactivated?.call(this._callbackReceiver, target, this.view),
       () => this._removeLocation()
     );
   }

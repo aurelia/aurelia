@@ -41,7 +41,17 @@ export function ensureProto<T extends object, K extends keyof T>(
 /** @internal */ export const rtObjectFreeze = Object.freeze;
 
 /** @internal */ export const getProto = Object.getPrototypeOf;
-/** @internal */ export const getOwnPropDesc = Object.getOwnPropertyDescriptor;
+const getOwnPropDesc = Object.getOwnPropertyDescriptor;
+
+/** @internal */
+export function getPropertyDescriptor(obj: object, key: PropertyKey): PropertyDescriptor | undefined {
+  for (let current: object | null = obj; current !== null; current = getProto(current)) {
+    const descriptor = getOwnPropDesc(current, key);
+    if (descriptor !== void 0) return descriptor;
+  }
+  return void 0;
+}
+
 // this is used inside template literal, since TS errs without String(...value)
 /** @internal */ export const rtSafeString = String;
 /** @internal */ export const rtCreateInterface = DI.createInterface;

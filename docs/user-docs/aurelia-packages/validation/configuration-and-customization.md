@@ -47,7 +47,8 @@ Aurelia
 
       // Use a custom error container template
       options.SubscriberCustomElementTemplate = `
-        <div class="custom-error-container">
+        <slot></slot>
+        <div class="custom-error-container" repeat.for="error of errors">
           <span class="error-icon">⚠</span>
           <span class="error-text">\${error.result.message}</span>
         </div>
@@ -59,6 +60,9 @@ Aurelia
 ```
 
 ## HTML Configuration Options
+
+Most of the examples below only show the call to `customize()`. It registers nothing by itself, so pass its result to `Aurelia.register()` as shown above.
+
 
 ### DefaultTrigger
 
@@ -89,10 +93,10 @@ You can also override the trigger per-binding in your templates:
 
 ```html
 <!-- Use change trigger for this specific input -->
-<input type="text" value.bind="username & validate:change">
+<input type="text" value.bind="username & validate:'change'">
 
 <!-- Use manual trigger - only validate when controller.validate() is called -->
-<input type="text" value.bind="email & validate:manual">
+<input type="text" value.bind="email & validate:'manual'">
 ```
 
 ### UseSubscriberCustomAttribute
@@ -123,7 +127,12 @@ Customizes the template used for the validation container custom element.
 
 **Default:**
 ```html
-<span class="\${error.result.valid ? 'validation-valid' : 'validation-error'}">\${error.result.message}</span>
+<slot></slot>
+<slot name='secondary'>
+  <span repeat.for="error of errors">
+    ${error.result.message}
+  </span>
+</slot>
 ```
 
 **Usage:**
@@ -131,8 +140,9 @@ Customizes the template used for the validation container custom element.
 ```typescript
 ValidationHtmlConfiguration.customize((options) => {
   options.SubscriberCustomElementTemplate = `
-    <div class="error-message \${error.result.valid ? 'valid' : 'invalid'}">
-      <i class="icon-\${error.result.valid ? 'check' : 'warning'}"></i>
+    <slot></slot>
+    <div class="error-message" repeat.for="error of errors">
+      <i class="icon-warning">⚠</i>
       <span>\${error.result.message}</span>
     </div>
   `;
@@ -140,10 +150,11 @@ ValidationHtmlConfiguration.customize((options) => {
 ```
 
 **Template Context:**
-The template has access to an `error` property with the following structure:
+The container uses Shadow DOM, so your global CSS doesn't apply to the elements of this template. Put their styles into a `<style>` element in the template. The template needs a `<slot></slot>` for the inputs inside the container, and has access to an `errors` array containing the failed validation results. Each item has the following structure:
 ```typescript
 {
   result: ValidationResult  // Contains: valid, message, propertyName, object, rule, etc.
+  targets: Element[]        // The elements this result applies to
 }
 ```
 
@@ -162,7 +173,7 @@ Create a custom factory if you need to modify how validation controllers are ins
 
 ```typescript
 import { IFactory, Constructable, IContainer, Key } from '@aurelia/kernel';
-import { IValidationController, ValidationController } from '@aurelia/validation-html';
+import { IValidationController, ValidationController, ValidationHtmlConfiguration } from '@aurelia/validation-html';
 
 export class CustomValidationControllerFactory implements IFactory<Constructable<IValidationController>> {
   public Type: Constructable<IValidationController> = undefined!;
@@ -205,7 +216,8 @@ Create a custom validator if you need to modify core validation behavior or add 
 **Example:**
 
 ```typescript
-import { IValidator, StandardValidator, ValidateInstruction } from '@aurelia/validation';
+import { IValidator, StandardValidator, ValidateInstruction, ValidationResult } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 
 export class CustomValidator extends StandardValidator {
   public async validate(instruction: ValidateInstruction): Promise<ValidationResult[]> {
@@ -240,6 +252,7 @@ import {
   ValidationMessageProvider,
   IValidationRule
 } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { Interpolation, PrimitiveLiteralExpression } from '@aurelia/expression-parser';
 
 export class CustomMessageProvider extends ValidationMessageProvider {
@@ -270,38 +283,41 @@ Provides custom messages for validation rules, either globally or for specific r
 **Structure:**
 ```typescript
 interface ICustomMessage {
-  rule?: string;          // Rule name (e.g., 'required', 'email')
-  messageKey?: string;    // Message key for the rule
-  message: string;        // The custom message template
+  rule: Class<IValidationRule>;    // Rule class (e.g., RequiredRule, RegexRule)
+  aliases: ValidationRuleAlias[];  // The rule's message keys (e.g., 'required', 'email') and their message templates
 }
 ```
 
 **Example:**
 
 ```typescript
+import { BaseValidationRule, LengthRule, RegexRule, RequiredRule } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
+
 ValidationHtmlConfiguration.customize((options) => {
   options.CustomMessages = [
     // Override default "required" message
     {
-      rule: 'required',
-      message: 'This field cannot be empty.'
+      rule: RequiredRule,
+      aliases: [{ name: 'required', defaultMessage: 'This field cannot be empty.' }]
     },
 
     // Override email validation message
     {
-      rule: 'email',
-      message: 'Please provide a valid email address.'
+      rule: RegexRule,
+      aliases: [{ name: 'email', defaultMessage: 'Please provide a valid email address.' }]
     },
 
     // Custom message for specific messageKey
     {
-      messageKey: 'minLength',
-      message: '${$displayName} needs at least ${$rule.length} characters.'
+      rule: LengthRule,
+      aliases: [{ name: 'minLength', defaultMessage: '${$displayName} needs at least ${$rule.length} characters.' }]
     },
 
-    // Global fallback message
+    // Global fallback message, for rules without a message of their own
     {
-      message: 'The value you entered is not valid.'
+      rule: BaseValidationRule,
+      aliases: [{ name: undefined!, defaultMessage: 'The value you entered is not valid.' }]
     }
   ];
 });
@@ -332,6 +348,8 @@ import {
   IValidationRule,
   IValidationRules
 } from '@aurelia/validation';
+import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
+import { CustomRule } from './custom-rule';
 
 export class CustomHydrator extends ModelValidationExpressionHydrator {
   protected hydrateRule(ruleName: string, ruleConfig: any): IValidationRule {
@@ -356,6 +374,7 @@ Here's a comprehensive example showing multiple customization options:
 
 ```typescript
 import Aurelia from 'aurelia';
+import { LengthRule, RangeRule, RegexRule, RequiredRule } from '@aurelia/validation';
 import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
 import { ValidationTrigger } from '@aurelia/validation-html';
 import { MyApp } from './my-app';
@@ -367,8 +386,11 @@ Aurelia
       options.DefaultTrigger = ValidationTrigger.changeOrFocusout;
       options.UseSubscriberCustomAttribute = true;
       options.SubscriberCustomElementTemplate = `
-        <div class="alert alert-danger">
-          <i class="fas fa-exclamation-circle"></i>
+        <style>
+          .alert-danger { color: #b00020; }
+        </style>
+        <slot></slot>
+        <div class="alert alert-danger" repeat.for="error of errors">
           \${error.result.message}
         </div>
       `;
@@ -376,24 +398,23 @@ Aurelia
       // Core validation options
       options.CustomMessages = [
         {
-          rule: 'required',
-          message: '⚠ ${$displayName} is required.'
+          rule: RequiredRule,
+          aliases: [{ name: 'required', defaultMessage: '⚠ ${$displayName} is required.' }]
         },
         {
-          rule: 'email',
-          message: '📧 Please enter a valid email address.'
+          rule: RegexRule,
+          aliases: [{ name: 'email', defaultMessage: '📧 Please enter a valid email address.' }]
         },
         {
-          rule: 'minLength',
-          message: '${$displayName} must have at least ${$rule.length} characters.'
+          rule: LengthRule,
+          aliases: [
+            { name: 'minLength', defaultMessage: '${$displayName} must have at least ${$rule.length} characters.' },
+            { name: 'maxLength', defaultMessage: '${$displayName} cannot exceed ${$rule.length} characters.' }
+          ]
         },
         {
-          rule: 'maxLength',
-          message: '${$displayName} cannot exceed ${$rule.length} characters.'
-        },
-        {
-          rule: 'range',
-          message: '${$displayName} must be between ${$rule.min} and ${$rule.max}.'
+          rule: RangeRule,
+          aliases: [{ name: 'range', defaultMessage: '${$displayName} must be between ${$rule.min} and ${$rule.max}.' }]
         }
       ];
 
@@ -401,7 +422,7 @@ Aurelia
       // options.ValidatorType = CustomValidator;
       // options.MessageProviderType = CustomMessageProvider;
       // options.HydratorType = CustomHydrator;
-      // options.ValidationControllerFactoryType = CustomControllerFactory;
+      // options.ValidationControllerFactoryType = CustomValidationControllerFactory;
     })
   )
   .app(MyApp)

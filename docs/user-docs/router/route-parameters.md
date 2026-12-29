@@ -37,7 +37,7 @@ export class AdminLayout {}
 
 ### Destructure params inside lifecycle hooks
 
-Each lifecycle hook receives a `Params` object. The router always supplies a string value (or `undefined` if optional and missing), so add your own parsing as needed.
+The `canLoad`, `loading`, and `loaded` hooks receive a `Params` object. The router always supplies a string value (or `undefined` if optional and missing), so add your own parsing as needed.
 
 ```typescript
 import { IRouteViewModel, Params } from '@aurelia/router';
@@ -73,6 +73,22 @@ export class ProjectDetail {
 }
 ```
 
+Don't call it while the page is left. In `canUnload` and `unloading`, `getRouteParameters()` can already return values of the next page: when the user goes from `/companies/10/projects/17` to `/companies/20/projects/18`, it returns company 20. To save a draft for company 10, for example, read the ID in `loading()` and keep it in a field:
+
+```typescript
+private companyId = '';
+
+loading() {
+  this.companyId = this.routeContext.getRouteParameters().companyId ?? '';
+}
+
+unloading() {
+  localStorage.setItem(`draft-${this.companyId}`, this.draft);
+}
+```
+
+If a [transition plan](./transition-plans.md) keeps the project page while only the company changes, `loading()` of the page may not run again. The field can then still hold company 10 when the user leaves company 20. In that case, resolve [`ICurrentRoute`](./current-route.md) in a field of the project page and read its `parameterInformation` in `canUnload` or `unloading`. It describes the last completed navigation.
+
 Callers can opt in to query parameters too:
 
 ```typescript
@@ -83,7 +99,9 @@ this.routeContext.getRouteParameters({ includeQueryParams: true });
 
 Even though query parameters are not part of the path definition, you can treat them as a cohesive set.
 
-A string that starts with `?` names no route. It keeps the page that is open and replaces its query:
+On RC.2 a query-only call from a layout or the root can leave the page. For a single path, use the example with `queryParams` below.
+
+In the newer router, a string that starts with `?` names no route. It keeps the page that is open and replaces its query:
 
 ```typescript
 import { IContextRouter } from '@aurelia/router';
@@ -128,16 +146,18 @@ Use `ICurrentRoute` to observe query changes reactively (see [Router state manag
 
 ## 4. Generate links with parameters
 
+On RC.2 a route id is not looked up in the parent and the call below with `route: ProjectDetail` throws AUR3400. From `UserEditor`, write `load="../users/42"` for the profile and `this.router.load('../companies/10/projects/17')` for the project.
+
 The `load` attribute on `<a>` elements handles interpolation for you. Bind `params` to an object so that the router formats the URL consistently. When you use `route: ...` with `params.bind`, the value must be a **route id** (not a path pattern).
 
 ```html
 <a load="route: user-detail; params.bind: { id: user.id }">Open profile</a>
-<a load="route: company-project-detail; params.bind: { companyId, projectId }"></a>
+<a load="route: company-project-detail; params.bind: { companyId, projectId }">Open project</a>
 ```
 
 The router writes the URL from the route path of that route, so the link and the call keep working when you change the route path. The values end up in the URL as text, and in TypeScript `params` is typed with string values. A template may bind a number: `params.bind: { id: 42 }` writes `42` into the URL, and the component receives the string `'42'`. A value in `params` that no parameter of the route path takes goes into the query: `{ route: 'user-detail', params: { id: '42', tab: 'notes' } }` ends in `users/42?tab=notes`.
 
-To change only the query, see [section 3](#3-work-with-query-parameters-alongside-path-params): a string that starts with `?` names no route. It keeps the page that is open and replaces its query.
+To change only the query, see [section 3](#id-3.-work-with-query-parameters-alongside-path-params): a string that starts with `?` names no route. It keeps the page that is open and replaces its query.
 
 A route id is looked up among the routes of the component that owns the link or the call, then among the routes of each component above it, nearest first. These links therefore work in the template of `AdminLayout` and in every component routed below it. A route id that is not found is logged as [AUR3405](../developer-guides/error-messages/router/aur3405.md) when the link binds, and the link gets no `href`.
 
@@ -181,7 +201,9 @@ export class ReportLoader implements IRouteViewModel {
   canLoad(params: Params) {
     const date = params.date;
     if (!date || Number.isNaN(Date.parse(date))) {
-      return '/reports/today';
+      // Give /reports a route of its own, next to reports/:date. If one route with an
+      // optional date (reports/:date?) covered both, this would redirect to itself forever.
+      return '/reports';
     }
 
     return true;
@@ -238,7 +260,7 @@ You can also mock `IRouteContext` or `ICurrentRoute` to simulate specific parame
 Goal: encode search term, page number, and filter chips in the URL so users can share the view.
 
 1. Define the base route `/search` and keep filters in the query string (`?q=aurelia&page=2&tag=forms`).
-2. Use `ICurrentRoute.query` to read the current filters in `attached()` and hydrate your form.
+2. Use `next.queryParams` to read the current filters in `loading(params, next)` and hydrate your form.
 3. When filters change, call `router.load('?' + new URLSearchParams(newFilters))` to replace the query and keep the page that is open. `router.load('/' + this.current.path, { queryParams: newFilters })` also updates the URL without reloading the whole app, by navigating to the current path.
 
 Checklist:
@@ -255,18 +277,18 @@ Goal: show `/companies/:companyId/projects/:projectId` and display both IDs in d
 
 Checklist:
 - Navigating between different projects preserves the company context.
-- `routeContext.getRouteParameters()` returns `{ companyId: '10', projectId: '17' }` at every depth.
+- `routeContext.getRouteParameters()` returns `{ companyId: '10', projectId: '17' }` in the project page and at every depth below it.
 
 ### Redirect invalid params
 
 Goal: keep `/reports/:date` constrained to valid ISO dates.
 
 1. Constrain the route with `:date{{^\\d{4}-\\d{2}-\\d{2}$}}` to block obviously bad paths.
-2. Inside `canLoad`, parse the date and return `'/reports/today'` if invalid.
+2. Inside `canLoad`, parse the date and return `'/reports'` if invalid. Give `/reports` a route of its own, for example to a page that lists the reports.
 3. Emit a toast notification through a shared service to explain the redirect.
 
 Checklist:
-- `/reports/2024-13-01` never renders the detail view; users land on `/reports/today`.
+- `/reports/2024-13-01` never renders the detail view; users land on `/reports`.
 - Valid dates continue to the report screen.
 
 ## Related resources

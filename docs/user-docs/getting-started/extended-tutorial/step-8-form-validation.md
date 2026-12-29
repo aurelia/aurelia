@@ -8,6 +8,12 @@ In this step you will add form validation to Project Pulse. You will use the val
 
 ## 1. Register the validation plugins
 
+Install the plugins:
+
+```bash
+npm install @aurelia/validation @aurelia/validation-html @aurelia/validation-i18n
+```
+
 Update `src/main.ts` to register the validation configuration:
 
 ```typescript
@@ -83,7 +89,7 @@ export const enGB = {
     openProject: 'Open project',
     remove: 'Remove',
     tasks: '{{count}} task',
-    tasks_plural: '{{count}} tasks',
+    tasks_other: '{{count}} tasks',
     recentActivity: 'Recent activity',
     activitySummary: 'Activity Summary',
     totalProjects: 'Total projects',
@@ -132,12 +138,12 @@ export const enGB = {
     cancel: 'Cancel'
   },
   validation: {
-    required: '{{$displayName}} is required.',
-    minLength: '{{$displayName}} must be at least {{$config.length}} characters.',
-    maxLength: '{{$displayName}} must be no more than {{$config.length}} characters.',
-    min: '{{$displayName}} must be at least {{$config.constraint | nf}}.',
-    max: '{{$displayName}} must be no more than {{$config.constraint | nf}}.',
-    range: '{{$displayName}} must be between {{$config.min | nf}} and {{$config.max | nf}}.',
+    required: '${$displayName} is required.',
+    minLength: '${$displayName} must be at least ${$rule.length} characters.',
+    maxLength: '${$displayName} must be no more than ${$rule.length} characters.',
+    min: '${$displayName} must be at least ${$rule.min}.',
+    max: '${$displayName} must be no more than ${$rule.max}.',
+    range: '${$displayName} must be between ${$rule.min} and ${$rule.max}.',
     displayNames: {
       projectName: 'Project name',
       description: 'Description',
@@ -180,7 +186,7 @@ export const enUS = {
     openProject: 'Open project',
     remove: 'Remove',
     tasks: '{{count}} task',
-    tasks_plural: '{{count}} tasks',
+    tasks_other: '{{count}} tasks',
     recentActivity: 'Recent activity',
     activitySummary: 'Activity Summary',
     totalProjects: 'Total projects',
@@ -229,12 +235,12 @@ export const enUS = {
     cancel: 'Cancel'
   },
   validation: {
-    required: '{{$displayName}} is required.',
-    minLength: '{{$displayName}} must be at least {{$config.length}} characters.',
-    maxLength: '{{$displayName}} must be no more than {{$config.length}} characters.',
-    min: '{{$displayName}} must be at least {{$config.constraint | nf}}.',
-    max: '{{$displayName}} must be no more than {{$config.constraint | nf}}.',
-    range: '{{$displayName}} must be between {{$config.min | nf}} and {{$config.max | nf}}.',
+    required: '${$displayName} is required.',
+    minLength: '${$displayName} must be at least ${$rule.length} characters.',
+    maxLength: '${$displayName} must be no more than ${$rule.length} characters.',
+    min: '${$displayName} must be at least ${$rule.min}.',
+    max: '${$displayName} must be no more than ${$rule.max}.',
+    range: '${$displayName} must be between ${$rule.min} and ${$rule.max}.',
     displayNames: {
       projectName: 'Project name',
       description: 'Description',
@@ -244,16 +250,17 @@ export const enUS = {
 };
 ```
 
-The `{{$displayName}}` and `{{$config.*}}` placeholders are automatically filled by the validation plugin. The `displayNames` object provides translated names for each validated property.
+The `${$displayName}` and `${$rule.*}` placeholders are automatically filled by the validation plugin. The `displayNames` object provides translated names for each validated property.
 
 ## 3. Create a project form component
 
 Create `src/pages/project-form-page.ts`:
 
 ```typescript
-import { resolve } from '@aurelia/kernel';
+import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IContextRouter, IRouteViewModel, Params } from '@aurelia/router';
-import { IValidationRules, IValidationController } from '@aurelia/validation-html';
+import { IValidationRules } from '@aurelia/validation';
+import { IValidationController } from '@aurelia/validation-html';
 import { I18N } from '@aurelia/i18n';
 import { Project } from '../models';
 import { PROJECTS } from '../project-data';
@@ -267,7 +274,7 @@ type ProjectFormData = {
 export class ProjectFormPage implements IRouteViewModel {
   private readonly router = resolve(IContextRouter);
   private readonly rules = resolve(IValidationRules);
-  private readonly controller = resolve(IValidationController);
+  private readonly controller = resolve(newInstanceForScope(IValidationController));
   private readonly i18n = resolve(I18N);
 
   project: ProjectFormData = {
@@ -302,15 +309,15 @@ export class ProjectFormPage implements IRouteViewModel {
     this.rules
       .on(this.project)
       .ensure('name')
-        .displayName(this.i18n.tr('validation.displayNames.projectName'))
+        .displayName(() => this.i18n.tr('validation.displayNames.projectName'))
         .required()
         .minLength(3)
         .maxLength(50)
       .ensure('description')
-        .displayName(this.i18n.tr('validation.displayNames.description'))
+        .displayName(() => this.i18n.tr('validation.displayNames.description'))
         .maxLength(500)
       .ensure('budget')
-        .displayName(this.i18n.tr('validation.displayNames.budget'))
+        .displayName(() => this.i18n.tr('validation.displayNames.budget'))
         .required()
         .min(0)
         .max(1000000);
@@ -327,7 +334,7 @@ export class ProjectFormPage implements IRouteViewModel {
       const existing = PROJECTS.find(item => item.id === this.editingProjectId);
       if (existing) {
         existing.name = this.project.name;
-        existing.budget = this.project.budget;
+        existing.budget = Number(this.project.budget);
       }
     } else {
       const id = this.project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -336,7 +343,7 @@ export class ProjectFormPage implements IRouteViewModel {
         name: this.project.name,
         tasks: [],
         createdAt: new Date(),
-        budget: this.project.budget
+        budget: Number(this.project.budget)
       });
     }
 
@@ -363,38 +370,37 @@ Create `src/pages/project-form-page.html`:
   <a au-slot="actions" load="../overview" t="detail.backToOverview">Back to Overview</a>
 
   <form submit.trigger="save()" class="project-form">
-    <div class="form-field">
+    <div class="form-field" validation-errors.from-view="nameErrors">
       <label for="projectName" t="form.projectName">Project name</label>
       <input
         id="projectName"
         type="text"
         value.bind="project.name & validate" />
-      <span class="validation-errors" validation-errors="for.bind: 'name'; controller.bind: controller">
-        <span repeat.for="error of $errors">${error.message}</span>
+      <span class="validation-errors">
+        <span repeat.for="error of nameErrors">${error.result.message}</span>
       </span>
     </div>
 
-    <div class="form-field">
+    <div class="form-field" validation-errors.from-view="descriptionErrors">
       <label for="description" t="form.description">Description</label>
       <textarea
         id="description"
         value.bind="project.description & validate"
-        rows="4">
-      </textarea>
-      <span class="validation-errors" validation-errors="for.bind: 'description'; controller.bind: controller">
-        <span repeat.for="error of $errors">${error.message}</span>
+        rows="4"></textarea>
+      <span class="validation-errors">
+        <span repeat.for="error of descriptionErrors">${error.result.message}</span>
       </span>
     </div>
 
-    <div class="form-field">
+    <div class="form-field" validation-errors.from-view="budgetErrors">
       <label for="budget" t="form.budget">Budget</label>
       <input
         id="budget"
         type="number"
         value.bind="project.budget & validate"
-        step="100" />
-      <span class="validation-errors" validation-errors="for.bind: 'budget'; controller.bind: controller">
-        <span repeat.for="error of $errors">${error.message}</span>
+        step="any" />
+      <span class="validation-errors">
+        <span repeat.for="error of budgetErrors">${error.result.message}</span>
       </span>
     </div>
 
@@ -408,14 +414,15 @@ Create `src/pages/project-form-page.html`:
 </app-shell>
 ```
 
-The `& validate` binding behavior connects the input to the validation controller. When the user changes the input, validation runs automatically. The `validation-errors` custom attribute displays error messages for a specific property.
+The `& validate` binding behavior connects the input to the validation controller. When the user leaves the input, validation runs automatically. The `validation-errors` custom attribute collects the errors of the inputs inside its element in the bound property, such as `nameErrors`.
 
 ## 4. Add the form route
 
 Update `src/pages/projects-page.ts`:
 
 ```typescript
-import { route } from '@aurelia/router';
+import { IDisposable, resolve } from '@aurelia/kernel';
+import { IRouterEvents, NavigationEndEvent, route } from '@aurelia/router';
 import { ProjectDetailPage } from './project-detail-page';
 import { ProjectFormPage } from './project-form-page';
 import { ProjectsActivityPage } from './projects-activity-page';
@@ -437,7 +444,7 @@ import { ProjectsOverviewPage } from './projects-overview-page';
     },
     {
       id: 'project-detail',
-      path: 'project/:id',
+      path: 'detail/:id',
       component: ProjectDetailPage,
       title: 'Project Detail'
     },
@@ -455,7 +462,25 @@ import { ProjectsOverviewPage } from './projects-overview-page';
     }
   ]
 })
-export class ProjectsPage {}
+export class ProjectsPage {
+  lastNavigation = '';
+
+  private readonly events = resolve(IRouterEvents);
+  private subscription?: IDisposable;
+
+  bound(): void {
+    this.subscription = this.events.subscribe(
+      'au:router:navigation-end',
+      (event: NavigationEndEvent) => {
+        this.lastNavigation = event.instructions.toPath();
+      }
+    );
+  }
+
+  unbinding(): void {
+    this.subscription?.dispose();
+  }
+}
 ```
 
 Both form routes are children of the Projects layout. That is why the form page returns to the list with `this.router.load('../overview')`: its `IContextRouter` resolves the path from the form page, `../` moves up to the layout, and `overview` is one of the layout's child routes.
@@ -478,7 +503,7 @@ Update `src/pages/projects-overview-page.html` to replace the inline project cre
   <button if.bind="searchQuery" click.trigger="syncQueryToUrl()" t="projects.shareFilter">
     Share Filter
   </button>
-  <a load="route: project-create" class="btn" t="projects.addProject">
+  <a load="../new" class="btn" t="projects.addProject">
     Add project
   </a>
 </section>
@@ -594,16 +619,16 @@ Update `src/components/project-card.html`:
   <div class="project-card__meta">
     <span t="projects.createdOn">Created on</span>: ${project.createdAt | df}
     <br />
-    <span t="projects.budget">Budget</span>: ${project.budget | nf:'currency'}
+    <span t="projects.budget">Budget</span>: ${project.budget | nf:{ style: 'currency', currency: 'USD' }}
   </div>
 
   <task-list tasks.bind="project.tasks" project-id.bind="project.id"></task-list>
 
   <footer class="project-card__footer">
-    <a load="route: project-detail; params.bind: { id: project.id }" t="projects.openProject">
+    <a load="../detail/${project.id}" t="projects.openProject">
       Open project
     </a>
-    <a load="route: project-edit; params.bind: { id: project.id }" t="form.editProject">
+    <a load="../edit/${project.id}" t="form.editProject">
       Edit
     </a>
     <button class="project-card__remove" click.trigger="remove()" t="projects.remove">
@@ -619,7 +644,7 @@ Update `src/components/project-card.html`:
 - The `DefaultKeyPrefix` option specifies where validation messages are located in translation files.
 - Use the fluent API `rules.on(object).ensure('property').required()` to define validation rules.
 - The `& validate` binding behavior connects inputs to the validation controller.
-- The `validation-errors` custom attribute displays errors for a specific property.
+- The `validation-errors` custom attribute collects the errors of the inputs inside its element.
 - Call `controller.validate()` to run validation and check `result.valid` before proceeding.
 - Validation messages automatically re-translate when the locale changes.
 

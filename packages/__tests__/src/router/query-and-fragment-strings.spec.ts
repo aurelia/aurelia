@@ -109,13 +109,12 @@ describe('router/query-and-fragment-strings.spec.ts', function () {
 
   /**
    * What a developer reads in the console from the router: its warnings and errors, without the link to the
-   * documentation. One warning is left out, which every application with a start page gets for its empty path.
+   * documentation.
    */
   class RouterLog implements ISink {
     public readonly lines: string[] = [];
     public handleEvent(event: ILogEvent): void {
-      const message = String(event.message);
-      if (event.severity >= LogLevel.warn && !message.startsWith('AUR3176:')) this.lines.push(message.split('\n\nFor more information')[0]);
+      if (event.severity >= LogLevel.warn) this.lines.push(String(event.message).split('\n\nFor more information')[0]);
     }
   }
 

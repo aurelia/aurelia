@@ -15,8 +15,8 @@ The router emits five distinct events that cover the complete navigation lifecyc
 
 | Event | When Emitted | Use Cases |
 |-------|-------------|-----------|
-| `au:router:location-change` | Browser location changed via history API | Track URL changes, analytics, browser navigation |
-| `au:router:navigation-start` | Before navigation begins | Show loading states, cancel navigation, logging |
+| `au:router:location-change` | The user goes back or forward, or changes the hash of the URL. A link or `load()` doesn't publish it | Track Back and Forward |
+| `au:router:navigation-start` | Before navigation begins | Show loading states, start another navigation instead, logging |
 | `au:router:navigation-end` | Navigation completes successfully | Hide loading states, update breadcrumbs, analytics |
 | `au:router:navigation-cancel` | Navigation cancelled by guards/hooks, for a path that matches no route when no fallback is configured, or for a path that starts with a name and is written in a page, also when a fallback is configured | Handle cancelled navigation, show messages |
 | `au:router:navigation-error` | Navigation encounters an error | Error handling, fallback routing, logging |
@@ -28,7 +28,7 @@ Triggered when the browser location changes through user navigation (back/forwar
 
 ```typescript
 interface LocationChangeEvent {
-  readonly id: number;           // Unique navigation ID
+  readonly id: number;           // Number of the URL change, not a navigation ID
   readonly url: string;          // New URL
   readonly trigger: 'popstate' | 'hashchange';  // What caused the change
   readonly state: {} | null;     // Browser history state
@@ -36,7 +36,7 @@ interface LocationChangeEvent {
 ```
 
 ### `NavigationStartEvent`
-Emitted before navigation execution begins, giving you a chance to prepare or cancel.
+Emitted before navigation execution begins, giving you a chance to prepare, or to start another navigation instead. If a subscriber calls `load()` right away, not after an `await`, the navigation that it replaces publishes no further event. Its `load()` resolves to `false` in the newer router. On RC.2 the original promise can stay pending.
 
 ```typescript
 interface NavigationStartEvent {
@@ -88,18 +88,20 @@ Each navigation has an `id` of its own, and its `navigation-start`, `navigation-
 |--------------|--------|-----------------|
 | The navigation succeeds | `navigation-start`, `navigation-end` | resolves to `true` |
 | Back or Forward | `location-change` and `navigation-start` with the trigger `popstate` (`hashchange` with `useUrlFragmentHash`), then `navigation-end` | |
-| A `canLoad` or `canUnload` hook returns `false` | `navigation-start`, `navigation-cancel`; the page stays | resolves to `false` |
+| A `canLoad` or `canUnload` hook returns `false` | `navigation-start`, `navigation-cancel`; the page stays. If `canLoad` of a page inside a layout returns `false` while the layout isn't on the screen, the viewport stays empty until the next navigation | resolves to `false` |
 | A `canLoad` hook returns a path to redirect to | `navigation-start`, `navigation-cancel`, then `navigation-start` and `navigation-end` of a second navigation (trigger `api`) to that path | resolves to `true` |
 | The path matches no route, and no fallback is configured; or the path starts with a name and is written in a page (a routed component that has no child routes and no `<au-viewport>`), also when a fallback is configured | `navigation-start`, `navigation-cancel`, then `navigation-start` and `navigation-end` of a second navigation (trigger `api`) that restores the previous page; at the start of the application, where there is no previous page, the first two only. `navigation-error` is not published | rejects with AUR3401 |
 | The path matches no route, and a fallback is configured (except a path that starts with a name and is written in a page, the row above) | `navigation-start`, `navigation-end`; the fallback is shown | resolves to `true` |
 | A hook such as `canLoad` or `loading` throws during the navigation | `navigation-start`, `navigation-error`, and, while `restorePreviousRouteTreeOnError` is on (the default), `navigation-cancel` and then `navigation-start` and `navigation-end` of a second navigation (trigger `api`) that restores the previous page. With the option off: `navigation-start`, `navigation-error`, and nothing more | rejects with the error |
 | The call itself is in error (AUR3400, AUR3405, AUR3406, AUR3408, AUR3166) | none: no navigation starts | rejects with the error |
 
+The table describes the router after RC.2. For example, `router.load({ route: 'missing' })` on RC.2 throws AUR3400 synchronously instead of returning a rejected promise. Use `try { await router.load(target); } catch (error) { ... }` to handle both.
+
 An error of the call is found before any navigation starts, so code that wants to see it handles the promise that `load()` returns, not `au:router:navigation-error`.
 
 With `LegacyUrlSyntax` registered, a URL that, read in the legacy URL syntax, names a route or a viewport that is not there, at the start of the application or after Back or Forward, costs two navigations: the first is cancelled (`navigation-cancel`), and a second one (trigger `api`) reads the URL as a plain path.
 
-A string that starts with `?` names no route. It keeps the page that is open and replaces its query. The events of such a navigation carry the instructions of that page with its new query: for `router.load('?page=3')` at `/users/admins`, `event.instructions.toUrl(false, ...)` and `event.finalInstructions.toUrl(true, ...)` give `users/admins?page=3`.
+On RC.2 a query-only call can take you back to the calling component’s own route. In the newer router, a string that starts with `?` names no route. It keeps the page that is open and replaces its query. The events of such a navigation carry the instructions of that page with its new query: for `router.load('?page=3')` at `/users/admins`, `event.finalInstructions.toUrl(true, ...)` gives `users/admins?page=3`.
 
 ## Subscribing to Router Events
 
@@ -165,7 +167,7 @@ export class NavigationService implements IDisposable {
   }
 
   private handleLocationChange(event: LocationChangeEvent): void {
-    // Update analytics, breadcrumbs, etc.
+    // Track Back and Forward
   }
 
   private handleNavigationStart(event: NavigationStartEvent): void {
@@ -239,7 +241,7 @@ export class NavigationStateLogger {
 
 - The `managedState` payload is populated when the browser goes Back or Forward in history mode, with the data you previously stored in `history.state`. The first navigation after a page reload has that data too, with or without `useUrlFragmentHash`. On Back and Forward with `useUrlFragmentHash`, and for a navigation that `router.load()` starts, it is `null`.
 - The `au-nav-id` key is required—always merge existing state instead of overwriting it.
-- See [Router state management](./router-state-management.md#managed-history-entries-au-nav-id-and-managedstate) for end-to-end scenarios, including persisting filters or scroll depth.
+- See [Router state management](./router-state-management.md#managed-history-entries-aunavid-and-managedstate) for end-to-end scenarios, including persisting filters or scroll depth.
 
 #### Store additional metadata per history entry
 
@@ -267,7 +269,7 @@ export class HistoryMetadataWriter {
 }
 ```
 
-The router will emit the same metadata the next time that history entry is restored, allowing you to resume UI state in `NavigationStartEvent` or `NavigationEndEvent` handlers.
+In history mode, read the metadata from `NavigationStartEvent.managedState` when the entry is restored. In hash mode, Back and Forward do not supply this state.
 
 ### Global Loading Indicator
 
@@ -275,8 +277,8 @@ Show a loading spinner during navigation:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { customElement, observable } from '@aurelia/runtime-html';
-import { IRouter, IRouterEvents, NavigationStartEvent, NavigationEndEvent } from '@aurelia/router';
+import { customElement } from '@aurelia/runtime-html';
+import { IRouter, IRouterEvents, NavigationStartEvent, NavigationEndEvent, pathUrlParser } from '@aurelia/router';
 
 @customElement({
   name: 'loading-app',
@@ -301,20 +303,20 @@ import { IRouter, IRouterEvents, NavigationStartEvent, NavigationEndEvent } from
   `
 })
 export class LoadingApp {
-  @observable isNavigating: boolean = false;
-  @observable breadcrumbs: string[] = [];
+  isNavigating = false;
+  breadcrumbs: string[] = [];
   private readonly router = resolve(IRouter);
 
   private readonly subscriptions = [
     resolve(IRouterEvents).subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
       this.isNavigating = true;
-      console.log(`Starting navigation to: ${event.instructions.toUrl(false, this.router.options._urlParser, true)}`);
+      console.log(`Starting navigation to: ${event.instructions.toPath()}`);
     }),
 
     resolve(IRouterEvents).subscribe('au:router:navigation-end', (event: NavigationEndEvent) => {
       this.isNavigating = false;
       this.updateBreadcrumbs();
-      console.log(`Navigation completed: ${event.finalInstructions.toUrl(true, this.router.options._urlParser, true)}`);
+      console.log(`Navigation completed: ${event.finalInstructions.toUrl(true, pathUrlParser, true)}`);
     }),
 
     resolve(IRouterEvents).subscribe('au:router:navigation-cancel', () => {
@@ -350,13 +352,18 @@ export class LoadingApp {
 }
 ```
 
+`event.instructions.toPath()` is the path as written in the link or the `load()` call, without a leading `/`, `./`, or `../` and without the query: for a link to `7` in the `orders` layout, it is `7`. `event.finalInstructions.toUrl()` has the full path and the query. If `useUrlFragmentHash` is on, pass `fragmentUrlParser` to `toUrl()`.
+
 ### Analytics and Tracking Service
 
 Track navigation events for analytics:
 
 ```typescript
 import { singleton, resolve } from '@aurelia/kernel';
-import { IRouter, IRouterEvents, NavigationEndEvent, LocationChangeEvent } from '@aurelia/router';
+import { IRouter, IRouterEvents, NavigationEndEvent, LocationChangeEvent, pathUrlParser } from '@aurelia/router';
+
+// The function of the Google Analytics script
+declare const gtag: ((...args: unknown[]) => void) | undefined;
 
 @singleton
 export class AnalyticsService {
@@ -384,7 +391,7 @@ export class AnalyticsService {
   }
 
   private trackPageView(event: NavigationEndEvent): void {
-    const url = event.finalInstructions.toUrl(true, this.router.options._urlParser, true);
+    const url = event.finalInstructions.toUrl(true, pathUrlParser, true);
     const title = this.extractPageTitle();
     
     // Send to analytics service (Google Analytics, Adobe Analytics, etc.)
@@ -434,7 +441,7 @@ Handle navigation errors gracefully:
 
 ```typescript
 import { singleton, resolve } from '@aurelia/kernel';
-import { IRouter, IRouterEvents, NavigationErrorEvent, NavigationCancelEvent } from '@aurelia/router';
+import { IRouter, IRouterEvents, NavigationErrorEvent, NavigationCancelEvent, pathUrlParser } from '@aurelia/router';
 
 interface ErrorRecoveryStrategy {
   shouldRecover(error: unknown): boolean;
@@ -476,7 +483,7 @@ export class NavigationErrorService {
   }
 
   private async handleNavigationError(event: NavigationErrorEvent): Promise<void> {
-    const url = event.instructions.toUrl(false, this.router.options._urlParser, true);
+    const url = event.instructions.toUrl(event.instructions.isAbsolute, pathUrlParser, true);
     
     // Log error for debugging
     this.errorHistory.push({
@@ -486,6 +493,11 @@ export class NavigationErrorService {
     });
 
     console.error(`❌ Navigation error for ${url}:`, event.error);
+
+    // If the error page itself fails, opening it again would never end
+    if (event.instructions.toPath() === 'error') {
+      return;
+    }
 
     // Try recovery strategies
     for (const strategy of this.recoveryStrategies) {
@@ -509,12 +521,12 @@ export class NavigationErrorService {
   }
 
   private handleNavigationCancel(event: NavigationCancelEvent): void {
-    const url = event.instructions.toUrl(false, this.router.options._urlParser, true);
+    const url = event.instructions.toPath();
     console.warn(`⚠️ Navigation cancelled for ${url}:`, event.reason);
     
     // Show user-friendly message
-    if (typeof event.reason === 'string' && event.reason.includes('permission')) {
-      this.showErrorNotification('You do not have permission to access this page');
+    if (event.reason === 'guardsResult is false') {
+      this.showErrorNotification('This navigation is not allowed');
     } else {
       this.showErrorNotification('Navigation was cancelled');
     }
@@ -535,13 +547,15 @@ export class NavigationErrorService {
 }
 ```
 
+This service opens the error page itself. By default, the router first loads the previous page again. To go straight to the error page, configure the router with [`restorePreviousRouteTreeOnError: false`](./error-handling.md#strict-error-handling). Import the component of the error page directly, not with `() => import(...)`, so that it also opens while the server is down.
+
 ### Navigation State Management
 
 Track and manage complex navigation states:
 
 ```typescript
-import { singleton, resolve, observable } from '@aurelia/kernel';
-import { IRouter, IRouterEvents, NavigationStartEvent, NavigationEndEvent } from '@aurelia/router';
+import { singleton, resolve } from '@aurelia/kernel';
+import { IRouterEvents, NavigationStartEvent, NavigationEndEvent, pathUrlParser } from '@aurelia/router';
 
 interface NavigationHistoryEntry {
   id: number;
@@ -553,11 +567,10 @@ interface NavigationHistoryEntry {
 
 @singleton
 export class NavigationStateService {
-  @observable currentNavigation: NavigationHistoryEntry | null = null;
-  @observable navigationHistory: NavigationHistoryEntry[] = [];
-  @observable isNavigating: boolean = false;
+  currentNavigation: NavigationHistoryEntry | null = null;
+  navigationHistory: NavigationHistoryEntry[] = [];
+  isNavigating = false;
 
-  private readonly router = resolve(IRouter);
   private pendingNavigations = new Map<number, NavigationHistoryEntry>();
 
   public constructor() {
@@ -566,7 +579,7 @@ export class NavigationStateService {
     events.subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
       const entry: NavigationHistoryEntry = {
         id: event.id,
-        url: event.instructions.toUrl(false, this.router.options._urlParser, true),
+        url: event.instructions.toPath(),
         timestamp: Date.now(),
         trigger: event.trigger
       };
@@ -580,7 +593,7 @@ export class NavigationStateService {
       const entry = this.pendingNavigations.get(event.id);
       if (entry) {
         entry.duration = Date.now() - entry.timestamp;
-        entry.url = event.finalInstructions.toUrl(true, this.router.options._urlParser, true); // Use final URL
+        entry.url = event.finalInstructions.toUrl(true, pathUrlParser, true); // Use final URL
         
         this.navigationHistory.push(entry);
         this.pendingNavigations.delete(event.id);
@@ -693,51 +706,48 @@ events.subscribe('au:router:navigation-end', (event) => {
 
 ### Debugging Router Events
 
-Enable detailed logging for debugging:
+Resolve this service only in development, after registering the router:
 
 ```typescript
 import { resolve } from '@aurelia/kernel';
-import { IRouter, IRouterEvents } from '@aurelia/router';
+import { IRouterEvents, pathUrlParser } from '@aurelia/router';
 
 export class RouterDebugService {
   constructor() {
-    const router = resolve(IRouter);
     const events = resolve(IRouterEvents);
-    
-    if (process.env.NODE_ENV === 'development') {
-      events.subscribe('au:router:location-change', (event) => {
-        console.group(`🔄 Location Change #${event.id}`);
-        console.log('URL:', event.url);
-        console.log('Trigger:', event.trigger);
-        console.log('State:', event.state);
-        console.groupEnd();
-      });
 
-      events.subscribe('au:router:navigation-start', (event) => {
-        console.group(`🚀 Navigation Start #${event.id}`);
-        console.log('Instructions:', event.instructions.toString());
-        console.log('Trigger:', event.trigger);
-        console.groupEnd();
-      });
+    events.subscribe('au:router:location-change', (event) => {
+      console.group(`🔄 Location Change #${event.id}`);
+      console.log('URL:', event.url);
+      console.log('Trigger:', event.trigger);
+      console.log('State:', event.state);
+      console.groupEnd();
+    });
 
-      events.subscribe('au:router:navigation-end', (event) => {
-        console.group(`✅ Navigation End #${event.id}`);
-        console.log('Final URL:', event.finalInstructions.toUrl(true, router.options._urlParser, true));
-        console.groupEnd();
-      });
+    events.subscribe('au:router:navigation-start', (event) => {
+      console.group(`🚀 Navigation Start #${event.id}`);
+      console.log('Instructions:', event.instructions.toString());
+      console.log('Trigger:', event.trigger);
+      console.groupEnd();
+    });
 
-      events.subscribe('au:router:navigation-cancel', (event) => {
-        console.group(`❌ Navigation Cancel #${event.id}`);
-        console.log('Reason:', event.reason);
-        console.groupEnd();
-      });
+    events.subscribe('au:router:navigation-end', (event) => {
+      console.group(`✅ Navigation End #${event.id}`);
+      console.log('Final URL:', event.finalInstructions.toUrl(true, pathUrlParser, true));
+      console.groupEnd();
+    });
 
-      events.subscribe('au:router:navigation-error', (event) => {
-        console.group(`💥 Navigation Error #${event.id}`);
-        console.error('Error:', event.error);
-        console.groupEnd();
-      });
-    }
+    events.subscribe('au:router:navigation-cancel', (event) => {
+      console.group(`❌ Navigation Cancel #${event.id}`);
+      console.log('Reason:', event.reason);
+      console.groupEnd();
+    });
+
+    events.subscribe('au:router:navigation-error', (event) => {
+      console.group(`💥 Navigation Error #${event.id}`);
+      console.error('Error:', event.error);
+      console.groupEnd();
+    });
   }
 }
 ```

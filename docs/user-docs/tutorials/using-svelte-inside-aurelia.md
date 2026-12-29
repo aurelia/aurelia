@@ -12,7 +12,7 @@ Aurelia’s interoperability story makes it straightforward to embed islands fro
 
    ```bash
    npm install svelte
-   npm install --save-dev @sveltejs/vite-plugin-svelte vite svelte-check
+   npm install --save-dev @sveltejs/vite-plugin-svelte@^6 vite svelte-check
    ```
 
 2. Extend your workspace TypeScript configuration with the community preset so the compiler understands `.svelte` and `.svelte.ts` modules:
@@ -37,17 +37,13 @@ export default defineConfig({
   plugins: [
     aurelia(),
     svelte({
-      extensions: ['.svelte', '.svelte.ts'],
-      preprocess: vitePreprocess(),
-      compilerOptions: {
-        hydratable: true
-      }
+      preprocess: vitePreprocess()
     })
   ]
 });
 ```
 
-The `extensions` setting ensures rune-enabled helper modules such as `.svelte.ts` files go through the Svelte compiler rather than the plain TypeScript loader.
+Rune-enabled helper modules such as `.svelte.ts` files go through the Svelte compiler without any setting. Do not add `.svelte.ts` to the `extensions` option, which is only for components.
 
 ## TypeScript and Tooling Setup
 
@@ -60,7 +56,8 @@ Augment `tsconfig.json` (or the workspace override that targets your Aurelia app
     "moduleResolution": "bundler",
     "types": ["svelte"],
     "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true,
+    "noEmit": true
   },
   "include": [
     "src/**/*.ts",
@@ -140,7 +137,7 @@ Because this file ends with `.svelte.ts`, the Svelte compiler transforms `$state
 ```typescript
 // src/resources/elements/svelte-wrapper.ts
 import { customElement, bindable } from '@aurelia/runtime-html';
-import { flushSync, mount, unmount, type Component, type ComponentType } from 'svelte';
+import { flushSync, mount, unmount, type ComponentType } from 'svelte';
 import { createPropsState } from '../../svelte/create-props-state.svelte.ts';
 
 @customElement({ name: 'svelte-wrapper', template: '<div ref="container"></div>' })
@@ -149,7 +146,7 @@ export class SvelteWrapper {
   @bindable public props?: Record<string, unknown>;
 
   private container!: HTMLDivElement;
-  private instance: Component | null = null;
+  private instance: Record<string, any> | null = null;
   private readonly propsState = createPropsState<Record<string, unknown>>({});
 
   public attached(): void {
@@ -157,11 +154,11 @@ export class SvelteWrapper {
       return;
     }
 
+    this.syncProps();
     this.instance = mount(this.svelteComponent, {
       target: this.container,
       props: this.propsState
     });
-    this.syncProps();
     flushSync();
   }
 
@@ -188,6 +185,7 @@ export class SvelteWrapper {
 - `mount`/`unmount` keep parity with Svelte 5’s imperative API.
 - `flushSync()` ensures `onMount` hooks and pending effects inside the Svelte component finish before Aurelia continues.
 - `Object.assign` pushes Aurelia’s bindable updates into the `$state` proxy created earlier, so Svelte reruns effects without rebuilding the component.
+- The wrapper mounts the component once, in `attached()`. If you load the component with `import()`, add `if.bind="mySvelteComponent"` to `<svelte-wrapper>`, so that the wrapper only appears once the component is loaded.
 
 ## Register and Use the Wrapper
 
@@ -236,6 +234,8 @@ If you still rely on `new Component({...})` and `$set`, keep those builds in com
 // svelte.config.js
 export default {
   compilerOptions: {
+    // With hot reload, the instances have no $set and $destroy.
+    hmr: false,
     compatibility: {
       componentApi: 4
     }
@@ -248,7 +248,7 @@ With compatibility enabled, you can keep the class-based wrapper:
 ```typescript
 // src/resources/elements/legacy-svelte-wrapper.ts
 import { customElement, bindable } from '@aurelia/runtime-html';
-import type { SvelteComponent } from 'svelte/legacy';
+import type { SvelteComponent } from 'svelte';
 
 @customElement({ name: 'legacy-svelte-wrapper', template: '<div ref="container"></div>' })
 export class LegacySvelteWrapper {
@@ -283,8 +283,8 @@ As you migrate Svelte 4 code to runes, you can drop the compatibility wrapper an
 
 ## Performance Considerations
 
-- Prefer passing stable object references from Aurelia to avoid needless `Object.assign` churn in `propertyChanged`.
+- Prefer passing stable object references from Aurelia to avoid needless `Object.assign` churn in `propertyChanged`. Changing a property of the same object does not reach Svelte.
 - For frequent prop changes, shift more state into the Svelte component itself (or a shared `$state` module) and only forward primitive inputs from Aurelia.
-- Svelte 5 no longer exposes `beforeUpdate`/`afterUpdate`; if you depend on those hooks, move DOM work into `$effect` blocks or Aurelia lifecycle callbacks.
+- Components that use runes cannot use `beforeUpdate`/`afterUpdate`; if you depend on those hooks, move DOM work into `$effect` blocks or Aurelia lifecycle callbacks.
 
 Following these steps keeps both frameworks aligned with their modern APIs while letting you reuse any bespoke Svelte UI inside Aurelia. Once everything is wired, run `npm run build && npm run check:svelte` before shipping to ensure the Aurelia and Svelte toolchains agree on the generated output.

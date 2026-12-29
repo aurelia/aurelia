@@ -148,9 +148,8 @@ export class Aurelia implements IDisposable {
       const previousStop = this.stop();
       const publishedStop = this._queuedStop;
       if (publishedStop?.promise === previousStop) {
-        // This start now owns the published stop as its prerequisite. Detach the
-        // record so a later stop request can belong to the replacement root;
-        // the preceding start retains the record in its local completion value.
+        // This start waits for the previous root's stop. Detach that record so
+        // a later stop request belongs to the replacement root.
         this._queuedStop = void 0;
       }
       result = onResolve(previousStop, () => this._activateRoot(root)) as QueuedStop | null | Promise<QueuedStop | null>;
@@ -162,11 +161,13 @@ export class Aurelia implements IDisposable {
 
     if (isPromise(result)) {
       const startPromise = result.then(
-        queuedStop => {
+        () => {
           if (this._startPromise === startPromise) {
+            // The snapshot from _activateRoot can miss the first stop requested by an
+            // au-started listener or its microtask. Only the owning start may use the live queue.
             this._startPromise = void 0;
+            this._publishQueuedStop(root, this._queuedStop);
           }
-          this._publishQueuedStop(root, queuedStop ?? void 0);
         },
         error => {
           // A failed root transition is terminal. Keep the operation published
@@ -258,8 +259,8 @@ export class Aurelia implements IDisposable {
     }
     this._rootProvider.prepare(this._root = root);
     return onResolve(root.activate(), () => {
-      // Capture before au-started dispatches: event handlers can synchronously
-      // start a replacement and install a different queued-stop record.
+      // A synchronous start needs the pre-event stop: an au-started listener
+      // can start a replacement and queue a different stop for that root.
       const queuedStop = this._queuedStop ?? null;
       this._completeStart(root);
       return queuedStop;

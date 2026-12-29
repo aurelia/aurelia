@@ -40,6 +40,8 @@ import {
 } from '@aurelia/runtime-html';
 import {
   assert,
+  createFixture,
+  createSink,
   TestContext,
 } from '@aurelia/testing';
 import {
@@ -50,6 +52,39 @@ import {
 } from '../util.js';
 
 describe('3-runtime-html/promise.spec.ts', function () {
+  it('warns in development when a non-null value is not a promise', async function () {
+    const warnings: string[] = [];
+    await createFixture(
+      '<div promise.bind="result"></div>',
+      { result: 'ready' },
+      [createSink.warn(message => warnings.push(message))],
+    ).started;
+    assert.strictEqual(warnings.length, 1);
+    assert.match(warnings[0], /'ready' is not a promise/);
+  });
+
+  it('does not warn when a promise is supplied after binding and later cleared', async function () {
+    const warnings: string[] = [];
+    const { component, assertText } = await createFixture(
+      '<div promise.bind="result"><span pending>loading</span><span then.from-view="value">${value}</span></div>',
+      class { public result: Promise<string> | null | undefined; },
+      [createSink.warn(message => warnings.push(message))],
+    ).started;
+
+    assertText('');
+    let finish!: (value: string) => void;
+    component.result = new Promise<string>(resolve => { finish = resolve; });
+    await tasksSettled();
+    assertText('loading');
+    finish('ready');
+    await tasksSettled();
+    assertText('ready');
+
+    component.result = null;
+    await tasksSettled();
+    assert.deepStrictEqual(warnings, []);
+  });
+
   // Note: This is just an unrolled test for debugging purposes (useful for future refactoring of the tests)
   it('shows content as per promise status - non-template promise-host - fulfilled (unrolled)', async function () {
     const ctx = TestContext.create();

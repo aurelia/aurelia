@@ -34,7 +34,7 @@ interface INavigationRoute {
 The navigation model contains a view-friendly subset of each route's configuration (`id`, `path`, `title`, and `data`) plus an `isActive` flag. Redirect-only routes are excluded.
 
 {% hint style="info" %}
-With the default lazy configuration, routes that declare a path and a component factory can appear in the navigation model without loading the module. Until the factory resolves, the entry uses the parent route config. Declare the `id`, `title`, `nav`, and `data` needed at startup there.
+On RC.2 a component factory starts when its parent's routes are set up. In the newer router, with the default lazy configuration, routes that declare a path and a component factory can appear in the navigation model without loading the module. Until the factory resolves, the entry uses the parent route config. Declare the `id`, `title`, `nav`, and `data` needed at startup there.
 
 Once the module loads, the entry uses the resolved route configuration: parent-provided values take precedence, and the component's own `@route` supplies omitted values. For example, a component's `title` is used when the parent omits it, and its `nav: false` removes the entry unless the parent overrides it with `nav: true`. A parent `data` object is used as a whole; missing keys are not filled from the component's `data`.
 
@@ -47,7 +47,7 @@ This section provides example of how to use navigation model while discussing di
 
 The following example shows how to create a navigation menu using the info from the navigation model.
 
-{% embed url="https://stackblitz.com/edit/router-lite-navigation-model?ctl=1&embed=1&file=src/nav-bar.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/navigation-menu?file=src/nav-bar.ts" %}
 
 In this example, we are using a custom element named `nav-bar`.
 In the custom element we inject an instance of `IRouteContext` and we grab the navigation model from the routing context.
@@ -57,7 +57,7 @@ import { resolve } from '@aurelia/kernel';
 import { INavigationModel, IRouteContext } from '@aurelia/router';
 
 export class NavBar {
-  private readonly navModel: INavigationModel = resolve(IRouteContext).routeConfigContext.navigationModel;
+  private readonly navModel: INavigationModel = resolve(IRouteContext).routeConfigContext.navigationModel!;
 
   public async binding() {
     await this.navModel.resolve()
@@ -68,12 +68,16 @@ export class NavBar {
 Then the information from the model is used in the view to create the navigation menu.
 
 ```html
+<import from="./first-non-empty"></import>
+
 <nav style="display: flex; gap: 0.5rem;">
     <template repeat.for="route of navModel.routes">
-        <a href.bind="route.path | firstNonEmpty">\${route.title}</a>
+        <a href.bind="route.path | firstNonEmpty">${route.title}</a>
     </template>
 </nav>
 ```
+
+The demo defines the `firstNonEmpty` [value converter](../templates/value-converters.md) in `src/first-non-empty.ts`. It returns the first path of the route that is not empty, because a route such as `path: ['', 'home']` has several.
 
 `NavBar#binding` awaits `INavigationModel#resolve()` to wait for the model's already-pending asynchronous route configurations. This does not start pending lazy factories or wait for all future component-type discovery.
 
@@ -93,6 +97,8 @@ A typical use-case for this property is to apply or remove the "active" style to
 You can see this in the following example where a new `.active` class is added and that is bound to the `isActive` property.
 
 ```html
+<import from="./first-non-empty"></import>
+
 <style>
   .active {
     font-weight: bold;
@@ -107,7 +113,7 @@ You can see this in the following example where a new `.active` class is added a
 
 You can see this in action below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-navigation-model-isactive?ctl=1&embed=1&file=src/nav-bar.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/navigation-menu-active?file=src/nav-bar.html" %}
 
 ## Excluding routes from the navigation model
 
@@ -147,7 +153,7 @@ export class MyApp {}
 
 You see this in action in the example below.
 
-{% embed url="https://stackblitz.com/edit/router-lite-navigation-model-exclusion?ctl=1&embed=1&file=src/my-app.ts" %}
+{% embed url="https://stackblitz.com/github/aurelia/docs-demos/tree/main/examples/router/navigation-menu-exclusion?file=src/my-app.ts" %}
 
 ## Disabling navigation model
 
@@ -164,13 +170,19 @@ import { resolve } from '@aurelia/kernel';
 
 export class NavBar {
   // same as regular usage of navigation model
-  private readonly navModel: INavigationModel = resolve(IRouteContext).routeConfigContext.navigationModel;
+  private readonly navModel: INavigationModel = resolve(IRouteContext).routeConfigContext.navigationModel!;
   private readonly currentRoute = resolve(ICurrentRoute);
 
   public async binding() {
     await this.navModel.resolve();
-    console.log('Active segment:', this.currentRoute.path);
-    console.log('Active query:', this.currentRoute.url.split('?')[1]);
+  }
+
+  public get activeSegment() {
+    return this.currentRoute.path;
+  }
+
+  public get activeQuery() {
+    return this.currentRoute.query.toString();
   }
 }
 ```

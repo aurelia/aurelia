@@ -256,32 +256,35 @@ In addition to the general-purpose resolvers above, the kernel exposes helpers t
 | `allResources(key)` | Every registration for the resource key from the current container followed by the root container | Layered component registries |
 | `own(key)` | Only the registration on the requesting container (no fallback) | Prevent accidentally using a parent registration |
 
-Because documentation now favors the `resolve()` helper, the examples below use it instead of decorators, but everything also works with `@inject`.
+These resolvers also work with `resolve()` and `@inject`. The example below asks the container in a lifecycle hook, so that it also finds the resources from the component's own `dependencies`.
 
 ```typescript
-import { resolve, resource, optionalResource, allResources, own } from '@aurelia/kernel';
-import { CustomElement } from '@aurelia/runtime-html';
+import { IContainer, resolve, resource, optionalResource, allResources, own } from '@aurelia/kernel';
+import { ValueConverter } from '@aurelia/runtime-html';
 
 export class FeatureShell {
-  // Always resolves to whatever the current component container registered
-  private readonly localPanelDefinition =
-    resolve(own(CustomElement.keyFrom('feature-panel')));
+  private readonly container = resolve(IContainer);
 
-  // Falls back to the application root if the feature did not override the element
-  private readonly sharedWidgetDefinition =
-    resolve(resource(CustomElement.keyFrom('shared-widget')));
+  // In a lifecycle hook, the container already has the resources from the component's own dependencies
+  binding() {
+    // Only finds what the current component container registered
+    const localFormat =
+      this.container.get(own(ValueConverter.keyFrom('featureFormat')));
 
-  // Optional dependency: returns undefined when neither scope registered it
-  private readonly optionalToolbarDefinition =
-    resolve(optionalResource(CustomElement.keyFrom('legacy-toolbar')));
+    // Falls back to the application root if the feature did not override the converter
+    const sharedFormat =
+      this.container.get(resource(ValueConverter.keyFrom('sharedFormat')));
 
-  // Enumerate every registered command palette (feature + root)
-  private readonly commandPaletteDefinitions =
-    resolve(allResources(CustomElement.keyFrom('command-palette')));
+    // Optional dependency: returns undefined when neither scope registered it
+    const legacyFormat =
+      this.container.get(optionalResource(ValueConverter.keyFrom('legacyFormat')));
 
-  activate() {
-    const paletteCount = this.commandPaletteDefinitions.length;
-    // Use the definitions as needed...
+    // Enumerate every registered currency converter (feature + root)
+    const currencyFormats =
+      this.container.get(allResources(ValueConverter.keyFrom('currency')));
+
+    const formatCount = currencyFormats.length;
+    // Use the converters as needed...
   }
 }
 ```
@@ -301,16 +304,16 @@ You can create custom resolvers by implementing the `IResolver` interface. Custo
 
 ```typescript
 import { inject } from '@aurelia/kernel';
-import type { IContainer, IResolver } from '@aurelia/kernel';
+import type { IContainer, IResolver, Resolved } from '@aurelia/kernel';
 
 class MyCustomResolver<T> implements IResolver<T> {
   public readonly $isResolver = true;
 
   public constructor(private readonly key: new (...args: any[]) => T) {}
 
-  public resolve(handler: IContainer, requestor: IContainer): T {
+  public resolve(handler: IContainer, requestor: IContainer): Resolved<T> {
     // Custom resolution logic here
-    return new this.key();
+    return new this.key() as Resolved<T>;
   }
 }
 

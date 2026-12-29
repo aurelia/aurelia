@@ -17,7 +17,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
    import { IHttpClient } from '@aurelia/fetch-client';
    import { Registration } from '@aurelia/kernel';
 
-   export class MockHttpClient implements IHttpClient {
+   export class MockHttpClient implements Pick<IHttpClient, 'fetch'> {
      private mockResponses = new Map<string, any>();
      private mockErrors = new Map<string, Error>();
 
@@ -49,10 +49,11 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
          throw new Error(`No mock response configured for ${url}`);
        }
 
-       return new Response(JSON.stringify(mock.data), {
+       return {
+         ok: mock.status >= 200 && mock.status < 300,
          status: mock.status,
-         headers: { 'Content-Type': 'application/json' }
-       });
+         json: async () => mock.data
+       } as Response;
      }
    }
 
@@ -64,6 +65,9 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 
 2. Test component with successful data loading:
    ```typescript
+   import { IHttpClient } from '@aurelia/fetch-client';
+   import { Registration } from '@aurelia/kernel';
+   import { tasksSettled } from '@aurelia/runtime';
    import { createFixture } from '@aurelia/testing';
    import { MockHttpClient, MockHttpClientRegistration } from './mock-http-client';
    import { ProductList } from './product-list';
@@ -78,7 +82,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
          ]
        });
 
-       const { component, assertText, platform } = await createFixture
+       const { component, assertText, platform, started, stop } = createFixture
          .component(ProductList)
          .html`<div>
            <div if.bind="loading">Loading...</div>
@@ -86,21 +90,21 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
            <div repeat.for="product of products">\${product.name}</div>
          </div>`
          .deps(Registration.instance(IHttpClient, mockHttp))
-         .build()
-         .started;
+         .build();
 
        // Initial loading state
-       assertText('Loading...');
+       assertText('Loading...', { compact: true });
 
        // Wait for async attached() to complete
+       await started;
        await tasksSettled();
 
        // Verify products are displayed
-       assertText('Product 1Product 2');
+       assertText('Product 1Product 2', { compact: true });
        expect(component.loading).toBe(false);
        expect(component.products.length).toBe(2);
 
-       await fixture.stop(true);
+       await stop(true);
      });
    });
    ```
@@ -111,7 +115,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      const mockHttp = new MockHttpClient();
      mockHttp.setMockError('/api/products', new Error('Network error'));
 
-     const { component, assertText, platform } = await createFixture
+     const { component, assertText, platform, stop } = await createFixture
        .component(ProductList)
        .html`<div>
          <div if.bind="loading">Loading...</div>
@@ -122,7 +126,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        .build()
        .started;
 
-     // Wait for async operation
+     // Wait for the view to update
      await tasksSettled();
 
      // Verify error is displayed
@@ -130,7 +134,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      expect(component.products.length).toBe(0);
      expect(component.loading).toBe(false);
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
@@ -146,15 +150,16 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        if (callCount === 1) {
          throw new Error('Temporary error');
        }
-       return new Response(JSON.stringify({
-         products: [{ id: '1', name: 'Product 1', price: 10 }]
-       }), {
+       return {
+         ok: true,
          status: 200,
-         headers: { 'Content-Type': 'application/json' }
-       });
+         json: async () => ({
+           products: [{ id: '1', name: 'Product 1', price: 10 }]
+         })
+       } as Response;
      };
 
-     const { component, trigger, assertText, platform } = await createFixture
+     const { component, trigger, assertText, platform, stop } = await createFixture
        .component(ProductList)
        .html`<div>
          <div if.bind="loading">Loading...</div>
@@ -168,7 +173,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        .build()
        .started;
 
-     // Wait for initial failed load
+     // Wait for the view to update after the failed load
      await tasksSettled();
      expect(component.error).toBeTruthy();
 
@@ -176,14 +181,15 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      trigger.click('button');
 
      // Wait for retry to complete
+     await new Promise(resolve => setTimeout(resolve));
      await tasksSettled();
 
      // Verify success
-     assertText('Product 1');
+     assertText('Product 1', { compact: true });
      expect(component.error).toBeNull();
      expect(callCount).toBe(2);
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
@@ -193,7 +199,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 - Successful API calls populate component data
 - Error states are handled and displayed
 - Retry functionality reloads data
-- All async operations can be waited using `await tasksSettled()` for timing
+- `.started` waits for async lifecycle hooks, and `await tasksSettled()` for queued view updates
 
 ## 2. Testing router navigation and route parameters
 
@@ -204,16 +210,22 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 1. Set up a test with router configuration:
    ```typescript
    import { createFixture } from '@aurelia/testing';
-   import { IRouter, RouterConfiguration } from '@aurelia/router';
-   import { ProductDetail } from './product-detail';
-   import { ProductList } from './product-list';
+   import { tasksSettled } from '@aurelia/runtime';
+   import { customElement } from '@aurelia/runtime-html';
+   import { ICurrentRoute, IRouter, RouterConfiguration } from '@aurelia/router';
+
+   @customElement({ name: 'product-list', template: 'Products' })
+   class ProductList {}
+
+   @customElement({ name: 'product-detail', template: 'Product' })
+   class ProductDetail {}
 
    describe('Router navigation', () => {
      it('should navigate to product detail with correct parameter', async () => {
-        const { component, container, platform } = await createFixture
+        const { component, container, platform, stop } = await createFixture
           .component(class App {
             static routes = [
-              { path: '', redirect: 'products' },
+              { path: '', redirectTo: 'products' },
               { path: 'products', component: ProductList, title: 'Products' },
               { path: 'products/:id', component: ProductDetail, title: 'Product' }
             ];
@@ -224,15 +236,16 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
           .started;
 
         const router = container.get(IRouter);
+        const currentRoute = container.get(ICurrentRoute);
 
         // Navigate to product detail
         await router.load('products/123');
         await tasksSettled();
 
         // Verify navigation occurred
-        expect(router.currentRoute?.path).toContain('products/123');
+        expect(currentRoute.path).toContain('products/123');
 
-        await fixture.stop(true);
+        await stop(true);
       });
    });
    ```
@@ -242,6 +255,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
    it('should extract and use route parameters', async () => {
      let loadedProductId: string | null = null;
 
+     @customElement({ name: 'test-product-detail', template: '${productId}' })
      class TestProductDetail {
        productId: string = '';
 
@@ -251,7 +265,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        }
      }
 
-     const { container, platform } = await createFixture
+     const { container, platform, stop } = await createFixture
        .component(class App {
          static routes = [
            { path: 'products/:id', component: TestProductDetail }
@@ -271,7 +285,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      // Verify parameter was extracted
      expect(loadedProductId).toBe('456');
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
@@ -281,6 +295,10 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      let canLoadCalled = false;
      let componentLoaded = false;
 
+     @customElement({ name: 'home-page', template: 'Home' })
+     class HomePage {}
+
+     @customElement({ name: 'protected-component', template: 'Protected' })
      class ProtectedComponent {
        canLoad() {
          canLoadCalled = true;
@@ -292,10 +310,10 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        }
      }
 
-     const { container, platform } = await createFixture
+     const { container, platform, stop } = await createFixture
        .component(class App {
          static routes = [
-           { path: '', component: class Home {} },
+           { path: '', component: HomePage },
            { path: 'protected', component: ProtectedComponent }
          ];
        })
@@ -305,6 +323,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        .started;
 
      const router = container.get(IRouter);
+     const currentRoute = container.get(ICurrentRoute);
 
      // Attempt to navigate to protected route
      await router.load('protected');
@@ -313,15 +332,16 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      // Verify navigation was blocked
      expect(canLoadCalled).toBe(true);
      expect(componentLoaded).toBe(false);
-     expect(router.currentRoute?.path).not.toContain('protected');
+     expect(currentRoute.path).not.toContain('protected');
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
 4. Test route guard redirects:
    ```typescript
    it('should redirect when canLoad returns a different path', async () => {
+     @customElement({ name: 'dashboard-page', template: 'Dashboard' })
      class AuthGuard {
        canLoad() {
          // Simulate unauthenticated user
@@ -329,14 +349,15 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        }
      }
 
+     @customElement({ name: 'login-page', template: 'Login' })
      class LoginPage {
-       loaded = false;
+       opened = false;
        loading() {
-         this.loaded = true;
+         this.opened = true;
        }
      }
 
-     const { container, platform } = await createFixture
+     const { container, platform, stop } = await createFixture
        .component(class App {
          static routes = [
            { path: 'dashboard', component: AuthGuard },
@@ -349,15 +370,16 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        .started;
 
      const router = container.get(IRouter);
+     const currentRoute = container.get(ICurrentRoute);
 
      // Try to access protected route
      await router.load('dashboard');
      await tasksSettled();
 
      // Verify redirect to login
-     expect(router.currentRoute?.path).toContain('login');
+     expect(currentRoute.path).toContain('login');
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
@@ -378,6 +400,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 1. Set up validation testing environment:
    ```typescript
    import { createFixture } from '@aurelia/testing';
+   import { tasksSettled } from '@aurelia/runtime';
    import { ValidationHtmlConfiguration } from '@aurelia/validation-html';
    import { IValidationRules } from '@aurelia/validation';
    import { IValidationController } from '@aurelia/validation-html';
@@ -406,15 +429,15 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
          }
        }
 
-       const { component, platform } = await createFixture
+       const { component, platform, stop } = await createFixture
          .component(SignupForm)
          .html`<div>
            <div validation-errors.from-view="emailErrors">
-             <input value.bind="user.email & validate:manual">
+             <input value.bind="user.email & validate:'manual'">
              <span repeat.for="error of emailErrors">\${error.result.message}</span>
            </div>
            <div validation-errors.from-view="passwordErrors">
-             <input value.bind="user.password & validate:manual">
+             <input value.bind="user.password & validate:'manual'">
              <span repeat.for="error of passwordErrors">\${error.result.message}</span>
            </div>
          </div>`
@@ -428,9 +451,9 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 
        // Verify validation failed
        expect(isValid).toBe(false);
-       expect(component.controller.results.length).toBe(2); // Two errors
+       expect(component.controller.results.filter(r => !r.valid).length).toBe(2); // Two errors
 
-       await fixture.stop(true);
+       await stop(true);
      });
    });
    ```
@@ -455,11 +478,11 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        }
      }
 
-     const { component, platform } = await createFixture
+     const { component, platform, stop } = await createFixture
        .component(SignupForm)
        .html`<div>
-         <input value.bind="user.email & validate:manual">
-         <input value.bind="user.password & validate:manual">
+         <input value.bind="user.email & validate:'manual'">
+         <input value.bind="user.password & validate:'manual'">
        </div>`
        .deps(ValidationHtmlConfiguration)
        .build()
@@ -471,9 +494,9 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 
      // Verify validation passed
      expect(isValid).toBe(true);
-     expect(component.controller.results.length).toBe(0);
+     expect(component.controller.results.filter(r => !r.valid).length).toBe(0);
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
@@ -491,10 +514,10 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        }
      }
 
-     const { component, type, trigger, getBy, platform } = await createFixture
+     const { component, type, trigger, getBy, platform, stop } = await createFixture
        .component(FormComponent)
        .html`<div validation-errors.from-view="emailErrors">
-         <input id="email" value.bind="user.email & validate:blur">
+         <input id="email" value.bind="user.email & validate:'blur'">
          <span repeat.for="error of emailErrors">\${error.result.message}</span>
        </div>`
        .deps(ValidationHtmlConfiguration)
@@ -511,9 +534,9 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      // Verify validation error appears
      const results = component.controller.results;
      expect(results.length).toBeGreaterThan(0);
-     expect(results[0].valid).toBe(false);
+     expect(results.some(r => !r.valid)).toBe(true);
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
@@ -534,10 +557,13 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 1. Test parent-child data binding:
    ```typescript
    import { createFixture } from '@aurelia/testing';
-   import { bindable } from '@aurelia/runtime-html';
+   import { resolve } from '@aurelia/kernel';
+   import { observable, tasksSettled } from '@aurelia/runtime';
+   import { bindable, CustomElement, customElement, INode } from '@aurelia/runtime-html';
 
    describe('Component interactions', () => {
      it('should pass data from parent to child via bindable', async () => {
+       @customElement({ name: 'child-component', template: '${value}' })
        class ChildComponent {
          @bindable value: string = '';
        }
@@ -546,7 +572,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
          message = 'Hello from parent';
        }
 
-       const { component, getBy, platform } = await createFixture
+       const { component, getBy, platform, stop } = await createFixture
          .component(ParentComponent)
          .html`<div>
            <child-component value.bind="message"></child-component>
@@ -559,7 +585,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 
        // Get child component instance
        const childElement = getBy('child-component');
-       const childComponent = childElement.au?.controller?.viewModel;
+       const childComponent = CustomElement.for<ChildComponent>(childElement).viewModel;
 
        // Verify data was passed to child
        expect(childComponent.value).toBe('Hello from parent');
@@ -571,7 +597,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        // Verify child received update
        expect(childComponent.value).toBe('Updated message');
 
-       await fixture.stop(true);
+       await stop(true);
      });
    });
    ```
@@ -579,7 +605,10 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 2. Test child-to-parent communication via custom events:
    ```typescript
    it('should emit custom events from child to parent', async () => {
+     @customElement({ name: 'child-component', template: '' })
      class ChildComponent {
+       private element = resolve(INode) as HTMLElement;
+
        sendMessage() {
          this.dispatchCustomEvent('message-sent', { text: 'Hello parent!' });
        }
@@ -598,7 +627,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        }
      }
 
-     const { component, trigger, platform } = await createFixture
+     const { component, trigger, getBy, platform, stop } = await createFixture
        .component(ParentComponent)
        .html`<div>
          <child-component message-sent.trigger="handleMessage($event)"></child-component>
@@ -608,8 +637,8 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        .started;
 
      // Trigger child method that dispatches event
-     const childElement = fixture.getBy('child-component');
-     const childComponent = childElement.au?.controller?.viewModel;
+     const childElement = getBy('child-component');
+     const childComponent = CustomElement.for<ChildComponent>(childElement).viewModel;
 
      childComponent.sendMessage();
      await tasksSettled();
@@ -617,7 +646,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      // Verify parent received message
      expect(component.receivedMessage).toBe('Hello parent!');
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
@@ -632,6 +661,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        }
      }
 
+     @customElement({ name: 'component-a', template: '${count}' })
      class ComponentA {
        private state = resolve(SharedState);
 
@@ -644,6 +674,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        }
      }
 
+     @customElement({ name: 'component-b', template: '${count}' })
      class ComponentB {
        private state = resolve(SharedState);
 
@@ -652,7 +683,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        }
      }
 
-     const { getBy, trigger, platform } = await createFixture
+     const { getBy, trigger, platform, stop } = await createFixture
        .component(class App {})
        .html`<div>
          <component-a></component-a>
@@ -662,8 +693,8 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        .build()
        .started;
 
-     const compA = getBy('component-a').au?.controller?.viewModel;
-     const compB = getBy('component-b').au?.controller?.viewModel;
+     const compA = CustomElement.for<ComponentA>(getBy('component-a')).viewModel;
+     const compB = CustomElement.for<ComponentB>(getBy('component-b')).viewModel;
 
      // Initial state
      expect(compA.count).toBe(0);
@@ -677,7 +708,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      expect(compA.count).toBe(1);
      expect(compB.count).toBe(1);
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
@@ -700,7 +731,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
    import { createFixture } from '@aurelia/testing';
 
    describe('Lifecycle hooks', () => {
-     it('should complete async attached hook before rendering', async () => {
+     it('should complete async attached hook before started resolves', async () => {
        let attachedCompleted = false;
        const loadedData = { id: 1, name: 'Test' };
 
@@ -715,7 +746,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
          }
        }
 
-       const { component, assertText } = await createFixture
+       const { component, assertText, stop } = await createFixture
          .component(AsyncComponent)
          .html`<div>\${data?.name || 'Loading...'}</div>`
          .build()
@@ -726,7 +757,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        expect(component.data).toEqual(loadedData);
        assertText('Test');
 
-       await fixture.stop(true);
+       await stop(true);
      });
    });
    ```
@@ -904,6 +935,11 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 2. Test component with multiple service dependencies:
    ```typescript
    import { resolve } from '@aurelia/kernel';
+   import { tasksSettled } from '@aurelia/runtime';
+   import { createFixture } from '@aurelia/testing';
+   import { ApiService } from './api-service';
+   import { AuthService } from './auth-service';
+   import { NotificationService } from './notification-service';
 
    describe('Complex component integration', () => {
      it('should coordinate multiple services for user dashboard', async () => {
@@ -958,7 +994,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
          email: 'test@example.com'
        });
 
-       const { component, platform } = await createFixture
+       const { component, platform, stop } = await createFixture
          .component(UserDashboard)
          .html`<div>
            <div if.bind="loading">Loading...</div>
@@ -973,7 +1009,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
          .build()
          .started;
 
-       // Wait for attached() to complete
+       // Wait for the view to update
        await tasksSettled();
 
        // Verify data was loaded
@@ -988,7 +1024,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        expect(success).toBe(true);
        expect(mockNotifications.notifications.length).toBe(2);
 
-       await fixture.stop(true);
+       await stop(true);
      });
    });
    ```
@@ -1030,7 +1066,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
        return { success: true };
      };
 
-     const { component, platform } = await createFixture
+     const { component, platform, stop } = await createFixture
        .component(ErrorProneComponent)
        .html`<div>
          <button click.trigger="loadData()">Load</button>
@@ -1059,7 +1095,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
      expect(component.data).toBeTruthy();
      expect(callCount).toBe(2);
 
-     await fixture.stop(true);
+     await stop(true);
    });
    ```
 
@@ -1075,7 +1111,7 @@ These recipes show how to test complex real-world scenarios in Aurelia applicati
 
 | Scenario | Key Approach | Tools/APIs |
 | --- | --- | --- |
-| Async API calls | Mock HTTP client + `await tasksSettled()` | `MockHttpClient`, `await tasksSettled()` |
+| Async API calls | Mock HTTP client + `.started`, then `await tasksSettled()` | `MockHttpClient`, `.started`, `await tasksSettled()` |
 | Router navigation | Router configuration + `router.load()` | `RouterConfiguration`, `IRouter` |
 | Form validation | Validation rules + controller | `IValidationRules`, `IValidationController` |
 | Component interaction | Bindables + custom events | `@bindable`, `CustomEvent` |

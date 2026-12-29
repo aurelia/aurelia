@@ -78,41 +78,10 @@ export class AboutPage {
 
 ### Correct Timing Solutions
 
-**Option 1: Use `navigation-start` event (Recommended)**
+**Option 1: Use `navigation-end` event (Recommended)**
 
 ```ts
-import { IRouterEvents, NavigationStartEvent, IRouter } from '@aurelia/router';
-import { IDisposable } from '@aurelia/kernel';
-import { resolve } from '@aurelia/kernel';
-
-export class AboutPage implements IDisposable {
-  private readonly subscription: IDisposable;
-
-  constructor() {
-    const events = resolve(IRouterEvents);
-    const router = resolve(IRouter);
-    
-    this.subscription = events.subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
-      // Access route information immediately from the event
-      console.log('Navigating to path:', event.instructions.toPath());
-      console.log('Navigating to URL:', event.instructions.toUrl(false, router.options._urlParser, true));
-      console.log('Navigation ID:', event.id);
-      console.log('Trigger:', event.trigger);
-    });
-  }
-
-  dispose(): void {
-    this.subscription?.dispose();
-  }
-}
-```
-
-For a navigation that starts in a component, the two lines differ. For a path that the call writes from a component, `toPath()` is that path without its leading `./` or `../` and without its query, and `toUrl(false, ...)` is the path from the root, with the query: for `load('../admins')` from the page `members` of the layout `users`, they log `admins` and `users/admins`. For a navigation that opens a route in each of two sibling viewports, both write one route only (`about` for `about` and `notes`), and a development build warns with AUR3411.
-
-**Option 2: Use `navigation-end` event**
-
-```ts
-import { IRouterEvents, NavigationEndEvent } from '@aurelia/router';
+import { ICurrentRoute, IRouterEvents, NavigationEndEvent } from '@aurelia/router';
 import { IDisposable } from '@aurelia/kernel';
 import { resolve } from '@aurelia/kernel';
 
@@ -134,6 +103,37 @@ export class AboutPage implements IDisposable {
   }
 }
 ```
+
+**Option 2: Use `navigation-start` event**
+
+Use this to react before the user goes to another page. It doesn't report the page itself: when a page is created, the navigation to it has already started.
+
+```ts
+import { IRouterEvents, NavigationStartEvent } from '@aurelia/router';
+import { IDisposable } from '@aurelia/kernel';
+import { resolve } from '@aurelia/kernel';
+
+export class AboutPage implements IDisposable {
+  private readonly subscription: IDisposable;
+
+  constructor() {
+    const events = resolve(IRouterEvents);
+    
+    this.subscription = events.subscribe('au:router:navigation-start', (event: NavigationStartEvent) => {
+      // Access route information immediately from the event
+      console.log('Navigating to path:', event.instructions.toPath());
+      console.log('Navigation ID:', event.id);
+      console.log('Trigger:', event.trigger);
+    });
+  }
+
+  dispose(): void {
+    this.subscription?.dispose();
+  }
+}
+```
+
+When the navigation starts in a component, `toPath()` is the path written in the call, without its leading `/`, `./`, or `../` and without its query: for `load('../admins')` from the `members` page of the `users` layout, it is `admins`. For a navigation that opens a route in each of two sibling viewports, it contains only one of the two routes (for `about` and `notes`, only `about`), and a development build warns with AUR3411. The full address is known when the navigation ends, as in option 1.
 
 **Option 3: Use `setTimeout` as a workaround (Not recommended)**
 

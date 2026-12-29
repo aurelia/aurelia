@@ -84,9 +84,8 @@ export class Switch implements ICustomAttributeViewModel {
       view = this.view = this._factory.create(this.$controller).setLocation(this._location);
     }
 
-    this.queue(() => view.activate(initiator, $controller, $controller.scope));
-    this.queue(() => this.swap(initiator, this.value));
-    return this.promise;
+    void this.queue(() => view.activate(initiator, $controller, $controller.scope));
+    return this.queue(() => this.swap(initiator, this.value), true);
   }
 
   public detaching(initiator: IHydratedController, _parent: IHydratedParentController): void | Promise<void> {
@@ -114,12 +113,12 @@ export class Switch implements ICustomAttributeViewModel {
 
   public valueChanged(_newValue: boolean, _oldValue: boolean): void {
     if (!this.$controller.isActive) { return; }
-    this.queue(() => this.swap(null, this.value));
+    void this.queue(() => this.swap(null, this.value));
   }
 
   public caseChanged($case: Case): void {
     if (!this.$controller.isActive) { return; }
-    this.queue(() => this._handleCaseChange($case));
+    void this.queue(() => this._handleCaseChange($case));
   }
 
   /** @internal */
@@ -248,18 +247,19 @@ export class Switch implements ICustomAttributeViewModel {
     );
   }
 
-  private queue(action: () => void | Promise<void>): void {
-    const previousPromise = this.promise;
-    let promise: void | Promise<void> = void 0;
-    promise = (this as Writable<Switch>).promise = onResolve(
-      onResolve(previousPromise, action),
-      () => {
-        // An older completion cannot clear a newer action appended to the tail.
-        if (this.promise === promise) {
-          (this as Writable<Switch>).promise = void 0;
-        }
+  private queue(action: () => void | Promise<void>, initial = false): void | Promise<void> {
+    const result = onResolve(this.promise, action);
+    if (!isPromise(result)) return;
+    const complete = (): void => {
+      // An older completion cannot clear a newer action appended to the tail.
+      if (this.promise === promise) {
+        (this as Writable<Switch>).promise = void 0;
       }
-    );
+    };
+    // The caller of attaching() must see the initial failure. Queued work and
+    // detaching() need to wait for that attempt, not fail again with its error.
+    const promise = (this as Writable<Switch>).promise = result.then(complete, initial ? complete : void 0);
+    return result;
   }
 
   public accept(visitor: ControllerVisitor): void | true {
@@ -376,12 +376,19 @@ export class Case implements ICustomAttributeViewModel {
       }
     }
     if (view.isActive) { return; }
-    const result = view.activate(initiator ?? view, this.$controller, scope);
+    let result: void | Promise<void>;
+    try {
+      result = view.activate(initiator ?? view, this.$controller, scope);
+    } catch (error) {
+      // Keep direct throws synchronous. A case queued behind a promise needs
+      // the same cleanup as an activation that rejected.
+      if (initiator !== null || !isPromise(this.$switch.promise)) throw error;
+      result = Promise.reject(error);
+    }
     if (initiator === null && isPromise(result)) {
-      return result.catch(() => {
-        // Observer-driven case changes historically remain reusable after an
-        // async activation failure. Initial activation keeps its initiator and
-        // returns the rejection to application start.
+      return result.catch((error: unknown) => {
+        // Report the error separately so the next change can wait for cleanup.
+        void Promise.reject(error);
         return view.deactivate(view, this.$controller);
       });
     }

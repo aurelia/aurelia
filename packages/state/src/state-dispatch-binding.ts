@@ -116,13 +116,16 @@ export class StateDispatchBinding implements IStoreBinding, IStoreSubscriber<obj
   }
 
   public useStore(store: IStore<object>): boolean {
-    if (this._store === store) {
+    const previous = this._store;
+    if (previous === store) {
       return true;
     }
-    this._store.unsubscribe(this);
-    this._scope = createStateBindingScope(store.getState(), this._originalScope!);
-    (this._store = store).subscribe(this);
+    this._store = store;
+    // The state behavior can select a store during bind(), before the binding
+    // has subscribed to any store. bind() will subscribe to the selected one.
     if (this.isBound) {
+      previous.unsubscribe(this);
+      store.subscribe(this);
       this.handleStateChange(store.getState());
     }
     return true;

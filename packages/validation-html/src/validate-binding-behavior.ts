@@ -190,6 +190,10 @@ class ValidationConnector implements ValidationResultsSubscriber {
   public stop() {
     this._isQueued = false;
     this.scope = void 0;
+    this._sourceMediator.obs.clearAll();
+    this._triggerMediator.obs.clearAll();
+    this._controllerMediator.obs.clearAll();
+    this._rulesMediator.obs.clearAll();
 
     const triggerEventName = this.triggerEvent;
     if (triggerEventName !== null) {
@@ -409,7 +413,7 @@ type MediatedBinding<K extends string> = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-export interface BindingMediator<K extends string> extends IConnectable, IAstEvaluator { }
+export interface BindingMediator<K extends string> extends IObserverLocatorBasedConnectable, IAstEvaluator { }
 export class BindingMediator<K extends string> {
   public constructor(
     public readonly key: K,

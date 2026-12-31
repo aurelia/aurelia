@@ -2,4 +2,4 @@
 "@aurelia/runtime-html": patch
 ---
 
-Only create the scoped logger in Case when __DEV__ is enabled, avoiding unbounded _scopedLoggers retention on the root logger in production builds (#2514).
+Fixed a memory leak in production builds where repeatedly creating and removing views with `switch` left a logger behind for each `case` and `default-case` (#2514).

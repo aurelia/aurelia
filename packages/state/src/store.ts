@@ -2,6 +2,12 @@ import { ILogger, isPromise, onResolve } from '@aurelia/kernel';
 import { IActionHandler, IStore, IStoreSubscriber, IStateMiddleware, MiddlewarePlacement, IMiddlewareSettings } from './interfaces';
 import { IDevToolsExtension, IDevToolsOptions, IDevToolsPayload } from './interfaces-devtools';
 
+interface QueuedDispatch<TAction> {
+  action: TAction;
+  resolve: () => void;
+  reject: (reason?: unknown) => void;
+}
+
 export class Store<T extends object, TAction = unknown> implements IStore<T> {
   /** @internal */ private readonly _initialState: any;
   /** @internal */ private _state: any;
@@ -10,7 +16,7 @@ export class Store<T extends object, TAction = unknown> implements IStore<T> {
   /** @internal */ private readonly _handlers: readonly IActionHandler<T>[];
   /** @internal */ private readonly _middlewares = new Map<IStateMiddleware<T>, IMiddlewareSettings>();
   /** @internal */ private _dispatching = false;
-  /** @internal */ private readonly _dispatchQueues: TAction[] = [];
+  /** @internal */ private readonly _dispatchQueues: QueuedDispatch<TAction>[] = [];
   /** @internal */ private readonly _getDevTools: () => IDevToolsExtension;
   /** @internal */ public readonly name?: string;
 
@@ -136,66 +142,85 @@ export class Store<T extends object, TAction = unknown> implements IStore<T> {
     return currentState;
   }
 
+  /** @internal */
+  private _runSingleAction(action: TAction): void | Promise<void> {
+    const middlewareResultBefore = this._executeMiddlewares(this._state, 'before', action);
+
+    return onResolve(middlewareResultBefore, (beforeState: T | false) => {
+      if (beforeState === false) {
+        return;
+      }
+
+      const handlerResult = this._handleAction(this._handlers, beforeState, action);
+
+      return onResolve(handlerResult, (newState: T) => {
+        const middlewareResultAfter = this._executeMiddlewares(newState, 'after', action);
+
+        return onResolve(middlewareResultAfter, (afterState: T | false) => {
+          if (afterState !== false) {
+            this._setState(afterState);
+          }
+        });
+      });
+    });
+  }
+
+  /** @internal */
+  private _drainQueue(): void {
+    while (this._dispatchQueues.length > 0) {
+      const next = this._dispatchQueues.shift()!;
+      try {
+        const result = this._runSingleAction(next.action);
+        if (isPromise(result)) {
+          void result.then(() => {
+            next.resolve();
+            this._drainQueue();
+          }, (error) => {
+            this._logger.error('Action or middleware failed:', error);
+            next.reject(error);
+            this._drainQueue();
+          });
+          return;
+        }
+        next.resolve();
+      } catch (error) {
+        this._logger.error('Action or middleware failed:', error);
+        next.reject(error);
+      }
+    }
+    this._dispatching = false;
+  }
+
   public dispatch(action: TAction): void | Promise<void> {
     if (this._dispatching) {
-      this._dispatchQueues.push(action);
-      return;
+      return new Promise<void>((resolve, reject) => {
+        this._dispatchQueues.push({ action, resolve, reject });
+      });
     }
 
     this._dispatching = true;
 
-    const processAction = (actionToProcess: TAction): void | Promise<void> => {
-      const finalize = (): void | Promise<void> => {
-        const nextAction = this._dispatchQueues.shift();
-        if (nextAction != null) {
-          return processAction(nextAction);
-        } else {
-          this._dispatching = false;
-        }
-      };
-
-      const middlewareResultBefore = this._executeMiddlewares(this._state, 'before', actionToProcess);
-
-      const afterBefore = onResolve(middlewareResultBefore, (beforeState: T | false) => {
-        if (beforeState === false) {
-          return finalize();
-        }
-
-        const handlerResult = this._handleAction(this._handlers, beforeState, actionToProcess);
-
-        const afterHandler = onResolve(handlerResult, (newState: T) => {
-          const middlewareResultAfter = this._executeMiddlewares(newState, 'after', actionToProcess);
-
-          return onResolve(middlewareResultAfter, (afterState: T | false) => {
-            if (afterState !== false) {
-              this._setState(afterState);
-            }
-            return finalize();
-          });
-        });
-
-        return afterHandler;
-      });
-
-      return afterBefore;
-    };
-
+    let result: void | Promise<void>;
     try {
-      const result = processAction(action);
-
-      if (isPromise(result)) {
-        return result.catch(error => {
-          this._dispatching = false;
-          this._logger.error('Action or middleware failed:', error);
-          throw error;
-        });
-      }
-      return result;
+      result = this._runSingleAction(action);
     } catch (error) {
-      this._dispatching = false;
       this._logger.error('Action or middleware failed:', error);
+      this._drainQueue();
       throw error;
     }
+
+    if (isPromise(result)) {
+      return result.then(() => {
+        this._drainQueue();
+      }, (error) => {
+        this._logger.error('Action or middleware failed:', error);
+        this._drainQueue();
+        throw error;
+      });
+    }
+
+    this._drainQueue();
+    return;
   }
 
   /* istanbul ignore next */

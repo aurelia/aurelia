@@ -1,10 +1,10 @@
 import { preprocess } from '@aurelia/plugin-conventions';
 import type { IFileUnit, IOptionalPreprocessOptions } from '@aurelia/plugin-conventions';
 import { nodeFileUnitHost } from '@aurelia/plugin-conventions/node';
+import { hash } from 'node:crypto';
 import { createFilter, FilterPattern } from '@rollup/pluginutils';
 import { resolve, dirname } from 'path';
 import { promises } from 'fs';
-import { hash } from 'node:crypto';
 import { createStandardDecoratorPlugin, normalizeFilterId } from './standard-decorators';
 import { transformTemplateAssetUrls } from './template-assets';
 
@@ -223,7 +223,7 @@ import {
 } from '@aurelia/runtime-html';
 
 // @ts-ignore
-const controllers = [];
+const controllers = new Set();
 
 // @ts-ignore
 if (${moduleText}.hot) {
@@ -261,20 +261,20 @@ if (${moduleText}.hot) {
     proto.created = function(controller) {
       hydrating = undefined;
       $created?.call(this, controller);
-      controllers.push(controller);
+      controllers.add(controller);
     }
     // @ts-ignore
     proto.dispose = function() {
       // @ts-ignore
       $dispose?.call(this);
-      controllers.length = 0;
+      controllers.clear();
     }
   }
 
   // @ts-ignore
   ${moduleText}.hot.dispose(function (data) {
     // @ts-ignore
-    data.controllers = !aurelia && hydrating ? [hydrating] : controllers;
+    data.controllers = !aurelia && hydrating ? [hydrating] : [...controllers];
     data.aurelia = aurelia;
     data.templateHash = templateHash;
   });
@@ -343,10 +343,9 @@ if (${moduleText}.hot) {
         h.parentNode.replaceChild(controller.host, h);
         controller.activate(controller, controller.parent ?? null, 0);
 
-        // Other controllers register again in created.
-        if (hydrationInst?.hydrate === false) {
-          controllers.push(controller);
-        }
+        // An instance field can shadow the created hook that registers the controller.
+        // Add it here too; the Set prevents duplicate updates when both paths run.
+        controllers.add(controller);
       });
     });
   }

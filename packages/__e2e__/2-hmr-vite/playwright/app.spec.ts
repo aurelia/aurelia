@@ -97,6 +97,22 @@ test.describe.serial('examples/hmr-webpack-e2e/app.spec.ts', function () {
       expect(reloads).toBe(2);
     });
 
+    test('keeps updating a child after a class edit adds a created field', async ({ page }) => {
+      await expect(page.locator('app p')).toHaveText('Hello 2!');
+      await page.fill('input', 'draft');
+      const child = path.resolve(__dirname, inputFilePath);
+      await save(child, contentMap.get(child)!.replace('export class MyInput {', 'export class MyInput { created = () => {};'));
+      await page.waitForFunction(() => sessionStorage.getItem('inputCreations') === '2');
+
+      await save(childTemplate, `<p>First: \${value}</p>`);
+      await expect(page.locator('app p')).toHaveText('First: Hello 2!');
+      await save(childTemplate, `<p>Second: \${value}</p>`);
+      await expect(page.locator('app p')).toHaveText('Second: Hello 2!');
+      expect(await page.evaluate(() => sessionStorage.getItem('inputCreations'))).toBe('4');
+      expect(await page.evaluate(() => sessionStorage.getItem('appCreations'))).toBe('1');
+      await expect(page.locator('input')).toHaveValue('draft');
+    });
+
     test('preserves input through repeated child template edits and a root class edit', async ({ page }) => {
       await expect(page.locator('app p')).toHaveText('Hello 2!');
       await page.fill('input', 'draft');

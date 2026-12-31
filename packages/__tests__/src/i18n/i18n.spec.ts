@@ -355,6 +355,7 @@ describe('i18n/i18n.spec.ts', function () {
     const cases = [
       { input: '123,456,789.12' },
       { input: '123.456.789,12', locale: 'de' },
+      { input: '123.456.789,12', locale: 'es' },
       { input: '$ 123,456,789.12' },
       { input: '123,456,789.12 foo bar' },
       { input: '- 123,456,789.12' },
@@ -366,6 +367,17 @@ describe('i18n/i18n.spec.ts', function () {
           sut.uf(input, locale),
           input.startsWith('-') ? -123456789.12 : 123456789.12);
       });
+    }
+
+    // https://github.com/aurelia/aurelia/issues/2508
+    // es, pl and pt-PT don't group four-digit numbers, ar-EG uses its own digits and sv uses U+2212 as minus sign.
+    for (const locale of ['es', 'pl', 'pt-PT', 'fr', 'de-CH', 'ar-EG', 'sv']) {
+      for (const value of [33, 1234.5, -1234.5, 123456789.12]) {
+        it(`reads back ${value} formatted with nf() - ${locale}`, async function () {
+          const { sut } = await $createFixture();
+          assert.strictEqual(sut.uf(sut.nf(value, undefined, locale), locale), value);
+        });
+      }
     }
   });
 

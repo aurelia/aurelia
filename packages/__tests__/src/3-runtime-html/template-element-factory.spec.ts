@@ -1,5 +1,6 @@
 
 import { DI, IPlatform, Registration } from '@aurelia/kernel';
+import { Aurelia, CustomElement, StandardConfiguration } from '@aurelia/runtime-html';
 import { ITemplateElementFactory } from '@aurelia/template-compiler';
 import { TestContext, assert } from '@aurelia/testing';
 
@@ -113,6 +114,30 @@ describe('3-runtime-html/template-element-factory.spec.ts', function () {
     const w2 = secondFactory.createTemplate(wrapped);
     assert.notStrictEqual(w2.ownerDocument, w1.ownerDocument, 'wrapped templates must not share ownerDocument');
     assert.strictEqual(w2.outerHTML, wrapped, 'wrapped template outerHTML');
+  });
+
+  it('renders the same template in an iframe after disposing the first app', async function () {
+    const App = CustomElement.define({ name: 'price-tag', template: '<p>${price}</p>' }, class {
+      public price = '';
+    });
+    async function render(doc: Document, price: string) {
+      const host = doc.createElement('div');
+      const component = new App();
+      component.price = price;
+      const au = new Aurelia().register(StandardConfiguration);
+      await au.app({ host, component }).start();
+      assert.strictEqual(host.textContent, price);
+      await au.stop(true);
+      au.dispose();
+    }
+
+    const frame = ctx.doc.body.appendChild(ctx.doc.createElement('iframe'));
+    try {
+      await render(ctx.doc, '12');
+      await render(frame.contentDocument!, '24');
+    } finally {
+      frame.remove();
+    }
   });
 
   it('#2494 handles Object.prototype property names as markup', function () {

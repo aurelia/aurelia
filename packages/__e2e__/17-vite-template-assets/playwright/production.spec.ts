@@ -1,5 +1,7 @@
+import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import aurelia from '@aurelia/vite-plugin';
+import aurelia, { type AureliaPluginOptions } from '@aurelia/vite-plugin';
+import type { Plugin } from 'vite';
 
 test.use({ deviceScaleFactor: 2 });
 
@@ -63,6 +65,125 @@ test('loads CSS, JSON, and HTML references as URLs', async function ({ page, bas
   await expect(page.locator('#styled-asset')).toHaveCSS('background-image', /url\("data:image\/svg\+xml/);
 });
 
+test('renders HTML-only routes imported from a script', async function ({ page, baseURL }) {
+  await page.goto(baseURL!);
+  await expectHtmlOnlyRoutes(page);
+});
+
+async function expectHtmlOnlyRoutes(page: Page) {
+  await expect(page.locator('au-viewport h2')).toHaveText('Overview');
+  await page.getByRole('link', { name: 'Details' }).click();
+  await expect(page.locator('au-viewport h2')).toHaveText('Details');
+}
+
+async function buildWithTemplatePlugin(plugin: Plugin, script?: string, options?: AureliaPluginOptions) {
+  const { build } = await import(process.env.VITE_PACKAGE ?? 'vite') as typeof import('vite');
+  const result = await build({
+    configFile: false,
+    logLevel: 'silent',
+    build: { write: false, rollupOptions: { input: script ? 'src/index.ts' : 'src/app.ts' } },
+    plugins: [aurelia(options), plugin, script != null && {
+      name: 'test-entry',
+      load(id) {
+        if (id.endsWith('/src/index.ts')) return script;
+      },
+    }],
+  });
+  if (!('output' in result)) throw new Error('Expected a single Vite build.');
+  return result.output[0].code;
+}
+
+async function runScript(page: Page, plugin: Plugin, script: string) {
+  const content = await buildWithTemplatePlugin(plugin, script);
+  await page.addScriptTag({ content });
+  return JSON.parse(await page.locator('body').innerText());
+}
+
+test('respects exact matches and exclusions in aliased raw HTML globs', async ({ page }) => {
+  const [exact, filtered] = await runScript(page, {
+    name: 'raw-globs',
+    config: () => ({ resolve: { alias: { '@pages': resolve('src') } } }),
+  }, `
+    const exact = import.meta.glob('@pages/overview.html', { query: '?raw', import: 'default', eager: true });
+    const filtered = import.meta.glob(['@pages/*.html', '!@pages/details.html'], { query: '?raw', import: 'default', eager: true });
+    document.body.textContent = JSON.stringify([Object.values(exact), Object.keys(filtered)]);
+  `);
+
+  expect.soft(exact).toEqual([expect.stringContaining('<h2>Overview</h2>')]);
+  expect(filtered).toContain('/src/overview.html');
+  expect(filtered).not.toContain('/src/details.html');
+});
+
+test('lets a query plugin resolve the same HTML file imported as a component', async ({ page }) => {
+  let source: string | undefined;
+  const [template, register, email] = await runScript(page, {
+    name: 'email',
+    enforce: 'pre',
+    async resolveId(id, importer, options) {
+      if (!id.endsWith('?email')) return;
+      const file = await this.resolve(id.slice(0, -6), importer, { ...options, skipSelf: true });
+      source = file?.id;
+      return file && `${file.id}?raw`;
+    },
+  }, `
+    import * as Overview from './overview.html';
+    import email from './overview.html?email';
+    document.body.textContent = JSON.stringify([Overview.template, typeof Overview.register, email]);
+  `);
+  expect(source).toMatch(/\/src\/overview\.html$/);
+  expect(template).toContain('<h2>Overview</h2>');
+  expect(register).toBe('function');
+  expect(email).toEqual(template);
+});
+
+test('keeps external HTML imports relative in the emitted script', async () => {
+  const code = await buildWithTemplatePlugin({
+    name: 'external-html',
+    config: () => ({ build: { rollupOptions: { external: ['./overview.html', './details.html'] } } }),
+  }, `
+    import * as Overview from './overview.html';
+    console.log(Overview, () => import('./details.html'));
+  `);
+  expect(code).toContain('../overview.html');
+  expect(code).toContain('../details.html');
+});
+
+test('lets a template compiler resolve the original HTML behind its own query', async function () {
+  const query = '?compile';
+  let source: string | undefined;
+  await buildWithTemplatePlugin({
+    name: 'template-compiler',
+    enforce: 'pre',
+    async resolveId(id, importer, options) {
+      if (!id.endsWith(query)) return;
+      const file = await this.resolve(id.slice(0, -query.length), importer, { ...options, skipSelf: true });
+      source = file?.id;
+      return '\0compiled-view';
+    },
+    load(id) {
+      if (id === '\0compiled-view') return 'export const template = "<p>Compiled</p>";';
+    },
+  }, undefined, { transformHtmlImportSpecifier: id => id + query });
+  expect(source).toMatch(/\/src\/app\.html$/);
+});
+
+test('preserves metadata from a second plugin resolving an HTML-only route', async function () {
+  let template = '';
+  await buildWithTemplatePlugin({
+    name: 'route-metadata',
+    enforce: 'pre',
+    async resolveId(id, importer, options) {
+      if (id !== './overview.html') return;
+      const file = await this.resolve(id, importer, { ...options, skipSelf: true });
+      if (file) return { ...file, meta: { page: 'overview' } };
+    },
+    transform(code, id) {
+      if (this.getModuleInfo(id)?.meta.page === 'overview') template = code;
+    },
+  });
+  expect(template).toContain('<h2>Overview</h2>');
+});
+
 test('fails a production build when missing template assets are errors', async function () {
   const { build } = await import(process.env.VITE_PACKAGE ?? 'vite') as typeof import('vite');
   await expect(build({
@@ -109,6 +230,7 @@ test('rewrites template assets during development', async function ({ page }) {
     await expect(ignoredAsset).toHaveAttribute('src', './ignored-logo.svg');
 
     await expect(page.locator('#missing-template-asset')).toHaveAttribute('src', './missing-logo.svg');
+    await expectHtmlOnlyRoutes(page);
   } finally {
     await server.close();
   }

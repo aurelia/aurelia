@@ -59,14 +59,17 @@
     "@rollup/pluginutils": "5.0.2",
     "@swc/helpers": "0.5.23",
     "@swc/wasm": "1.15.47",
+    "estree-walker": "2.0.2",
     "get-tsconfig": "4.14.0",
     "loader-utils": "^2.0.0",
+    "magic-string": "0.30.21",
     "parse5": "^7.1.2"
   },
   "peerDependencies": {
     "vite": "^7.0.2 || ^8.0.0"
   },
   "devDependencies": {
+    "@types/estree": "1.0.9",
     "@types/loader-utils": "^2.0.3",
     "@types/node": "22.20.1",
     "@types/webpack": "^4.41.30",

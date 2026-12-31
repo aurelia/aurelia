@@ -1,4 +1,4 @@
-import { tasksSettled, IObservation, observable } from '@aurelia/runtime';
+import { tasksSettled, IObservation, IObserverLocator, type ISubscriberCollection, observable } from '@aurelia/runtime';
 import { assert, createFixture } from '@aurelia/testing';
 
 describe('3-runtime-html/effect.spec.ts', function () {
@@ -345,12 +345,14 @@ describe('3-runtime-html/effect.spec.ts', function () {
 
   describe('watch effect', function () {
     let observation: IObservation;
+    let observerLocator: IObserverLocator;
     let tearDown: () => void;
 
     beforeEach(function () {
       const { container, tearDown: $tearDown } = createFixture('');
       tearDown = $tearDown as () => void;
       observation = container.get(IObservation);
+      observerLocator = container.get(IObserverLocator);
     });
 
     describe('getter', function () {
@@ -566,6 +568,38 @@ describe('3-runtime-html/effect.spec.ts', function () {
         stop();
         assert.strictEqual(v, 1);
         assert.strictEqual(cancelled, 1);
+      });
+
+      // https://github.com/aurelia/aurelia/issues/2487
+      it('stops evaluating when stopped by another watcher of the same property', function () {
+        let evaluations = 0;
+        let calls = 0;
+        const obj = {
+          v: 0,
+          f() {
+            evaluations++;
+            return 0;
+          },
+        };
+        let second: { stop(): void } = null!;
+
+        observation.watch<number>(obj, 'v', v => {
+          if (v === 1) {
+            second.stop();
+          }
+        }, { immediate: false });
+        second = observation.watch<number>(obj, 'v + f()', () => calls++, { immediate: false });
+
+        obj.v = 1;
+        evaluations = 0;
+        calls = 0;
+        obj.v = 2;
+        obj.v = 3;
+
+        assert.strictEqual(evaluations, 0, 'evaluations after stop');
+        assert.strictEqual(calls, 0, 'callback calls after stop');
+        const vObserver = observerLocator.getObserver(obj, 'v') as unknown as ISubscriberCollection;
+        assert.strictEqual(vObserver.subs.count, 1, 'subscribers of v');
       });
     });
   });

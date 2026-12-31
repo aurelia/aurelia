@@ -582,9 +582,13 @@ export class Resolver<K extends Key = any> implements IResolver<K> {
           throw createMappedError(ErrorNames.cyclic_dependency, this._state.name);
         }
         this._resolving = true;
-        this._state = (this._cachedFactory = handler.getFactory(this._state as Constructable)).construct(requestor);
+        try {
+          this._state = (this._cachedFactory = handler.getFactory(this._state as Constructable)).construct(requestor);
+        } finally {
+          // reset even when construction throws, so a later resolve is not reported as a cyclic dependency
+          this._resolving = false;
+        }
         this._strategy = ResolverStrategy.instance;
-        this._resolving = false;
         return this._state;
       }
       case ResolverStrategy.transient: {

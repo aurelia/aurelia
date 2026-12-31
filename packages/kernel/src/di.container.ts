@@ -109,7 +109,7 @@ export class Container implements IContainer {
   private res: Record<string, IResolver | undefined>;
 
   /** @internal */
-  private readonly _disposableResolvers = new Map<Key, IResolver>();
+  private readonly _disposableResolvers = new Map<Key, IResolver[]>();
 
   public get parent(): IContainer | null {
     return this._parent as (IContainer | null);
@@ -251,7 +251,13 @@ export class Container implements IContainer {
     }
 
     if (isDisposable) {
-      this._disposableResolvers.set(key, resolver);
+      // a key can have several disposable resolvers (e.g. newInstanceForScope resolved twice), each needs disposing
+      const disposables = this._disposableResolvers.get(key);
+      if (disposables === void 0) {
+        this._disposableResolvers.set(key, [resolver]);
+      } else {
+        disposables.push(resolver);
+      }
     }
 
     return resolver;
@@ -269,8 +275,11 @@ export class Container implements IContainer {
         delete this.res[key];
       }
 
-      if (this._disposableResolvers.has(key)) {
-        (resolver as IDisposableResolver).dispose();
+      const disposables = this._disposableResolvers.get(key);
+      if (disposables !== void 0) {
+        for (const disposable of disposables) {
+          (disposable as IDisposableResolver).dispose();
+        }
         this._disposableResolvers.delete(key);
       }
     }
@@ -536,12 +545,18 @@ export class Container implements IContainer {
     const resolvers = this._resolvers;
     const disposableResolvers = this._disposableResolvers;
 
-    let disposable: IResolver;
+    let disposables: IResolver[];
     let key: Key;
 
-    for ([key, disposable] of disposableResolvers.entries()) {
-      disposable.dispose?.();
+    for ([key, disposables] of disposableResolvers.entries()) {
+      for (const disposable of disposables) {
+        disposable.dispose?.();
+      }
       resolvers.delete(key);
+      if (isResourceKey(key)) {
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        delete this.res[key];
+      }
     }
     disposableResolvers.clear();
   }

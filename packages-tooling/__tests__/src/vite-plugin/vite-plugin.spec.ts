@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import au from '@aurelia/vite-plugin';
 import { JSDOM } from 'jsdom';
+import { parseAst } from 'vite';
 
 describe('vite-plugin', function () {
   function getHook<T extends Function>(hook: T | { handler: T } | undefined): T | undefined {
@@ -129,50 +130,85 @@ describe('vite-plugin', function () {
   });
 
   it('uses the resolved HTML file for script imports within the conventions filter', async function () {
-    const [, plugin] = au({ include: /^\/src\//, exclude: /\/ignored\// });
+    const [script, plugin] = au({ include: /\/src\//, exclude: /\/ignored\// });
     getHook(plugin.configResolved)?.call({}, createResolvedConfig('production'));
     const resolve = getHook(plugin.resolveId)!;
-    const file = { id: '/src/pages/home.html', external: false, moduleSideEffects: false, meta: { page: 'home' } };
-    const context = { resolve: async () => file };
-    assert.deepEqual(await resolve.call(context, '@pages/home.html', '/src/app.js', {}), {
-      ...file, id: '/src/pages/home.$au.ts',
-    });
+    const importer = '/src/app.js';
+    const result = await getHook(script.transform)!.call({ parse: parseAst }, 'import * as Home from "@pages/home.html";', importer);
+    const statement = parseAst(result.code).body[0];
+    assert.ok(statement.type === 'ImportDeclaration');
+    const request = statement.source.value;
+    const fixture = createFixture();
+    try {
+      fs.mkdirSync(fixture.srcDir);
+      fs.writeFileSync(fixture.htmlFile, '<h2>Home</h2>');
+      const file = { id: fixture.htmlFile.replaceAll('\\', '/'), external: false, moduleSideEffects: false, meta: { page: 'home' } };
+      const context = {
+        async resolve(id: string) {
+          assert.equal(id, '@pages/home.html');
+          return file;
+        },
+      };
+      assert.deepEqual(await resolve.call(context, request, importer, {}), {
+        ...file, id: file.id.replace('.html', '.$au.ts'),
+      });
+    } finally {
+      fs.rmSync(fixture.root, { recursive: true, force: true });
+    }
 
     await Promise.all([
       { id: '/other/home.html', external: false },
       { id: '/src/ignored/home.html', external: false },
       { id: '/src/node_modules/lib/home.html', external: false },
-      { id: '/src/home.html', external: true },
+      { id: 'vendor/home.html', external: true },
       { id: '/src/home.html?raw', external: false },
+      { id: '\0virtual.html', external: false },
     ].map(async resolved => {
-      assert.equal(await resolve.call({ resolve: async () => resolved }, './home.html', '/src/app.ts', {}), resolved);
+      assert.equal(await resolve.call({ resolve: async () => resolved }, request, importer, {}), resolved);
     }));
   });
 
-  it('leaves HTML entries, asset requests and scripts outside conventions to Vite', async function () {
-    const [, plugin] = au({ include: /^\/src\// });
+  it('does not claim ordinary HTML lookups, including those from an eligible script', async function () {
+    const [, plugin] = au();
     getHook(plugin.configResolved)?.call({}, createResolvedConfig('production'));
     const resolve = getHook(plugin.resolveId)!;
     const context = { resolve: async () => assert.fail('Unexpected HTML resolution') };
-    await Promise.all([
-      ['./home.html?raw', '/src/app.ts'],
-      ['./home.html?url', '/src/app.ts'],
-      ['./home.html?source=other.html', '/src/app.ts'],
-      ['./home.html', undefined],
-      ['./home.html', '/src/index.html'],
-      ['./home.html', '/src/styles.css'],
-      ['./home.html', '/other/app.ts'],
-      ['./home.html', '/src/node_modules/lib/app.js'],
-    ].map(async ([id, importer]) => {
-      assert.equal(await resolve.call(context, id, importer, {}), null);
-    }));
-    assert.equal(await resolve.call(context, './home.html', '/src/app.ts', { isEntry: true }), null);
+    assert.equal(await resolve.call(context, './home.html', 'src/app.ts', {}), null);
+    assert.equal(await resolve.call(context, './home.html', undefined, { isEntry: true }), null);
+  });
 
+  it('leaves unrelated syntax and queried HTML imports untouched', async function () {
+    const [script, plugin] = au({ include: /^\/src\// });
+    getHook(plugin.configResolved)?.call({}, createResolvedConfig('production'));
+    const code = [
+      'import "./side-effect.html";',
+      'import * as Text from "./home.html?raw";',
+      'import("./home.html?url");',
+      'import("./other.html?source=home.html");',
+      'import("./" + name + ".html");',
+      'new URL("./home.html", import.meta.url);',
+      'const text = "import(\'./home.html\')";',
+      'import.meta.glob("./*.html");',
+    ].join('\n');
+    assert.equal(await getHook(script.transform)!.call({ parse: parseAst }, code, '/src/app.ts'), undefined);
+  });
+
+  it('skips import marking outside project scripts, in dev and for custom transforms', async function () {
+    const code = 'import("./home.html")';
+    const context = { parse: () => assert.fail('Unexpected parsing') };
+    const [script, plugin] = au({ include: /^\/src\// });
+    getHook(plugin.configResolved)?.call({}, createResolvedConfig('production'));
+    const transform = getHook(script.transform)!;
+    await Promise.all(['/src/index.html', '/src/styles.css', '/other/app.ts', '/src/node_modules/lib/app.js', '/src/app.ts?raw'].map(async id => {
+      assert.equal(await transform.call(context, code, id), undefined);
+    }));
     getHook(plugin.configResolved)?.call({}, createResolvedConfig('development', 'serve'));
-    assert.equal(await resolve.call(context, './home.html', '/src/app.ts', {}), null);
-    const [, disabled] = au({ enableConventions: false, include: /^\/src\// });
-    getHook(disabled.configResolved)?.call({}, createResolvedConfig('production'));
-    assert.equal(await getHook(disabled.resolveId)?.call(context, './home.html', '/src/app.ts', {}), null);
+    assert.equal(await transform.call(context, code, '/src/app.ts'), undefined);
+    await Promise.all([{ enableConventions: false }, { transformHtmlImportSpecifier: (s: string) => s }].map(async options => {
+      const [other, resource] = au({ include: /^\/src\//, ...options });
+      getHook(resource.configResolved)?.call({}, createResolvedConfig('production'));
+      assert.equal(await getHook(other.transform)!.call(context, code, '/src/app.ts'), undefined);
+    }));
   });
 
   it('rewrites conventional html imports for literal production mode', async function () {

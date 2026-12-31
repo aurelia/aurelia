@@ -2,8 +2,11 @@ import { preprocess, preprocessOptions } from '@aurelia/plugin-conventions';
 import type { IFileUnit, IOptionalPreprocessOptions } from '@aurelia/plugin-conventions';
 import { nodeFileUnitHost } from '@aurelia/plugin-conventions/node';
 import { createFilter, FilterPattern } from '@rollup/pluginutils';
-import { resolve, dirname, extname } from 'path';
-import { promises } from 'fs';
+import type { ImportDeclaration, ImportExpression } from 'estree';
+import { walk } from 'estree-walker';
+import MagicString from 'magic-string';
+import { resolve, dirname, extname, isAbsolute } from 'path';
+import { existsSync, promises } from 'fs';
 import { createStandardDecoratorPlugin, normalizeFilterId } from './standard-decorators';
 import { transformTemplateAssetUrls } from './template-assets';
 
@@ -78,14 +81,50 @@ export default function au(options: AureliaPluginOptions = {}) {
   const { enableConventions, jsExtensions } = preprocessOptions(additionalOptions);
   const isProjectFile = (id: string) => !/[?#]/.test(id) && !id.includes('/node_modules/') && filter(normalizeFilterId(id));
   const isVirtualTsFileFromHtml = (id: string) => id.endsWith('.$au.ts');
+  const htmlImportPrefix = '\0aurelia-html:';
   const isAureliaBareImport = (id: string) => id === 'aurelia' || /^@aurelia\/[^/]+$/.test(id);
   let useDevImports = false;
 
-  const devPlugin: import('vite').Plugin = {
+  const scriptPlugin: import('vite').Plugin = {
     name: 'aurelia:dev-alias',
     config(config, env) {
       const mode = config.mode ?? env.mode;
       useDevImports = useDev === true || (useDev == null && mode !== 'production');
+    },
+
+    // At normal priority Vite has lowered TypeScript but hasn't expanded import.meta.glob.
+    // Mark literal imports here: resolveId also handles file lookups for globs and other plugins.
+    transform(code, id) {
+      if ($config.command !== 'build' || !enableConventions || additionalOptions.transformHtmlImportSpecifier != null
+        || !code.includes('.html') || !code.includes('import') || !jsExtensions.includes(extname(id))
+        || isVirtualTsFileFromHtml(id) || !isProjectFile(id)) {
+        return;
+      }
+
+      let output: MagicString | undefined;
+      walk(this.parse(code), {
+        enter(node) {
+          if (node.type !== 'ImportDeclaration' && node.type !== 'ImportExpression') return;
+          const statement = node as ImportDeclaration | ImportExpression;
+          if (statement.type === 'ImportDeclaration') {
+            if (statement.attributes?.length || statement.specifiers.length !== 1
+              || statement.specifiers[0].type !== 'ImportNamespaceSpecifier') return;
+          } else if (statement.options != null) {
+            return;
+          }
+          const source = statement.source;
+          const specifier = source.type === 'Literal' ? source.value
+            : source.type === 'TemplateLiteral' && source.expressions.length === 0 ? source.quasis[0].value.cooked : null;
+          if (typeof specifier !== 'string' || !specifier.endsWith('.html') || /[?#]/.test(specifier)) return;
+
+          const { start, end } = source as typeof source & { start: number; end: number };
+          output ??= new MagicString(code);
+          output.overwrite(start, end, JSON.stringify(htmlImportPrefix + specifier.slice(0, -5)));
+        },
+      });
+      if (output != null) {
+        return { code: output.toString(), map: output.generateMap({ hires: true, source: id, includeContent: true }) };
+      }
     },
   };
 
@@ -150,14 +189,18 @@ export default function au(options: AureliaPluginOptions = {}) {
         return (await this.resolve(`${id}/development`, importer, { ...options, skipSelf: true }))?.id ?? `${id}/development`;
       }
 
+      // Resolve the original specifier so aliases and resolver metadata survive.
       // Vite's build-html treats .html as a page, so reuse the virtual .$au.ts module.
-      // Leave that mapping to plugins that supply transformHtmlImportSpecifier:
-      // their resolvers may need Vite to return the real .html path to read the file.
-      if (id.endsWith('.html') && !/[?#]/.test(id) && !options.isEntry
-        && $config.command === 'build' && enableConventions && additionalOptions.transformHtmlImportSpecifier == null
-        && importer != null && jsExtensions.includes(extname(importer)) && isProjectFile(importer)) {
-        const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
-        if (resolved?.external === false && resolved.id.endsWith('.html') && isProjectFile(resolved.id)) {
+      if (id.startsWith(htmlImportPrefix)) {
+        const specifier = `${id.slice(htmlImportPrefix.length)}.html`;
+        const resolved = await this.resolve(specifier, importer, { ...options, skipSelf: true });
+        if (resolved == null) this.error(`Could not resolve "${specifier}" imported by "${importer}".`);
+        // The marker isn't relative. Don't let a second resolution turn a relative external into a filesystem path.
+        if (resolved.external === true && isAbsolute(resolved.id)) {
+          return { ...resolved, external: 'relative' };
+        }
+        if (resolved.external === false && resolved.id.endsWith('.html') && isAbsolute(resolved.id)
+          && isProjectFile(resolved.id) && existsSync(resolved.id)) {
           return { ...resolved, id: resolved.id.replace(/\.html$/, '.$au.ts') };
         }
         return resolved;
@@ -205,7 +248,7 @@ export default function au(options: AureliaPluginOptions = {}) {
   };
 
   return [
-    devPlugin,
+    scriptPlugin,
     auPlugin,
     createStandardDecoratorPlugin({
       include: standardDecoratorInclude,

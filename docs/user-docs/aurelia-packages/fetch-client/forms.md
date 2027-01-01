@@ -1,101 +1,74 @@
 # Working with Forms and File Uploads
 
-Form handling is a critical aspect of web applications. The Aurelia Fetch Client provides comprehensive support for various form submission methods, file uploads, and advanced form processing scenarios.
+Pass the body itself as the second argument to `http.post(url, body, options)`. For a form with files, use `FormData`. Don't set `Content-Type` yourself: the browser needs to include the multipart boundary. On RC.2, even a **default** JSON content type on the client can replace the correct header for both `FormData` and `URLSearchParams`. Leave that default off and set headers on individual requests instead.
+
+These examples use the [default client](setting-up.md) in a browser app. Let Aurelia create the services through dependency injection. The paths and field names belong to the example server. HTTP errors resolve to a `Response` unless you configure rejection. Where you see `response.json()`, the endpoint returns JSON on success; skip that call for an empty response such as 204.
 
 ## Form Data Submission
 
 ### Basic Form Submission with FormData
 
+`new FormData(formElement)` reads named controls, not your view-model properties. It skips disabled inputs. Alternatively, build the body field by field. This server expects repeated `tags[]` fields for an array of tags. See [Form Validation Integration](#form-validation-integration) for the submit handler.
+
 ```typescript
 import { IHttpClient } from '@aurelia/fetch-client';
-import { resolve } from '@aurelia/kernel';
+import { resolve } from 'aurelia';
 
 export class FormService {
   private http = resolve(IHttpClient);
 
-  async submitForm(formElement: HTMLFormElement): Promise<any> {
+  async submitForm(formElement: HTMLFormElement) {
     const formData = new FormData(formElement);
+    const response = await this.http.post('/api/forms/submit', formData);
 
-    try {
-      // Body is the second parameter to post()
-      const response = await this.http.post('/api/forms/submit', formData);
-
-      if (!response.ok) {
-        throw new Error(`Form submission failed: ${response.statusText}`);
-      }
-
-      return await response.json();
-    } catch (error) {
-      console.error('Form submission error:', error);
-      throw error;
+    if (!response.ok) {
+      throw new Error(`Form submission failed: HTTP ${response.status}`);
     }
+
+    return response.json();
   }
 
-  async submitFormData(data: Record<string, any>): Promise<any> {
+  async submitFormData(data: Record<string, string | number | boolean | Blob | string[]>) {
     const formData = new FormData();
 
-    // Add form fields
-    Object.entries(data).forEach(([key, value]) => {
-      if (value !== null && value !== undefined) {
-        if (value instanceof File || value instanceof Blob) {
-          formData.append(key, value);
-        } else if (Array.isArray(value)) {
-          value.forEach(item => formData.append(`${key}[]`, item));
-        } else {
-          formData.append(key, String(value));
-        }
+    for (const [key, value] of Object.entries(data)) {
+      if (Array.isArray(value)) {
+        value.forEach(item => formData.append(`${key}[]`, item));
+      } else {
+        formData.append(key, value instanceof Blob ? value : String(value));
       }
-    });
+    }
 
-    // Body is the second parameter to post()
     const response = await this.http.post('/api/forms/data', formData);
 
     if (!response.ok) {
-      throw new Error(`Form submission failed: ${response.statusText}`);
+      throw new Error(`Form submission failed: HTTP ${response.status}`);
     }
 
-    return await response.json();
+    return response.json();
   }
 }
 ```
 
 ### URL-Encoded Form Submission
 
-For traditional form submissions that don't involve file uploads:
+For text fields, pass a `URLSearchParams` body. The browser supplies `application/x-www-form-urlencoded` and escapes the values. For example, `A+B` is sent as `A%2BB`.
 
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from 'aurelia';
+
 export class UrlEncodedFormService {
   private http = resolve(IHttpClient);
 
-  async submitUrlEncodedForm(data: Record<string, string | number | boolean>): Promise<any> {
-    const params = new URLSearchParams();
-    
-    Object.entries(data).forEach(([key, value]) => {
-      if (value !== null && value !== undefined) {
-        params.append(key, String(value));
-      }
-    });
-
-    // Body is second param, headers go in third param
-    const response = await this.http.post('/api/forms/urlencoded', params.toString(), {
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded'
-      }
-    });
+  async submitUrlEncodedForm(data: Record<string, string>) {
+    const response = await this.http.post('/api/forms/urlencoded', new URLSearchParams(data));
 
     if (!response.ok) {
-      throw new Error(`Form submission failed: ${response.statusText}`);
+      throw new Error(`Form submission failed: HTTP ${response.status}`);
     }
 
-    return await response.json();
-  }
-
-  async loginUser(username: string, password: string): Promise<{ token: string; user: any }> {
-    return this.submitUrlEncodedForm({
-      username,
-      password,
-      grant_type: 'password'
-    });
+    return response.json();
   }
 }
 ```
@@ -104,45 +77,47 @@ export class UrlEncodedFormService {
 
 ### Single File Upload
 
+Pass the file itself to `append`. This API also wants separate name and MIME type fields. The response includes a `url`, even when you upload a profile image.
+
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from 'aurelia';
+
 export class FileUploadService {
   private http = resolve(IHttpClient);
 
   async uploadSingleFile(
-    file: File, 
-    additionalData?: Record<string, any>
+    file: File,
+    additionalData?: Record<string, string>
   ): Promise<{ id: string; url: string; size: number }> {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('originalName', file.name);
     formData.append('mimeType', file.type);
-    
-    // Add any additional form data
-    if (additionalData) {
-      Object.entries(additionalData).forEach(([key, value]) => {
-        formData.append(key, String(value));
-      });
+
+    for (const [key, value] of Object.entries(additionalData ?? {})) {
+      formData.append(key, value);
     }
 
     const response = await this.http.post('/api/files/upload', formData);
 
     if (!response.ok) {
-      throw new Error(`Upload failed: ${response.statusText}`);
+      throw new Error(`Upload failed: HTTP ${response.status}`);
     }
 
-    return await response.json();
+    return response.json();
   }
 
-  async uploadProfileImage(file: File, userId: string): Promise<{ profileImageUrl: string }> {
+  async uploadProfileImage(file: File, userId: string) {
     // Validate file type
     if (!file.type.startsWith('image/')) {
       throw new Error('Only image files are allowed');
     }
 
-    // Validate file size (e.g., max 5MB)
+    // Validate file size (e.g., max 5 MiB)
     const maxSize = 5 * 1024 * 1024;
     if (file.size > maxSize) {
-      throw new Error('File size must be less than 5MB');
+      throw new Error('File size must be at most 5 MiB');
     }
 
     return this.uploadSingleFile(file, { userId, type: 'profile' });
@@ -152,17 +127,21 @@ export class FileUploadService {
 
 ### Multiple File Upload
 
+Here the server expects numbered fields. `uploadDocuments` sends only files with an allowed MIME type. Tell users which files you skipped, or reject the whole selection instead.
+
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from 'aurelia';
+
 export class MultiFileUploadService {
   private http = resolve(IHttpClient);
 
   async uploadMultipleFiles(
-    files: FileList | File[],
-    onProgress?: (loaded: number, total: number) => void
+    files: FileList | File[]
   ): Promise<Array<{ id: string; name: string; url: string }>> {
     const formData = new FormData();
     const fileArray = Array.from(files);
-    
+
     fileArray.forEach((file, index) => {
       formData.append(`files[${index}]`, file);
       formData.append(`names[${index}]`, file.name);
@@ -175,13 +154,13 @@ export class MultiFileUploadService {
     const response = await this.http.post('/api/files/upload-multiple', formData);
 
     if (!response.ok) {
-      throw new Error(`Multi-file upload failed: ${response.statusText}`);
+      throw new Error(`Multi-file upload failed: HTTP ${response.status}`);
     }
 
-    return await response.json();
+    return response.json();
   }
 
-  async uploadDocuments(files: FileList): Promise<any> {
+  async uploadDocuments(files: FileList) {
     // Filter for document types
     const allowedTypes = [
       'application/pdf',
@@ -190,7 +169,7 @@ export class MultiFileUploadService {
       'text/plain'
     ];
 
-    const validFiles = Array.from(files).filter(file => 
+    const validFiles = Array.from(files).filter(file =>
       allowedTypes.includes(file.type)
     );
 
@@ -205,106 +184,85 @@ export class MultiFileUploadService {
 
 ### Upload with Progress Tracking
 
+For byte-level upload progress, this example uses `XMLHttpRequest` **instead of** the fetch client. Its events don't run through Aurelia's client or its interceptors. A progress event at 100% doesn't mean the server accepted the file. Wait for the response.
+
 ```typescript
+export function uploadWithProgress(
+  file: File,
+  onProgress: (percentage: number) => void
+): Promise<unknown> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.round(event.loaded / event.total * 100));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new Error(`Upload failed: HTTP ${xhr.status}`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(xhr.responseText));
+      } catch (error) {
+        reject(error);
+      }
+    };
+    xhr.onerror = () => reject(new Error('Upload failed'));
+    xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
+    xhr.open('POST', '/api/files/upload-progress');
+    xhr.send(formData);
+  });
+}
+```
+
+If your server supports chunked uploads, the fetch client can report **acknowledged chunks** instead. This API returns a unique string `uploadId` from `init`. It accepts numbered parts, assembles them on `finalize` and lets you delete an unfinished upload. Configure the server to expire abandoned parts too. Here `json()` serializes the start and finish requests, while each part uses `FormData`.
+
+```typescript
+import { IHttpClient, json } from '@aurelia/fetch-client';
+import { resolve } from 'aurelia';
+
 export class ProgressUploadService {
   private http = resolve(IHttpClient);
 
-  async uploadWithProgress(
-    file: File,
-    onProgress: (percentage: number, loaded: number, total: number) => void,
-    onComplete: (result: any) => void,
-    onError: (error: Error) => void
-  ): Promise<void> {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('filename', file.name);
-
-    try {
-      // Note: Native fetch doesn't support upload progress directly
-      // This example shows the pattern, but you might need XMLHttpRequest for true upload progress
-      const xhr = new XMLHttpRequest();
-
-      xhr.upload.addEventListener('progress', (event) => {
-        if (event.lengthComputable) {
-          const percentage = Math.round((event.loaded / event.total) * 100);
-          onProgress(percentage, event.loaded, event.total);
-        }
-      });
-
-      xhr.addEventListener('load', () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          const result = JSON.parse(xhr.responseText);
-          onComplete(result);
-        } else {
-          onError(new Error(`Upload failed: ${xhr.statusText}`));
-        }
-      });
-
-      xhr.addEventListener('error', () => {
-        onError(new Error('Upload failed due to network error'));
-      });
-
-      xhr.open('POST', '/api/files/upload-progress');
-      xhr.send(formData);
-
-    } catch (error) {
-      onError(error as Error);
-    }
-  }
-
-  // Alternative approach using fetch with chunked upload for progress
-  async uploadFileChunked(
-    file: File,
-    onProgress: (percentage: number) => void
-  ): Promise<any> {
-    const chunkSize = 1024 * 1024; // 1MB chunks
+  async uploadFileChunked(file: File, onProgress: (percentage: number) => void) {
+    const chunkSize = 1024 * 1024;
     const totalChunks = Math.ceil(file.size / chunkSize);
-    const uploadId = this.generateUploadId();
+    const init = await this.http.post('/api/files/upload/init', json({
+      filename: file.name,
+      fileSize: file.size,
+      totalChunks
+    }));
+
+    if (!init.ok) throw new Error(`Cannot start upload: HTTP ${init.status}`);
+    const { uploadId } = await init.json();
+    if (typeof uploadId !== 'string' || !uploadId) throw new Error('Missing upload ID');
 
     try {
-      // Initialize upload
-      await this.http.post('/api/files/upload/init', JSON.stringify({
-        uploadId,
-        filename: file.name,
-        fileSize: file.size,
-        totalChunks
-      }), {
-        headers: { 'Content-Type': 'application/json' }
-      });
-
-      // Upload chunks
-      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
-        const start = chunkIndex * chunkSize;
-        const end = Math.min(start + chunkSize, file.size);
-        const chunk = file.slice(start, end);
-
+      for (let index = 0; index < totalChunks; index++) {
+        const start = index * chunkSize;
         const formData = new FormData();
         formData.append('uploadId', uploadId);
-        formData.append('chunkIndex', String(chunkIndex));
-        formData.append('chunk', chunk);
+        formData.append('chunkIndex', String(index));
+        formData.append('chunk', file.slice(start, start + chunkSize));
 
-        await this.http.post('/api/files/upload/chunk', formData);
-
-        const percentage = Math.round(((chunkIndex + 1) / totalChunks) * 100);
-        onProgress(percentage);
+        const part = await this.http.post('/api/files/upload/chunk', formData);
+        if (!part.ok) throw new Error(`Chunk ${index} failed: HTTP ${part.status}`);
+        onProgress(Math.round((index + 1) / totalChunks * 100));
       }
 
-      // Finalize upload
-      const response = await this.http.post('/api/files/upload/finalize', JSON.stringify({ uploadId }), {
-        headers: { 'Content-Type': 'application/json' }
-      });
-
-      return await response.json();
-
+      const result = await this.http.post('/api/files/upload/finalize', json({ uploadId }));
+      if (!result.ok) throw new Error(`Cannot finish upload: HTTP ${result.status}`);
+      return result.json();
     } catch (error) {
-      // Cleanup on error
-      await this.http.delete(`/api/files/upload/${uploadId}`).catch(() => {});
+      // Best effort only. Preserve the original failure.
+      await this.http.delete(`/api/files/upload/${encodeURIComponent(uploadId)}`).catch(() => {});
       throw error;
     }
-  }
-
-  private generateUploadId(): string {
-    return `upload-${Date.now()}-${Math.random().toString(36).substring(2)}`;
   }
 }
 ```
@@ -313,74 +271,77 @@ export class ProgressUploadService {
 
 ### Form Validation Integration
 
+Suppose the server accepts a valid email address with a 204 and reports a duplicate with a 422 and a JSON array such as `[{"field":"email","message":"Already registered"}]`. In a convention-based app, put these files beside `my-app.html`. In that template, add `<import from="./signup-form"></import>` and `<signup-form></signup-form>`.
+
+Use the default client here. With `rejectErrorResponses()` or `useStandardConfiguration()`, a 422 reaches `catch` as a rejected `Response` instead of reaching the field-error check. See [Error Response Handling](response-types.md#error-response-handling).
+
+With the default app settings, Aurelia prevents native submission for a form without an `action`. Submit a duplicate, then correct the address. The old message clears when you **submit again**, not when you type. A successful response shows “Saved”.
+
+```html
+<!-- signup-form.html -->
+<form submit.trigger="submit($event.currentTarget)">
+  <label>Email <input type="email" name="email" required readonly.bind="saving"></label>
+  <button type="submit" disabled.bind="saving">Save</button>
+  <p repeat.for="error of errors">${error.field}: ${error.message}</p>
+  <p role="status">${status}</p>
+</form>
+```
+
 ```typescript
-interface ValidationError {
-  field: string;
-  message: string;
-  code: string;
-}
+// signup-form.ts
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from 'aurelia';
 
-export class ValidatedFormService {
+export class SignupForm {
   private http = resolve(IHttpClient);
+  errors: { field: string; message: string }[] = [];
+  saving = false;
+  status = '';
 
-  async submitWithValidation(formData: FormData): Promise<any> {
+  async submit(form: HTMLFormElement) {
+    if (this.saving) return;
+
+    this.saving = true;
+    this.errors = [];
+    this.status = '';
     try {
-      const response = await this.http.post('/api/forms/validated', formData);
-
-      if (!response.ok) {
-        if (response.status === 422) {
-          // Validation errors
-          const validationErrors: ValidationError[] = await response.json();
-          throw new ValidationError('Form validation failed', validationErrors);
-        }
-        throw new Error(`Form submission failed: ${response.statusText}`);
+      const data = new FormData(form);
+      const response = await this.http.post('/api/forms/validated', data);
+      if (response.status === 422) {
+        this.errors = await response.json();
+      } else {
+        this.status = response.ok ? 'Saved' : `Save failed: HTTP ${response.status}`;
       }
-
-      return await response.json();
-    } catch (error) {
-      if (error instanceof ValidationError) {
-        this.handleValidationErrors(error.errors);
-      }
-      throw error;
+    } catch {
+      this.status = 'Could not confirm the save.';
+    } finally {
+      this.saving = false;
     }
-  }
-
-  private handleValidationErrors(errors: ValidationError[]): void {
-    errors.forEach(error => {
-      const field = document.querySelector(`[name="${error.field}"]`);
-      if (field) {
-        field.classList.add('error');
-        
-        // Add error message
-        const errorElement = document.createElement('div');
-        errorElement.className = 'error-message';
-        errorElement.textContent = error.message;
-        field.parentElement?.appendChild(errorElement);
-      }
-    });
-  }
-}
-
-class ValidationError extends Error {
-  constructor(message: string, public errors: ValidationError[]) {
-    super(message);
   }
 }
 ```
 
 ### Dynamic Form Building
 
+Here the form definition supplies the field names and types. Use JSON-serializable values for the JSON fields.
+
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from 'aurelia';
+
 export class DynamicFormService {
   private http = resolve(IHttpClient);
 
-  async submitDynamicForm(formConfig: any, values: Record<string, any>): Promise<any> {
+  async submitDynamicForm(
+    formConfig: { type: string; version: string; fields: { name: string; type: string }[] },
+    values: Record<string, unknown>
+  ) {
     const formData = new FormData();
-    
+
     // Process form fields based on configuration
-    formConfig.fields.forEach((field: any) => {
+    formConfig.fields.forEach(field => {
       const value = values[field.name];
-      
+
       if (value !== null && value !== undefined) {
         switch (field.type) {
           case 'file':
@@ -409,10 +370,10 @@ export class DynamicFormService {
     const response = await this.http.post('/api/forms/dynamic', formData);
 
     if (!response.ok) {
-      throw new Error(`Dynamic form submission failed: ${response.statusText}`);
+      throw new Error(`Dynamic form submission failed: HTTP ${response.status}`);
     }
 
-    return await response.json();
+    return response.json();
   }
 }
 ```
@@ -420,64 +381,34 @@ export class DynamicFormService {
 ### File Upload with AbortController
 
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from 'aurelia';
+
 export class AbortableUploadService {
   private http = resolve(IHttpClient);
 
-  async uploadWithCancellation(
-    file: File,
-    onProgress?: (percentage: number) => void
-  ): Promise<{ result: any; abort: () => void }> {
-    const controller = new AbortController();
+  async upload(file: File, signal: AbortSignal) {
     const formData = new FormData();
     formData.append('file', file);
-
-    const uploadPromise = this.http.post('/api/files/upload', formData, {
-      signal: controller.signal
-    }).then(response => {
-      if (!response.ok) {
-        throw new Error(`Upload failed: ${response.statusText}`);
-      }
-      return response.json();
-    });
-
-    return {
-      result: uploadPromise,
-      abort: () => controller.abort()
-    };
-  }
-
-  async uploadMultipleWithCancellation(
-    files: File[]
-  ): Promise<{ results: Promise<any>[]; abortAll: () => void }> {
-    const controllers = files.map(() => new AbortController());
-    
-    const uploadPromises = files.map((file, index) => {
-      const formData = new FormData();
-      formData.append('file', file);
-      
-      return this.http.post('/api/files/upload', formData, {
-        signal: controllers[index].signal
-      }).then(response => {
-        if (!response.ok) {
-          throw new Error(`Upload failed for ${file.name}: ${response.statusText}`);
-        }
-        return response.json();
-      });
-    });
-
-    return {
-      results: uploadPromises,
-      abortAll: () => controllers.forEach(controller => controller.abort())
-    };
+    const response = await this.http.post('/api/files/upload', formData, { signal });
+    if (!response.ok) throw new Error(`Upload failed: HTTP ${response.status}`);
+    return response.json();
   }
 }
 ```
+
+Create a new `AbortController` for each upload, pass `controller.signal` and call `controller.abort()` from Cancel or when leaving the page. To cancel a group, pass the same signal to each upload and observe every result, for example with `Promise.allSettled`. Aborting doesn't undo a save on the server. See [cancellation](abort-controller.md).
 
 ## Form Data Processing
 
 ### Complex Data Structures
 
+Bracketed names are a convention your server has to understand. Use JSON-serializable preference values and metadata.
+
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from 'aurelia';
+
 export class ComplexFormService {
   private http = resolve(IHttpClient);
 
@@ -487,10 +418,10 @@ export class ComplexFormService {
       email: string;
       avatar?: File;
     };
-    preferences: Record<string, any>;
+    preferences: Record<string, unknown>;
     documents: File[];
-    metadata: any;
-  }): Promise<any> {
+    metadata: unknown;
+  }) {
     const formData = new FormData();
 
     // User data
@@ -516,10 +447,10 @@ export class ComplexFormService {
     const response = await this.http.post('/api/forms/complex', formData);
 
     if (!response.ok) {
-      throw new Error(`Complex form submission failed: ${response.statusText}`);
+      throw new Error(`Complex form submission failed: HTTP ${response.status}`);
     }
 
-    return await response.json();
+    return response.json();
   }
 }
 ```
@@ -527,6 +458,8 @@ export class ComplexFormService {
 ## Best Practices
 
 ### File Type and Size Validation
+
+Use these checks for immediate feedback. Check the file on the server too; the filename and browser-reported type do not establish its contents. Supply extensions in lowercase without a dot.
 
 ```typescript
 export class FileValidationService {
@@ -538,8 +471,8 @@ export class FileValidationService {
     const errors: string[] = [];
 
     // Size validation
-    if (options.maxSize && file.size > options.maxSize) {
-      errors.push(`File size must be less than ${this.formatFileSize(options.maxSize)}`);
+    if (options.maxSize !== undefined && file.size > options.maxSize) {
+      errors.push(`File size must be at most ${options.maxSize} bytes`);
     }
 
     // Type validation
@@ -549,9 +482,9 @@ export class FileValidationService {
 
     // Extension validation
     if (options.allowedExtensions) {
-      const extension = file.name.split('.').pop()?.toLowerCase();
+      const extension = /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase();
       if (!extension || !options.allowedExtensions.includes(extension)) {
-        errors.push(`File extension .${extension} is not allowed`);
+        errors.push('Missing or unsupported file extension');
       }
     }
 
@@ -560,68 +493,13 @@ export class FileValidationService {
       errors
     };
   }
-
-  private formatFileSize(bytes: number): string {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  }
 }
 ```
 
 ### Error Handling and Recovery
 
-```typescript
-export class RobustFormService {
-  private http = resolve(IHttpClient);
-
-  async submitWithRetry(
-    formData: FormData,
-    maxRetries: number = 3
-  ): Promise<any> {
-    let lastError: Error;
-
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        const response = await this.http.post('/api/forms/submit', formData);
-
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-
-        return await response.json();
-      } catch (error) {
-        lastError = error as Error;
-        
-        if (attempt < maxRetries) {
-          // Wait before retry (exponential backoff)
-          const delay = Math.pow(2, attempt) * 1000;
-          await new Promise(resolve => setTimeout(resolve, delay));
-        }
-      }
-    }
-
-    throw new Error(`Form submission failed after ${maxRetries} attempts: ${lastError!.message}`);
-  }
-}
-```
+Don't retry a form POST just because it threw. The server may have accepted it before the connection failed or the JSON parser rejected the reply. Keep the entered values, show the error and check the outcome before resubmitting. For automatic retries, use an API that can recognize duplicate submissions.
 
 ### Memory Management
 
-Always clean up object URLs and large FormData objects when done:
-
-```typescript
-// Clean up blob URLs
-const blobUrl = URL.createObjectURL(file);
-// ... use the URL
-URL.revokeObjectURL(blobUrl);
-
-// For large forms, consider clearing FormData references
-let formData: FormData | null = new FormData();
-// ... use formData
-formData = null; // Help garbage collection
-```
-
-The Aurelia Fetch Client provides a robust foundation for handling all types of form submissions and file uploads. By following these patterns, you can build reliable, user-friendly form handling in your applications.
+Let local `FormData` variables go out of scope. If you preview files with `URL.createObjectURL(file)`, revoke each URL when you replace the preview or remove it from the page. Keep it alive while the user still needs it.

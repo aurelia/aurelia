@@ -4,6 +4,10 @@
 [![npm](https://img.shields.io/npm/v/@aurelia/runtime-html.svg?maxAge=3600)](https://www.npmjs.com/package/@aurelia/runtime-html)
 # @aurelia/runtime-html
 
+The part of Aurelia 2 that runs components in the browser and binds them to the DOM.
+
+This package is included with [`aurelia`](https://www.npmjs.com/package/aurelia), which re-exports the parts that applications use most: `customElement`, `bindable`, `watch`, and `AppTask`. If `aurelia` doesn't export what you need, install this package as well. See [Component basics](https://docs.aurelia.io/components/components) in the Aurelia guide.
+
 ## Installing
 
 For the latest stable version:
@@ -11,6 +15,8 @@ For the latest stable version:
 ```bash
 npm i @aurelia/runtime-html
 ```
+
+All Aurelia packages in your project must have the same version, so update them together. `npm ls aurelia` shows which one you have. If it isn't the latest, add it to the command, as in `npm i @aurelia/runtime-html@2.0.0`.
 
 ## SSR producer protocol
 

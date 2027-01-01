@@ -1,6 +1,7 @@
 {
   "name": "@aurelia/state",
   "version": "2.0.0-rc.2",
+  "description": "State management for Aurelia 2. Templates bind to a store, and actions change its state.",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {

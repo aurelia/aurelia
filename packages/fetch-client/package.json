@@ -1,6 +1,7 @@
 {
   "name": "@aurelia/fetch-client",
   "version": "2.0.0-rc.2",
+  "description": "An HTTP client for Aurelia 2, based on the Fetch API, with interceptors and retries.",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {

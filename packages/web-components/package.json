@@ -1,6 +1,7 @@
 {
   "name": "@aurelia/web-components",
   "version": "2.0.0-rc.2",
+  "description": "Use Aurelia 2 components as native custom elements, even on pages without an Aurelia application.",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {

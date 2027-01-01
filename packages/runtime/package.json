@@ -1,6 +1,7 @@
 {
   "name": "@aurelia/runtime",
   "version": "2.0.0-rc.2",
+  "description": "The part of Aurelia 2 that observes data, evaluates expressions, and queues tasks.",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {

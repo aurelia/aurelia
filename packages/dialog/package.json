@@ -1,6 +1,7 @@
 {
   "name": "@aurelia/dialog",
   "version": "2.0.0-rc.2",
+  "description": "Dialogs for Aurelia 2. The dialog service opens any component as a dialog and returns the result.",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.mjs",
   "exports": {

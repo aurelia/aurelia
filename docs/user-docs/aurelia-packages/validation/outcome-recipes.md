@@ -12,7 +12,7 @@ These recipes start with the result you want and walk through the minimal steps 
 
 ### Steps
 
-1. Register the HTML adapter as usual:
+1. [Register the HTML adapter](./README.md#install-and-register-the-plugin) as usual:
    ```typescript
    Aurelia.register(ValidationHtmlConfiguration).app(MyApp).start();
    ```
@@ -71,9 +71,9 @@ These recipes start with the result you want and walk through the minimal steps 
 
 ### Steps
 
-1. Model each step separately and define its rules:
+1. With [the validation plugin registered](./README.md#install-and-register-the-plugin), model each step separately and define its rules:
    ```typescript
-   import { IValidationRules } from '@aurelia/validation';
+   import { IValidationRules, ValidateInstruction, type IValidateable } from '@aurelia/validation';
    import { IValidationController } from '@aurelia/validation-html';
    import { newInstanceForScope, resolve } from '@aurelia/kernel';
 
@@ -83,12 +83,12 @@ These recipes start with the result you want and walk through the minimal steps 
      payment = { cardNumber: '', expiry: '' };
      controller = resolve(newInstanceForScope(IValidationController));
 
-     constructor(private rules = resolve(IValidationRules)) {
-       this.rules.on(this.shipping)
+     constructor(rules = resolve(IValidationRules)) {
+       rules.on(this.shipping)
          .ensure('street').required()
          .ensure('city').required();
 
-       this.rules.on(this.payment)
+       rules.on(this.payment)
          .ensure('cardNumber').required().matches(/^[0-9]{16}$/)
          .ensure('expiry').required();
      }
@@ -97,19 +97,31 @@ These recipes start with the result you want and walk through the minimal steps 
        if (step === 'payment') {
          const { valid } = await this.controller.validate({ object: this.shipping });
          if (!valid) return;
+       } else {
+         this.controller.reset(new ValidateInstruction<IValidateable>(this.payment));
        }
        this.currentStep = step;
      }
    }
    ```
-2. Bind each step’s inputs to the respective object and call `goTo('payment')` on the “Continue” button.
-3. Use `controller.reset(new ValidateInstruction<IValidateable>(this.payment))` (import both names from `@aurelia/validation`) when users move backward so stale errors disappear.
+2. Use `show.bind="currentStep === 'shipping'"` and `show.bind="currentStep === 'payment'"` to show the active step. Bind the inputs with `& validate`, for example `value.bind="payment.cardNumber & validate"`.
+3. Call `goTo('payment')` on “Continue” and `goTo('shipping')` on “Back”. Use `type="button"` for both buttons inside a form.
 
 ### Checklist
 
-- Clicking “Continue” on shipping does nothing until the required fields pass validation.
-- Moving back to shipping clears payment errors (thanks to `controller.reset`).
-- Each step validates only its own object, so partial progress is preserved.
+- Leave the street empty and click “Continue”. You stay on the shipping step.
+- Fill in the street and city, continue, enter `123` as the card number and press Tab. Check the card number error in `controller.results`. Click “Back”, then “Continue”. The number remains but the error is gone.
+
+### Add line or Save order?
+
+One controller can handle both buttons. Define rules separately on the draft line and the order, just as the wizard does for shipping and payment:
+
+- **Add line** (`type="button"`): `await this.controller.validate({ object: this.line })`. A valid line can be added even if the order’s required shipping address is missing.
+- **Save order**: `await this.controller.validate({ object: this.order })`. The missing address now blocks the save.
+
+Use the `valid` returned by each call. Checking the line doesn’t clear an earlier address error. Leaving the address field can also [trigger validation](./validate-binding-behavior.md#validation-trigger) before the click.
+
+Checking the order runs its own rules, not rules defined separately on each line. To check all [registered objects and bindings](./validation-controller.md#validate-and-reset), call `validate()` instead. That includes a blank draft if its inputs use `& validate`.
 
 ## 3. Merge API validation errors
 
@@ -117,27 +129,47 @@ These recipes start with the result you want and walk through the minimal steps 
 
 ### Steps
 
-1. Submit the form through the controller so client rules run first:
+1. Start with `SignupForm` in [recipe 1](#id-1.-instant-inline-validation-feedback). Here `saveUser(this.person)` is your API call. It returns a successful response or a 422 response with a body like `{ "errors": [{ "property": "email", "message": "Email already used" }] }`. Handle other failures separately. This example assumes the user waits for the response before editing or submitting again.
+2. Import `ValidationResult` as a type from `@aurelia/validation`. Add these members to `SignupForm` to keep the results returned by [`addError`](./validation-controller.md#adderror-and-removeerror):
    ```typescript
+   private serverErrors = new Set<ValidationResult>();
+
    async submit() {
      const result = await this.controller.validate();
+     this.serverErrors.clear();
      if (!result.valid) return;
 
      const response = await saveUser(this.person);
-     if (!response.ok) {
-       const payload = await response.json();
-       payload.errors.forEach(err => {
-         this.controller.addError(err.message, this.person, err.property);
-       });
+     if (response.status !== 422) return;
+
+     const payload = await response.json();
+     for (const { message, property } of payload.errors) {
+       const error = this.controller.addError(message, this.person, property);
+       this.serverErrors.add(error);
+     }
+   }
+
+   clearServerErrors(property: string) {
+     for (const error of this.serverErrors) {
+       if (error.propertyName === property) {
+         this.controller.removeError(error);
+         this.serverErrors.delete(error);
+       }
      }
    }
    ```
-2. Store references to server errors (the return value from `addError`) and call `controller.removeError(error)` after the next successful submission or when the user edits that field.
+3. Change the opening tag to `<form submit.trigger="submit()">`. Keep the `validation-errors` wrappers and add an input handler to each field:
+   ```html
+   <input value.bind="person.name & validate:'changeOrBlur'" input.trigger="clearServerErrors('name')">
+   <input value.bind="person.email & validate:'changeOrBlur'" input.trigger="clearServerErrors('email')">
+   ```
+
+Validating one field doesn't remove manual errors. Pass the original result to `removeError` when that field changes. The next `validate()` without an argument removes any remaining manual errors, so `submit()` clears the saved references too.
 
 ### Checklist
 
-- When the API returns `{ errors: [{ property: 'email', message: 'Email already used' }] }`, the message appears under the email input without reloading.
-- Editing the field and re-validating removes the manual error via `removeError`.
+- After the 422 response, “Email already used” appears under the email input. Editing the name leaves it there.
+- Correcting the email removes that message without sending another request. Submit again to send the correction.
 - Server-only properties (like `paymentToken`) can still be surfaced by passing a `propertyName` even if there is no binding. `validation-errors` only collects errors of bound inputs, so show these from `controller.results`.
 
 ## 4. Validate only changed fields on large forms

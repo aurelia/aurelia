@@ -308,25 +308,28 @@ The presenter service works alongside the `validation-errors` custom attribute, 
 
 ### Grouping Errors
 
-Display all errors in a central location instead of next to each input. The list reads the errors from the controller, so don't add the presenter here:
+Display all errors in a central location instead of next to each input. With [the validation plugin registered](./README.md#install-and-register-the-plugin), use the controller and rules from [Default Behavior](#default-behavior), without the presenter or its subscription.
+
+The controller's `results` include successful checks. Filter once and use the failing results both to show the summary and to populate it:
 
 ```html
 <form>
   <!-- All inputs without individual error containers -->
   <input type="text" value.bind="username & validate">
   <input type="email" value.bind="email & validate">
-  <input type="password" value.bind="password & validate">
 
-  <!-- Central error display -->
-  <div class="error-summary">
-    <ul if.bind="validationController.results.length">
-      <li repeat.for="error of validationController.results" if.bind="!error.valid">
-        ${error.message}
-      </li>
+  <let errors.bind="validationController.results.filter(result => !result.valid)"></let>
+  <div class="error-summary" if.bind="errors.length">
+    <ul>
+      <li repeat.for="error of errors">${error.message}</li>
     </ul>
   </div>
 </form>
 ```
+
+The summary is absent before validation. Enter a valid username and tab through the empty email field. Only the email error appears. Enter a valid email address and press Tab again. The whole summary disappears.
+
+To decide whether to submit, use `valid` from the [validation call](validation-controller.md#validate-and-reset), not the absence of the summary.
 
 ### Conditional Error Display
 

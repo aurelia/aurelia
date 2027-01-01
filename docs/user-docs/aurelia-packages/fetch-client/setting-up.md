@@ -1,6 +1,6 @@
 # Setup and Configuration
 
-The Aurelia Fetch Client provides multiple ways to create and configure HTTP clients. You can create instances directly, use dependency injection, or configure shared instances for your application.
+After [installing the matching package](./overview.md), decide who should share the configuration. Use the default client for common settings or create a separate one for a single API. The examples below are alternatives, not steps to apply to one client. Let Aurelia construct the services.
 
 ## Quick Start
 
@@ -12,9 +12,10 @@ import { resolve } from '@aurelia/kernel';
 
 export class ApiService {
   private http = resolve(IHttpClient);
-  
+
   async getUsers() {
     const response = await this.http.get('/api/users');
+    if (!response.ok) throw response;
     return response.json();
   }
 }
@@ -24,29 +25,23 @@ export class ApiService {
 
 ### Using Dependency Injection (Recommended)
 
+By default, services in the same application that resolve `IHttpClient` share a client. To configure it before the services use it, register an app task on the **same instance** you start. In `main.ts`, keep your other registrations and supply your root component, `MyApp`.
+
 ```typescript
+import Aurelia, { AppTask } from 'aurelia';
 import { IHttpClient } from '@aurelia/fetch-client';
-import { resolve } from '@aurelia/kernel';
+import { MyApp } from './my-app';
 
-export class UserService {
-  private http = resolve(IHttpClient);
-
-  constructor() {
-    // Configure the singleton instance
-    // ⚠️ WARNING: This configuration applies GLOBALLY to all services that resolve IHttpClient
-    this.http.configure(config => config
-      .withBaseUrl('https://api.example.com/')
-      .withDefaults({
-        headers: { 'Authorization': 'Bearer token' }
-      })
-    );
-  }
-}
+Aurelia.register(AppTask.creating(IHttpClient, http => {
+  http.configure(config => config.withBaseUrl('https://api.example.com/'));
+})).app(MyApp).start();
 ```
 
-> **Important**: By default, `IHttpClient` is registered as a singleton. This means all services that resolve `IHttpClient` will share the same instance and configuration. If you configure the client in one service (e.g., setting a base URL), that configuration will affect **all** services using `IHttpClient`. If you need service-specific configurations with different base URLs or settings, use `newInstanceOf(IHttpClient)` as shown in the "Multiple Configured Instances" section below.
+Now `http.get('users')` requests `https://api.example.com/users`. Don't set a shared base if other services expect paths such as `/api/users` to start at your site's root.
 
 ### Creating New Instances
+
+Use a new client if the settings should apply only to this service.
 
 ```typescript
 import { IHttpClient } from '@aurelia/fetch-client';
@@ -57,15 +52,14 @@ export class UserService {
 
   constructor() {
     this.httpClient.configure(config => config
-      .withDefaults({ mode: 'cors' })
       .withBaseUrl('https://api.example.com/')
     );
   }
 
   async getUsers() {
-    const users = await this.httpClient.get('users')
-      .then(response => response.json());
-    return users;
+    const response = await this.httpClient.get('users');
+    if (!response.ok) throw response;
+    return response.json();
   }
 }
 ```
@@ -85,14 +79,12 @@ export class UserApi {
   constructor() {
     this.http.configure(config => config
       .withBaseUrl('https://api.example.com/users/')
-      .withDefaults({
-        headers: { 'Content-Type': 'application/json' }
-      })
     );
   }
 
   async getUser(id: string) {
-    const response = await this.http.get(id);
+    const response = await this.http.get(encodeURIComponent(id));
+    if (!response.ok) throw response;
     return response.json();
   }
 }
@@ -112,6 +104,7 @@ export class TodoApi {
 
   async getTodos() {
     const response = await this.http.get('');
+    if (!response.ok) throw response;
     return response.json();
   }
 }
@@ -122,6 +115,9 @@ Each service above gets its own `HttpClient` instance with its own configuration
 You can also combine multiple instances in a single service:
 
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve, newInstanceOf } from 'aurelia';
+
 export class MultiApiService {
   // Separate instances for different APIs
   private mainApi = resolve(newInstanceOf(IHttpClient));
@@ -130,9 +126,6 @@ export class MultiApiService {
   constructor() {
     this.mainApi.configure(config => config
       .withBaseUrl('https://api.example.com/v1/')
-      .withDefaults({
-        headers: { 'Content-Type': 'application/json' }
-      })
     );
 
     this.authApi.configure(config => config
@@ -145,11 +138,11 @@ export class MultiApiService {
 }
 ```
 
-> **Best Practice**: Use `newInstanceOf(IHttpClient)` when you need service-specific configurations (different base URLs, headers, or interceptors). For simple cases where all requests share the same configuration, the singleton `IHttpClient` is more efficient.
+A new client starts without the shared client's base URL, defaults or interceptors. It doesn't copy them.
 
 ## Configuration Options
 
-The Aurelia Fetch Client supports all native Fetch API options plus additional convenience methods for common scenarios.
+In the fragments below, `http` is an injected `IHttpClient`. Put lines that start with `config.` inside `http.configure(config => { ... })`, and run requests afterwards in an async method. Each callback starts with the existing configuration. Don't keep adding the same interceptor on every request.
 
 ### Basic Configuration
 
@@ -159,7 +152,7 @@ import { resolve } from '@aurelia/kernel';
 
 export class ApiService {
   private http = resolve(IHttpClient);
-  
+
   constructor() {
     this.http.configure(config => config
       .withBaseUrl('https://api.example.com/v1/')
@@ -167,18 +160,16 @@ export class ApiService {
         credentials: 'same-origin',
         mode: 'cors',
         headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'Fetch'
+          'Accept': 'application/json'
         }
       })
       .withInterceptor({
         request(request) {
-          console.log(`→ ${request.method} ${request.url}`);
+          console.log('Request:', request.method);
           return request;
         },
         response(response) {
-          console.log(`← ${response.status} ${response.url}`);
+          console.log('Response:', response.status);
           return response;
         }
       })
@@ -190,27 +181,29 @@ export class ApiService {
 ### Configuration Methods
 
 #### `withBaseUrl(url: string)`
-Sets the base URL for all relative requests:
+The client prefixes a relative **string** with the base URL. It doesn't add or remove a slash. An absolute URL bypasses this prefix, not your interceptors or default headers.
 ```typescript
-config.withBaseUrl('https://api.example.com/v1/');
+http.configure(config => config.withBaseUrl('https://api.example.com/v1/'));
 
-// Later requests:
-http.get('/users');      // → https://api.example.com/v1/users
-http.get('posts');       // → https://api.example.com/v1/posts
+// Later, in an async method:
+await http.get('users');       // → https://api.example.com/v1/users
+await http.get('posts');       // → https://api.example.com/v1/posts
+// '/users' would give https://api.example.com/v1//users
 ```
 
 #### `withDefaults(options: RequestInit)`
-Sets default options merged with every request:
+
+Calling `withDefaults` again replaces the previous defaults. Put the credentials and headers you want to keep in the same object.
+
+Supply a plain object for default headers, not `new Headers()`. A header set on the request takes precedence over a default of the same name. Avoid a default `Content-Type` on a client that also sends `FormData`. Don't put tokens in defaults that could be sent to another origin.
+
 ```typescript
 config.withDefaults({
-  credentials: 'include',
-  mode: 'cors',
-  headers: {
-    'Authorization': 'Bearer token123',
-    'Content-Type': 'application/json'
-  }
+  headers: { Accept: 'application/json' }
 });
 ```
+
+With a string URL you can override options per request. With a prebuilt `Request` the client uses that request, including its method and signal, and can still add default headers. Don't pass a second set of options to change it.
 
 #### `withInterceptor(interceptor: IFetchInterceptor)`
 Adds request/response interceptors for cross-cutting concerns:
@@ -221,7 +214,7 @@ config.withInterceptor({
     request.headers.set('X-Timestamp', Date.now().toString());
     return request;
   },
-  
+
   response(response) {
     // Process incoming responses
     if (!response.ok) {
@@ -233,7 +226,7 @@ config.withInterceptor({
 ```
 
 #### `useStandardConfiguration()`
-Applies common defaults for typical applications:
+On a fresh client this sets `credentials: 'same-origin'` and rejects non-OK responses. Use one of these alternatives:
 ```typescript
 config.useStandardConfiguration();
 
@@ -244,19 +237,22 @@ config
 ```
 
 #### `rejectErrorResponses()`
-Makes the client reject promises for HTTP error status codes (4xx, 5xx):
+Rejects with the `Response` when `response.ok` is false. Network failures and cancellation can reject with something else.
 ```typescript
-config.rejectErrorResponses();
+http.configure(config => config.rejectErrorResponses());
 
 // Now 4xx/5xx responses will reject the promise
 try {
   await http.get('/api/invalid-endpoint');
 } catch (error) {
+  if (!(error instanceof Response)) throw error;
   console.log('HTTP error:', error.status); // e.g., 404
 }
 ```
 
 #### `withRetry(options?: IRetryConfiguration)`
+**On 2.0.0-rc.2, leave out `withRetry()`.** A retry can go to `[object Object]` instead of the original URL and keep retrying past the limit. Raising the interval doesn't fix that. The retry examples here target 2.0.0. See [Retries in the fetch client](../../developer-guides/migrating-to-aurelia-2/from-release-candidates.md#retries-in-the-fetch-client).
+
 Register the retry interceptor last. To retry GET requests on 5xx responses, reject HTTP errors first:
 ```typescript
 import { RetryStrategy } from '@aurelia/fetch-client';
@@ -269,41 +265,51 @@ config.rejectErrorResponses().withRetry({
 });
 ```
 
-On RC.2, specify an `interval` above 1000 ms for [exponential backoff](#exponential-backoff).
+See [Exponential Backoff](#exponential-backoff) for the interval check.
 
 ### Advanced Configuration
 
 #### Dynamic Headers
-Headers can be functions that are evaluated for each request:
+
+To compute a header for each request, set it in a request interceptor. This keeps `withDefaults` compatible with the standard `RequestInit` type: its header values are strings, not callbacks.
+
 ```typescript
-config.withDefaults({
-  headers: {
-    'Authorization': () => `Bearer ${getCurrentToken()}`,
-    'X-Request-ID': () => generateUUID(),
-    'X-Timestamp': () => new Date().toISOString()
+config.withInterceptor({
+  request(request) {
+    request.headers.set('X-Timestamp', new Date().toISOString());
+    return request;
   }
 });
 ```
 
 #### Request Event Dispatcher
-Enable events for request lifecycle monitoring:
+To watch requests on a page, set the dispatcher when configuring the client. Here the page owns the listeners. Use the body of the browser document, not the document itself.
+
 ```typescript
-config.withDispatcher(document.body);
+import { HttpClientEvent, type IHttpClient } from '@aurelia/fetch-client';
 
-// Listen for events
-document.body.addEventListener('aurelia-fetch-client-request-started', (e) => {
-  console.log('Request started');
-});
+export function trackRequests(http: IHttpClient) {
+  const target = document.body;
+  http.configure(config => config.withDispatcher(target));
 
-document.body.addEventListener('aurelia-fetch-client-requests-drained', (e) => {
-  console.log('All requests completed');
-});
+  function started() { console.log('Request started'); }
+  function drained() { console.log('No active requests'); }
+  target.addEventListener(HttpClientEvent.started, started);
+  target.addEventListener(HttpClientEvent.drained, drained);
+
+  return () => {
+    target.removeEventListener(HttpClientEvent.started, started);
+    target.removeEventListener(HttpClientEvent.drained, drained);
+  };
+}
 ```
+
+Call `trackRequests(http)` once when attaching the page. Save the returned function and call it when detaching. This removes your listeners, not other users of the shared client. The events are delivered asynchronously; for current activity, read `http.isRequesting`.
 
 ## Making Requests
 
 ### HTTP Methods
-The fetch client provides convenient methods for all standard HTTP verbs:
+Import `json` from `@aurelia/fetch-client`. The following calls are independent examples with your own `userId`, `updatedUser` and endpoints. Configure `rejectErrorResponses()` first if a failed status should stop the code.
 
 ```typescript
 // GET request
@@ -326,6 +332,8 @@ await http.delete(`/api/users/${userId}`);
 ### JSON Helper
 The `json()` helper serializes the object. The fetch client recognizes the JSON body and sets `Content-Type: application/json` unless you've supplied a content type.
 
+If you also need an [asynchronous token provider](./interceptors.md#async-interceptors-and-promise-handling), set the header in the interceptor and return the request. You don't need to serialize the body again.
+
 ```typescript
 import { IHttpClient, json } from '@aurelia/fetch-client';
 import { resolve } from '@aurelia/kernel';
@@ -333,12 +341,12 @@ import { resolve } from '@aurelia/kernel';
 export class CommentService {
   private http = resolve(IHttpClient);
 
-  async createComment(commentData: unknown) {
+  createComment(commentData: unknown) {
     return this.http.post('/api/comments', json(commentData));
   }
-  
-  // Equivalent to the manual approach:
-  async createCommentManual(commentData: unknown) {
+
+  // For a JSON object, you can also set the header explicitly:
+  createCommentManual(commentData: unknown) {
     return this.http.post('/api/comments', JSON.stringify(commentData), {
       headers: { 'Content-Type': 'application/json' }
     });
@@ -347,7 +355,9 @@ export class CommentService {
 ```
 
 ### Request Options
-All methods accept standard Fetch API options:
+Pass request options after the URL for GET, or after the body for POST. Here `data` is your payload and `json` is imported as above.
+
+Pass a fresh options object each time. The write helpers currently set `method` and, when supplied, `body` on the object you pass in. If you reuse it, even `http.get` can send the previous POST again.
 
 ```typescript
 // GET with custom headers
@@ -362,46 +372,26 @@ const response = await http.get('/api/data', {
 await http.post('/api/secure-endpoint', json(data), {
   credentials: 'include'
 });
-
-// Request with AbortController
-const controller = new AbortController();
-const promise = http.get('/api/slow-endpoint', {
-  signal: controller.signal
-});
-
-// Cancel the request after 5 seconds
-setTimeout(() => controller.abort(), 5000);
 ```
+
+For cancellation and deadlines see [AbortController](./abort-controller.md) and [time-boxed requests](./outcome-recipes.md#id-4.-time-boxed-requests-with-automatic-timeout).
 
 ### Response Handling
+
+By default, check the status before consuming the body:
+
 ```typescript
 const response = await http.get('/api/users');
-
-// Check response status
-if (response.ok) {
-  const users = await response.json();
-  console.log(users);
-} else {
-  console.error(`HTTP ${response.status}: ${response.statusText}`);
-}
-
-// Or use rejectErrorResponses() to handle this automatically
-http.configure(config => config.rejectErrorResponses());
-
-try {
-  const response = await http.get('/api/users');
-  const users = await response.json();
-} catch (error) {
-  if (error instanceof Response) {
-    console.error(`HTTP ${error.status}: ${error.statusText}`);
-  }
-}
+if (!response.ok) throw response;
+const users = await response.json();
 ```
+
+Alternatively, configure `rejectErrorResponses()` once as shown next.
 
 ## Error Handling Strategies
 
 ### Basic Error Handling
-The native Fetch API only rejects promises for network errors, not HTTP error status codes. Use `rejectErrorResponses()` to change this behavior:
+The client below rejects failed HTTP responses. Cancellation, network failure or invalid JSON can also reach the catch block. Here `redirectToLogin()` and `showServerErrorMessage()` are application functions.
 
 ```typescript
 http.configure(config => config.rejectErrorResponses());
@@ -413,7 +403,7 @@ try {
   if (error instanceof Response) {
     // HTTP error (4xx, 5xx)
     console.error(`HTTP ${error.status}: ${error.statusText}`);
-    
+
     if (error.status === 401) {
       // Handle unauthorized
       redirectToLogin();
@@ -422,89 +412,42 @@ try {
       showServerErrorMessage();
     }
   } else {
-    // Network error
-    console.error('Network error:', error);
-    showNetworkErrorMessage();
+    throw error;
   }
 }
 ```
 
 ### Centralized Error Handling
-Use interceptors to handle errors globally:
+
+With default status handling, log non-OK responses without reading their bodies. Re-throw rejected requests so the caller still sees the failure.
 
 ```typescript
 http.configure(config => config.withInterceptor({
   response(response) {
-    if (!response.ok) {
-      logError(`HTTP ${response.status}`, response.url);
-      
-      // Still return the response to let calling code handle it
-      return response;
-    }
+    if (!response.ok) console.warn('HTTP status:', response.status);
     return response;
   },
-  
-  responseError(error, request) {
-    console.error('Request failed:', {
-      url: request?.url,
-      method: request?.method,
-      error: error.message
-    });
-    
-    // Show user-friendly error message
-    showNotification('Something went wrong. Please try again.');
-    
-    // Re-throw to let calling code handle if needed
+
+  responseError(error) {
+    console.error('Request failed');
     throw error;
   }
 }));
-
-function logError(message, url) {
-  // Send to logging service
-  logger.error(message, { url, timestamp: new Date() });
-}
 ```
 
 ### Recovery Patterns
-Implement automatic recovery for common scenarios:
 
-```typescript
-http.configure(config => config.withInterceptor({
-  async responseError(error, request, client) {
-    if (error instanceof Response && error.status === 401) {
-      // Try to refresh auth token
-      try {
-        await refreshAuthToken();
-        
-        // Retry the original request with new token
-        const newRequest = new Request(request.url, {
-          method: request.method,
-          headers: {
-            ...Object.fromEntries(request.headers.entries()),
-            'Authorization': `Bearer ${getNewToken()}`
-          },
-          body: request.body
-        });
-        
-        return client.fetch(newRequest);
-      } catch (refreshError) {
-        // Refresh failed, redirect to login
-        redirectToLogin();
-        throw error;
-      }
-    }
-    
-    throw error;
-  }
-}));
-```
+Don't call `client.fetch(request)` unconditionally on a 401. A second 401 can trigger the same handler again, and an uploaded body may already be consumed. See the [token-aware client](./outcome-recipes.md#id-1.-token-aware-api-client-with-automatic-retries) for a bounded GET retry and the RC.2 alternative.
 
 ## Automatic Retries
 
-The fetch client includes built-in retry functionality for handling transient network failures:
+**On 2.0.0-rc.2, leave out `withRetry()`.** A retry can go to `[object Object]` instead of the original URL and keep retrying past the limit. Raising the interval doesn't fix that. The retry examples here target 2.0.0. See [Retries in the fetch client](../../developer-guides/migrating-to-aurelia-2/from-release-candidates.md#retries-in-the-fetch-client).
+
+The examples below are alternatives for 2.0.0. Import `RetryStrategy` from `@aurelia/fetch-client`. Choose **one** policy per client and register it last. `maxRetries: 3` permits up to four attempts including the original call.
 
 ### Basic Retry Configuration
 ```typescript
+// For 2.0.0; omit withRetry on RC.2.
 import { RetryStrategy } from '@aurelia/fetch-client';
 
 http.configure(config => config.withRetry({
@@ -521,6 +464,7 @@ Without `doRetry`, only failed GET, HEAD, OPTIONS, PUT and DELETE requests are e
 #### Fixed Interval
 Retries with the same delay between attempts:
 ```typescript
+// For 2.0.0; omit withRetry on RC.2.
 config.withRetry({
   maxRetries: 3,
   interval: 2000,
@@ -532,6 +476,7 @@ config.withRetry({
 #### Incremental Backoff
 Increases delay with each retry:
 ```typescript
+// For 2.0.0; omit withRetry on RC.2.
 config.withRetry({
   maxRetries: 3,
   interval: 1000,
@@ -541,7 +486,7 @@ config.withRetry({
 ```
 
 #### Exponential Backoff
-Doubles the delay with each retry. The first retry waits `interval`; an interval below 1000 ms throws `AUR5007`:
+On 2.0.0, this strategy doubles the delay with each retry. The first retry waits `interval`; an interval below 1000 ms throws `AUR5007`. [On RC.2 leave retries off](#automatic-retries).
 ```typescript
 config.withRetry({
   maxRetries: 3,
@@ -551,11 +496,12 @@ config.withRetry({
 // Retries after: 1s, 2s, 4s
 ```
 
-The default interval is 1000 ms. On RC.2, omitting `interval` or setting it to `1000` throws `AUR5007`. An interval of 2000 ms passes that check, but RC.2 uses a different delay formula.
+The default interval is 1000 ms. On RC.2, omitting `interval` or setting it to `1000` throws [AUR5007](../../developer-guides/error-messages/5000-to-5008/aur5007.md). Setting it to 2000 passes that configuration check **only**. [Leave retries off on RC.2](#automatic-retries).
 
 #### Random Interval
 Random delay within specified bounds:
 ```typescript
+// For 2.0.0; omit withRetry on RC.2.
 config.withRetry({
   maxRetries: 3,
   strategy: RetryStrategy.random,
@@ -568,6 +514,7 @@ config.withRetry({
 #### Custom Strategy
 Provide your own retry timing logic:
 ```typescript
+// For 2.0.0; omit withRetry on RC.2.
 config.withRetry({
   maxRetries: 5,
   strategy: (retryCount) => {
@@ -578,7 +525,7 @@ config.withRetry({
 ```
 
 ### Conditional Retries
-Retry only GET requests that receive a 5xx response. The first retry sends `X-Retry-Count: 1`.
+On 2.0.0, retry only GET requests that receive a 5xx response. The first retry sends `X-Retry-Count: 1`. [On RC.2 leave retries off](#automatic-retries).
 
 ```typescript
 import { RetryStrategy, type IRetryableRequest } from '@aurelia/fetch-client';
@@ -595,10 +542,10 @@ config.rejectErrorResponses().withRetry({
 });
 ```
 
-Without `doRetry`, only the idempotent methods — GET, HEAD, OPTIONS, PUT and DELETE — are retried. POST and PATCH are skipped because the server may already have applied them before the failure surfaced. Supplying `doRetry` replaces that default entirely, so opt non-idempotent methods in deliberately. The first argument is a `Response` when the server replied (with `rejectErrorResponses` configured) or an `Error`, such as a `TypeError`, for network failures. Aborted requests are never retried, so `doRetry` is not consulted for them.
+Without `doRetry`, only the idempotent methods — GET, HEAD, OPTIONS, PUT and DELETE — are retried. POST and PATCH are skipped because the server may already have applied them before the failure surfaced. Supplying `doRetry` replaces that default entirely, so opt non-idempotent methods in deliberately. The first argument is a `Response` when the server replied (with `rejectErrorResponses` configured) or an `Error`, such as a `TypeError`, for network failures. On 2.0.0, the client skips `doRetry` if the signal is already aborted or the failure is an `AbortError`. See [cancellation during a retry](./abort-controller.md#abortcontroller-and-retries).
 
 ### Complete Retry Configuration
-The client exports `IRetryConfiguration` from `@aurelia/fetch-client`. These are the options you can set:
+Import the type from `@aurelia/fetch-client`. This excerpt shows the options, not fields you need to declare. Despite the `Response` annotation on `doRetry`, check the actual value at runtime: a network error isn't a response.
 
 ```typescript
 import type { HttpClient } from '@aurelia/fetch-client';
@@ -615,7 +562,7 @@ interface IRetryConfiguration {
 ```
 
 ### Real-world Example
-This example assumes your app supplies `refreshTokenIfNeeded()`, which returns the latest access token.
+Use a 2.0.0 client dedicated to `https://api.example.com`. [On RC.2 leave retries off](#automatic-retries). The app supplies `refreshTokenIfNeeded()`, which returns the latest token and uses a separate client for refresh. This policy retries a GET after a network failure or 5xx, not after a 401.
 
 ```typescript
 import { RetryStrategy } from '@aurelia/fetch-client';
@@ -624,23 +571,23 @@ http.configure(config => config.rejectErrorResponses().withRetry({
   maxRetries: 3,
   strategy: RetryStrategy.exponential,
   interval: 1000,
-  
+
   doRetry: (error, request) => {
-    if (request.method !== 'GET') return false;
+    if (request.method !== 'GET' || new URL(request.url).origin !== 'https://api.example.com') return false;
     return error instanceof TypeError ||
       (error instanceof Response && error.status >= 500 && error.status < 600);
   },
-  
-  beforeRetry: async (request, client) => {
+
+  beforeRetry: async request => {
     // Refresh auth token before retry if needed
     if (request.headers.get('Authorization')) {
       const newToken = await refreshTokenIfNeeded();
       request.headers.set('Authorization', `Bearer ${newToken}`);
     }
-    
+
     // Add retry tracking
-    request.headers.set('X-Retry-Attempt', Date.now().toString());
-    
+    request.headers.set('X-Retry-Time', Date.now().toString());
+
     return request;
   }
 }));

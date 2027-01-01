@@ -71,9 +71,9 @@ These recipes start with the result you want and walk through the minimal steps 
 
 ### Steps
 
-1. Model each step separately and define its rules:
+1. With [the validation plugin registered](./README.md#install-and-register-the-plugin), model each step separately and define its rules:
    ```typescript
-   import { IValidationRules } from '@aurelia/validation';
+   import { IValidationRules, ValidateInstruction, type IValidateable } from '@aurelia/validation';
    import { IValidationController } from '@aurelia/validation-html';
    import { newInstanceForScope, resolve } from '@aurelia/kernel';
 
@@ -83,12 +83,12 @@ These recipes start with the result you want and walk through the minimal steps 
      payment = { cardNumber: '', expiry: '' };
      controller = resolve(newInstanceForScope(IValidationController));
 
-     constructor(private rules = resolve(IValidationRules)) {
-       this.rules.on(this.shipping)
+     constructor(rules = resolve(IValidationRules)) {
+       rules.on(this.shipping)
          .ensure('street').required()
          .ensure('city').required();
 
-       this.rules.on(this.payment)
+       rules.on(this.payment)
          .ensure('cardNumber').required().matches(/^[0-9]{16}$/)
          .ensure('expiry').required();
      }
@@ -97,19 +97,31 @@ These recipes start with the result you want and walk through the minimal steps 
        if (step === 'payment') {
          const { valid } = await this.controller.validate({ object: this.shipping });
          if (!valid) return;
+       } else {
+         this.controller.reset(new ValidateInstruction<IValidateable>(this.payment));
        }
        this.currentStep = step;
      }
    }
    ```
-2. Bind each step’s inputs to the respective object and call `goTo('payment')` on the “Continue” button.
-3. Use `controller.reset(new ValidateInstruction<IValidateable>(this.payment))` (import both names from `@aurelia/validation`) when users move backward so stale errors disappear.
+2. Use `show.bind="currentStep === 'shipping'"` and `show.bind="currentStep === 'payment'"` to show the active step. Bind the inputs with `& validate`, for example `value.bind="payment.cardNumber & validate"`.
+3. Call `goTo('payment')` on “Continue” and `goTo('shipping')` on “Back”. Use `type="button"` for both buttons inside a form.
 
 ### Checklist
 
-- Clicking “Continue” on shipping does nothing until the required fields pass validation.
-- Moving back to shipping clears payment errors (thanks to `controller.reset`).
-- Each step validates only its own object, so partial progress is preserved.
+- Leave the street empty and click “Continue”. You stay on the shipping step.
+- Fill in the street and city, continue, enter `123` as the card number and press Tab. Check the card number error in `controller.results`. Click “Back”, then “Continue”. The number remains but the error is gone.
+
+### Add line or Save order?
+
+One controller can handle both buttons. Define rules separately on the draft line and the order, just as the wizard does for shipping and payment:
+
+- **Add line** (`type="button"`): `await this.controller.validate({ object: this.line })`. A valid line can be added even if the order’s required shipping address is missing.
+- **Save order**: `await this.controller.validate({ object: this.order })`. The missing address now blocks the save.
+
+Use the `valid` returned by each call. Checking the line doesn’t clear an earlier address error. Leaving the address field can also [trigger validation](./validate-binding-behavior.md#validation-trigger) before the click.
+
+Checking the order runs its own rules, not rules defined separately on each line. To check all [registered objects and bindings](./validation-controller.md#validate-and-reset), call `validate()` instead. That includes a blank draft if its inputs use `& validate`.
 
 ## 3. Merge API validation errors
 

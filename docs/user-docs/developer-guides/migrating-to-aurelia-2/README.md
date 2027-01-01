@@ -345,6 +345,8 @@ resolve(IValidationRules).on(Person).ensure(p => p.address.street).required();
 
 A component that gets the address and has `address.street` in its own template still uses the rules of `Address`.
 
+See [how the rule syntax changed](../../aurelia-packages/validation/migration-guide.md#rules-are-defined-differently-using-validationrules). If two buttons need to check different parts of a form, see [Add line or Save order?](../../aurelia-packages/validation/outcome-recipes.md#add-line-or-save-order).
+
 ## COMPAT PACKAGE
 
 [Option 1](#option-1-quick-start-with-compat-package-recommended-for-initial-migration) shows how to install and register `@aurelia/compat-v1`, and what it doesn't cover.

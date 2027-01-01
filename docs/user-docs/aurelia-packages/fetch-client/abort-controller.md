@@ -1,6 +1,8 @@
 # Request Cancellation with AbortController
 
-The Aurelia Fetch Client fully supports the native AbortController API for cancelling HTTP requests. Understanding how to properly use AbortController is crucial for building responsive applications and managing resource cleanup.
+Pass a native `AbortSignal` to the Fetch Client. To cancel the request, call `abort()` on the controller that owns the signal. This stops the browser waiting for a response; it doesn't undo work on the server.
+
+These browser examples use the imports below in classes created by Aurelia. They assume a client without retries unless noted.
 
 ## Basic Request Cancellation
 
@@ -13,9 +15,9 @@ import { resolve } from '@aurelia/kernel';
 export class CancellableRequestService {
   private http = resolve(IHttpClient);
 
-  async fetchDataWithCancellation(): Promise<{ data: any; abort: () => void }> {
+  fetchDataWithCancellation() {
     const controller = new AbortController();
-    
+
     const dataPromise = this.http.get('/api/large-dataset', {
       signal: controller.signal
     }).then(response => {
@@ -33,25 +35,18 @@ export class CancellableRequestService {
 
   // Usage example
   async loadDataWithTimeout() {
-    const { data, abort } = await this.fetchDataWithCancellation();
-    
-    // Auto-cancel after 10 seconds
-    const timeoutId = setTimeout(() => {
-      abort();
-      console.log('Request cancelled due to timeout');
-    }, 10000);
+    const { data, abort } = this.fetchDataWithCancellation();
 
+    const timeoutId = setTimeout(abort, 10000);
     try {
-      const result = await data;
-      clearTimeout(timeoutId);
-      return result;
+      return await data;
     } catch (error) {
-      clearTimeout(timeoutId);
-      if (error.name === 'AbortError') {
-        console.log('Request was cancelled');
+      if (error instanceof DOMException && error.name === 'AbortError') {
         return null;
       }
       throw error;
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 }
@@ -59,49 +54,43 @@ export class CancellableRequestService {
 
 ### Component Integration
 
+Start a second search before the first finishes. Only the latest search should update the list, even if the earlier response is already on its way. An older search must not clear the new one's controller.
+
 ```typescript
 export class SearchComponent {
   private http = resolve(IHttpClient);
   private currentSearchController: AbortController | null = null;
 
-  async search(query: string): Promise<any[]> {
-    // Cancel previous search if still running
-    if (this.currentSearchController) {
-      this.currentSearchController.abort();
-    }
+  results: string[] = [];
 
-    // Create new controller for this search
-    this.currentSearchController = new AbortController();
+  async search(query: string) {
+    this.currentSearchController?.abort();
+    const controller = new AbortController();
+    this.currentSearchController = controller;
 
     try {
       const response = await this.http.get(`/api/search?q=${encodeURIComponent(query)}`, {
-        signal: this.currentSearchController.signal
+        signal: controller.signal
       });
-
       if (!response.ok) {
-        throw new Error(`Search failed: ${response.statusText}`);
+        throw new Error(`Search failed: ${response.status}`);
       }
 
-      const results = await response.json();
-      this.currentSearchController = null; // Clear completed request
-      return results;
-
+      const results: string[] = await response.json();
+      if (!controller.signal.aborted) {
+        this.results = results;
+      }
     } catch (error) {
-      if (error.name === 'AbortError') {
-        console.log('Search cancelled');
-        return [];
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      if (this.currentSearchController === controller) {
+        this.currentSearchController = null;
       }
-      this.currentSearchController = null;
-      throw error;
     }
   }
 
-  // Clean up on component destruction
-  dispose() {
-    if (this.currentSearchController) {
-      this.currentSearchController.abort();
-      this.currentSearchController = null;
-    }
+  unbinding() {
+    this.currentSearchController?.abort();
   }
 }
 ```
@@ -110,72 +99,39 @@ export class SearchComponent {
 
 ### Interceptor Handling
 
-Interceptors properly handle aborted requests through the error chain:
+Here `http` is the client you resolved. Add this interceptor when configuring it. If fetch rejects, `responseError` can see the request's signal. Rethrow the original reason so the caller still sees the failure.
 
 ```typescript
-export class AbortAwareInterceptorService {
-  private http = resolve(IHttpClient);
-
-  constructor() {
-    this.setupAbortHandling();
+http.configure(config => config.withInterceptor({
+  responseError(error, request) {
+    if (request?.signal.aborted) {
+      console.log('Request cancelled');
+    }
+    throw error;
   }
-
-  private setupAbortHandling() {
-    this.http.configure(config => config.withInterceptor({
-      request(request) {
-        console.log(`Starting request: ${request.method} ${request.url}`);
-        
-        // Check if request is already aborted
-        if (request.signal?.aborted) {
-          console.log('Request already aborted before sending');
-          throw new DOMException('Request was aborted', 'AbortError');
-        }
-        
-        return request;
-      },
-
-      response(response, request) {
-        console.log(`Request completed: ${request?.url} -> ${response.status}`);
-        return response;
-      },
-
-      responseError(error, request) {
-        if (error.name === 'AbortError') {
-          console.log(`Request cancelled: ${request?.url}`);
-          
-          // You can return a default response to recover from cancellation
-          // return new Response('{"cancelled": true}', { status: 499 });
-          
-          // Or let the error propagate (recommended)
-          throw error;
-        }
-
-        console.error(`Request failed: ${request?.url}`, error);
-        throw error;
-      }
-    }));
-  }
-}
+}));
 ```
+
+An exception thrown by a `request` hook goes to a **later** `requestError` handler, not that interceptor's `responseError`. If you abort after receiving the headers, reading the body can reject instead. Catch that at the call site.
 
 ## AbortController and Retries
 
-The retry interceptor stops retrying when the caller's signal is aborted or it receives an `AbortError`, even when `doRetry` is configured. Cancellation reasons can also be custom values or a `TimeoutError`, so do not rely solely on the error's name. An error already received from fetch or an earlier interceptor can be propagated unchanged.
+> **2.0.0-rc.2:** Leave out `withRetry`. Even an aborted request can enter the retry loop, [send a GET to the wrong URL](../../developer-guides/migrating-to-aurelia-2/from-release-candidates.md#retries-in-the-fetch-client) and exceed the retry limit.
+
+In the code for 2.0.0, the retry interceptor stops retrying when the caller's signal is aborted or it receives an `AbortError`, even when `doRetry` is configured. Cancellation reasons can also be custom values or a `TimeoutError`, so do not rely solely on the error's name. An error already received from fetch or an earlier interceptor can be propagated unchanged.
 
 During a retry delay, aborting cancels the timer and rejects the call promptly, without starting `beforeRetry`. An asynchronous `doRetry` or `beforeRetry` is still awaited. If `doRetry` allows another attempt after cancellation, the interceptor stops before scheduling the delay. If `beforeRetry` is already running, the interceptor waits for it to finish, then checks the signal before sending the retry. Aborting does not interrupt these application promises.
 
-Retries use the original caller's signal, including after dispatch. A replacement `Request` returned by `beforeRetry` keeps its method, body, and headers, but the caller's signal replaces any signal on that replacement; the signals are not combined. Use a fresh AbortController for each logical call, since an aborted controller cannot be reset.
+Retries follow the signal on the request that reaches the retry interceptor. If an earlier request hook builds a new request, carry the caller's signal across. A replacement `Request` returned by `beforeRetry` keeps its method, body, and headers, but the caller's signal replaces any signal on that replacement; the signals are not combined. Use a fresh AbortController for each logical call, since an aborted controller cannot be reset.
 
-If you need each attempt to have its own timeout budget, wrap the calls yourself instead of relying on `withRetry` — a fresh controller per attempt is the key detail:
+If you need each attempt to have its own timeout budget, wrap the calls yourself instead of relying on `withRetry` — use a fresh controller for each attempt. This example retries only a timed-out GET, not a 4xx response or a JSON parse error. `maxRetries` counts attempts **after** the first.
 
 ```typescript
 export class TimeoutRetryService {
   private http = resolve(IHttpClient);
 
   async fetchWithTimeoutPerAttempt<T>(url: string, timeoutMs: number, maxRetries = 3): Promise<T> {
-    let lastError: Error;
-
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    for (let attempt = 0; ; attempt++) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -186,15 +142,11 @@ export class TimeoutRetryService {
         }
         return await response.json();
       } catch (error) {
-        lastError = error as Error;
-        // An AbortError here means this attempt's timeout fired, so the loop tries again
-        // with a fresh controller. Rethrow errors you don't want to retry, such as 4xx responses.
+        if (!controller.signal.aborted || attempt >= maxRetries) throw error;
       } finally {
         clearTimeout(timeoutId);
       }
     }
-
-    throw lastError!;
   }
 }
 ```
@@ -207,43 +159,29 @@ export class TimeoutRetryService {
 export class TimeoutService {
   private http = resolve(IHttpClient);
 
-  async fetchWithTimeout<T>(
-    url: string,
-    timeoutMs: number,
-    options: RequestInit = {}
-  ): Promise<T> {
+  async fetchWithTimeout<T>(url: string, timeoutMs: number): Promise<T> {
     const controller = new AbortController();
-    
-    // Set up timeout
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, timeoutMs);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const response = await this.http.get(url, {
-        ...options,
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
+      const response = await this.http.get(url, { signal: controller.signal });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
-
       return await response.json();
-
     } catch (error) {
-      clearTimeout(timeoutId);
-      
-      if (error.name === 'AbortError') {
+      if (controller.signal.aborted) {
         throw new Error(`Request timeout after ${timeoutMs}ms: ${url}`);
       }
       throw error;
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 }
 ```
+
+Keep the timer running through `await response.json()`. Clearing it as soon as the headers arrive leaves the body read without a timeout.
 
 ### Race Conditions and Multiple Requests
 
@@ -252,266 +190,130 @@ export class RaceConditionService {
   private http = resolve(IHttpClient);
   private activeControllers = new Map<string, AbortController>();
 
-  async fetchExclusive(key: string, url: string): Promise<any> {
-    // Cancel any existing request with this key
-    const existingController = this.activeControllers.get(key);
-    if (existingController) {
-      existingController.abort();
-    }
-
-    // Create new controller for this request
+  async fetchExclusive(key: string, url: string): Promise<unknown> {
+    this.cancel(key);
     const controller = new AbortController();
     this.activeControllers.set(key, controller);
 
     try {
-      const response = await this.http.get(url, {
-        signal: controller.signal
-      });
-
+      const response = await this.http.get(url, { signal: controller.signal });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
-
       const data = await response.json();
-      
-      // Clean up successful request
-      this.activeControllers.delete(key);
-      return data;
-
+      return controller.signal.aborted ? null : data;
     } catch (error) {
-      // Clean up failed/cancelled request
-      this.activeControllers.delete(key);
-      
-      if (error.name === 'AbortError') {
-        console.log(`Request cancelled for key: ${key}`);
-        return null;
-      }
+      if (controller.signal.aborted) return null;
       throw error;
+    } finally {
+      if (this.activeControllers.get(key) === controller) {
+        this.activeControllers.delete(key);
+      }
     }
   }
 
-  // Cancel all active requests
   cancelAll() {
-    for (const [key, controller] of this.activeControllers.entries()) {
+    for (const controller of this.activeControllers.values()) {
       controller.abort();
     }
     this.activeControllers.clear();
   }
 
-  // Cancel specific request
   cancel(key: string) {
-    const controller = this.activeControllers.get(key);
-    if (controller) {
-      controller.abort();
-      this.activeControllers.delete(key);
-    }
+    this.activeControllers.get(key)?.abort();
+    this.activeControllers.delete(key);
   }
 }
 ```
 
 ### File Upload Cancellation
 
+If you only need a Cancel button, [start two uploads and cancel one](./outcome-recipes.md#id-3.-abortable-uploads-with-progress-feedback) with the Fetch Client. That service returns `cancel` and a `ready` promise for JSON.
+
+For upload progress, this example uses the browser's `XMLHttpRequest` directly. It bypasses the Fetch Client, including its base URL and interceptors. Use `xhr.abort()` rather than forwarding a second controller's signal.
+
 ```typescript
 export class CancellableUploadService {
-  private http = resolve(IHttpClient);
-
-  async uploadFileWithCancellation(
-    file: File,
-    onProgress?: (percentage: number) => void
-  ): Promise<{ result: Promise<any>; cancel: () => void }> {
-    const controller = new AbortController();
+  uploadFileWithCancellation(file: File, onProgress?: (percentage: number) => void) {
+    const xhr = new XMLHttpRequest();
     const formData = new FormData();
     formData.append('file', file);
 
-    // For upload progress, we need to use XMLHttpRequest
-    const uploadPromise = new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-
-      // Handle abort signal
-      controller.signal.addEventListener('abort', () => {
-        xhr.abort();
-      });
-
-      xhr.upload.addEventListener('progress', (event) => {
-        if (event.lengthComputable && onProgress) {
-          const percentage = Math.round((event.loaded / event.total) * 100);
-          onProgress(percentage);
+    const result = new Promise<string>((resolve, reject) => {
+      xhr.upload.onprogress = event => {
+        if (event.lengthComputable && event.total > 0) {
+          onProgress?.(Math.round(event.loaded / event.total * 100));
         }
-      });
-
-      xhr.addEventListener('load', () => {
+      };
+      xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
-          try {
-            const result = JSON.parse(xhr.responseText);
-            resolve(result);
-          } catch (error) {
-            resolve(xhr.responseText);
-          }
+          resolve(xhr.responseText);
         } else {
-          reject(new Error(`Upload failed: ${xhr.status} ${xhr.statusText}`));
+          reject(new Error(`Upload failed: ${xhr.status}`));
         }
-      });
-
-      xhr.addEventListener('error', () => {
-        reject(new Error('Upload failed due to network error'));
-      });
-
-      xhr.addEventListener('abort', () => {
-        reject(new DOMException('Upload cancelled', 'AbortError'));
-      });
-
+      };
+      xhr.onerror = () => reject(new Error('Upload failed due to network error'));
+      xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
+      xhr.onloadend = () => {
+        xhr.upload.onprogress = null;
+        xhr.onload = xhr.onerror = xhr.onabort = xhr.onloadend = null;
+      };
       xhr.open('POST', '/api/files/upload');
       xhr.send(formData);
     });
 
-    return {
-      result: uploadPromise,
-      cancel: () => controller.abort()
-    };
-  }
-
-  // Usage example
-  async uploadWithUserCancellation(file: File) {
-    const { result, cancel } = await this.uploadFileWithCancellation(
-      file,
-      (percentage) => {
-        console.log(`Upload progress: ${percentage}%`);
-        
-        // Show cancel button to user
-        this.showCancelButton(() => {
-          cancel();
-          console.log('Upload cancelled by user');
-        });
-      }
-    );
-
-    try {
-      const uploadResult = await result;
-      this.hideCancelButton();
-      return uploadResult;
-    } catch (error) {
-      this.hideCancelButton();
-      if (error.name === 'AbortError') {
-        console.log('Upload was cancelled');
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  private showCancelButton(onCancel: () => void) {
-    // Implementation depends on your UI framework
-  }
-
-  private hideCancelButton() {
-    // Implementation depends on your UI framework
+    return { result, cancel: () => xhr.abort() };
   }
 }
 ```
+
+Offer the returned `cancel` action as soon as the upload starts, not on each progress event. Await `result` for the response text and remove the action in `finally`.
 
 ## Best Practices
 
 ### Error Handling
 
-Always check for AbortError specifically:
-
-```typescript
-try {
-  const response = await http.get('/api/data', { signal: controller.signal });
-  return await response.json();
-} catch (error) {
-  if (error.name === 'AbortError') {
-    // Handle cancellation (usually not an error)
-    console.log('Request was cancelled');
-    return null; // or some default value
-  }
-  
-  // Handle actual errors
-  console.error('Request failed:', error);
-  throw error;
-}
-```
+Calling `abort()` without a reason normally rejects fetch with an `AbortError`. A custom reason or a timeout can produce a different value. If your policy is to discard any result from a cancelled operation, check its signal, as in the search example. That doesn't prove that cancellation caused a particular error.
 
 ### Resource Cleanup
 
-Always clean up AbortControllers when components are destroyed:
-
-```typescript
-export class ComponentWithRequests {
-  private activeControllers: AbortController[] = [];
-
-  async makeRequest(url: string) {
-    const controller = new AbortController();
-    this.activeControllers.push(controller);
-
-    try {
-      const response = await this.http.get(url, { signal: controller.signal });
-      return await response.json();
-    } finally {
-      // Remove from active list when done
-      const index = this.activeControllers.indexOf(controller);
-      if (index > -1) {
-        this.activeControllers.splice(index, 1);
-      }
-    }
-  }
-
-  // Call this when component is destroyed
-  dispose() {
-    // Cancel all active requests
-    this.activeControllers.forEach(controller => controller.abort());
-    this.activeControllers.length = 0;
-  }
-}
-```
+Clear timers in `finally`. If you add an abort listener to a long-lived signal, remove it when the operation finishes, even on success. A listener registered with `{ once: true }` removes itself only when it fires.
 
 ### Avoid Common Pitfalls
 
-1. **Don't reuse AbortControllers**: Create a new one for each request
-2. **Handle AbortError gracefully**: It's usually not an actual error condition  
-3. **Clean up timeouts**: Always clear timeout IDs when requests complete
-4. **Aborts cancel the whole retry sequence**: An aborted request is not retried, and retry attempts share the original signal, so aborting once cancels every pending retry
+- Start each independent operation with a fresh controller. An aborted signal stays aborted.
+- Don't let an earlier request's cleanup remove a later request. Check which controller still owns the slot.
+- Check [retry behavior on your version](#abortcontroller-and-retries) before combining cancellation with retries.
 
 ## Integration with Aurelia Lifecycle
 
-```typescript
-import { IDisposable } from '@aurelia/kernel';
+In a component, cancel requests in `unbinding()` if they should stop when the view is unbound. The component may be used again. The search example does this for one request; use a set if several can run together.
 
-export class AutoCleanupService implements IDisposable {
+```typescript
+export class ComponentWithRequests {
   private http = resolve(IHttpClient);
   private activeRequests = new Set<AbortController>();
 
-  async makeRequest(url: string): Promise<any> {
+  async makeRequest(url: string) {
     const controller = new AbortController();
     this.activeRequests.add(controller);
 
     try {
       const response = await this.http.get(url, { signal: controller.signal });
-      
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return await response.json();
-    } catch (error) {
-      if (error.name !== 'AbortError') {
-        console.error('Request failed:', error);
-      }
-      throw error;
     } finally {
       this.activeRequests.delete(controller);
     }
   }
 
-  // Aurelia will call this automatically when the service is disposed
-  dispose(): void {
-    console.log(`Cancelling ${this.activeRequests.size} active requests`);
-    
+  unbinding() {
     for (const controller of this.activeRequests) {
       controller.abort();
     }
-    
     this.activeRequests.clear();
   }
 }
 ```
+
+Here the caller still handles rejection. If a service owns the requests, have its owner explicitly cancel them. Implementing `IDisposable` alone doesn't make a service follow the component's lifecycle. Don't [dispose a shared client](./utilities-and-lifecycle.md#dispose) to stop one component's work.

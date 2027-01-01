@@ -1,220 +1,71 @@
 # Advanced Configuration and Features
 
-The Aurelia Fetch Client offers powerful advanced features for enterprise applications, including sophisticated caching, request monitoring, custom interceptor patterns, and integration with complex authentication systems.
+The examples below are alternatives. Resolve each service you use through Aurelia's DI. For a configuration function, pass the client you actually use and call the function once, before the first request. The examples use the browser's Fetch API and assume no base URL is configured.
 
 ## Advanced Header Management
 
 ### Dynamic Authorization Headers
 
-Headers can be functions that are evaluated for each request, perfect for handling token refresh scenarios:
+Read the current token in a request interceptor. Don't put it in defaults on a shared client: those headers also apply to absolute URLs outside your API. The client can evaluate a synchronous function in a default header at runtime, but `RequestInit` doesn't type header values as functions, and the client won't await a promise there.
 
 ```typescript
-import { IHttpClient } from '@aurelia/fetch-client';
-import { resolve } from '@aurelia/kernel';
+import type { IHttpClient } from '@aurelia/fetch-client';
 
-export class AuthenticatedApiService {
-  private http = resolve(IHttpClient);
-  private tokenStorage = new TokenStorage();
-
-  constructor() {
-    this.http.configure(config => config
-      .withDefaults({
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'Authorization': () => {
-            const token = this.tokenStorage.getAccessToken();
-            return token ? `Bearer ${token}` : '';
-          },
-          'X-Client-Version': () => this.getClientVersion(),
-          'X-Request-ID': () => this.generateRequestId()
-        }
-      })
-    );
-  }
-
-  private getClientVersion(): string {
-    return process.env.APP_VERSION || '1.0.0';
-  }
-
-  private generateRequestId(): string {
-    return `${Date.now()}-${Math.random().toString(36).substring(2)}`;
-  }
-}
-
-class TokenStorage {
-  getAccessToken(): string | null {
-    const tokenData = localStorage.getItem('auth_tokens');
-    if (!tokenData) return null;
-
-    const { accessToken, expiresAt } = JSON.parse(tokenData);
-    
-    // Check if token is expired
-    if (Date.now() >= expiresAt) {
-      this.refreshToken();
-      return this.getAccessToken(); // Recursive call after refresh
+export function authorize(http: IHttpClient, currentToken: () => string | null) {
+  http.configure(config => config.withInterceptor({
+    request(request) {
+      if (new URL(request.url).origin === 'https://api.example.com') {
+        const token = currentToken();
+        if (token) request.headers.set('Authorization', `Bearer ${token}`);
+      }
+      return request;
     }
-
-    return accessToken;
-  }
-
-  private refreshToken(): void {
-    // Token refresh logic here
-    // This is synchronous for simplicity, but could be async
-  }
+  }));
 }
 ```
 
+Pass a function that returns a valid token or `null`. This assumes a fresh request each time. If you reuse a `Request`, it can still carry an earlier header. For an asynchronous token provider, see [Async Interceptors](./interceptors.md#async-interceptors-and-promise-handling).
+
 ### Conditional Headers
 
-Apply different headers based on request characteristics:
+Here the app puts its CSRF token in a meta tag. Check the origin as well as the path. That's not enough on its own: a redirect can forward the custom header to another origin without running the hook again. This example rejects redirects on requests that carry the token.
 
 ```typescript
-export class ConditionalHeaderService {
-  private http = resolve(IHttpClient);
+import type { IHttpClient } from '@aurelia/fetch-client';
 
-  constructor() {
-    this.http.configure(config => config.withInterceptor({
-      request(request) {
-        const url = new URL(request.url);
-        
-        // Add API key for external APIs
-        if (url.hostname !== window.location.hostname) {
-          request.headers.set('X-API-Key', this.getExternalApiKey(url.hostname));
+export function addCsrfToken(http: IHttpClient) {
+  http.configure(config => config.withInterceptor({
+    request(request) {
+      const url = new URL(request.url);
+      if (url.origin === location.origin && url.pathname.startsWith('/api/')
+          && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
+        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;
+        if (token) {
+          request = new Request(request, { redirect: 'error' });
+          request.headers.set('X-CSRF-Token', token);
         }
-        
-        // Add CSRF token for state-changing operations
-        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
-          const csrfToken = this.getCsrfToken();
-          if (csrfToken) {
-            request.headers.set('X-CSRF-Token', csrfToken);
-          }
-        }
-        
-        // Add correlation ID for internal services
-        if (url.pathname.startsWith('/api/internal/')) {
-          request.headers.set('X-Correlation-ID', this.generateCorrelationId());
-        }
-
-        return request;
       }
-    }));
-  }
-
-  private getExternalApiKey(hostname: string): string {
-    const keyMap = {
-      'api.external1.com': process.env.EXTERNAL_API_1_KEY,
-      'api.external2.com': process.env.EXTERNAL_API_2_KEY
-    };
-    return keyMap[hostname] || '';
-  }
-
-  private getCsrfToken(): string {
-    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-  }
-
-  private generateCorrelationId(): string {
-    return `corr-${Date.now()}-${Math.random().toString(36).substring(2)}`;
-  }
+      return request;
+    }
+  }));
 }
 ```
 
 ## Built-in Cache Interceptor
 
-The fetch client includes a sophisticated caching system with multiple storage options:
-
-```typescript
-import { IHttpClient, CacheInterceptor } from '@aurelia/fetch-client';
-import { DI } from '@aurelia/kernel';
-
-export class CachedApiService {
-  private http = resolve(IHttpClient);
-
-  constructor() {
-    this.setupCaching();
-  }
-
-  private setupCaching() {
-    // Create cache interceptor with configuration
-    const cacheInterceptor = DI.getGlobalContainer().invoke(CacheInterceptor, [{
-      cacheTime: 300_000,        // Cache for 5 minutes
-      staleTime: 60_000,         // Data becomes stale after 1 minute
-      refreshStaleImmediate: false, // Don't block on stale refresh
-      refreshInterval: 30_000,   // Background refresh every 30 seconds
-    }]);
-
-    this.http.configure(config => config.withInterceptor(cacheInterceptor));
-  }
-
-  // Cache interceptor automatically handles these GET requests
-  async getUserProfile(userId: string) {
-    const response = await this.http.get(`/api/users/${userId}`);
-    return response.json();
-  }
-
-  async getStaticData() {
-    // This will be cached and refreshed in background
-    const response = await this.http.get('/api/config/static');
-    return response.json();
-  }
-}
-```
+Don't rely on `CacheInterceptor` to replay HTTP responses on RC.2 or the unreleased `master` branch. On a second GET, marking a hit on a fetched response can throw because its headers are immutable. Even with mutable headers, a response body you've already read can't be read again. The interceptor also stores responses to non-GET requests under the same URL key. See [issue #2503](https://github.com/aurelia/aurelia/issues/2503).
 
 ### Custom Cache Storage
 
-Use different storage backends for caching:
-
-```typescript
-import { 
-  CacheInterceptor, 
-  BrowserLocalStorage, 
-  BrowserSessionStorage,
-  BrowserIndexDBStorage,
-  MemoryStorage 
-} from '@aurelia/fetch-client';
-
-export class CustomCacheService {
-  private http = resolve(IHttpClient);
-
-  setupPersistentCaching() {
-    // Use localStorage for persistent caching across sessions
-    const persistentCache = DI.getGlobalContainer().invoke(CacheInterceptor, [{
-      cacheTime: 3600_000, // 1 hour
-      storage: new BrowserLocalStorage()
-    }]);
-
-    this.http.configure(config => config.withInterceptor(persistentCache));
-  }
-
-  setupSessionCaching() {
-    // Use sessionStorage for session-only caching
-    const sessionCache = DI.getGlobalContainer().invoke(CacheInterceptor, [{
-      cacheTime: 1800_000, // 30 minutes
-      storage: new BrowserSessionStorage()
-    }]);
-
-    this.http.configure(config => config.withInterceptor(sessionCache));
-  }
-
-  setupIndexDBCaching() {
-    // Use IndexedDB for large data caching
-    const indexDbCache = DI.getGlobalContainer().invoke(CacheInterceptor, [{
-      cacheTime: 7200_000, // 2 hours
-      storage: new BrowserIndexDBStorage()
-    }]);
-
-    this.http.configure(config => config.withInterceptor(indexDbCache));
-  }
-}
-```
+To cache **data** rather than a `Response`, read the body and store the result with [the cache service](./caching.md). Choose keys and invalidation rules that account for the user and request. `ICacheService` resolves [`ICacheStorage` through DI](./caching.md#storage-backends); `storage` isn't an option on `CacheInterceptor`. Changing storage doesn't fix response replay.
 
 ## Request Tracking and Lifecycle Management
 
-The HttpClient provides built-in request tracking capabilities that enable you to monitor active requests and respond to request lifecycle events. This is essential for building loading indicators, progress tracking, and request coordination features.
+The client counts active calls, not bytes transferred. A call stays active through its interceptors. If the caller reads the response body after `await http.get(...)`, the count can already be back to zero.
 
 ### Built-in Request Properties
 
-The HttpClient exposes two key properties for request tracking:
+With no other calls or retries on this client:
 
 ```typescript
 import { IHttpClient } from '@aurelia/fetch-client';
@@ -253,9 +104,11 @@ export class RequestTrackerService {
 - **`activeRequestCount`**: The current number of active requests (including those being processed by interceptors)
 - **`isRequesting`**: Boolean indicating whether one or more requests are currently active
 
+These counts assume the request can be constructed. For example, a GET with a body can throw synchronously after the count has gone up, leaving the client marked busy.
+
 ### Request Lifecycle Events
 
-The HttpClient can dispatch DOM events for request lifecycle tracking. This requires configuring an event dispatcher using `withDispatcher()`.
+If you need DOM events outside a binding, configure a dispatcher using `withDispatcher()`.
 
 #### Available Events
 
@@ -267,664 +120,232 @@ HttpClientEvent.started  // 'aurelia-fetch-client-request-started'
 HttpClientEvent.drained  // 'aurelia-fetch-client-requests-drained'
 ```
 
-- **`started`**: Fired when the first request starts (when `activeRequestCount` goes from 0 to 1)
-- **`drained`**: Fired when all requests complete (when `activeRequestCount` returns to 0)
+- **`started`**: Scheduled for each request, even if another is active.
+- **`drained`**: Scheduled when the count returns to zero.
+
+Two overlapping requests schedule two starts and one drain. There is no event for the drop from two active calls to one. The events arrive asynchronously. Check the current count rather than adding one for each start and subtracting one for each drain.
 
 #### Configuring Event Dispatcher
 
+Run this after the page has a body. It samples the count on setup and on each event, not on every change. Keep the returned function and call it when you're done listening.
+
 ```typescript
-import { IHttpClient, HttpClientEvent } from '@aurelia/fetch-client';
-import { resolve } from '@aurelia/kernel';
+import { HttpClientEvent, type IHttpClient } from '@aurelia/fetch-client';
 
-export class RequestEventService {
-  private http = resolve(IHttpClient);
+export function watchRequests(http: IHttpClient, update: (count: number) => void) {
+  const target = document.body;
+  http.configure(config => config.withDispatcher(target));
+  const refresh = () => update(http.activeRequestCount);
+  target.addEventListener(HttpClientEvent.started, refresh);
+  target.addEventListener(HttpClientEvent.drained, refresh);
+  refresh();
 
-  constructor() {
-    // Configure event dispatcher on a DOM node
-    this.http.configure(config => config.withDispatcher(document.body));
-
-    // Listen for lifecycle events
-    this.setupEventListeners();
-  }
-
-  private setupEventListeners() {
-    document.body.addEventListener(HttpClientEvent.started, (event: CustomEvent) => {
-      console.log('First request started');
-      // Event fires when activeRequestCount goes from 0 to 1
-    });
-
-    document.body.addEventListener(HttpClientEvent.drained, (event: CustomEvent) => {
-      console.log('All requests completed');
-      // Event fires when activeRequestCount returns to 0
-    });
-  }
+  return () => {
+    target.removeEventListener(HttpClientEvent.started, refresh);
+    target.removeEventListener(HttpClientEvent.drained, refresh);
+  };
 }
 ```
 
 ### Building a Loading Indicator
 
-Use request tracking to implement a global loading indicator:
+In an Aurelia component, bind directly to the client making the requests. You don't need a dispatcher or a second loading flag.
 
 ```typescript
-export class LoadingIndicatorService {
-  private http = resolve(IHttpClient);
-  private loadingElement: HTMLElement;
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
 
-  constructor() {
-    this.loadingElement = document.getElementById('loading-indicator');
-    this.setupLoadingIndicator();
-  }
-
-  private setupLoadingIndicator() {
-    // Configure event dispatcher
-    this.http.configure(config => config.withDispatcher(document.body));
-
-    // Show loading indicator when requests start
-    document.body.addEventListener(HttpClientEvent.started, () => {
-      this.showLoadingIndicator();
-    });
-
-    // Hide loading indicator when all requests complete
-    document.body.addEventListener(HttpClientEvent.drained, () => {
-      this.hideLoadingIndicator();
-    });
-  }
-
-  private showLoadingIndicator() {
-    this.loadingElement.classList.add('active');
-    document.body.classList.add('loading');
-  }
-
-  private hideLoadingIndicator() {
-    this.loadingElement.classList.remove('active');
-    document.body.classList.remove('loading');
-  }
+export class RequestMonitor {
+  http = resolve(IHttpClient);
 }
+```
+
+```html
+<p if.bind="http.isRequesting" role="status">Loading…</p>
 ```
 
 ### Advanced Request Monitoring
 
-Combine built-in tracking with custom monitoring:
+To tell which of two overlapping requests finished or failed, [log a start and a result with the same ID](./outcome-recipes.md#id-5.-correlated-requests-with-logging). That measures time to the response headers.
+
+For the time spent fetching **and reading** a response, measure the operation itself. A `finally` block runs on a network failure or invalid JSON too.
 
 ```typescript
-export class AdvancedRequestMonitor {
-  private http = resolve(IHttpClient);
-  private requestDetails = new Map<string, {
-    url: string;
-    method: string;
-    startTime: number;
-  }>();
+import type { IHttpClient } from '@aurelia/fetch-client';
 
-  constructor() {
-    this.setupComprehensiveMonitoring();
-  }
-
-  private setupComprehensiveMonitoring() {
-    // Configure event dispatcher
-    this.http.configure(config => config
-      .withDispatcher(document.body)
-      .withInterceptor({
-        request: (request) => {
-          const requestId = this.generateRequestId();
-          request.headers.set('X-Request-ID', requestId);
-
-          // Store request details
-          this.requestDetails.set(requestId, {
-            url: request.url,
-            method: request.method,
-            startTime: Date.now(),
-          });
-
-          console.log(`[${requestId}] Starting: ${request.method} ${request.url}`);
-          console.log(`Active requests: ${this.http.activeRequestCount}`);
-
-          return request;
-        },
-
-        response: (response, request) => {
-          const requestId = request?.headers.get('X-Request-ID');
-          if (requestId) {
-            const details = this.requestDetails.get(requestId);
-            if (details) {
-              const duration = Date.now() - details.startTime;
-              console.log(`[${requestId}] Completed in ${duration}ms: ${response.status}`);
-              this.requestDetails.delete(requestId);
-            }
-          }
-
-          console.log(`Remaining requests: ${this.http.activeRequestCount - 1}`);
-          return response;
-        },
-
-        responseError: (error, request) => {
-          const requestId = request?.headers.get('X-Request-ID');
-          if (requestId) {
-            const details = this.requestDetails.get(requestId);
-            if (details) {
-              const duration = Date.now() - details.startTime;
-              console.error(`[${requestId}] Failed after ${duration}ms`);
-              this.requestDetails.delete(requestId);
-            }
-          }
-
-          throw error;
-        }
-      })
-    );
-
-    // Listen for lifecycle events
-    document.body.addEventListener(HttpClientEvent.started, () => {
-      console.log('🚀 Request activity started');
-      this.onRequestActivityStarted();
-    });
-
-    document.body.addEventListener(HttpClientEvent.drained, () => {
-      console.log('✅ Request activity completed');
-      this.onRequestActivityCompleted();
-    });
-  }
-
-  private onRequestActivityStarted() {
-    // Custom logic when requests begin
-    // This fires only when going from 0 to 1 active requests
-  }
-
-  private onRequestActivityCompleted() {
-    // Custom logic when all requests complete
-    // This fires only when going from 1+ to 0 active requests
-    console.log('All tracked requests completed:', this.requestDetails.size === 0);
-  }
-
-  private generateRequestId(): string {
-    return `req-${Date.now()}-${Math.random().toString(36).substring(2)}`;
-  }
-
-  // Public API
-  getActiveRequestCount(): number {
-    return this.http.activeRequestCount;
-  }
-
-  isRequesting(): boolean {
-    return this.http.isRequesting;
-  }
-
-  getCurrentRequests(): Array<{ url: string; method: string; duration: number }> {
-    return Array.from(this.requestDetails.values()).map(details => ({
-      ...details,
-      duration: Date.now() - details.startTime,
-    }));
+export async function loadReport(http: IHttpClient) {
+  const start = performance.now();
+  try {
+    const response = await http.get('/api/reports');
+    if (!response.ok) throw response;
+    return await response.json();
+  } finally {
+    console.log('Report duration (ms):', performance.now() - start);
   }
 }
 ```
 
 ### Progress Tracking Component
 
-Build a reactive progress tracker:
+To count calls instead, use the same `RequestMonitor` with this template:
 
-```typescript
-export class ProgressTracker {
-  private http = resolve(IHttpClient);
-  private progressCallbacks = new Set<(progress: RequestProgress) => void>();
-
-  constructor() {
-    this.setupProgressTracking();
-  }
-
-  private setupProgressTracking() {
-    this.http.configure(config => config
-      .withDispatcher(document.body)
-      .withInterceptor({
-        request: (request) => {
-          this.notifyProgress();
-          return request;
-        },
-
-        response: (response) => {
-          this.notifyProgress();
-          return response;
-        },
-
-        responseError: (error) => {
-          this.notifyProgress();
-          throw error;
-        }
-      })
-    );
-
-    // React to lifecycle events
-    document.body.addEventListener(HttpClientEvent.started, () => {
-      this.notifyProgress();
-    });
-
-    document.body.addEventListener(HttpClientEvent.drained, () => {
-      this.notifyProgress();
-    });
-  }
-
-  private notifyProgress() {
-    const progress: RequestProgress = {
-      activeCount: this.http.activeRequestCount,
-      isRequesting: this.http.isRequesting,
-      timestamp: Date.now(),
-    };
-
-    this.progressCallbacks.forEach(callback => callback(progress));
-  }
-
-  subscribe(callback: (progress: RequestProgress) => void): () => void {
-    this.progressCallbacks.add(callback);
-
-    // Return unsubscribe function
-    return () => {
-      this.progressCallbacks.delete(callback);
-    };
-  }
-
-  getCurrentProgress(): RequestProgress {
-    return {
-      activeCount: this.http.activeRequestCount,
-      isRequesting: this.http.isRequesting,
-      timestamp: Date.now(),
-    };
-  }
-}
-
-interface RequestProgress {
-  activeCount: number;
-  isRequesting: boolean;
-  timestamp: number;
-}
+```html
+<p role="status">Active requests: ${http.activeRequestCount}</p>
 ```
 
 ### Request Queue Visualization
 
-Display active requests in real-time:
-
-```typescript
-export class RequestQueueVisualizer {
-  private http = resolve(IHttpClient);
-  private queueDisplay: HTMLElement;
-
-  constructor(queueDisplay: HTMLElement) {
-    this.queueDisplay = queueDisplay;
-    this.setupVisualization();
-  }
-
-  private setupVisualization() {
-    this.http.configure(config => config
-      .withDispatcher(document.body)
-      .withInterceptor({
-        request: (request) => {
-          this.updateDisplay();
-          return request;
-        },
-
-        response: (response) => {
-          this.updateDisplay();
-          return response;
-        },
-
-        responseError: (error) => {
-          this.updateDisplay();
-          throw error;
-        }
-      })
-    );
-  }
-
-  private updateDisplay() {
-    const count = this.http.activeRequestCount;
-    const status = this.http.isRequesting ? 'active' : 'idle';
-
-    this.queueDisplay.innerHTML = `
-      <div class="request-queue ${status}">
-        <div class="status">${status.toUpperCase()}</div>
-        <div class="count">
-          <span class="number">${count}</span>
-          <span class="label">${count === 1 ? 'request' : 'requests'} active</span>
-        </div>
-        <div class="indicator">
-          ${this.createIndicatorDots(count)}
-        </div>
-      </div>
-    `;
-  }
-
-  private createIndicatorDots(count: number): string {
-    return Array.from({ length: Math.min(count, 10) }, () =>
-      '<span class="dot"></span>'
-    ).join('');
-  }
-}
-```
+Queued work doesn't count until it calls the client. To display waiting uploads separately, show the queue's length alongside the active count. See [Request Queuing](#request-queuing).
 
 ### Best Practices for Request Tracking
 
 #### 1. Use Events for UI Updates
 
-Prefer lifecycle events over polling for UI updates:
-
-```typescript
-// Good - Event-driven
-document.body.addEventListener(HttpClientEvent.started, () => {
-  showLoadingSpinner();
-});
-
-// Avoid - Polling
-setInterval(() => {
-  if (this.http.isRequesting) {
-    showLoadingSpinner();
-  }
-}, 100);
-```
+Outside Aurelia, use the events above instead of polling. A quick request can finish before the start event arrives.
 
 #### 2. Single Event Dispatcher
 
-Configure the dispatcher once during initialization:
-
-```typescript
-export class HttpClientSetup {
-  static initialize(http: IHttpClient) {
-    http.configure(config => config
-      .withDispatcher(document.body)
-      .withBaseUrl('/api')
-      // ... other configuration
-    );
-  }
-}
-```
+Configure the dispatcher on the client you want to monitor. Events bubble, so clients dispatching to the same element can wake up each other's listeners.
 
 #### 3. Cleanup Event Listeners
 
-Always remove event listeners when components are destroyed:
-
-```typescript
-export class RequestMonitorComponent {
-  private startedListener: EventListener;
-  private drainedListener: EventListener;
-
-  constructor() {
-    this.startedListener = () => this.onRequestsStarted();
-    this.drainedListener = () => this.onRequestsDrained();
-
-    document.body.addEventListener(HttpClientEvent.started, this.startedListener);
-    document.body.addEventListener(HttpClientEvent.drained, this.drainedListener);
-  }
-
-  dispose() {
-    document.body.removeEventListener(HttpClientEvent.started, this.startedListener);
-    document.body.removeEventListener(HttpClientEvent.drained, this.drainedListener);
-  }
-}
-```
+When using `watchRequests` in a component, pair setup in `attached` with the returned cleanup function in `detaching`. Don't dispose a shared client just to remove your listeners.
 
 #### 4. Combine with Interceptors
 
-Use interceptors for detailed request tracking:
-
-```typescript
-export class DetailedRequestTracker {
-  private http = resolve(IHttpClient);
-
-  constructor() {
-    this.http.configure(config => config
-      .withDispatcher(document.body)
-      .withInterceptor({
-        request: (request) => {
-          // Track individual request start
-          console.log('Request started:', request.url);
-          console.log('Total active:', this.http.activeRequestCount);
-          return request;
-        },
-
-        response: (response, request) => {
-          // Track individual request completion
-          console.log('Request completed:', request?.url);
-          console.log('Remaining active:', this.http.activeRequestCount - 1);
-          return response;
-        }
-      })
-    );
-  }
-}
-```
+Use [interceptors](./interceptors.md) to record individual attempts. The count inside a response hook still includes the current call.
 
 ### Summary
 
-Request tracking provides:
-
-- **`activeRequestCount`**: Number of currently active requests
-- **`isRequesting`**: Boolean indicating if any requests are active
-- **`HttpClientEvent.started`**: Fired when first request starts
-- **`HttpClientEvent.drained`**: Fired when all requests complete
-- **`withDispatcher(node)`**: Configure DOM node for event dispatching
-
-These features enable robust loading indicators, progress tracking, and request coordination in your applications.
+Use `isRequesting` for busy state and `activeRequestCount` for the number of active calls. Neither tells you how many bytes have been uploaded or downloaded.
 
 ## Advanced Authentication Patterns
 
 ### Automatic Token Refresh
 
-Handle token expiration and refresh transparently:
+If an API GET returns 401, refresh once and try the GET again. A second 401 should reach your caller. Don't send the refresh request through the same interceptor or replay a POST with a spent body.
+
+On **RC.2**, omit `withRetry()`: it can lose the URL and retry limit. You can limit the attempts in the calling code on either version. Here `http` has no bearer interceptor and uses the default behavior of resolving HTTP errors. Supply `refresh` from your app; it must update the token before it resolves.
 
 ```typescript
-export class TokenRefreshService {
-  private http = resolve(IHttpClient);
-  private refreshPromise: Promise<string> | null = null;
+import type { IHttpClient } from '@aurelia/fetch-client';
 
-  constructor() {
-    this.setupTokenRefresh();
-  }
+export function createProfileLoader(
+  http: IHttpClient,
+  currentToken: () => string,
+  refresh: () => Promise<void>
+) {
+  let refreshing: Promise<void> | undefined;
+  const getProfile = () => http.get('https://api.example.com/profile', {
+    headers: { Authorization: `Bearer ${currentToken()}` }
+  });
 
-  private setupTokenRefresh() {
-    this.http.configure(config => config.withInterceptor({
-      async responseError(error, request, client) {
-        if (error instanceof Response && error.status === 401) {
-          // Token expired, try to refresh
-          try {
-            const newToken = await this.refreshAccessToken();
-            
-            // Retry original request with new token
-            const newRequest = new Request(request.url, {
-              method: request.method,
-              headers: {
-                ...Object.fromEntries(request.headers.entries()),
-                'Authorization': `Bearer ${newToken}`
-              },
-              body: request.body
-            });
-            
-            return client.fetch(newRequest);
-          } catch (refreshError) {
-            // Refresh failed, redirect to login
-            this.redirectToLogin();
-            throw error;
-          }
-        }
-        
-        throw error;
-      }
-    }));
-  }
-
-  private async refreshAccessToken(): Promise<string> {
-    // Prevent multiple simultaneous refresh attempts
-    if (this.refreshPromise) {
-      return this.refreshPromise;
+  return async () => {
+    let response = await getProfile();
+    if (response.status === 401) {
+      refreshing ??= refresh().finally(() => { refreshing = undefined; });
+      await refreshing;
+      response = await getProfile();
     }
-
-    this.refreshPromise = this.performTokenRefresh();
-    
-    try {
-      const token = await this.refreshPromise;
-      return token;
-    } finally {
-      this.refreshPromise = null;
-    }
-  }
-
-  private async performTokenRefresh(): Promise<string> {
-    const refreshToken = this.getRefreshToken();
-    if (!refreshToken) {
-      throw new Error('No refresh token available');
-    }
-
-    const response = await fetch('/api/auth/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken })
-    });
-
-    if (!response.ok) {
-      throw new Error('Token refresh failed');
-    }
-
-    const { accessToken, refreshToken: newRefreshToken } = await response.json();
-    
-    // Store new tokens
-    this.storeTokens(accessToken, newRefreshToken);
-    
-    return accessToken;
-  }
-
-  private getRefreshToken(): string | null {
-    const tokens = localStorage.getItem('auth_tokens');
-    return tokens ? JSON.parse(tokens).refreshToken : null;
-  }
-
-  private storeTokens(accessToken: string, refreshToken: string) {
-    const tokens = {
-      accessToken,
-      refreshToken,
-      expiresAt: Date.now() + (55 * 60 * 1000) // 55 minutes
-    };
-    localStorage.setItem('auth_tokens', JSON.stringify(tokens));
-  }
-
-  private redirectToLogin() {
-    localStorage.removeItem('auth_tokens');
-    window.location.href = '/login';
-  }
+    if (!response.ok) throw response;
+    return response.json();
+  };
 }
 ```
+
+Create the loader once per session: `const loadProfile = createProfileLoader(http, currentToken, refresh);`. To fetch the profile, call `await loadProfile()`. Calls that reach the refresh step while a refresh is pending share it. A failed refresh rejects the call without repeating the GET.
+
+If you also need automatic retries for 5xx responses, use the [token-aware client recipe](./outcome-recipes.md#id-1.-token-aware-api-client-with-automatic-retries) **instead**. Don't combine them: that recipe rejects a 401, but this loader needs to read its status.
 
 ## Request Batching and Coordination
 
 ### Request Deduplication
 
-Prevent duplicate concurrent requests:
+For identical requests for public data, share the pending result, not a `Response` body. Here the catalog varies only by language. Use the same URL for the lookup and the GET, and share one service instance between callers.
 
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
+
 export class RequestDeduplicationService {
   private http = resolve(IHttpClient);
-  private pendingRequests = new Map<string, Promise<Response>>();
+  private pending = new Map<string, Promise<unknown>>();
 
-  constructor() {
-    this.setupDeduplication();
+  getCatalog(language = 'en') {
+    const url = '/api/catalog?lang=' + encodeURIComponent(language);
+    const existing = this.pending.get(url);
+    if (existing) return existing;
+
+    const result = this.loadCatalog(url).finally(() => this.pending.delete(url));
+    this.pending.set(url, result);
+    return result;
   }
 
-  private setupDeduplication() {
-    this.http.configure(config => config.withInterceptor({
-      request: (request) => {
-        // Only deduplicate GET requests
-        if (request.method !== 'GET') {
-          return request;
-        }
-
-        const key = this.getRequestKey(request);
-        const existingRequest = this.pendingRequests.get(key);
-
-        if (existingRequest) {
-          // Return the existing request's promise
-          return existingRequest.then(response => response.clone());
-        }
-
-        // Store the request promise
-        const requestPromise = fetch(request).then(response => {
-          // Clean up when request completes
-          this.pendingRequests.delete(key);
-          return response;
-        }).catch(error => {
-          // Clean up on error too
-          this.pendingRequests.delete(key);
-          throw error;
-        });
-
-        this.pendingRequests.set(key, requestPromise);
-        
-        // Return the request to continue normal processing
-        return request;
-      }
-    }));
-  }
-
-  private getRequestKey(request: Request): string {
-    // Create unique key based on URL and headers
-    const headers = Array.from(request.headers.entries()).sort();
-    return `${request.method}:${request.url}:${JSON.stringify(headers)}`;
+  private async loadCatalog(url: string): Promise<unknown> {
+    const response = await this.http.get(url);
+    if (!response.ok) throw response;
+    return response.json();
   }
 }
 ```
 
+Start two `getCatalog('en')` calls and one `getCatalog('fr')` before any finishes. Expect two GETs. The English callers share one parsed value, so don't mutate it. After success or failure the next call for that language starts a new GET.
+
+Don't combine calls if the user, request options or cancellation requirements differ. Starting a separate `fetch(request)` inside a request interceptor and returning the request still lets the client send it again.
+
 ### Request Queuing
 
-Queue and coordinate multiple requests:
+Limit uploads to three active calls per service instance. Don't set a default content type for these uploads; the browser adds the multipart boundary.
 
 ```typescript
+import { IHttpClient } from '@aurelia/fetch-client';
+import { resolve } from '@aurelia/kernel';
+
 export class RequestQueueService {
   private http = resolve(IHttpClient);
-  private requestQueue: Array<() => Promise<any>> = [];
-  private isProcessing = false;
+  private requestQueue: Array<() => Promise<void>> = [];
   private maxConcurrent = 3;
   private activeRequests = 0;
 
-  async queueRequest<T>(requestFn: () => Promise<T>): Promise<T> {
+  get waiting() {
+    return this.requestQueue.length;
+  }
+
+  queueRequest<T>(requestFn: () => Promise<T>): Promise<T> {
     return new Promise((resolve, reject) => {
       this.requestQueue.push(async () => {
         try {
-          const result = await requestFn();
-          resolve(result);
+          resolve(await requestFn());
         } catch (error) {
           reject(error);
         }
       });
 
-      this.processQueue();
+      void this.processQueue();
     });
   }
 
   private async processQueue() {
-    if (this.isProcessing || this.activeRequests >= this.maxConcurrent) {
-      return;
-    }
-
+    if (this.activeRequests >= this.maxConcurrent) return;
     const request = this.requestQueue.shift();
-    if (!request) {
-      return;
-    }
+    if (!request) return;
 
-    this.isProcessing = true;
     this.activeRequests++;
-
     try {
       await request();
     } finally {
       this.activeRequests--;
-      this.isProcessing = false;
-      
-      // Process next request in queue
-      if (this.requestQueue.length > 0) {
-        setTimeout(() => this.processQueue(), 0);
-      }
+      void this.processQueue();
     }
   }
 
-  // Usage example
   async uploadFiles(files: File[]) {
-    const uploadPromises = files.map(file => 
-      this.queueRequest(() => 
-        this.http.post('/api/upload', this.createFormData(file))
-      )
+    const uploadPromises = files.map(file =>
+      this.queueRequest(async () => {
+        const response = await this.http.post('/api/upload', this.createFormData(file));
+        if (!response.ok) throw response;
+        return response;
+      })
     );
 
     return Promise.all(uploadPromises);
@@ -938,234 +359,34 @@ export class RequestQueueService {
 }
 ```
 
+If one upload fails, `Promise.all` rejects but the other uploads still run.
+
 ## Performance Optimization
 
 ### Request Timeout Management
 
-Implement sophisticated timeout handling:
+Pass a signal when you make the request. This example uses a browser that supports `AbortSignal.timeout` and `AbortSignal.any`. Use it without a retry interceptor.
 
 ```typescript
-export class TimeoutService {
-  private http = resolve(IHttpClient);
+import type { IHttpClient } from '@aurelia/fetch-client';
 
-  constructor() {
-    this.setupTimeouts();
-  }
-
-  private setupTimeouts() {
-    this.http.configure(config => config.withInterceptor({
-      request: (request) => {
-        // Add timeout based on request type
-        const timeout = this.getTimeoutForRequest(request);
-        
-        if (timeout > 0) {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), timeout);
-          
-          // Store cleanup function
-          (request as any).__timeoutId = timeoutId;
-          
-          return new Request(request, { signal: controller.signal });
-        }
-        
-        return request;
-      },
-      
-      response: (response, request) => {
-        // Clear timeout on successful response
-        const timeoutId = (request as any).__timeoutId;
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-        }
-        return response;
-      },
-      
-      responseError: (error, request) => {
-        // Clear timeout on error
-        const timeoutId = (request as any).__timeoutId;
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-        }
-        
-        // Convert AbortError to TimeoutError for clarity
-        if (error.name === 'AbortError') {
-          throw new Error(`Request timeout: ${request?.url}`);
-        }
-        
-        throw error;
-      }
-    }));
-  }
-
-  private getTimeoutForRequest(request: Request): number {
-    const url = new URL(request.url);
-    
-    // Different timeouts for different types of requests
-    if (url.pathname.includes('/upload')) {
-      return 300_000; // 5 minutes for uploads
-    } else if (url.pathname.includes('/reports')) {
-      return 120_000; // 2 minutes for reports
-    } else if (request.method === 'GET') {
-      return 30_000;  // 30 seconds for GET requests
-    } else {
-      return 60_000;  // 1 minute for other requests
-    }
-  }
+export function getReport(http: IHttpClient, caller?: AbortSignal, timeoutMs = 120_000) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
+  return http.get('/api/reports', { signal });
 }
 ```
+
+Before the headers arrive, a timeout rejects this call with `TimeoutError` and a plain `controller.abort()` with `AbortError`. After that, either can interrupt a body read with `AbortError`. To tell them apart, move the read and its `catch` inside `getReport` so you can check the combined signal's `reason` if it was aborted. [Time-boxed requests](./outcome-recipes.md#id-4.-time-boxed-requests-with-automatic-timeout) shows this for a deadline alone.
 
 ### Response Compression Handling
 
-Handle compressed responses efficiently:
-
-```typescript
-export class CompressionService {
-  private http = resolve(IHttpClient);
-
-  constructor() {
-    this.setupCompression();
-  }
-
-  private setupCompression() {
-    this.http.configure(config => config
-      .withDefaults({
-        headers: {
-          'Accept-Encoding': 'gzip, deflate, br'
-        }
-      })
-      .withInterceptor({
-        response: (response) => {
-          const encoding = response.headers.get('content-encoding');
-          
-          if (encoding) {
-            console.log(`Response compressed with: ${encoding}`);
-            
-            // The browser automatically decompresses, but we can log it
-            const originalSize = response.headers.get('content-length');
-            if (originalSize) {
-              console.log(`Compressed size: ${originalSize} bytes`);
-            }
-          }
-          
-          return response;
-        }
-      })
-    );
-  }
-}
-```
+The browser negotiates compression and decodes the response. Don't try to set `Accept-Encoding` from a browser interceptor. If the server exposes `Content-Encoding`, you can inspect it with `response.headers.get('Content-Encoding')`.
 
 ## Testing and Debugging Support
 
 ### Request/Response Logging
 
-Comprehensive logging for development and debugging:
+To follow a call from the browser to the server, [give each request an ID](./outcome-recipes.md#id-5.-correlated-requests-with-logging).
 
-```typescript
-export class LoggingService {
-  private http = resolve(IHttpClient);
-  private isDevelopment = process.env.NODE_ENV === 'development';
-
-  constructor() {
-    if (this.isDevelopment) {
-      this.setupDetailedLogging();
-    } else {
-      this.setupProductionLogging();
-    }
-  }
-
-  private setupDetailedLogging() {
-    this.http.configure(config => config.withInterceptor({
-      request: (request) => {
-        const requestId = this.generateRequestId();
-        (request as any).__requestId = requestId;
-        
-        console.group(`🚀 Request ${requestId}`);
-        console.log('Method:', request.method);
-        console.log('URL:', request.url);
-        console.log('Headers:', Object.fromEntries(request.headers.entries()));
-        
-        if (request.body) {
-          this.logRequestBody(request);
-        }
-        console.groupEnd();
-        
-        return request;
-      },
-      
-      response: async (response, request) => {
-        const requestId = (request as any).__requestId;
-        const responseClone = response.clone();
-        
-        console.group(`✅ Response ${requestId}`);
-        console.log('Status:', response.status, response.statusText);
-        console.log('Headers:', Object.fromEntries(response.headers.entries()));
-        
-        try {
-          const body = await responseClone.text();
-          if (body) {
-            console.log('Body:', this.formatResponseBody(body, response));
-          }
-        } catch (error) {
-          console.log('Body: (could not read)');
-        }
-        
-        console.groupEnd();
-        return response;
-      },
-      
-      responseError: (error, request) => {
-        const requestId = (request as any).__requestId;
-        
-        console.group(`❌ Error ${requestId}`);
-        console.error('Error:', error);
-        console.groupEnd();
-        
-        throw error;
-      }
-    }));
-  }
-
-  private setupProductionLogging() {
-    this.http.configure(config => config.withInterceptor({
-      responseError: (error, request) => {
-        // Only log errors in production
-        console.error('HTTP Error:', {
-          url: request?.url,
-          method: request?.method,
-          error: error.message,
-          timestamp: new Date().toISOString()
-        });
-        
-        throw error;
-      }
-    }));
-  }
-
-  private logRequestBody(request: Request) {
-    // Note: This is tricky because Request.body is a stream
-    // In practice, you might want to log at a higher level
-    console.log('Body: (stream - cannot log without consuming)');
-  }
-
-  private formatResponseBody(body: string, response: Response): any {
-    const contentType = response.headers.get('content-type') || '';
-    
-    if (contentType.includes('application/json')) {
-      try {
-        return JSON.parse(body);
-      } catch {
-        return body;
-      }
-    }
-    
-    return body.length > 200 ? `${body.substring(0, 200)}...` : body;
-  }
-
-  private generateRequestId(): string {
-    return Math.random().toString(36).substring(2, 8);
-  }
-}
-```
-
-These advanced patterns demonstrate the full power of the Aurelia Fetch Client for enterprise applications. The combination of interceptors, event monitoring, caching, and authentication patterns provides a robust foundation for complex HTTP client requirements.
+In development, log the method, status and elapsed time rather than credentials, query strings or bodies. To see the difference between HTTP and network errors, try a 404 and then go offline. With no rejection interceptor, only the network error goes to `responseError`. See [Error Handling Interceptor](./interceptors.md#error-handling-interceptor).

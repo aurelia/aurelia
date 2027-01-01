@@ -1,6 +1,11 @@
 # Utilities and Lifecycle Management
 
-This guide covers advanced utilities, lifecycle methods, error handling, and cache implementation details for the Aurelia Fetch Client.
+Use `buildRequest()` to inspect a request before sending it, `dispose()` to release resources on a client you own, and `json()` to serialize a request body. The browser examples use these imports as needed. Aurelia creates the classes that call `resolve`. A standalone `http` in a fragment is an `IHttpClient` you've already resolved.
+
+```typescript
+import { IHttpClient, json } from '@aurelia/fetch-client';
+import { newInstanceOf, resolve } from '@aurelia/kernel';
+```
 
 ## Advanced HttpClient Methods
 
@@ -11,34 +16,26 @@ The `buildRequest()` method allows you to construct a `Request` object using the
 #### Method Signature
 
 ```typescript
-buildRequest(input: string | Request, init?: RequestInit): Request
+buildRequest(input: string | Request, init: RequestInit | undefined): Request
 ```
 
 #### How It Works
 
-The `buildRequest()` method:
+For a string URL, the client prepends `baseUrl` to a relative path, applies defaults and request options, and fills in missing headers. It doesn't run interceptors. In TypeScript, pass `undefined` as the second argument if you have no options.
 
-1. Applies the client's `baseUrl` to relative URLs
-2. Merges the client's default `RequestInit` settings with provided options
-3. Applies default headers
-4. Auto-detects JSON content and sets appropriate `Content-Type` header
-5. Returns a fully-configured `Request` object
+For an existing `Request`, it returns **the same object** and can add missing default headers. It ignores the second argument and doesn't replace the URL, method or credentials. To change options, construct a new `Request` first.
 
 #### Basic Usage
 
 ```typescript
-import { IHttpClient } from '@aurelia/fetch-client';
-import { resolve } from '@aurelia/kernel';
-
 export class RequestBuilderService {
-  private http = resolve(IHttpClient);
+  private http = resolve(newInstanceOf(IHttpClient));
 
   constructor() {
     this.http.configure(config => config
       .withBaseUrl('https://api.example.com')
       .withDefaults({
         headers: {
-          'Authorization': 'Bearer token123',
           'Accept': 'application/json'
         }
       })
@@ -47,11 +44,10 @@ export class RequestBuilderService {
 
   buildExampleRequest() {
     // Build a request without sending it
-    const request = this.http.buildRequest('/users/123');
+    const request = this.http.buildRequest('/users/123', undefined);
 
     console.log(request.url);        // 'https://api.example.com/users/123'
     console.log(request.method);     // 'GET'
-    console.log(request.headers.get('Authorization')); // 'Bearer token123'
     console.log(request.headers.get('Accept'));        // 'application/json'
 
     return request;
@@ -92,10 +88,7 @@ export class AdvancedRequestBuilder {
   buildFromExistingRequest() {
     // You can also pass an existing Request object
     const originalRequest = new Request('https://example.com/api/data');
-    const enhancedRequest = this.http.buildRequest(originalRequest);
-
-    // The enhanced request will have the client's defaults applied
-    return enhancedRequest;
+    return this.http.buildRequest(originalRequest, undefined); // same object
   }
 }
 ```
@@ -113,9 +106,9 @@ export class RequestDebugger {
     const request = this.http.buildRequest(url, init);
 
     console.group('Request Details');
-    console.log('URL:', request.url);
+    console.log('Origin:', new URL(request.url).origin);
     console.log('Method:', request.method);
-    console.log('Headers:', Object.fromEntries(request.headers.entries()));
+    console.log('Content-Type:', request.headers.get('Content-Type'));
     console.log('Mode:', request.mode);
     console.log('Credentials:', request.credentials);
     console.groupEnd();
@@ -139,16 +132,14 @@ export class RequestQueue {
     this.queue.push(request);
   }
 
-  async processQueue() {
+  processQueue() {
     console.log(`Processing ${this.queue.length} queued requests`);
 
-    // Process all queued requests
-    const results = await Promise.all(
-      this.queue.map(request => this.http.fetch(request))
+    // Take this batch before awaiting. New arrivals stay in the queue.
+    const batch = this.queue.splice(0);
+    return Promise.allSettled(
+      batch.map(request => this.http.fetch(request))
     );
-
-    this.queue = [];
-    return results;
   }
 }
 ```
@@ -160,25 +151,12 @@ export class RequestAdapter {
   private http = resolve(IHttpClient);
 
   buildForExternalLibrary(url: string) {
-    // Build request with HttpClient configuration
-    const request = this.http.buildRequest(url);
-
-    // Pass to third-party library that expects a Request object
-    return someExternalLibrary.processRequest(request);
-  }
-
-  buildForWebSocket(url: string) {
-    // Build HTTP request to get configuration
-    const httpRequest = this.http.buildRequest(url);
-
-    // Use request details to configure WebSocket
-    const wsUrl = httpRequest.url.replace('http', 'ws');
-    const authHeader = httpRequest.headers.get('Authorization');
-
-    return new WebSocket(wsUrl, ['protocol', authHeader]);
+    return this.http.buildRequest(url, undefined);
   }
 }
 ```
+
+Pass the result only to a library that expects a `Request`. Sending it outside the client bypasses interceptors. A WebSocket's protocols argument is not a place for an HTTP Authorization header.
 
 ##### 4. Conditional Request Execution
 
@@ -188,7 +166,7 @@ export class ConditionalRequestService {
 
   async fetchWithCondition(url: string, shouldFetch: () => boolean) {
     // Build the request early
-    const request = this.http.buildRequest(url);
+    const request = this.http.buildRequest(url, undefined);
 
     // Perform expensive computation or wait for condition
     await this.waitForCondition();
@@ -210,10 +188,10 @@ export class ConditionalRequestService {
 
 #### Important Notes
 
-1. **BaseURL Resolution**: Relative URLs are resolved against the configured `baseUrl`
-2. **Header Merging**: Default headers are merged with request-specific headers (request headers take precedence)
-3. **Content-Type Detection**: JSON bodies automatically get `Content-Type: application/json`
-4. **Request Reusability**: Built `Request` objects can be reused with `fetch()` but remember that request bodies can only be read once
+1. **Base URL**: The client concatenates strings. Use one slash at the join, as in `https://api.example.com` and `/users/123`.
+2. **Header merging**: Request headers take precedence over defaults. Even an absolute URL can receive default headers, so don't attach credentials indiscriminately.
+3. **Content type**: For a string URL with a JSON string body, the client sets `Content-Type: application/json` unless you specified a content type in the request or the defaults.
+4. **Request bodies**: A consumed body can't be sent again. If another read is necessary, clone the request before consuming it.
 
 ### dispose()
 
@@ -233,112 +211,55 @@ When `dispose()` is called:
 2. Clears the interceptor array
 3. Removes the event dispatcher reference
 
+It doesn't cancel in-flight requests or reset the base URL and defaults. Use an [abort signal](./abort-controller.md) to cancel requests.
+
 #### Basic Usage
 
-```typescript
-import { IHttpClient } from '@aurelia/fetch-client';
-import { resolve } from '@aurelia/kernel';
-
-export class HttpClientService {
-  private http = resolve(IHttpClient);
-
-  constructor() {
-    this.setupClient();
-  }
-
-  private setupClient() {
-    this.http.configure(config => config
-      .withBaseUrl('https://api.example.com')
-      .withInterceptor({
-        request: (request) => {
-          console.log('Processing request');
-          return request;
-        },
-        dispose: () => {
-          console.log('Interceptor disposed');
-        }
-      })
-    );
-  }
-
-  // Cleanup method
-  dispose() {
-    console.log('Disposing HttpClient');
-    this.http.dispose();
-    // This will:
-    // 1. Call dispose() on all interceptors
-    // 2. Clear the interceptor array
-    // 3. Remove dispatcher reference
-  }
-}
-```
+`resolve(IHttpClient)` normally returns a shared client. Don't dispose it when one component leaves: you'd remove the interceptors for everyone else too. For a private client, resolve `newInstanceOf(IHttpClient)` and dispose it when its owner is finished.
 
 #### Interceptor Cleanup
 
-Interceptors can implement a `dispose()` method for cleanup:
+If an interceptor registers a listener, remove it when the client calls its `dispose()`.
 
 ```typescript
-export class ResourceManagingInterceptor implements IFetchInterceptor {
-  private intervalId: number;
-  private eventListeners: Array<{ target: EventTarget; type: string; listener: EventListener }> = [];
+import type { IFetchInterceptor } from '@aurelia/fetch-client';
+
+export class RequestCounter implements IFetchInterceptor {
+  private count = 0;
+  private report = () => console.log('Requests:', this.count);
 
   constructor() {
-    // Set up resources
-    this.intervalId = setInterval(() => {
-      console.log('Background task');
-    }, 60000);
-
-    // Add event listeners
-    const listener = () => console.log('Event');
-    document.addEventListener('visibilitychange', listener);
-    this.eventListeners.push({ target: document, type: 'visibilitychange', listener });
+    document.addEventListener('visibilitychange', this.report);
   }
 
-  request(request: Request): Request {
+  request(request: Request) {
+    this.count++;
     return request;
   }
 
-  dispose(): void {
-    // Clean up interval
-    clearInterval(this.intervalId);
-
-    // Remove event listeners
-    this.eventListeners.forEach(({ target, type, listener }) => {
-      target.removeEventListener(type, listener);
-    });
-    this.eventListeners.length = 0;
-
-    console.log('Interceptor resources cleaned up');
+  dispose() {
+    document.removeEventListener('visibilitychange', this.report);
   }
 }
 ```
 
 #### Component Lifecycle Integration
 
-Integrate with Aurelia component lifecycle:
+Using the interceptor above in a component view model:
 
 ```typescript
-export class ApiService {
-  private http = resolve(IHttpClient);
+export class ReportPanel {
+  private http = resolve(newInstanceOf(IHttpClient));
 
   constructor() {
-    this.setupHttpClient();
+    this.http.configure(config => config.withInterceptor(new RequestCounter()));
   }
 
-  private setupHttpClient() {
-    this.http.configure(config => config
-      .withBaseUrl('https://api.example.com')
-      .withInterceptor(new ResourceManagingInterceptor())
-    );
+  fetchData() {
+    return this.http.get('/api/report');
   }
 
-  async fetchData() {
-    return this.http.get('/data');
-  }
-
-  // Called by Aurelia when component is disposed
   dispose() {
-    // Clean up HttpClient and all its interceptors
     this.http.dispose();
   }
 }
@@ -346,41 +267,11 @@ export class ApiService {
 
 #### Complete Cleanup Example
 
-```typescript
-export class ManagedHttpClientService {
-  private http = resolve(IHttpClient);
-  private cacheInterceptor: CacheInterceptor;
-  private retryInterceptor: RetryInterceptor;
-
-  constructor() {
-    this.cacheInterceptor = new CacheInterceptor({ cacheTime: 300_000 });
-    this.retryInterceptor = new RetryInterceptor({ maxRetries: 3 });
-
-    this.http.configure(config => config
-      .withInterceptor(this.cacheInterceptor)
-      .withInterceptor(this.retryInterceptor)
-    );
-  }
-
-  dispose() {
-    // Option 1: Dispose individual interceptors manually
-    this.cacheInterceptor.dispose?.();
-    this.retryInterceptor.dispose?.();
-
-    // Option 2: Dispose entire client (calls dispose on all interceptors)
-    this.http.dispose();
-
-    console.log('All resources cleaned up');
-  }
-}
-```
+When Aurelia disposes `ReportPanel`, the component disposes its own client, which calls `RequestCounter.dispose()`. Don't call both methods yourself. If you instantiate a service rather than a component, arrange for its owner to call its cleanup method. Adding a `dispose()` method to an ordinary service doesn't tie it to the component's lifetime.
 
 #### Best Practices
 
-1. **Always implement cleanup**: If your interceptor allocates resources, implement `dispose()`
-2. **Component integration**: Call `http.dispose()` in component `dispose()` methods
-3. **Singleton clients**: For application-scoped clients, dispose on application shutdown
-4. **Testing**: Always dispose clients in test cleanup to prevent memory leaks
+In tests, dispose the client you created in teardown. To check the example, dispatch a `visibilitychange` event before and after disposal. The listener should report the count only before disposal.
 
 ## Utility Functions
 
@@ -418,6 +309,8 @@ export class JsonUtilityExample {
 
 #### With Request Body
 
+These endpoints return JSON on success. For a 204 No Content response, skip the body read.
+
 ```typescript
 import { IHttpClient, json } from '@aurelia/fetch-client';
 import { resolve } from '@aurelia/kernel';
@@ -428,6 +321,7 @@ export class UserService {
   async createUser(userData: UserData) {
     // Use json() utility to create request body
     const response = await this.http.post('/api/users', json(userData));
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   }
 
@@ -436,6 +330,7 @@ export class UserService {
       `/api/users/${userId}`,
       json(updates)
     );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   }
 }
@@ -481,12 +376,8 @@ export class AdvancedJsonService {
       values: [1, 2, 3, 4, 5]
     };
 
-    // Transform values during serialization
+    // Dates already reach the replacer as ISO strings.
     const jsonString = json(data, (key, value) => {
-      // Convert dates to ISO strings
-      if (value instanceof Date) {
-        return value.toISOString();
-      }
       // Convert arrays to comma-separated strings
       if (Array.isArray(value)) {
         return value.join(',');
@@ -567,21 +458,18 @@ export class ApiRequestBuilder {
 
     const response = await this.http.post(
       '/api/resources',
-      json(envelope, (key, value) => {
-        // Convert dates to ISO strings
-        if (value instanceof Date) {
-          return value.toISOString();
-        }
-        return value;
-      })
+      json(envelope)
     );
 
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   }
 }
 ```
 
 ##### Data Sanitization
+
+This example redacts only the exact field names listed. For an API with a fixed set of fields, send just those fields instead.
 
 ```typescript
 export class DataSanitizer {
@@ -612,7 +500,7 @@ const body2 = json(undefined);               // Returns '{}'
 
 // Using JSON.stringify() directly
 const body3 = JSON.stringify({ name: 'John' }); // Returns '{"name":"John"}'
-const body4 = JSON.stringify(undefined);        // Returns 'undefined'
+const body4 = JSON.stringify(undefined);        // Returns undefined, not a string
 
 // The json() utility treats undefined as an empty object,
 // which is more convenient for optional request bodies
@@ -620,27 +508,13 @@ const body4 = JSON.stringify(undefined);        // Returns 'undefined'
 
 ## Error Handling
 
-The Fetch Client includes a comprehensive error code system for debugging and error handling.
-
 ### Error Code System
 
-All errors from the Fetch Client use the `AUR50XX` code range and include helpful error messages in development mode.
+These codes identify Fetch Client configuration and interceptor errors. A network failure, cancellation or rejected `Response` need not have an Aurelia error code.
 
 #### Error Codes Reference
 
-```typescript
-enum ErrorNames {
-  http_client_fetch_fn_not_found = 5000,
-  http_client_configure_invalid_return = 5001,
-  http_client_configure_invalid_config = 5002,
-  http_client_configure_invalid_header = 5003,
-  http_client_more_than_one_retry_interceptor = 5004,
-  http_client_retry_interceptor_not_last = 5005,
-  http_client_invalid_request_from_interceptor = 5006,
-  retry_interceptor_invalid_exponential_interval = 5007,
-  retry_interceptor_invalid_strategy = 5008,
-}
-```
+The examples below show alternatives. Try each on a **fresh** client, not one after another: configuration can append interceptors even before a check fails. The wrong examples are deliberate failures. TypeScript can reject some before they reach the runtime check.
 
 ### AUR5000: Fetch Function Not Found
 
@@ -648,13 +522,13 @@ enum ErrorNames {
 
 **Cause**: The global `fetch` function is not available.
 
-**Solution**: Load a fetch polyfill before creating the client:
+**Solution**: For example, if you've installed `whatwg-fetch`, load it before creating the client:
 
 ```typescript
 import 'whatwg-fetch';
 ```
 
-Or register your own implementation of `fetch` on the Aurelia instance you start:
+Or register your own implementation of `fetch` on the Aurelia instance you start. Supply your app component and your fetch function in the two local modules:
 
 ```typescript
 import Aurelia, { Registration } from 'aurelia';
@@ -677,18 +551,18 @@ Aurelia.register(
 
 ```typescript
 // Wrong - returning wrong type
-this.http.configure(config => {
+http.configure(config => {
   return 'invalid'; // ❌ Returns string instead of configuration
 });
 
 // Correct - return configuration or void
-this.http.configure(config => {
+http.configure(config => {
   config.withBaseUrl('https://api.example.com');
   return config; // ✅ Return the configuration object
 });
 
 // Also correct - no return (void)
-this.http.configure(config => {
+http.configure(config => {
   config.withBaseUrl('https://api.example.com');
   // ✅ Void return is fine
 });
@@ -704,15 +578,15 @@ this.http.configure(config => {
 
 ```typescript
 // Wrong - invalid type
-this.http.configure('invalid'); // ❌
+http.configure('invalid'); // ❌
 
 // Correct - function
-this.http.configure(config => {
+http.configure(config => {
   config.withBaseUrl('https://api.example.com');
 }); // ✅
 
 // Correct - RequestInit object
-this.http.configure({
+http.configure({
   headers: { 'Accept': 'application/json' }
 }); // ✅
 ```
@@ -727,12 +601,12 @@ this.http.configure({
 
 ```typescript
 // Wrong - Headers instance
-this.http.configure(config => config.withDefaults({
+http.configure(config => config.withDefaults({
   headers: new Headers({ 'Accept': 'application/json' }) // ❌
 }));
 
 // Correct - plain object
-this.http.configure(config => config.withDefaults({
+http.configure(config => config.withDefaults({
   headers: { 'Accept': 'application/json' } // ✅
 }));
 ```
@@ -743,17 +617,19 @@ this.http.configure(config => config.withDefaults({
 
 **Cause**: Attempted to register more than one `RetryInterceptor`.
 
-**Solution**: Use only one retry interceptor:
+**Solution**: Use only one retry interceptor.
+
+> **2.0.0-rc.2:** The retry examples below explain configuration errors. Leave out `withRetry` in your app on this version. A retry can [send a GET to the wrong URL and lose the retry limit](./setting-up.md#automatic-retries).
 
 ```typescript
 // Wrong - multiple retry interceptors
-this.http.configure(config => config
+http.configure(config => config
   .withRetry({ maxRetries: 3 })
   .withRetry({ maxRetries: 5 }) // ❌ Second retry interceptor
 );
 
-// Correct - single retry interceptor
-this.http.configure(config => config
+// Correct on 2.0.0; omit withRetry on RC.2
+http.configure(config => config
   .withRetry({ maxRetries: 3 }) // ✅
 );
 ```
@@ -764,17 +640,17 @@ this.http.configure(config => config
 
 **Cause**: The retry interceptor was not registered as the final interceptor.
 
-**Solution**: Always register retry interceptor last:
+**Solution**: Register the retry interceptor last. Here `loggingInterceptor` is your own interceptor:
 
 ```typescript
 // Wrong - retry not last
-this.http.configure(config => config
+http.configure(config => config
   .withRetry({ maxRetries: 3 })        // ❌ Not last
   .withInterceptor(loggingInterceptor) // This comes after retry
 );
 
-// Correct - retry is last
-this.http.configure(config => config
+// Correct on 2.0.0; omit withRetry on RC.2
+http.configure(config => config
   .withInterceptor(loggingInterceptor)
   .withRetry({ maxRetries: 3 })        // ✅ Last interceptor
 );
@@ -782,9 +658,9 @@ this.http.configure(config => config
 
 ### AUR5006: Invalid Interceptor Result
 
-**Error Message**: "An invalid result was returned by the interceptor chain. Expected a Request or Response instance, but got [{value}]"
+**Error Message**: "An invalid result was returned by the interceptor chain. Expected a Request or Response instance, but got [{invalid]"
 
-**Cause**: An interceptor returned an invalid value (not a `Request` or `Response`).
+**Cause**: The request interceptor chain finished with something other than a `Request` or `Response`. The following fragments go inside `http.configure(config => { ... })`.
 
 **Solution**: Ensure interceptors return valid types:
 
@@ -817,13 +693,15 @@ config.withInterceptor({
 
 **Cause**: Exponential retry strategy configured with too short an interval.
 
-**Solution**: Use an interval of at least 1000 ms, or omit `interval` to use the one-second default.
+**Solution**: In the code for 2.0.0, use an interval of at least 1000 ms, or omit `interval` to use the one-second default.
+
+**On 2.0.0-rc.2**, the message says “less than or equal to”. Both 1000 ms and an omitted interval throw [AUR5007](../../developer-guides/error-messages/5000-to-5008/aur5007.md). An interval of 2000 ms passes that check but doesn't fix the [retry behavior](./setting-up.md#automatic-retries). Leave out `withRetry` on RC.2.
 
 ```typescript
 import { RetryStrategy } from '@aurelia/fetch-client';
 
 // Wrong - interval too short for exponential
-this.http.configure(config => config.withRetry({
+http.configure(config => config.withRetry({
   maxRetries: 3,
   strategy: RetryStrategy.exponential,
   interval: 500 // ❌ < 1000ms
@@ -833,8 +711,8 @@ this.http.configure(config => config.withRetry({
 ```typescript
 import { RetryStrategy } from '@aurelia/fetch-client';
 
-// Correct - interval >= 1000ms
-this.http.configure(config => config.withRetry({
+// Correct on 2.0.0; omit withRetry on RC.2
+http.configure(config => config.withRetry({
   maxRetries: 3,
   strategy: RetryStrategy.exponential,
   interval: 1000
@@ -845,7 +723,7 @@ this.http.configure(config => config.withRetry({
 
 **Error Message**: "Invalid retry strategy: {strategy}"
 
-**Cause**: Provided an invalid retry strategy value.
+**Cause**: The client tried to calculate a retry delay with an unsupported strategy. Configuration alone doesn't trigger this error. Use a `RetryStrategy` value or a function that returns the delay in milliseconds.
 
 **Solution**: Use valid retry strategy constants:
 
@@ -853,12 +731,14 @@ this.http.configure(config => config.withRetry({
 import { RetryStrategy } from '@aurelia/fetch-client';
 
 // Wrong - invalid strategy
-this.http.configure(config => config.withRetry({
+http.configure(config => config.withRetry({
+  maxRetries: 3,
   strategy: 'invalid' // ❌
 }));
 
-// Correct - use RetryStrategy enum
-this.http.configure(config => config.withRetry({
+// Correct on 2.0.0; omit withRetry on RC.2
+http.configure(config => config.withRetry({
+  maxRetries: 3,
   strategy: RetryStrategy.fixed // ✅
 }));
 
@@ -866,158 +746,34 @@ this.http.configure(config => config.withRetry({
 // - RetryStrategy.fixed
 // - RetryStrategy.incremental
 // - RetryStrategy.exponential
+// - RetryStrategy.random
 ```
 
 ### Error Handling Best Practices
 
 #### Development vs Production
 
-```typescript
-export class ErrorAwareService {
-  private http = resolve(IHttpClient);
-
-  async fetchWithErrorHandling(url: string) {
-    try {
-      return await this.http.get(url);
-    } catch (error) {
-      if (error instanceof Error) {
-        // In development, errors include full details and documentation links
-        if (process.env.NODE_ENV === 'development') {
-          console.error('Detailed error:', error.message);
-          // Error format: "AUR5000: <message>\n\nFor more information, see: <docs link>"
-        } else {
-          // In production, errors are concise
-          console.error('Error code:', error.message.split(':')[0]);
-        }
-      }
-      throw error;
-    }
-  }
-}
-```
+A development build includes a message and a documentation link. A production build can give just the code and details, such as `AUR5007:500`. Look up the code in the [error reference](../../developer-guides/error-messages/README.md). Don't assume a caught value has a `message` property.
 
 ## Cache Implementation Details
 
+The following details explain the response interceptor, not a working HTTP caching recipe. On RC.2 and in the current implementation a second GET can fail instead of returning a readable response. See [Caching](./caching.md) for caching data with `ICacheService` instead.
+
 ### Cache Key Generation
 
-The cache interceptor uses a simple but effective cache key strategy:
-
-```typescript
-// Cache key format
-const cacheKey = `${CacheInterceptor.prefix}${request.url}`;
-// Example: 'au:interceptor:https://api.example.com/users/123'
-```
-
-**Key Components:**
-- **Prefix**: `'au:interceptor:'` - Identifies Aurelia cache entries
-- **URL**: Full request URL including query parameters
-
-**Important Notes:**
-- Only the URL is used for cache keys
-- Request headers are NOT part of the cache key
-- Query parameters ARE part of the cache key (different query = different cache entry)
+The interceptor looks up GETs by `au:interceptor:` followed by the full `request.url`, including query parameters.
 
 #### Cache Key Examples
 
-```typescript
-// These create different cache entries:
-http.get('/api/users?page=1');  // Key: 'au:interceptor:/api/users?page=1'
-http.get('/api/users?page=2');  // Key: 'au:interceptor:/api/users?page=2'
-
-// These share the same cache entry:
-http.get('/api/users', { headers: { 'X-Custom': 'A' } });
-http.get('/api/users', { headers: { 'X-Custom': 'B' } });
-// Both use key: 'au:interceptor:/api/users'
-```
+A request to `https://api.example.com/users?page=1` uses `au:interceptor:https://api.example.com/users?page=1`. Page 2 has a different key. Two users requesting page 1 with different authorization headers have the **same** key.
 
 ### Cache Header Marker
 
-The cache interceptor uses a custom header to mark cached responses:
-
-```typescript
-// Header name
-CacheInterceptor.cacheHeader = 'x-au-fetch-cache';
-
-// Header value for cache hits
-response.headers.get('x-au-fetch-cache'); // 'hit'
-```
-
-**Usage:**
-
-```typescript
-export class CacheAwareService {
-  private http = resolve(IHttpClient);
-
-  async fetchWithCacheDetection(url: string) {
-    const response = await this.http.get(url);
-
-    if (response.headers.has('x-au-fetch-cache')) {
-      console.log('Response served from cache');
-    } else {
-      console.log('Response fetched from server');
-    }
-
-    return response.json();
-  }
-}
-```
+The interceptor tries to set `x-au-fetch-cache: hit` on a cached response. That can fail with immutable headers. Even if it succeeds, a previously read response body cannot be consumed again.
 
 ### Refresh Stale Immediate
 
-When `refreshStaleImmediate: true` is configured, the cache interceptor sets up automatic refresh timers:
-
-```typescript
-const cacheConfig = {
-  staleTime: 60_000,           // 1 minute
-  refreshStaleImmediate: true  // Enable automatic refresh
-};
-```
-
-**Behavior:**
-
-1. When data is cached, a timer is set for the `staleTime` duration
-2. When the timer fires:
-   - The cache entry is deleted
-   - The original request is automatically re-fetched
-   - The cache is updated with fresh data
-   - `CacheEvent.CacheStaleRefreshed` event is published
-
-**Example:**
-
-```typescript
-export class AutoRefreshExample {
-  private http = resolve(IHttpClient);
-  private cacheService = resolve(ICacheService);
-
-  constructor() {
-    const cacheInterceptor = new CacheInterceptor({
-      cacheTime: 300_000,           // 5 minutes total cache time
-      staleTime: 60_000,            // 1 minute until stale
-      refreshStaleImmediate: true   // Auto-refresh when stale
-    });
-
-    this.http.configure(config => config.withInterceptor(cacheInterceptor));
-
-    // Monitor refresh events
-    this.cacheService.subscribe(CacheEvent.CacheStaleRefreshed, (data) => {
-      console.log('Cache automatically refreshed:', data.key);
-    });
-  }
-
-  async getData() {
-    // First call: fetches from server, caches for 5 min, sets 1 min stale timer
-    const data1 = await this.http.get('/api/data');
-
-    // Calls within 1 minute: served from cache
-    const data2 = await this.http.get('/api/data');
-
-    // After 1 minute: cache automatically refreshed in background
-    // After refresh: new 5 min cache, new 1 min stale timer set
-
-    return data1;
-  }
-}
-```
+With `refreshStaleImmediate: true` and a positive `staleTime`, the interceptor asks the cache service to schedule a new request. That doesn't solve the response reuse problem.
 
 ## Summary
 
@@ -1026,7 +782,5 @@ This guide covered:
 - **buildRequest()**: Build requests without sending them
 - **dispose()**: Proper cleanup of HttpClient and interceptors
 - **json()**: Utility for JSON serialization with custom replacers
-- **Error Codes**: Complete AUR50XX error reference with solutions
-- **Cache Details**: Key generation, cache headers, and refresh behavior
-
-These advanced features enable robust, production-ready HTTP client implementations with proper resource management and error handling.
+- **Error Codes**: Distinguish configuration problems from fetch failures
+- **Cache Details**: Understand the limits of response caching

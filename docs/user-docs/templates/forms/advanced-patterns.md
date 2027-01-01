@@ -962,45 +962,36 @@ Track whether forms have been modified and warn users before losing changes.
 
 ### Complete Example: Article Editor with Unsaved Changes Warning
 
+Compare the fields on screen with the values you sent on the last successful save. If you send one title and type another while you wait, the new title is still unsaved.
+
+Keep the validation setup above and [configure the router](../../router/getting-started.md). This example uses Aurelia's naming conventions to pair the TypeScript and HTML files. Use `ArticleEditor` for `edit/:draftId` and the article list for `articles`. Start each new article in a fresh editor with a unique draft ID. The local backup keeps that key even after the server assigns an article ID. The example doesn't restore drafts.
+
+Assume `/api/articles` accepts a POST for a new article and a PUT with the ID for later saves. It saves the submitted values and returns JSON with the article's `id`. In this example **Publish** sends `published: true`. **Save** sends `published: false`, so it unpublishes a previously published article.
+
 ```typescript
 // src/components/article-editor.ts
-import { IContextRouter, RouteNode } from '@aurelia/router';
+import { IRouter, type Params } from '@aurelia/router';
 import { newInstanceForScope, resolve } from '@aurelia/kernel';
 import { IValidationRules } from '@aurelia/validation';
 import { IValidationController } from '@aurelia/validation-html';
 
-interface Article {
-  id: string | null;
-  title: string;
-  content: string;
-  tags: string[];
-  published: boolean;
-}
-
 export class ArticleEditor {
-  private article: Article = {
-    id: null,
-    title: '',
-    content: '',
-    tags: [],
-    published: false
-  };
+  article = { title: '', content: '', tagsText: '' };
+  private saved = this.snapshot();
+  private id: string | null = null;
+  private draftKey!: string;
 
-  private originalArticle: Article;
-  private tagsText = '';
-  private isDirty = false;
-  private isSaving = false;
+  isSaving = false;
+  message = '';
   private lastSaved: Date | null = null;
   private now = Date.now();
-  private autosaveTimer: any = null;
-  private dirtyTimer: any = null;
+  private autosaveTimer?: number;
 
   private validation = resolve(newInstanceForScope(IValidationController));
-  private router = resolve(IContextRouter);
-  private validationRules = resolve(IValidationRules);
+  router = resolve(IRouter);
 
   constructor() {
-    this.validationRules
+    resolve(IValidationRules)
       .on(this.article)
       .ensure('title')
         .required()
@@ -1008,152 +999,102 @@ export class ArticleEditor {
       .ensure('content')
         .required()
         .minLength(50);
-
-    // Store original state
-    this.originalArticle = JSON.parse(JSON.stringify(this.article));
-
-    // Setup autosave
-    this.setupAutosave();
   }
 
-  binding() {
-    // Track changes to mark form as dirty
-    this.watchForChanges();
+  loading(params: Params) {
+    this.draftKey = `article-draft:${params.draftId}`;
   }
 
-  detaching() {
-    // Clean up the timers
-    if (this.autosaveTimer) {
-      clearInterval(this.autosaveTimer);
-    }
-    if (this.dirtyTimer) {
-      clearInterval(this.dirtyTimer);
-    }
-  }
-
-  private watchForChanges() {
-    // Simple dirty checking - compare current to original
-    // In production, consider using a more robust solution
-    const checkDirty = () => {
-      this.isDirty = JSON.stringify(this.article) !== JSON.stringify(this.originalArticle);
-      this.now = Date.now(); // Keeps lastSavedText up to date
-    };
-
-    // Check after each property change
-    // You could use @observable or watch the properties more elegantly
-    this.dirtyTimer = setInterval(checkDirty, 500);
-  }
-
-  private setupAutosave() {
-    // Autosave every 30 seconds if dirty
-    this.autosaveTimer = setInterval(() => {
-      if (this.isDirty && !this.isSaving) {
-        this.saveDraft();
-      }
+  attached() {
+    this.autosaveTimer = window.setInterval(() => {
+      this.now = Date.now();
+      if (this.isDirty) this.saveDraft();
     }, 30000);
   }
 
-  async saveDraft() {
+  detaching() {
+    clearInterval(this.autosaveTimer);
+  }
+
+  get isDirty(): boolean {
+    return !this.matches(this.saved);
+  }
+
+  private snapshot() {
+    const { title, content, tagsText } = this.article;
+    return { title, content, tagsText };
+  }
+
+  private matches(fields: typeof this.article): boolean {
+    return this.article.title === fields.title
+      && this.article.content === fields.content
+      && this.article.tagsText === fields.tagsText;
+  }
+
+  canUnload(): boolean {
+    if (this.isSaving) return false;
+    return !this.isDirty
+      || confirm('You have unsaved changes. Are you sure you want to leave?');
+  }
+
+  saveDraft() {
+    try {
+      if (this.isDirty) {
+        const draft = { id: this.id, ...this.article };
+        localStorage.setItem(this.draftKey, JSON.stringify(draft));
+      } else {
+        localStorage.removeItem(this.draftKey);
+      }
+    } catch (error) {
+      console.error('Could not update the local draft:', error);
+    }
+  }
+
+  async save(published = false) {
     if (this.isSaving) return;
-
     this.isSaving = true;
+    this.message = '';
 
     try {
-      // Save to localStorage as draft
-      localStorage.setItem('article-draft', JSON.stringify(this.article));
+      const submitted = this.snapshot();
+      const result = await this.validation.validate();
+      if (!result.valid) return;
+      if (!this.matches(submitted)) {
+        this.message = 'The article changed during validation. Try again.';
+        return;
+      }
+
+      const { title, content, tagsText } = submitted;
+      const tags = tagsText.split(',').map(tag => tag.trim()).filter(tag => tag !== '');
+      const response = await fetch('/api/articles', {
+        method: this.id === null ? 'POST' : 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: this.id, title, content, tags, published })
+      });
+
+      if (!response.ok) throw new Error('Failed to save article');
+
+      const saved = await response.json();
+      this.id = saved.id;
+      this.saved = submitted;
       this.lastSaved = new Date();
-
-      console.log('Draft saved');
+      this.saveDraft();
+      this.message = published ? 'Submitted version published.' : 'Submitted version saved as unpublished.';
     } catch (error) {
-      console.error('Failed to save draft:', error);
-    } finally {
-      this.isSaving = false;
-    }
-  }
-
-  async publish() {
-    const result = await this.validation.validate();
-
-    if (!result.valid) {
+      this.message = 'Could not confirm the save.';
+      console.error('Failed to save article:', error);
       return;
-    }
-
-    this.isSaving = true;
-
-    try {
-      this.article.published = true;
-      await this.saveArticle();
-
-      // Update original state
-      this.originalArticle = JSON.parse(JSON.stringify(this.article));
-      this.isDirty = false;
-
-      // Clear draft
-      localStorage.removeItem('article-draft');
-
-      // Navigate away
-      await this.router.load('/articles');
-    } catch (error) {
-      console.error('Failed to publish:', error);
     } finally {
       this.isSaving = false;
     }
-  }
 
-  async save() {
-    const result = await this.validation.validate();
-
-    if (!result.valid) {
-      return;
+    if (published && !this.isDirty) {
+      try {
+        await this.router.load('/articles');
+      } catch (error) {
+        console.error('Article published, but the list could not open:', error);
+      }
     }
-
-    this.isSaving = true;
-
-    try {
-      this.article.published = false;
-      await this.saveArticle();
-      this.lastSaved = new Date();
-
-      // Update original state
-      this.originalArticle = JSON.parse(JSON.stringify(this.article));
-      this.isDirty = false;
-
-      // Clear draft
-      localStorage.removeItem('article-draft');
-    } catch (error) {
-      console.error('Failed to save:', error);
-    } finally {
-      this.isSaving = false;
-    }
-  }
-
-  private async saveArticle(): Promise<void> {
-    const response = await fetch('/api/articles', {
-      method: this.article.id ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(this.article)
-    });
-
-    if (!response.ok) {
-      throw new Error('Failed to save article');
-    }
-
-    const saved = await response.json();
-    this.article.id = saved.id;
-  }
-
-  // Router lifecycle hook - prevent navigation if dirty
-  canUnload(next: RouteNode | null, current: RouteNode): boolean {
-    if (!this.isDirty) {
-      return true;
-    }
-
-    // Show confirmation dialog
-    return confirm('You have unsaved changes. Are you sure you want to leave?');
-  }
-
-  updateTags() {
-    this.article.tags = this.tagsText.split(',').map(tag => tag.trim()).filter(tag => tag !== '');
   }
 
   get lastSavedText(): string {
@@ -1178,14 +1119,16 @@ export class ArticleEditor {
 
 ```html
 <!-- src/components/article-editor.html -->
-  <div class="article-editor">
+  <fieldset class="article-editor" disabled.bind="router.isNavigating">
+    <legend>Article</legend>
     <!-- Status bar -->
     <div class="editor-status">
       <span class="status-indicator ${isDirty ? 'dirty' : 'clean'}">
-        ${isDirty ? 'Unsaved changes' : 'All changes saved'}
+        ${isDirty ? 'Unsaved changes' : 'No unsaved changes'}
       </span>
-      <span class="last-saved">${lastSavedText}</span>
-      <span if.bind="isSaving" class="saving-indicator">Saving...</span>
+      <span class="last-saved">Server: ${lastSavedText}</span>
+      <span if.bind="isSaving" class="saving-indicator">Saving... Wait for the save to finish before leaving.</span>
+      <span role="status">${message}</span>
     </div>
 
     <!-- Editor form -->
@@ -1212,8 +1155,7 @@ export class ArticleEditor {
       <input
         type="text"
         id="tags"
-        value.bind="tagsText"
-        input.trigger="updateTags()"
+        value.bind="article.tagsText"
         placeholder="javascript, aurelia, web development">
     </div>
 
@@ -1232,27 +1174,27 @@ export class ArticleEditor {
         click.trigger="save()"
         disabled.bind="isSaving"
         class="btn btn-primary">
-        ${isSaving ? 'Saving...' : 'Save'}
+        Save
       </button>
 
       <button
         type="button"
-        click.trigger="publish()"
+        click.trigger="save(true)"
         disabled.bind="isSaving"
         class="btn btn-success">
-        ${isSaving ? 'Publishing...' : 'Publish'}
+        Publish
       </button>
     </div>
-  </div>
+  </fieldset>
 ```
 
-**Key Features**:
-- Dirty state tracking (compare current vs original)
-- Autosave to localStorage every 30 seconds
-- Last saved timestamp with human-readable formatting
-- Prevent navigation with `canUnload` router hook
-- Visual indicators for save state
-- Disable actions while saving
+The three editable fields are strings. Compare the tags as typed, including spaces, and build the array only for the request. That way, editing the tags can't change the submitted copy.
+
+**Save Draft** and the 30-second autosave back up edits in `localStorage`. Neither marks the article as saved on the server. After a successful request the editor backs up any newer edits or removes the draft if the fields still match. A failed request doesn't change which values count as saved.
+
+Try **Publish** with a title of at least 5 characters and content of at least 50. Change the tags while the request is pending. Success publishes the earlier version and leaves the newer edits on screen. Choose **Publish** again to publish those changes. With no further edits, the editor tries to open the list. If the list doesn't open, the article is still published.
+
+While saving, the editor blocks routed departures but lets you keep typing. Afterward, try leaving with unsaved changes. Cancel keeps your edits. If you confirm, navigation continues. The fieldset disables editing during navigation, including while the list loads after publication. Otherwise you could type after `canUnload` has already run. The hook doesn't cover reloading the document or closing the tab.
 
 ---
 

@@ -1,20 +1,26 @@
 ---
-description: Scenario-based patterns for @aurelia/fetch-client that solve common API challenges like auth, caching, and uploads.
+description: Handle expired tokens, reuse public data, cancel an upload, set a deadline and trace requests.
 ---
 
 # Fetch Client Outcome Recipes
 
-Use these patterns when you know the experience you want - resilient API calls, cache-friendly dashboards, or abortable uploads - and need the exact configuration steps.
+Try each recipe separately in a browser app, starting with the [default client](./setting-up.md#quick-start). If you combine interceptors, retry must come last.
 
 ## 1. Token-aware API client with automatic retries
 
 **Goal:** Send the access token with requests to this API. For GET requests, refresh it once if the first attempt returns 401, and retry transient 5xx failures.
 
+**On 2.0.0-rc.2, leave out `withRetry()`.** A retry can go to `[object Object]` instead of the original URL and keep retrying past the limit. Raising the interval doesn't fix that. The retry examples here target 2.0.0. See [Retries in the fetch client](../../developer-guides/migrating-to-aurelia-2/from-release-candidates.md#retries-in-the-fetch-client).
+
+For a GET that can refresh once on either version, use [Automatic Token Refresh](./advanced.md#automatic-token-refresh) instead.
+
+This configures the app's shared client. Use a [separate client](./setting-up.md#creating-new-instances) for services that need other defaults.
+
 The example assumes a `tokenStore` with a `current` access token and an async `refresh()` method that updates it. Use a separate client for the refresh request so it can't trigger another refresh.
 
 ### Steps
 
-1. Register the configuration on the same Aurelia instance you start:
+1. Register the configuration on the same Aurelia instance you start. **On RC.2, remove the entire `.withRetry({ ... })` call and its retry imports.** The client still sends the token and rejects non-OK responses, but a 401 reaches the caller immediately.
    ```typescript
    import Aurelia, { AppTask } from 'aurelia';
    import { IHttpClient, RetryStrategy, type IRetryableRequest } from '@aurelia/fetch-client';
@@ -56,102 +62,142 @@ The example assumes a `tokenStore` with a `current` access token and an async `r
 
 ### Checklist
 
-- Only a 401 on the first GET attempt triggers a token refresh. A later 401 reaches the caller.
+- With retries enabled on 2.0.0, only a 401 on the first GET attempt triggers a token refresh. A later 401 reaches the caller.
 - The GET after a refresh counts toward the same `maxRetries` limit as retries after 5xx responses.
 - Requests using other methods aren't repeated.
 
 ## 2. Stale-while-revalidate dashboards
 
-**Goal:** Cache GET responses for a few minutes, immediately serve stale data if needed, and refresh in the background so dashboards feel instant.
+**Goal:** Show the last successful public data while a dashboard checks for updates.
+
+Don't use `CacheInterceptor` for this. A cache hit can give you a response that can't be read again, and a POST or an error can replace a cached GET ([#2503](https://github.com/aurelia/aurelia/issues/2503)).
 
 ### Steps
 
-1. Instantiate the cache interceptor via DI (it needs access to `ICacheService`):
-   ```typescript
-   import { CacheInterceptor } from '@aurelia/fetch-client';
-   import { resolve } from '@aurelia/kernel';
+1. For a public list you can reuse for one minute, start with [CategoryService](./caching.md#simple-caching-setup). It stores **parsed values**, not responses.
+2. Keep the displayed list while refreshing. In a convention-based app, put this component beside `category-service.ts` and render it with `<import from="./category-list"></import>` and `<category-list></category-list>` in `my-app.html`.
 
-   const cacheInterceptor = resolve(CacheInterceptor, [{
-     cacheTime: 300_000,        // keep entries for 5 minutes
-     staleTime: 30_000,         // mark as stale after 30s
-     refreshStaleImmediate: true,
-     refreshInterval: 60_000    // background refresh every minute
-   }]);
-   ```
-2. Register the interceptor when configuring the client:
    ```typescript
-   http.configure(config => config.withInterceptor(cacheInterceptor));
+   // category-list.ts
+   import { resolve } from 'aurelia';
+   import { CategoryService } from './category-service';
+
+   export class CategoryList {
+     private service = resolve(CategoryService);
+     categories: readonly string[] = [];
+     loading = false;
+     message = '';
+
+     attached() {
+       return this.load();
+     }
+
+     async load(refresh = false) {
+       if (this.loading) return;
+       this.loading = true;
+       this.message = '';
+       try {
+         if (refresh) this.service.invalidate();
+         this.categories = await this.service.getCategories();
+       } catch {
+         this.message = 'Could not load categories. Try again.';
+       } finally {
+         this.loading = false;
+       }
+     }
+   }
    ```
-3. Fetch dashboards via `http.get('/dashboards/overview')` - the interceptor handles cache reads or writes.
+
+   ```html
+   <!-- category-list.html -->
+   <button type="button" disabled.bind="loading" click.trigger="load(true)">Refresh</button>
+   <p role="status">${message}</p>
+   <ul>
+     <li repeat.for="category of categories">${category}</li>
+   </ul>
+   ```
+
+3. If you also need automatic refresh, decide when the page should start and stop it. The service doesn't poll, update the view or combine concurrent loads for you.
 
 ### Checklist
 
-- First load hits the network; subsequent loads within `cacheTime` resolve instantly.
-- When the cache is stale, users see cached data immediately and fresh data appears shortly after (refresh interval logs confirm the background fetch).
-- Non-GET requests bypass the cache automatically.
+- Call `getCategories()` twice in succession within the minute. The second call uses the stored list. The Refresh button deliberately bypasses it.
+- Change a category on the server and click Refresh. Check for a second GET and the new name. Try again offline: the last list stays visible beside the error.
 
 ## 3. Abortable uploads with progress feedback
 
-**Goal:** Let users cancel long uploads and show progress using the same client instance.
+**Goal:** Cancel one upload without stopping another. Fetch doesn't report upload percentages. Show a spinner for this upload until its promise settles. For [byte progress](./forms.md#upload-with-progress-tracking), use `XMLHttpRequest`.
 
 ### Steps
 
-1. Build a wrapper that creates an `AbortController` per upload:
+1. Let Aurelia create this service. The endpoint accepts multipart form data and returns JSON. Don't set a default `Content-Type` on the client; the browser adds the boundary.
+
    ```typescript
+   import { resolve } from 'aurelia';
+   import { IHttpClient } from '@aurelia/fetch-client';
+
    export class UploadService {
      private http = resolve(IHttpClient);
 
-     upload(file: File, onProgress: (percent: number) => void) {
+     upload(file: File) {
        const controller = new AbortController();
        const body = new FormData();
        body.append('file', file);
 
-       const request = new Request('/files', {
-         method: 'POST',
-         body,
-         signal: controller.signal
-       });
+       const ready = this.http.post('/files', body, { signal: controller.signal })
+         .then(response => {
+           if (!response.ok) throw response;
+           return response.json();
+         });
 
-       const trackedUpload = this.http.fetch(request)
-         .then(response => response.json());
-
-       return { cancel: () => controller.abort(), ready: trackedUpload };
+       return { cancel: () => controller.abort(), ready };
      }
    }
    ```
-2. Use the browser’s upload progress events (e.g., XHR or a custom uploader) if you need granular progress numbers; Fetch itself does not emit upload progress, but you can still expose a spinner tied to `http.isRequesting` or the `activeRequestCount`.
+
+2. Keep the object returned by `upload(file)`. Connect the Cancel button to its `cancel()` method. Await its `ready` promise in a `try` block, handle `AbortError` in `catch` and clear the spinner in `finally`.
 
 ### Checklist
 
-- Calling `cancel()` triggers `AbortError`, which you can catch to reset UI state.
-- `http.isRequesting` flips to `true` while uploads run, so global loading indicators stay accurate.
-- Multiple uploads in parallel each get their own controller, preventing accidental cross-cancellation.
+- Start two uploads, then cancel one while it's pending. Its promise rejects with `AbortError`; the other upload can finish.
+- A 500 response isn't a successful upload. Show a failure, not a cancellation.
+- `http.isRequesting` describes activity on the client, not one upload. Cancelling a request doesn't undo work already done by the server.
 
 ## 4. Time-boxed requests with automatic timeout
 
-**Goal:** Cancel any request that takes longer than a threshold (for example, 8 seconds) and show a friendly timeout message.
+**Goal:** Give a report request, including reading the JSON body, eight seconds. Show a timeout message without confusing a server error with a timeout.
 
 ### Steps
 
-1. Wrap `http.fetch` so each call gets an `AbortController` plus a timeout:
-   ```typescript
-   function fetchWithTimeout(input: RequestInfo, init: RequestInit = {}, timeoutMs = 8000) {
-     const controller = new AbortController();
-     const timeout = setTimeout(() => controller.abort(), timeoutMs);
-     const request = new Request(input, { ...init, signal: controller.signal });
+1. In browsers with `AbortSignal.timeout`, pass a fresh signal for each call. The helper takes the client as an argument so it can also run outside Aurelia's construction context.
 
-     return resolve(IHttpClient).fetch(request)
-       .finally(() => clearTimeout(timeout));
+   ```typescript
+   import type { IHttpClient } from '@aurelia/fetch-client';
+
+   export async function loadReport(http: IHttpClient, timeoutMs = 8000) {
+     const signal = AbortSignal.timeout(timeoutMs);
+     try {
+       const response = await http.get('/reports/slow', { signal });
+       if (!response.ok) throw response;
+       return await response.json();
+     } catch (error) {
+       if (signal.aborted) throw signal.reason;
+       throw error;
+     }
    }
    ```
-2. Use it wherever you need snappy UX:
+
+   Keep the `await` on `response.json()`. The deadline can expire after the headers arrive. Reading the body can then reject with `AbortError`, so the helper reports this timeout signal's own reason instead.
+
+2. In an async method, use your injected `http` and your app's `toast` service. Handle the timeout here; pass other failures to the caller.
+
    ```typescript
    try {
-     const response = await fetchWithTimeout('/reports/slow');
-     return await response.json();
+     return await loadReport(http);
    } catch (error) {
-     if (error.name === 'AbortError') {
-       toast.show('Request timed out, please try again');
+     if (error instanceof DOMException && error.name === 'TimeoutError') {
+       toast.show('Request timed out. Please try again.');
+       return;
      }
      throw error;
    }
@@ -159,56 +205,57 @@ The example assumes a `tokenStore` with a `current` access token and an async `r
 
 ### Checklist
 
-- Requests that exceed the timeout trigger `AbortError` and can be handled centrally.
-- Successful responses clear the timeout to avoid leaks.
-- Global loading indicators drop immediately after the abort because `http.isRequesting` returns to `false`.
+- Try a fast report, then delay the response headers or the body. Only the delayed requests should time out.
+- Return a 503 immediately. The caller gets the `Response`, not the timeout message.
+- The client can finish tracking the request when the headers arrive. Wait for `loadReport` itself to finish before clearing a report-specific spinner.
 
 ## 5. Correlated requests with logging
 
-**Goal:** Attach a unique correlation ID to every request for troubleshooting and log response times without sprinkling code across services.
+**Goal:** Match a request in the server logs to a response in the browser without logging tokens, query strings or bodies.
 
 ### Steps
 
-1. Add an interceptor that stamps IDs and measures duration (store timings in a `WeakMap` so you can read them later):
+1. Configure `http` once. This example uses `crypto.randomUUID()` in a secure context. It adds the header when the initial URL has the same origin as the page. Use endpoints that don't redirect: the browser can forward this header to another origin. Use a client with no other interceptors so the same `Request` reaches both hooks.
+
    ```typescript
    const timings = new WeakMap<Request, { id: string; start: number }>();
 
    http.configure(config => config.withInterceptor({
      request(request) {
-       const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-       const start = performance.now();
-       timings.set(request, { id, start });
-       request.headers.set('X-Request-Id', id);
+       if (new URL(request.url).origin === location.origin) {
+         const id = crypto.randomUUID();
+         request.headers.set('X-Request-Id', id);
+         timings.set(request, { id, start: performance.now() });
+       }
        return request;
      },
      response(response, request) {
-       const timing = request ? timings.get(request) : null;
+       const timing = request && timings.get(request);
        if (request && timing) {
          const elapsed = (performance.now() - timing.start).toFixed(1);
-         console.info(`[${timing.id}] ${response.status} ${response.url} in ${elapsed}ms`);
+         console.info(`[${timing.id}] ${response.status} in ${elapsed}ms`);
          timings.delete(request);
        }
        return response;
      }
    }));
    ```
-   > If your server needs to read the correlation ID, emit the header from the request before forwarding it upstream.
-2. Consume the logs in your monitoring system or browser console.
+
+2. Have the server record `X-Request-Id`. Match it to the browser console entry.
 
 ### Checklist
 
-- Every network call carries an `X-Request-Id` header visible in browser dev tools.
-- Logs show the correlation ID, status, URL, and elapsed time.
-- The interceptor lives in one place, so adding fields (tenant, locale) is straightforward.
+- A same-origin GET and POST carry different IDs. With the default status handling even a 404 gets a timing entry.
+- The measurement ends when the response arrives, not after reading its body. A network failure has no response and won't produce this log.
 
 ## Pattern picker
 
 | Outcome | Key APIs |
 | --- | --- |
-| Resilient, authenticated API calls | `withInterceptor`, `withRetry`, `rejectErrorResponses` |
-| Instant dashboards with background refresh | `CacheInterceptor`, custom cache configuration, `withInterceptor` |
-| Abortable uploads | `AbortController`, `http.fetch`, `http.isRequesting` |
-| Time-boxed requests | `AbortController`, manual timeout wrapper |
+| Resilient, authenticated API calls | On 2.0.0, `rejectErrorResponses`, `withInterceptor`, then `withRetry`. On RC.2, [refresh once for a GET](./advanced.md#automatic-token-refresh) without `withRetry`. |
+| Reuse public dashboard data | `ICacheService` and explicit invalidation |
+| Abortable uploads | `AbortController`, `http.post` and `FormData` |
+| Time-boxed requests | `AbortSignal.timeout` |
 | Correlated logging | Custom interceptors, request headers |
 
 See the rest of the fetch-client docs for deep dives:

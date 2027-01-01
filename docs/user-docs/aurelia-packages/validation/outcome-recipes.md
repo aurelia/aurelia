@@ -12,7 +12,7 @@ These recipes start with the result you want and walk through the minimal steps 
 
 ### Steps
 
-1. Register the HTML adapter as usual:
+1. [Register the HTML adapter](./README.md#install-and-register-the-plugin) as usual:
    ```typescript
    Aurelia.register(ValidationHtmlConfiguration).app(MyApp).start();
    ```
@@ -129,27 +129,47 @@ Checking the order runs its own rules, not rules defined separately on each line
 
 ### Steps
 
-1. Submit the form through the controller so client rules run first:
+1. Start with `SignupForm` in [recipe 1](#id-1.-instant-inline-validation-feedback). Here `saveUser(this.person)` is your API call. It returns a successful response or a 422 response with a body like `{ "errors": [{ "property": "email", "message": "Email already used" }] }`. Handle other failures separately. This example assumes the user waits for the response before editing or submitting again.
+2. Import `ValidationResult` as a type from `@aurelia/validation`. Add these members to `SignupForm` to keep the results returned by [`addError`](./validation-controller.md#adderror-and-removeerror):
    ```typescript
+   private serverErrors = new Set<ValidationResult>();
+
    async submit() {
      const result = await this.controller.validate();
+     this.serverErrors.clear();
      if (!result.valid) return;
 
      const response = await saveUser(this.person);
-     if (!response.ok) {
-       const payload = await response.json();
-       payload.errors.forEach(err => {
-         this.controller.addError(err.message, this.person, err.property);
-       });
+     if (response.status !== 422) return;
+
+     const payload = await response.json();
+     for (const { message, property } of payload.errors) {
+       const error = this.controller.addError(message, this.person, property);
+       this.serverErrors.add(error);
+     }
+   }
+
+   clearServerErrors(property: string) {
+     for (const error of this.serverErrors) {
+       if (error.propertyName === property) {
+         this.controller.removeError(error);
+         this.serverErrors.delete(error);
+       }
      }
    }
    ```
-2. Store references to server errors (the return value from `addError`) and call `controller.removeError(error)` after the next successful submission or when the user edits that field.
+3. Change the opening tag to `<form submit.trigger="submit()">`. Keep the `validation-errors` wrappers and add an input handler to each field:
+   ```html
+   <input value.bind="person.name & validate:'changeOrBlur'" input.trigger="clearServerErrors('name')">
+   <input value.bind="person.email & validate:'changeOrBlur'" input.trigger="clearServerErrors('email')">
+   ```
+
+Validating one field doesn't remove manual errors. Pass the original result to `removeError` when that field changes. The next `validate()` without an argument removes any remaining manual errors, so `submit()` clears the saved references too.
 
 ### Checklist
 
-- When the API returns `{ errors: [{ property: 'email', message: 'Email already used' }] }`, the message appears under the email input without reloading.
-- Editing the field and re-validating removes the manual error via `removeError`.
+- After the 422 response, “Email already used” appears under the email input. Editing the name leaves it there.
+- Correcting the email removes that message without sending another request. Submit again to send the correction.
 - Server-only properties (like `paymentToken`) can still be surfaced by passing a `propertyName` even if there is no binding. `validation-errors` only collects errors of bound inputs, so show these from `controller.results`.
 
 ## 4. Validate only changed fields on large forms

@@ -373,48 +373,30 @@ Note that even though in the example we limit the the hooks to only `canLoad` me
 
 ### Example 2: Form Hook (Preventing Data Loss)
 
-This example shows how to prevent users from accidentally leaving a form with unsaved changes:
+To use the same confirmation on each routed form, register `FormHook` alongside `RouterConfiguration` before calling `.app()`. Here each form exposes `hasUnsavedChanges` or `isDirty`. Use the shared prompt **instead of** a confirmation in the form's own `canUnload`, or the user may be asked twice.
 
 ```typescript
 import { lifecycleHooks } from '@aurelia/runtime-html';
-import { IRouteViewModel, RouteNode } from '@aurelia/router';
 
-interface IFormViewModel extends IRouteViewModel {
+interface IFormViewModel {
   hasUnsavedChanges?: boolean;
   isDirty?: boolean;
 }
 
 @lifecycleHooks()
 export class FormHook {
-  canUnload(
-    viewModel: IFormViewModel,
-    next: RouteNode | null,
-    current: RouteNode
-  ): boolean | Promise<boolean> {
-    // Check if the component has unsaved changes
+  canUnload(viewModel: IFormViewModel): boolean {
     if (viewModel.hasUnsavedChanges || viewModel.isDirty) {
-      // Show confirmation dialog
       return confirm('You have unsaved changes. Are you sure you want to leave?');
     }
     return true;
   }
-
-  unloading(
-    viewModel: IFormViewModel,
-    next: RouteNode | null,
-    current: RouteNode
-  ): void {
-    // Save draft data to localStorage before leaving
-    if (viewModel.hasUnsavedChanges) {
-      const formData = (viewModel as any).getFormData?.();
-      if (formData) {
-        localStorage.setItem(`draft_${current.computeAbsolutePath()}`, JSON.stringify(formData));
-        console.log('Draft saved before navigation');
-      }
-    }
-  }
 }
 ```
+
+Cancel keeps the form open. Confirming lets navigation continue. The hook itself neither saves nor clears the draft. It runs only when the router calls `canUnload`, not when the browser reloads the document or closes the tab.
+
+If you also save drafts, keep the record ID with the draft. Note `a` under record `1` is different from note `a` under record `2`. The router can keep the same form without calling `loading` again. On RC.2 and some later builds, `current.computeAbsolutePath()` can already include the new parent ID during navigation. See [identifying the record you're leaving](./routing-lifecycle.md#unloading).
 
 ### Example 3: Data Loading Hook
 

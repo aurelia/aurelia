@@ -228,6 +228,8 @@ export class RaceConditionService {
 
 ### File Upload Cancellation
 
+If you only need a Cancel button, [start two uploads and cancel one](./outcome-recipes.md#id-3.-abortable-uploads-with-progress-feedback) with the Fetch Client. That service returns `cancel` and a `ready` promise for JSON.
+
 For upload progress, this example uses the browser's `XMLHttpRequest` directly. It bypasses the Fetch Client, including its base URL and interceptors. Use `xhr.abort()` rather than forwarding a second controller's signal.
 
 ```typescript

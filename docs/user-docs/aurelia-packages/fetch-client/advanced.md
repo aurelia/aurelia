@@ -57,7 +57,7 @@ Don't rely on `CacheInterceptor` to replay HTTP responses on RC.2 or the unrelea
 
 ### Custom Cache Storage
 
-To cache **data** rather than a `Response`, read the body and store the result with [the cache service](./caching.md). Choose keys and invalidation rules that account for the user and request. `ICacheService` resolves `ICacheStorage` through DI; `storage` isn't an option on `CacheInterceptor`. Changing storage doesn't fix response replay.
+To cache **data** rather than a `Response`, read the body and store the result with [the cache service](./caching.md). Choose keys and invalidation rules that account for the user and request. `ICacheService` resolves [`ICacheStorage` through DI](./caching.md#storage-backends); `storage` isn't an option on `CacheInterceptor`. Changing storage doesn't fix response replay.
 
 ## Request Tracking and Lifecycle Management
 
@@ -166,6 +166,8 @@ export class RequestMonitor {
 
 ### Advanced Request Monitoring
 
+To tell which of two overlapping requests finished or failed, [log a start and a result with the same ID](./outcome-recipes.md#id-5.-correlated-requests-with-logging). That measures time to the response headers.
+
 For the time spent fetching **and reading** a response, measure the operation itself. A `finally` block runs on a network failure or invalid JSON too.
 
 ```typescript
@@ -259,7 +261,7 @@ If you also need automatic retries for 5xx responses, use the [token-aware clien
 
 ### Request Deduplication
 
-For identical requests for public data, share the pending result, not a `Response` body. Both callers get the same parsed value. After success or failure, the next call starts a new request.
+For identical requests for public data, share the pending result, not a `Response` body. Here the catalog varies only by language. Use the same URL for the lookup and the GET, and share one service instance between callers.
 
 ```typescript
 import { IHttpClient } from '@aurelia/fetch-client';
@@ -267,19 +269,27 @@ import { resolve } from '@aurelia/kernel';
 
 export class RequestDeduplicationService {
   private http = resolve(IHttpClient);
-  private pending: Promise<unknown> | undefined;
+  private pending = new Map<string, Promise<unknown>>();
 
-  getCatalog() {
-    return this.pending ??= this.loadCatalog().finally(() => { this.pending = undefined; });
+  getCatalog(language = 'en') {
+    const url = '/api/catalog?lang=' + encodeURIComponent(language);
+    const existing = this.pending.get(url);
+    if (existing) return existing;
+
+    const result = this.loadCatalog(url).finally(() => this.pending.delete(url));
+    this.pending.set(url, result);
+    return result;
   }
 
-  private async loadCatalog(): Promise<unknown> {
-    const response = await this.http.get('/api/catalog');
+  private async loadCatalog(url: string): Promise<unknown> {
+    const response = await this.http.get(url);
     if (!response.ok) throw response;
     return response.json();
   }
 }
 ```
+
+Start two `getCatalog('en')` calls and one `getCatalog('fr')` before any finishes. Expect two GETs. The English callers share one parsed value, so don't mutate it. After success or failure the next call for that language starts a new GET.
 
 Don't combine calls if the user, request options or cancellation requirements differ. Starting a separate `fetch(request)` inside a request interceptor and returning the request still lets the client send it again.
 
@@ -355,7 +365,7 @@ If one upload fails, `Promise.all` rejects but the other uploads still run.
 
 ### Request Timeout Management
 
-Pass a signal when you make the request. This example uses a browser that supports `AbortSignal.timeout` and `AbortSignal.any`. It keeps caller cancellation separate from the timeout. Use it without a retry interceptor.
+Pass a signal when you make the request. This example uses a browser that supports `AbortSignal.timeout` and `AbortSignal.any`. Use it without a retry interceptor.
 
 ```typescript
 import type { IHttpClient } from '@aurelia/fetch-client';
@@ -367,7 +377,7 @@ export function getReport(http: IHttpClient, caller?: AbortSignal, timeoutMs = 1
 }
 ```
 
-A timeout before the response arrives rejects this call with `TimeoutError`. A plain `controller.abort()` uses `AbortError`. If the deadline expires while you're reading the body, that read can also reject with `AbortError`. To distinguish these cases, keep the signal until the body is read, as in [Time-boxed requests](./outcome-recipes.md#id-4.-time-boxed-requests-with-automatic-timeout).
+Before the headers arrive, a timeout rejects this call with `TimeoutError` and a plain `controller.abort()` with `AbortError`. After that, either can interrupt a body read with `AbortError`. To tell them apart, move the read and its `catch` inside `getReport` so you can check the combined signal's `reason` if it was aborted. [Time-boxed requests](./outcome-recipes.md#id-4.-time-boxed-requests-with-automatic-timeout) shows this for a deadline alone.
 
 ### Response Compression Handling
 
@@ -376,5 +386,7 @@ The browser negotiates compression and decodes the response. Don't try to set `A
 ## Testing and Debugging Support
 
 ### Request/Response Logging
+
+To follow a call from the browser to the server, [give each request an ID](./outcome-recipes.md#id-5.-correlated-requests-with-logging).
 
 In development, log the method, status and elapsed time rather than credentials, query strings or bodies. To see the difference between HTTP and network errors, try a 404 and then go offline. With no rejection interceptor, only the network error goes to `responseError`. See [Error Handling Interceptor](./interceptors.md#error-handling-interceptor).

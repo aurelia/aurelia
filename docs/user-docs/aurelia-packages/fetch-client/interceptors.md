@@ -21,7 +21,7 @@ The following services configure the shared client in their constructors. Resolv
 
 ### Logging Interceptor
 
-This example logs the method and response status for calls on this client.
+This example logs the method and response status for calls on this client. For overlapping calls or a failure before any response arrives, [match each result to its request ID](./outcome-recipes.md#id-5.-correlated-requests-with-logging) instead.
 
 ```typescript
 import { IHttpClient } from '@aurelia/fetch-client';
@@ -163,6 +163,8 @@ export function configureRequests(http: IHttpClient) {
 ### Conditional Interceptor Application
 
 Here the app's sign-in endpoints don't redirect. Check the origin as well as the path: another site can use the same path. The hook sees the initial URL, not the destination of a redirect. For sensitive headers, see [Conditional Headers](./advanced.md#conditional-headers).
+
+To change the response for just one endpoint, see [Response Transformation with Interceptors](./response-types.md#response-transformation-with-interceptors).
 
 ```typescript
 import type { IHttpClient } from '@aurelia/fetch-client';

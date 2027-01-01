@@ -28,15 +28,16 @@ export class CategoryService {
   private cache = resolve(ICacheService);
   private http = resolve(IHttpClient);
 
-  async getCategories(): Promise<readonly string[]> {
+  async getCategories(signal: AbortSignal | null = null): Promise<readonly string[]> {
     const cached = this.cache.get<readonly string[]>(key);
     if (cached !== undefined) return cached;
 
-    const request = new Request('/api/categories', { cache: 'no-store' });
+    const request = new Request('/api/categories', { cache: 'no-store', signal });
     const response = await this.http.get(request);
     if (!response.ok) throw new Error(`Loading categories failed: ${response.status}`);
 
     const categories: string[] = await response.json();
+    signal?.throwIfAborted();
     this.cache.set(key, categories, { staleTime: minute, cacheTime: minute }, request);
     return categories;
   }
@@ -49,7 +50,7 @@ export class CategoryService {
 
 Here `cache: 'no-store'` bypasses the browser's HTTP cache. Otherwise, even after `invalidate()`, the browser could return its own copy of the old list. The one minute of reuse comes from `ICacheService`.
 
-The `Request` points to the app's origin. If your API is on another server, use its full URL here: a prebuilt request doesn't pick up the client's base URL.
+The `Request` points to the app's origin. If your API is on another server, use its full URL here: a prebuilt request doesn't pick up the client's base URL. The optional signal lets a [dashboard](./outcome-recipes.md#id-2.-stale-while-revalidate-dashboards) cancel a fetch. A cache hit needs no request.
 
 Only a successful response with readable JSON reaches `set`. The example assumes the API returns the stated shape. The cache doesn't combine simultaneous requests: two callers that both see a miss can both fetch.
 
@@ -112,17 +113,20 @@ Use `subscribe` or `subscribeOnce`. Keep the returned subscription and call `dis
 
 #### Cache Performance Monitoring
 
-For the three calls below, compare `CacheHit` with the number of GETs. A hit means a lookup succeeded, not that the data was refreshed.
+For the [three calls below](#complete-caching-example), compare `CacheHit` with the number of GETs. A hit means a lookup succeeded, not that the data was refreshed.
 
 #### Cache Debugging Dashboard
+
+To find out why a list loaded again, [trace the events for its key](#complete-caching-example). `CacheMiss` means the entry wasn't there. `CacheStale` means it was there but too old. `Clear` records a call to `delete`, not a timeout.
 
 To see what the user sees, [keep the last successful list on screen](./outcome-recipes.md#id-2.-stale-while-revalidate-dashboards) and make the next refresh fail. An empty cache doesn't have to mean an empty dashboard.
 
 ## Complete Caching Example
 
-To check the [category service](#simple-caching-setup), use this as `my-app.ts` next to `category-service.ts` in a test app. A plain `my-app.html` containing `Categories` is enough. Start with an empty cache and watch the console and Network panel as the component binds.
+To check the [category service](#simple-caching-setup), put these two files next to `category-service.ts` in a test app. Start with an empty memory cache and open the Network panel.
 
 ```typescript
+// my-app.ts
 import { CacheEvent, ICacheService } from '@aurelia/fetch-client';
 import { resolve } from 'aurelia';
 import { CategoryService } from './category-service';
@@ -130,24 +134,47 @@ import { CategoryService } from './category-service';
 export class MyApp {
   private cache = resolve(ICacheService);
   private categories = resolve(CategoryService);
+  trace: string[] = [];
 
   async binding() {
-    const subscription = this.cache.subscribe(CacheEvent.CacheHit, ({ key }) => {
-      console.log('Cache hit:', key);
-    });
+    const events = [
+      CacheEvent.CacheMiss, CacheEvent.Set, CacheEvent.CacheHit,
+      CacheEvent.Clear, CacheEvent.CacheStale, CacheEvent.CacheExpired
+    ];
+    const subscriptions = events.map(event =>
+      this.cache.subscribe(event, ({ key }) => {
+        if (key === 'catalog:categories') this.trace.push(event);
+      })
+    );
     try {
       await this.categories.getCategories();
       await this.categories.getCategories();
       this.categories.invalidate();
       await this.categories.getCategories();
+    } catch {
+      this.trace.push('Could not load categories');
     } finally {
-      subscription.dispose();
+      for (const subscription of subscriptions) subscription.dispose();
     }
   }
 }
 ```
 
-Expect **two GETs and one cache hit**. The first call fetches the list. The second logs `Cache hit: catalog:categories` instead. After invalidation the third call goes back to the client. To check the failure path, return a 503 on the first call. Binding fails, no list is stored, and the subscription is still disposed.
+```html
+<!-- my-app.html -->
+<h1>catalog:categories</h1>
+<ol>
+  <li repeat.for="event of trace">${event}</li>
+</ol>
+```
+
+Expect **two GETs and one cache hit**. Each event name starts with `au:fetch:cache:`. Read the endings in order:
+
+1. `miss`, `set`: the first call fetches and stores the list.
+2. `hit`: the second call reuses it without a GET.
+3. `clear`, `miss`, `set`: invalidation removes the entry. The third call fetches again.
+
+Pause at the second call in the debugger for more than a minute. Instead of `hit`, you'll see `stale`, `set` and an extra GET. With equal deadlines, the stale check runs first. Now try returning a 503 on the first call. You'll see `miss` and the error, no `set`. Either way, the trace stops when the example finishes.
 
 ## Background Refresh
 
@@ -159,13 +186,26 @@ Leave the interceptor options `refreshInterval` and `refreshStaleImmediate` off.
 
 ### Conditional Background Refresh
 
-Hiding the tab and stopping the interval doesn't make the requests safe to replay. To refresh the list when the page becomes visible, call `getCategories()` again. It checks the age of the entry before making a request. To force a fresh lookup, call `invalidate()` first.
+Hiding the tab and stopping the interval doesn't make the requests safe to replay. Instead, [listen for visibility changes in the component](./outcome-recipes.md#id-2.-stale-while-revalidate-dashboards) and call `getCategories()` when the page becomes visible. It checks the age of the entry before making a request. To force a fresh lookup, call `invalidate()` first.
 
 ## Storage Backends
 
 `ICacheStorage` is a dependency of the cache service, **not** a `storage` option on `CacheInterceptor`. Register a replacement before the first resolution of `ICacheService`.
 
-For session storage, import `Registration` from `aurelia` and `ICacheStorage` and `BrowserSessionStorage` from `@aurelia/fetch-client`. Pass `Registration.singleton(ICacheStorage, BrowserSessionStorage)` to `register` on the Aurelia instance you start.
+For example, to keep the category list across a reload in the same tab, use this `main.ts` in [the test app](#complete-caching-example) **instead of** the usual startup code. The browser must allow session storage.
+
+```typescript
+import Aurelia, { Registration } from 'aurelia';
+import { BrowserSessionStorage, ICacheStorage } from '@aurelia/fetch-client';
+import { MyApp } from './my-app';
+
+Aurelia
+  .register(Registration.singleton(ICacheStorage, BrowserSessionStorage))
+  .app(MyApp)
+  .start();
+```
+
+After a successful run, reload within a minute. The first read now hits the stored entry. The example still invalidates it before the third read, so expect one GET instead of two.
 
 ### Choosing the Right Storage Backend
 
@@ -211,4 +251,4 @@ Choose a key for each distinct result. If the list varies by language, include t
 
 ## Summary
 
-Use `invalidate()` when the data changes, `clear()` to reset the whole in-memory cache and `dispose()` on the subscription when you stop listening. None of these cancels a GET already in progress.
+When the list changes, `CategoryService.invalidate()` calls `delete(key)` on the cache service. Reserve `clear()` for the owner of the whole in-memory cache. Call `dispose()` on your subscription when you stop listening. None of these cancels a GET already in progress.

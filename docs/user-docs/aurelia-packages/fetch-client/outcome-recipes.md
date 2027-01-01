@@ -70,6 +70,8 @@ The example assumes a `tokenStore` with a `current` access token and an async `r
 
 **Goal:** Show the last successful public data while a dashboard checks for updates.
 
+The **mounted component** keeps its list on screen, not the cache. A new component can reuse a fresh entry. If the entry is missing or stale, it starts empty and waits for the GET.
+
 Don't use `CacheInterceptor` for this. A cache hit can give you a response that can't be read again, and a POST or an error can replace a cached GET ([#2503](https://github.com/aurelia/aurelia/issues/2503)).
 
 ### Steps
@@ -85,24 +87,37 @@ Don't use `CacheInterceptor` for this. A cache hit can give you a response that 
    export class CategoryList {
      private service = resolve(CategoryService);
      categories: readonly string[] = [];
-     loading = false;
+     pending: AbortController | null = null;
      message = '';
 
      attached() {
-       return this.load();
+       document.addEventListener('visibilitychange', this.onVisibilityChange);
+       void this.load();
      }
 
+     detaching() {
+       document.removeEventListener('visibilitychange', this.onVisibilityChange);
+       this.pending?.abort();
+       this.pending = null;
+     }
+
+     private onVisibilityChange = () => {
+       if (document.visibilityState === 'visible') void this.load();
+     };
+
      async load(refresh = false) {
-       if (this.loading) return;
-       this.loading = true;
+       if (this.pending) return;
+       const controller = new AbortController();
+       this.pending = controller;
        this.message = '';
        try {
          if (refresh) this.service.invalidate();
-         this.categories = await this.service.getCategories();
+         const list = await this.service.getCategories(controller.signal);
+         if (!controller.signal.aborted) this.categories = list;
        } catch {
-         this.message = 'Could not load categories. Try again.';
+         if (!controller.signal.aborted) this.message = 'Could not load categories. Try again.';
        } finally {
-         this.loading = false;
+         if (this.pending === controller) this.pending = null;
        }
      }
    }
@@ -110,27 +125,27 @@ Don't use `CacheInterceptor` for this. A cache hit can give you a response that 
 
    ```html
    <!-- category-list.html -->
-   <button type="button" disabled.bind="loading" click.trigger="load(true)">Refresh</button>
-   <p role="status">${message}</p>
+   <button type="button" disabled.bind="!!pending" click.trigger="load(true)">Refresh</button>
+   <p role="status">${pending ? 'Loading…' : message}</p>
    <ul>
      <li repeat.for="category of categories">${category}</li>
    </ul>
    ```
 
-3. If you also need automatic refresh, decide when the page should start and stop it. The service doesn't poll, update the view or combine concurrent loads for you.
+3. Switch tabs and come back. Within the minute the list comes from the cache. Wait more than a minute and come back again: the component requests a new list. It ignores visibility changes during a load. Removing the component stops it listening and cancels its pending request.
 
 ### Checklist
 
 - Call `getCategories()` twice in succession within the minute. The second call uses the stored list. The Refresh button deliberately bypasses it.
-- Change a category on the server and click Refresh. Check for a second GET and the new name. Try again offline: the last list stays visible beside the error.
+- Change a category on the server and click Refresh. Check for another GET and the new name. Try again offline: the last list stays visible beside the error.
 
 ## 3. Abortable uploads with progress feedback
 
-**Goal:** Cancel one upload without stopping another. Fetch doesn't report upload percentages. Show a spinner for this upload until its promise settles. For [byte progress](./forms.md#upload-with-progress-tracking), use `XMLHttpRequest`.
+**Goal:** Cancel one upload without stopping another. Show which file is still uploading. Fetch doesn't report upload percentages. For [byte progress](./forms.md#upload-with-progress-tracking), use `XMLHttpRequest`.
 
 ### Steps
 
-1. Let Aurelia create this service. The endpoint accepts multipart form data and returns JSON. Don't set a default `Content-Type` on the client; the browser adds the boundary.
+1. In a convention-based app, save this as `upload-service.ts` beside `my-app.html`. The endpoint accepts multipart form data and returns JSON. Don't set a default `Content-Type` on the client; the browser adds the boundary.
 
    ```typescript
    import { resolve } from 'aurelia';
@@ -155,7 +170,63 @@ Don't use `CacheInterceptor` for this. A cache hit can give you a response that 
    }
    ```
 
-2. Keep the object returned by `upload(file)`. Connect the Cancel button to its `cancel()` method. Await its `ready` promise in a `try` block, handle `AbortError` in `catch` and clear the spinner in `finally`.
+2. Put these files in the same folder. Each component keeps its own handle from `upload(file)`. Cancel is available as soon as the upload starts.
+
+   ```typescript
+   // file-upload.ts
+   import { resolve } from 'aurelia';
+   import { UploadService } from './upload-service';
+
+   export class FileUpload {
+     private service = resolve(UploadService);
+     pending: ReturnType<UploadService['upload']> | undefined;
+     status = '';
+
+     async start(input: HTMLInputElement) {
+       const file = input.files?.[0];
+       if (!file || this.pending) return;
+       input.value = '';
+       const task = this.service.upload(file);
+       this.pending = task;
+       this.status = 'Uploading ' + file.name;
+       let result: string;
+       try {
+         await task.ready;
+         result = 'Uploaded';
+       } catch (error) {
+         result = error instanceof DOMException && error.name === 'AbortError'
+           ? 'Canceled' : 'Failed';
+       }
+       if (this.pending === task) {
+         this.pending = undefined;
+         this.status = result + ': ' + file.name;
+       }
+     }
+
+     detaching() {
+       this.pending?.cancel();
+       this.pending = undefined;
+       this.status = '';
+     }
+   }
+   ```
+
+   ```html
+   <!-- file-upload.html -->
+   <label>Upload a file
+     <input type="file" disabled.bind="!!pending" change.trigger="start($event.currentTarget)">
+   </label>
+   <button type="button" if.bind="pending" click.trigger="pending.cancel()">Cancel</button>
+   <p role="status">${status}</p>
+   ```
+
+3. In `my-app.html`, give each upload its own control. The file names can even be identical. Removing a component cancels its pending upload. The identity check keeps a late result from replacing a newer status.
+
+   ```html
+   <import from="./file-upload"></import>
+   <file-upload></file-upload>
+   <file-upload></file-upload>
+   ```
 
 ### Checklist
 
@@ -215,38 +286,52 @@ Don't use `CacheInterceptor` for this. A cache hit can give you a response that 
 
 ### Steps
 
-1. Configure `http` once. This example uses `crypto.randomUUID()` in a secure context. It adds the header when the initial URL has the same origin as the page. Use endpoints that don't redirect: the browser can forward this header to another origin. Use a client with no other interceptors so the same `Request` reaches both hooks.
+1. Call `traceRequests(http)` once with the default client, before making requests. Use a secure context for `crypto.randomUUID()`, a fresh request per call and no other interceptors. The same `Request` then reaches both hooks. The header goes on same-origin requests. Use endpoints that don't redirect: the browser can forward this header to another origin.
 
    ```typescript
-   const timings = new WeakMap<Request, { id: string; start: number }>();
+   import type { IHttpClient } from '@aurelia/fetch-client';
 
-   http.configure(config => config.withInterceptor({
-     request(request) {
-       if (new URL(request.url).origin === location.origin) {
-         const id = crypto.randomUUID();
-         request.headers.set('X-Request-Id', id);
-         timings.set(request, { id, start: performance.now() });
-       }
-       return request;
-     },
-     response(response, request) {
-       const timing = request && timings.get(request);
-       if (request && timing) {
-         const elapsed = (performance.now() - timing.start).toFixed(1);
-         console.info(`[${timing.id}] ${response.status} in ${elapsed}ms`);
-         timings.delete(request);
-       }
-       return response;
+   export function traceRequests(http: IHttpClient) {
+     const timings = new WeakMap<Request, { id: string; start: number }>();
+
+     function finish(request: Request | undefined, result: string) {
+       if (!request) return;
+       const timing = timings.get(request);
+       if (!timing) return;
+       timings.delete(request);
+       const elapsed = (performance.now() - timing.start).toFixed(1);
+       console.info(`[${timing.id}] ${result} in ${elapsed}ms`);
      }
-   }));
+
+     http.configure(config => config.withInterceptor({
+       request(request) {
+         if (new URL(request.url).origin === location.origin) {
+           const id = crypto.randomUUID();
+           request.headers.set('X-Request-Id', id);
+           timings.set(request, { id, start: performance.now() });
+           console.info(`[${id}] ${request.method} started`);
+         }
+         return request;
+       },
+       response(response, request) {
+         finish(request, `HTTP ${response.status}`);
+         return response;
+       },
+       responseError(error, request) {
+         finish(request, 'No response');
+         throw error;
+       }
+     }));
+   }
    ```
 
-2. Have the server record `X-Request-Id`. Match it to the browser console entry.
+2. Have the server record `X-Request-Id`. Start two requests and let the second finish first. Match each start to its result by ID, not by the order of the messages.
 
 ### Checklist
 
 - A same-origin GET and POST carry different IDs. With the default status handling even a 404 gets a timing entry.
-- The measurement ends when the response arrives, not after reading its body. A network failure has no response and won't produce this log.
+- Go offline and try again. A failed fetch logs `No response` and still rejects. An abort before headers can give the same log. A request that can't even be constructed never reaches the first hook.
+- The measurement ends at the response headers. A 200 followed by invalid JSON still logs `HTTP 200`. To include the body, [time the operation in the caller](./advanced.md#advanced-request-monitoring).
 
 ## Pattern picker
 

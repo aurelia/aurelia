@@ -186,6 +186,8 @@ export class MultiFileUploadService {
 
 For byte-level upload progress, this example uses `XMLHttpRequest` **instead of** the fetch client. Its events don't run through Aurelia's client or its interceptors. A progress event at 100% doesn't mean the server accepted the file. Wait for the response.
 
+If you also want a Cancel button, use [File Upload Cancellation](./abort-controller.md#file-upload-cancellation) instead. It returns `cancel` and a `result` promise for the response text.
+
 ```typescript
 export function uploadWithProgress(
   file: File,
@@ -379,6 +381,8 @@ export class DynamicFormService {
 ```
 
 ### File Upload with AbortController
+
+Here the caller owns the controller and passes a signal. For a [component with a Cancel button](./outcome-recipes.md#id-3.-abortable-uploads-with-progress-feedback), the service in the recipe creates the controller instead and returns `cancel` and `ready`.
 
 ```typescript
 import { IHttpClient } from '@aurelia/fetch-client';

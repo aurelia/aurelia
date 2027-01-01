@@ -221,7 +221,7 @@ export class BinaryDataService {
 
 ## Streaming Responses
 
-In this example, the server sends one JSON value per line in UTF-8. A single value can span several reads. Stop on malformed data or if the callback throws. The download example counts bytes but keeps the whole file in memory. Treat the total as optional: the server may omit `Content-Length`, or it may refer to a compressed representation.
+In this example, the server sends one JSON value per line in UTF-8. A single value can span several reads. Stop on malformed data or if the callback throws. The download example counts bytes but keeps the whole file in memory. Treat the total as optional: the server may omit `Content-Length`, or it may refer to a compressed representation. Only show a percentage if the length describes the bytes you're counting. On a cross-origin download the browser can hide `Content-Encoding`, so a missing header alone isn't proof. When in doubt, show bytes received.
 
 ```typescript
 import { IHttpClient } from '@aurelia/fetch-client';
@@ -321,7 +321,7 @@ export class StreamingService {
 
 ## Response Transformation with Interceptors
 
-If only one service needs the conversion, do it after reading the body there. For several callers, install a response interceptor **once** on their client. In this example `/api/legacy/user` returns a JSON object with `ID` and `Name`. Call `normalizeLegacyUser(http)` during setup with the app's `IHttpClient`, before adding any retry interceptor.
+If only one service needs the conversion, do it after reading the body there. For several callers, install a response interceptor **once** on their client. In this example `/api/legacy/user` returns a JSON object with `ID` and `Name` and doesn't redirect. The interceptor checks the original request URL, so a redirect to a sign-in page could make it try to parse HTML as JSON. Call `normalizeLegacyUser(http)` during setup with the app's `IHttpClient`, before adding any retry interceptor.
 
 ```typescript
 import type { IHttpClient } from '@aurelia/fetch-client';
@@ -367,6 +367,37 @@ export async function findUser(http: IHttpClient, id: number) {
 ```
 
 Call `configureErrors(http)` once before using `findUser(http, id)`. Configuration affects other callers of that client too. `useStandardConfiguration()` already includes this rejection step. If you need a shared error handler, put its `responseError` hook **after** rejection in the [interceptor chain](interceptors.md).
+
+For an API that sends a short explanation, keep the HTTP status even when you can't read the message. This alternative uses the **default client**, without `configureErrors`. A successful GET returns a text notice. An error can be plain text or JSON with a `message` or `detail` field.
+
+```typescript
+import type { IHttpClient } from '@aurelia/fetch-client';
+
+export async function loadNotice(http: IHttpClient) {
+  const response = await http.get('/api/notice');
+  const { status } = response;
+  if (response.ok) return { status, message: await response.text() };
+
+  const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  let message = '';
+  try {
+    if (type === 'text/plain') {
+      message = await response.text();
+    } else if (type === 'application/json' || type?.endsWith('+json')) {
+      const body: unknown = await response.json();
+      if (body && typeof body === 'object') {
+        if ('message' in body && typeof body.message === 'string') message = body.message;
+        else if ('detail' in body && typeof body.detail === 'string') message = body.detail;
+      }
+    }
+  } catch {
+    // The error body was unreadable. Don't try a second read.
+  }
+  return { status, message: message.trim() || `HTTP ${status}` };
+}
+```
+
+Try a 503 with `Retry later` as `text/plain`, then with an empty body or malformed JSON. The status stays 503; only the message changes. A connection failure before the response still rejects `loadNotice`. Only display messages intended for users, and render them as text, not HTML.
 
 ## Best Practices
 

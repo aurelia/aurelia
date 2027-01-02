@@ -80,6 +80,13 @@ export interface IRouteNodeInitializationOptions {
 
 export class RouteNode {
   /** @internal */ public _tree!: RouteTree;
+  /**
+   * The path above this node, captured from its tree. The parent context can already point to the next page
+   * when outgoing hooks run. A string also lets a retained component follow a new parent without retaining its tree.
+   *
+   * @internal
+   */
+  public _parentPath: string | null = null;
   /** @internal */ public _version: number = 1;
   /**
    * Whether the URL carries the route of this node. It is decided among the children of the parent node, when
@@ -224,6 +231,7 @@ export class RouteNode {
   /** @internal */
   public _appendChild(child: RouteNode): void {
     this.children.push(child);
+    child._parentPath = this.computeAbsolutePath();
     child._setTree(this._tree);
   }
 
@@ -255,7 +263,7 @@ export class RouteNode {
     if (this.context.routeConfigContext.isRoot) {
       return '';
     }
-    const parentPath = this.context.parent!.node.computeAbsolutePath();
+    const parentPath = this._parentPath ?? this.context.parent!.node.computeAbsolutePath();
     const thisPath = ownText(this);
     return parentPath.length > 0
       ? thisPath.length > 0
@@ -298,6 +306,7 @@ export class RouteNode {
       this.component,
       [...this.residue],
     );
+    clone._parentPath = this._parentPath;
     const children = this.children;
     const len = children.length;
     for (let i = 0; i < len; ++i) {

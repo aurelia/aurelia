@@ -1,6 +1,6 @@
 import { BindingMode, INode, CustomAttribute } from '@aurelia/runtime-html';
 import { IValidationController, ValidationResultsSubscriber, ValidationEvent, ValidationResultTarget } from '../validation-controller';
-import { updateErrors } from './common';
+import { removeStaleErrors, updateErrors } from './common';
 import { optional, resolve } from '@aurelia/kernel';
 
 /**
@@ -39,6 +39,7 @@ export class ValidationErrorsCustomAttribute implements ValidationResultsSubscri
 
   public binding() {
     this.controller = this.controller ?? this.scopedController;
+    removeStaleErrors(this.errorsInternal, this.controller);
     this.controller.addSubscriber(this);
   }
 

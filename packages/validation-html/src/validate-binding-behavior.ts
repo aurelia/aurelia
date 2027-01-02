@@ -3,6 +3,7 @@ import { BindingBehaviorExpression } from '@aurelia/expression-parser';
 import {
   connectable,
   type IConnectable,
+  type IObserverRecord,
   IObserverLocator,
   type IObserverLocatorBasedConnectable,
   type IAstEvaluator,
@@ -117,16 +118,16 @@ interface ValidationConnector extends IAstEvaluator, IObserverLocatorBasedConnec
 class ValidationConnector implements ValidationResultsSubscriber {
   private readonly propertyBinding: BindingWithBehavior;
   private target!: HTMLElement;
-  private trigger!: ValidationTrigger;
+  private trigger?: ValidationTrigger;
   private readonly scopedController?: IValidationController;
-  private controller!: IValidationController;
+  private controller?: IValidationController;
   private isChangeTrigger: boolean = false;
   private readonly defaultTrigger: ValidationTrigger;
   public scope?: Scope;
   private isDirty: boolean = false;
   private validatedOnce: boolean = false;
   private triggerEvent: 'blur' | 'focusout' | null = null;
-  private bindingInfo!: BindingInfo;
+  private bindingInfo?: BindingInfo;
   /** @internal */ public readonly l: IServiceLocator;
   /** @internal */ private readonly _platform: IPlatform;
   /** @internal */ private readonly _sourceMediator: BindingMediator<'handleSourceChange'>;
@@ -180,24 +181,27 @@ class ValidationConnector implements ValidationResultsSubscriber {
   public start(scope: Scope) {
     this.scope = scope;
     this.target = this._getTarget();
-    const delta = this._processBindingExpressionArgs();
-    if(!this._processDelta(delta) && this.bindingInfo != null) {
-      this.controller?.registerBinding(this.propertyBinding, this.bindingInfo);
-      this.controller?.addSubscriber(this);
-    }
+    this._processDelta(this._processBindingExpressionArgs());
   }
 
   public stop() {
     this._isQueued = false;
     this.scope = void 0;
 
-    const triggerEventName = this.triggerEvent;
-    if (triggerEventName !== null) {
-      this.target?.removeEventListener(triggerEventName, this);
+    if (this.triggerEvent !== null) {
+      this.target.removeEventListener(this.triggerEvent, this);
+      this.triggerEvent = null;
     }
-    this.controller?.resetBinding(this.propertyBinding);
+    this.trigger = void 0;
     this.controller?.unregisterBinding(this.propertyBinding);
     this.controller?.removeSubscriber(this);
+    this.controller = void 0;
+    this.bindingInfo = void 0;
+    // Unregistering resets the field and can observe its source again.
+    getExistingObservers(this._sourceMediator)?.clearAll();
+    getExistingObservers(this._triggerMediator)?.clearAll();
+    getExistingObservers(this._controllerMediator)?.clearAll();
+    getExistingObservers(this._rulesMediator)?.clearAll();
   }
 
   public handleTriggerChange(newValue: unknown, _previousValue: unknown): void {
@@ -215,7 +219,7 @@ class ValidationConnector implements ValidationResultsSubscriber {
   public handleSourceChange(): void {
     // A shared editor can switch rows without recreating the binding.
     // The new row must not inherit the previous row's validation state.
-    this.bindingInfo.propertyInfo = void 0;
+    this.bindingInfo!.propertyInfo = void 0;
     this.validatedOnce = false;
     this.isDirty = false;
   }
@@ -226,7 +230,7 @@ class ValidationConnector implements ValidationResultsSubscriber {
     const triggerEvent = this.triggerEvent;
     if(triggerEvent === null) return;
 
-    const property = this.bindingInfo.propertyInfo;
+    const property = this.bindingInfo!.propertyInfo;
     if (property === void 0) return;
 
     this.validatedOnce = event.addedResults.some(({ result }) =>
@@ -275,17 +279,18 @@ class ValidationConnector implements ValidationResultsSubscriber {
     }
     this._isQueued = true;
     void queueAsyncTask(() => {
+      // A bubbling focusout can switch records before this task runs. Stop clears the pending request.
+      if (!this._isQueued) return;
       this._isQueued = false;
-      return this.controller.validateBinding(this.propertyBinding);
+      return this.controller!.validateBinding(this.propertyBinding);
     });
   }
 
   /** @internal */
-  private _processDelta(delta: ValidateArgumentsDelta): boolean {
-    const trigger = delta.trigger ?? this.trigger;
+  private _processDelta(delta: ValidateArgumentsDelta): void {
+    const { trigger, rules } = delta;
     const controller = delta.controller ?? this.controller;
-    const rules = delta.rules;
-    if (this.trigger !== trigger) {
+    if (trigger !== void 0 && this.trigger !== trigger) {
       let event = this.triggerEvent;
       if (event !== null) {
         this.target.removeEventListener(event, this);
@@ -303,16 +308,15 @@ class ValidationConnector implements ValidationResultsSubscriber {
         this.target.addEventListener(event, this);
       }
     }
-    if (this.controller !== controller || rules !== void 0) {
+    if (controller != null && (this.controller !== controller || rules !== void 0)) {
       this.controller?.removeSubscriber(this);
       this.controller?.unregisterBinding(this.propertyBinding);
 
       this.controller = controller;
-      controller.registerBinding(this.propertyBinding, this._setBindingInfo(rules));
+      this.bindingInfo = new BindingInfo(this._sourceMediator, this.target, this.scope!, rules);
+      controller.registerBinding(this.propertyBinding, this.bindingInfo);
       controller.addSubscriber(this);
-      return true;
     }
-    return false;
   }
 
   /** @internal */
@@ -371,11 +375,6 @@ class ValidationConnector implements ValidationResultsSubscriber {
     }
     return triggerEvent;
   }
-
-  /** @internal */
-  private _setBindingInfo(rules: PropertyRule[] | undefined): BindingInfo {
-    return this.bindingInfo = new BindingInfo(this._sourceMediator, this.target, this.scope!, rules);
-  }
 }
 
 connectable(ValidationConnector, null!);
@@ -408,8 +407,15 @@ type MediatedBinding<K extends string> = {
   [key in K]: (newValue: unknown, previousValue: unknown) => void;
 };
 
+function getExistingObservers<K extends string>(mediator: BindingMediator<K>): IObserverRecord | undefined {
+  // Reading the connectable getter would allocate a record even for an unused argument.
+  return Object.prototype.hasOwnProperty.call(mediator, 'obs') ? mediator.obs : void 0;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-export interface BindingMediator<K extends string> extends IConnectable, IAstEvaluator { }
+export interface BindingMediator<K extends string> extends IConnectable, IAstEvaluator {
+  /** @internal */ readonly obs: IObserverRecord;
+}
 export class BindingMediator<K extends string> {
   public constructor(
     public readonly key: K,
@@ -420,6 +426,8 @@ export class BindingMediator<K extends string> {
   }
 
   public handleChange(newValue: unknown, previousValue: unknown): void {
+    // The subscriber snapshot can still notify a mediator cleared earlier in this change.
+    if (getExistingObservers(this)?.count === 0) return;
     this.binding[this.key](newValue, previousValue);
   }
 }

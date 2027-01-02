@@ -765,5 +765,39 @@ describe('validation-html/validation-controller.spec.ts', function () {
       },
       { template: `<input id="target" type="text" value.two-way="person1.name & validate">` }
     );
+
+    it('#2506 unbind clears validate binding behavior mediator observers', async function () {
+      const { component, stop } = await createFixture(
+        `<input if.bind="show" id="target" type="text" value.two-way="person1.name & validate:'blur':controller:rules">`,
+        class {
+          public controller: ValidationController = resolve(newInstanceForScope(IValidationController)) as ValidationController;
+          public otherController: ValidationController = resolve(newInstanceForScope(IValidationController)) as ValidationController;
+          public readonly person1: { name: string } = { name: '' };
+          public show: boolean = true;
+          public rules: PropertyRule[] | undefined = void 0;
+        },
+        [ValidationHtmlConfiguration]
+      ).started;
+
+      try {
+        const controller = component.controller;
+        const otherController = component.otherController;
+
+        assert.strictEqual(controller.bindings.size, 1);
+
+        component.show = false;
+        await tasksSettled();
+        assert.strictEqual(controller.bindings.size, 0);
+
+        component.rules = [];
+        component.controller = otherController;
+        await tasksSettled();
+
+        assert.strictEqual(controller.bindings.size, 0);
+        assert.strictEqual(otherController.bindings.size, 0);
+      } finally {
+        await stop(true);
+      }
+    });
   });
 });

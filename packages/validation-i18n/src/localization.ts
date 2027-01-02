@@ -15,7 +15,7 @@ export interface ValidationI18nCustomizationOptions extends ValidationHtmlCustom
 export type I18nKeyConfiguration = Pick<ValidationI18nCustomizationOptions, 'DefaultNamespace' | 'DefaultKeyPrefix'>;
 export const I18nKeyConfiguration = /*@__PURE__*/DI.createInterface<I18nKeyConfiguration>('I18nKeyConfiguration');
 
-export class LocalizedValidationController extends ValidationController {
+export class LocalizedValidationController extends ValidationController implements IDisposable {
   private readonly localeChangeSubscription: IDisposable;
   public constructor(
     ea: EventAggregator = resolve(IEventAggregator),
@@ -25,6 +25,10 @@ export class LocalizedValidationController extends ValidationController {
       I18N_VALIDATION_EA_CHANNEL,
       () => { void queueAsyncTask(async () => { await this.revalidateErrors(); }); }
     );
+  }
+
+  public dispose(): void {
+    this.localeChangeSubscription.dispose();
   }
 }
 

@@ -1343,6 +1343,7 @@ export class RouteConfigContext {
     return (this._options.useEagerLoading ? this.root : this)._added;
   }
   /** @internal */ public _childRoutesConfigured: boolean = false;
+  /** @internal */ public _fallbackConfigFromHook: RouteConfig | null = null;
 
   public readonly root: IRouteConfigContext;
   public get isRoot(): boolean {
@@ -1445,6 +1446,9 @@ export class RouteConfigContext {
 
   /** @internal */
   public _processConfig(config: RouteConfig): void {
+    // getRouteConfig can supply the routes from the type's config instead of this mount's clone.
+    // Remember a fallback supplied there so it isn't mistaken for an inherited target.
+    if (config !== this.config && config.fallback !== null) this._fallbackConfigFromHook = config;
     const allPromises: Promise<void>[] = [];
     const childrenRoutes = config.routes ?? noRoutes;
     const len = childrenRoutes.length;
@@ -1770,15 +1774,17 @@ export class RouteConfigContext {
    * its own. A route that was loaded on demand also answers to the route id that it had before
    * (`RouteConfig._idBeforeLoad`), where no route has that route id written.
    *
+   * A fallback still takes the first match when IDs are duplicated, as it did before using this lookup.
+   *
    * @internal
    */
-  private _findById(id: string): (RouteConfig | LazyRoute)[] {
+  public _findById(id: string, forFallback: boolean = false): (RouteConfig | LazyRoute)[] {
     const routes = this.childRoutes.filter((x): x is RouteConfig | LazyRoute => !(x instanceof Promise));
     const written = routes.filter(x => x._idSource !== RouteIdSource.path && x.id === id);
     if (written.length === 0) return routes.filter(x => x.id === id || x instanceof RouteConfig && x._idBeforeLoad === id);
 
     const [first, second] = written;
-    if (second !== void 0 && !written.every(x => x instanceof RouteConfig && x._idSource === RouteIdSource.component && x.component === (first as RouteConfig).component)) {
+    if (!forFallback && second !== void 0 && !written.every(x => x instanceof RouteConfig && x._idSource === RouteIdSource.component && x.component === (first as RouteConfig).component)) {
       // The two routes are named by their first route paths. A production build prints its parameters with a colon
       // between them, and a route path can have one, so each of the two is a parameter in its own quotes there.
       const routePaths = [`'${first.path[0]}'`, `'${second.path[0]}'`];

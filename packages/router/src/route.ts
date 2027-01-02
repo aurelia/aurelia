@@ -75,6 +75,13 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
    * @internal
    */
   public readonly _idBeforeLoad: string | null = null;
+  /**
+   * The configuration that supplied an inherited fallback, not the last configuration that copied it.
+   * A layout can explicitly choose the same fallback text as its parent.
+   *
+   * @internal
+   */
+  public _inheritedFallbackFrom: RouteConfig | null = null;
 
   private constructor(
     public readonly id: string,
@@ -196,12 +203,20 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
       config.viewport ?? this.viewport,
       config.data ?? this.data,
       config.routes ?? this.routes,
-      config.fallback ?? this.fallback ?? parentConfig?.fallback ?? null,
+      config.fallback ?? this.fallback,
       this._component, // The RouteConfig is created using a definitive Type as component; do not overwrite it.
       config.nav ?? this.nav,
       idSource,
     );
+    childConfig._inheritFallback(parentConfig);
     return finalizeRouteConfigId(childConfig);
+  }
+
+  /** @internal */
+  private _inheritFallback(parent: RouteConfig | null): void {
+    if (this.fallback !== null || parent?.fallback == null) return;
+    (this as Writable<RouteConfig>).fallback = parent.fallback;
+    this._inheritedFallbackFrom = parent._inheritedFallbackFrom ?? parent;
   }
 
   /** @internal */
@@ -261,7 +276,7 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
   }
 
   /** @internal */
-  public _clone(): RouteConfig {
+  public _clone(parentConfig: RouteConfig | null): RouteConfig {
     const clone = new RouteConfig(
       this.id,
       this.path,
@@ -277,6 +292,7 @@ export class RouteConfig implements IRouteConfig, IChildRouteConfig {
       this.nav,
       this._idSource,
     );
+    clone._inheritFallback(parentConfig);
     if (conventionIdConfigs.has(this)) conventionIdConfigs.add(clone);
     return finalizeRouteConfigId(clone);
   }
@@ -430,7 +446,7 @@ export function resolveRouteConfiguration(routeable: Routeable, isChild: boolean
 
     // If the component is used as a child, then return a clone.
     // Rationale: as this component can be used multiple times as child (either under same parent or different parents), we don't want to mutate the original route config for the type.
-    if (isChild) return routeConfig._clone();
+    if (isChild) return routeConfig._clone(parent);
 
     if (
       !routeConfig._configurationFromHookApplied

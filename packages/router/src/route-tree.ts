@@ -1378,20 +1378,37 @@ function createFallbackNode(
   }
 
   if (typeof fallback === 'string') {
-    // fallback: id -> route -> CEDefn (Route configuration)
-    // look for a route first
+    const routes = ctx.routeConfigContext;
     log.trace(`Fallback is set to '${fallback}'. Looking for a recognized route.`);
-    const rd = ctx.routeConfigContext.childRoutes.find(x => !(x instanceof Promise) && x.id === fallback);
-    if (rd !== void 0) {
-      return appendNode(log, node, onResolve(
-        rd instanceof LazyRoute ? rd._resolve() : rd,
-        $rd => createNode(log, $rd, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>)
-      ));
+    const rd = routes._findById(fallback, true)[0];
+    if (rd !== void 0) return byId(rd);
+
+    // Eager loading shares the recognizer. An unscoped path search would look at the root before the layout.
+    const local = routes.recognize(fallback, false, node.pathFromRoot)?.[0];
+    if (local !== void 0 && local.residue !== fallback) return byPath(local);
+
+    // Only an inherited configuration can also name an ID in the declaring route table.
+    // The layout where navigation failed still supplies the viewport.
+    const owner = vpa === null && routes._fallbackConfigFromHook === null ? routes.config._inheritedFallbackFrom : null;
+    if (owner !== null) {
+      for (let scope = ctx.parent; scope !== null; scope = scope.parent) {
+        const table = scope.routeConfigContext;
+        const declaredHere = table.config === owner || table._fallbackConfigFromHook === owner;
+        if (declaredHere) {
+          const inherited = table._findById(fallback, true)[0];
+          if (inherited !== void 0) return byId(inherited);
+        }
+        // A newly searched ancestor path has to name a configured route exactly. A parameter
+        // or residual match could otherwise claim a fallback that names a custom element.
+        const match = table.recognize(fallback, false, scope.node.pathFromRoot)?.[0];
+        if (match?.residue === null && match.route.endpoint.params.length === 0) return byPath(match);
+        if (declaredHere) break;
+      }
     }
 
-    log.trace(`No route configuration for the fallback '${fallback}' is found; trying to recognize the route.`);
-    const [rr] = ctx.routeConfigContext.recognize(fallback, true) ?? [null];
-    if (rr !== null && rr.residue !== fallback) return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>, rr, null));
+    // Preserve other path matches that the previous unscoped lookup could already find.
+    const [rr] = routes.recognize(fallback, true) ?? [];
+    if (rr !== void 0 && rr.residue !== fallback) return byPath(rr);
   }
 
   // fallback is not recognized as a configured route; treat as CE and look for a route configuration.
@@ -1400,6 +1417,17 @@ function createFallbackNode(
     resolveRouteConfiguration(fallback, false, ctx.routeConfigContext.config, null, ctx.routeConfigContext),
     rc => appendNode(log, node, createNode(log, rc, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>))
   );
+
+  function byId(rd: RouteConfig | LazyRoute): void | Promise<void> {
+    return appendNode(log, node, onResolve(
+      rd instanceof LazyRoute ? rd._resolve() : rd,
+      $rd => createNode(log, $rd, node, vi as ViewportInstruction<ITypedNavigationInstruction_string>)
+    ));
+  }
+
+  function byPath(rr: $RecognizedRoute): void | Promise<void> {
+    return appendNode(log, node, createConfiguredNode(log, node, vi as ViewportInstruction<ITypedNavigationInstruction_ResolvedComponent>, rr, null));
+  }
 
   /**
    * Creates route node from the given RouteConfig `rc` for a unknown path (non-configured route).

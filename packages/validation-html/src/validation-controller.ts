@@ -152,7 +152,7 @@ export function getPropertyInfo(binding: BindingWithBehavior, info: BindingInfo)
         break;
       }
       default:
-        throw createMappedError(ErrorNames.validation_controller_unknown_expression, expression.constructor.name);
+        throw createMappedError(ErrorNames.validation_controller_unknown_expression, expression.$kind);
     }
     const separator = propertyName.startsWith('[') ? '' : '.';
     propertyName = propertyName.length === 0 ? memberName : `${memberName}${separator}${propertyName}`;

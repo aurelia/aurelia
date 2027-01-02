@@ -136,6 +136,27 @@ describe('validation/serialization.spec.ts', function () {
       });
     });
     describe('deserialization', function () {
+      for (const { kind, type, detail } of [
+        { kind: 'unknown', type: 'LegacyMember', detail: 'LegacyMember' },
+        { kind: 'missing', type: undefined, detail: 'missing or invalid $TYPE' },
+        { kind: 'malformed', type: ['private-value'], detail: 'missing or invalid $TYPE' },
+      ]) {
+        it(`reports the ${kind} expression type without exposing the property data (AUR4100)`, function () {
+          const { validationRules } = setup();
+          const property = JSON.stringify({
+            $TYPE: 'Property', name: '"code"', displayName: 'undefined',
+            expression: { $TYPE: type, name: 'private-value' },
+          });
+          assert.throws(() => ValidationDeserializer.deserialize(property, validationRules), (error: Error) => {
+            assert.includes(error.message, 'AUR4100:');
+            assert.includes(error.message, detail);
+            assert.notIncludes(error.message, 'private-value');
+            assert.notIncludes(error.message, '[object Object]');
+            return true;
+          });
+        });
+      }
+
       for (const { name, getRule, serializedRule } of list) {
         it(`works for ${name}`, function () {
           setup();

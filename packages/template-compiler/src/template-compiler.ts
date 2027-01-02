@@ -440,7 +440,7 @@ export class TemplateCompiler implements ITemplateCompiler {
             to: normalizeLetBindingTarget(realAttrTarget)
           } as LetBindingInstruction);
         } else {
-          throw createMappedError(ErrorNames.compiler_invalid_let_command, attrSyntax);
+          throw createMappedError(ErrorNames.compiler_invalid_let_command, attrSyntax.command);
         }
         continue;
       }
@@ -859,7 +859,7 @@ export class TemplateCompiler implements ITemplateCompiler {
           }
         }
 
-        throw createMappedError(ErrorNames.compiler_no_reserved_spread_syntax, realAttrTarget);
+        throw createMappedError(ErrorNames.compiler_no_reserved_spread_syntax, attrSyntax.target);
       }
 
       // 6. Custom element bindable properties

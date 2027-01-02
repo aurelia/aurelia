@@ -4,6 +4,7 @@ import {
   CheckedObserver,
   ClassAttributeAccessor,
   DataAttributeAccessor,
+  NodeObserverLocator,
   SelectValueObserver,
   StyleAttributeAccessor,
   ValueAttributeObserver,
@@ -17,6 +18,15 @@ describe('3-runtime-html/observer-locator.spec.ts', function () {
 
     return { ctx, sut };
   }
+
+  it('identifies the property and element when registering a duplicate node observer mapping', function () {
+    const { ctx } = createFixture();
+    const locator = ctx.container.get(NodeObserverLocator);
+    assert.throws(
+      () => locator.useConfig('INPUT', 'value', { events: ['change'] }),
+      /AUR0653:.*property value.*<INPUT\b/,
+    );
+  });
 
   for (const markup of [
     `<div class="foo"></div>`,

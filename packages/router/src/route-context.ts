@@ -1234,7 +1234,7 @@ export class RouteContext {
     const tree: string[] = [];
     const path = this.routeConfigContext.path;
     for (let i = 0; i < path.length; ++i) {
-      tree.push(`${' '.repeat(i)}${path[i]}`);
+      tree.push(`${' '.repeat(i)}${path[i].component.name}`);
     }
     return tree.join('\n');
   }
@@ -1646,7 +1646,7 @@ export class RouteConfigContext {
       }
 
       if (defaultExport === void 0 && firstNonDefaultExport === void 0) {
-        if (!isPartialCustomElementDefinition(raw)) throw new Error(getMessage(Events.rcInvalidLazyImport, promise));
+        if (!isPartialCustomElementDefinition(raw)) throw new Error(getMessage(Events.rcInvalidLazyImport, this._friendlyPath));
 
         // use-case: import('./conventional-html-only-component.html')
         const definition = CustomElementDefinition.create(raw);

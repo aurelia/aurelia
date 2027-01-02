@@ -1794,16 +1794,15 @@ const unexpectedDoubleDot = () =>
 // #endregion
 
 /**
- * Array for mapping tokens to token values. The indices of the values
- * correspond to the token bits 0-38.
- * For this to work properly, the values in the array must be kept in
- * the same order as the token bits.
+ * The low six bits of a token index this table. Keep unused slots in place.
  * Usage: TokenValues[token & Token.Type]
  */
 const TokenValues = [
   $false, $true, $null, $undefined, 'new', 'this', '$this', null/* '$host' */, '$parent',
 
-  '(', '{', '.', '..', '...', '?.', '}', ')', ',', '[', ']', ':', ';', '?', '\'', '"',
+  '(', '{', '.', '..', '...', '?.', '}', ')',
+  null, null, // Token IDs 17 and 18 are unused.
+  ',', '[', ']', ':', ';', '?',
 
   '&', '|', '??', '||', '&&', '==', '!=', '===', '!==', '<', '>',
   '<=', '>=', 'in', 'instanceof', '+', '-', 'typeof', 'void', '*', '%', '/', '**', '=', '!',

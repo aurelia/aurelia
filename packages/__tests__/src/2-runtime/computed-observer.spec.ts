@@ -201,6 +201,19 @@ describe('2-runtime/computed-observer.spec.ts', function () {
 
   });
 
+  it('explains why an observed getter without a setter cannot be assigned', function () {
+    const { locator } = createFixture();
+    class Invoice {
+      public quantity = 2;
+      public get total() { return this.quantity * 5; }
+    }
+
+    const invoice = new Invoice();
+    locator.getObserver(invoice, 'total');
+    assert.throws(() => Reflect.set(invoice, 'total', 15), /AUR0221:.*without a setter/);
+    assert.strictEqual(invoice.total, 10);
+  });
+
   it(`[UNIT] complex nested dependencies`, function () {
     this.timeout(30000);
     const { locator } = createFixture();

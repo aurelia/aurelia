@@ -1,5 +1,5 @@
 import { emptyArray, getPrototypeChain, isFunction } from '@aurelia/kernel';
-import { objectFreeze, safeString } from './utilities';
+import { objectFreeze } from './utilities';
 
 import type { Constructable } from '@aurelia/kernel';
 import type { IConnectable } from '@aurelia/runtime';
@@ -92,7 +92,8 @@ export function watch<T extends object = object, TV extends AnyMethod = AnyMetho
       ) {
         throw createMappedError(
           ErrorNames.watch_invalid_change_handler,
-          `${safeString(changeHandlerOrCallbackOrOptions)}@${target.name}}`
+          changeHandlerOrCallbackOrOptions,
+          target.name,
         );
       }
       changeHandler = changeHandlerOrCallbackOrOptions as IWatcherCallback<T>;

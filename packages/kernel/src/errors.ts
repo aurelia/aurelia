@@ -8,7 +8,7 @@ export const createMappedError: CreateError = __DEV__
     const paddedCode = safeString(code).padStart(4, '0');
     const message = getMessageByCode(code, ...details);
     const link = `https://docs.aurelia.io/developer-guides/error-messages/0001-to-0023/aur${paddedCode}`;
-    return new Error(`AUR${paddedCode}: ${message}\\n\\nFor more information, see: ${link}`);
+    return new Error(`AUR${paddedCode}: ${message}\n\nFor more information, see: ${link}`);
   }
   : (code: ErrorNames, ...details: unknown[]) => {
     const paddedCode = safeString(code).padStart(4, '0');

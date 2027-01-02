@@ -382,13 +382,16 @@ describe('3-runtime-html/template-compiler.local-templates.spec.ts', function ()
       assert.throws(() => sut.compile({ name: 'lorem-ipsum', template }, container), 'Bindable properties of local templates needs to be defined directly under root.');
     });
 
-    it('throws error if bindable property is missing', async function () {
+    it('identifies the bindable missing its name and the local element that declares it', function () {
       const template = `<template as-custom-element="foo-bar">
         <bindable attribute="prop"></bindable>
       </template>
       <div></div>`;
       const { container, sut } = $$createFixture();
-      assert.throws(() => sut.compile({ name: 'lorem-ipsum', template }, container), 'The attribute \'property\' is missing in <bindable attribute="prop"></bindable>');
+      assert.throws(
+        () => sut.compile({ name: 'lorem-ipsum', template }, container),
+        /AUR0711:.*"name" attribute.*<bindable attribute="prop">.*"foo-bar"/,
+      );
     });
 
     for (const [first, second, property, attribute] of [

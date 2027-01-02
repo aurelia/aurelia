@@ -206,7 +206,7 @@ const errorsMap: Record<ErrorNames, string> = {
   [ErrorNames.invalid_process_content_hook]: `Invalid @processContent hook. Expected the hook to be a function (when defined in a class, it needs to be a static function) but got a {{0:typeof}}.`,
 
   [ErrorNames.node_observer_strategy_not_found]: `Aurelia is unable to observe property {{0}}. Register observation mapping with .useConfig().`,
-  [ErrorNames.node_observer_mapping_existed]: `Mapping for property {{0}} of <{{1}} /> already exists`,
+  [ErrorNames.node_observer_mapping_existed]: `Mapping for property {{1}} of <{{0}} /> already exists`,
   [ErrorNames.select_observer_array_on_non_multi_select]: `Array values can only be bound to a multi-select`,
   [ErrorNames.watcher_infinite_loop]: `Possible infinitely recursive side-effect detected in a watcher`,
 
@@ -271,7 +271,7 @@ const errorsMap: Record<ErrorNames, string> = {
   [ErrorNames.binding_already_has_target_subscriber]: `The binding already has a target subscriber.`,
   [ErrorNames.attr_behavior_invalid_binding]: `"& attr" can be only used on property binding. It's used on {{0:ctor}}`,
   [ErrorNames.update_trigger_behavior_not_supported]: '"& updateTrigger" binding behavior only works with the default implementation of Aurelia HTML observation. Implement your own node observation + updateTrigger',
-  [ErrorNames.update_trigger_behavior_node_property_not_observable]: `"& updateTrigger" uses node observer to observe, but it does not know how to use events to observe property <{{0:target@property}} />`,
+  [ErrorNames.update_trigger_behavior_node_property_not_observable]: `"& updateTrigger" has no event mapping for {{0}}.{{1}}.`,
 
   [ErrorNames.children_decorator_invalid_usage]: `Invalid @children usage. @children decorator can only be used on a field`,
   [ErrorNames.slotted_decorator_invalid_usage]: `Invalid @slotted usage. @slotted decorator can only be used on a field`,
@@ -285,7 +285,7 @@ const errorsMap: Record<ErrorNames, string> = {
 const getMessageByCode = (name: ErrorNames, ...details: unknown[]) => {
   let cooked: string = errorsMap[name];
   for (let i = 0; i < details.length; ++i) {
-    const regex = new RegExp(`{{${i}(:.*)?}}`, 'g');
+    const regex = new RegExp(`{{${i}(:[^}]*)?}}`, 'g');
     let matches = regex.exec(cooked);
     while (matches != null) {
       const method = matches[1]?.slice(1);
@@ -298,7 +298,6 @@ const getMessageByCode = (name: ErrorNames, ...details: unknown[]) => {
           case 'typeof': value = typeof value; break;
           case 'ctor': value = (value as object).constructor.name; break;
           case 'controller': value = value.controller.name; break;
-          case 'target@property': value = `${value.target}@${value.targetProperty}`; break;
           case 'toString': value = Object.prototype.toString.call(value); break;
           case 'join(!=)': value = (value as unknown[]).join('!='); break;
           case 'bindingCommandHelp': value = getBindingCommandHelp(value); break;

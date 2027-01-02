@@ -2151,7 +2151,7 @@ describe('router/resources/load.spec.ts', function () {
           assert.deepStrictEqual(app.unhandled, []);
         });
 
-        it('a path under route is the id of no route, and for a link below the root the message names the path as it is written', async function () {
+        it('distinguishes relative and root paths for a link below the root', async function () {
           const app = await open('<a id="users" load="users"></a><au-viewport></au-viewport>', {}, `
             <a id="mistake" load="route: members/all"></a>
             <a id="up" load="route: ../about-us"></a>
@@ -2164,8 +2164,8 @@ describe('router/resources/load.spec.ts', function () {
           for (const id of ['mistake', 'up', 'from-root']) assertHref(app.link(`#${id}`), null, id);
           assertLogged(
             app.errors,
-            // The lookup started at the users page, and so does a path of this link.
-            ['AUR3405', '\'members/all\' looks like a path, and \'route\' takes a route id or a component. Use a path (load="members/all" in a template, \'members/all\' in code).'],
+            // A bare path starts at the users page; an absolute path starts at the root.
+            ['AUR3405', 'For a path from here, use load="members/all" in a template'],
             ['AUR3405', '\'../about-us\' looks like a path, and \'route\' takes a route id or a component. Use a path (load="../about-us" in a template, \'../about-us\' in code).'],
             // With the root for its context, the link is one of the root.
             ['AUR3405', '\'users/admins\' looks like a path, and \'route\' takes a route id or a component. Use a path (load="/users/admins" in a template, \'/users/admins\' in code).'],

@@ -2,6 +2,11 @@ import { DI, optional, resolve } from '@aurelia/kernel';
 import { assert } from '@aurelia/testing';
 
 describe('1-kernel/di.exception.spec.ts', function () {
+  it('separates the missing registration message from its documentation link', function () {
+    const container = DI.createContainer();
+    assert.throws(() => container.get('missing-service'), /AUR0009.*missing-service.*\n\n.*\/aur0009/);
+  });
+
   it('reports AUR0012 for an unregistered interface without a default', function () {
     const container = DI.createContainer();
 

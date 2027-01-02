@@ -36,7 +36,7 @@ const errorsMap: Record<ErrorNames, string> = {
   [ErrorNames.validate_binding_behavior_invalid_controller]: `{{0}} is not of type ValidationController`,
   [ErrorNames.validate_binding_behavior_invalid_binding_target]: 'Invalid binding target',
 
-  [ErrorNames.validation_controller_unknown_expression]: `Unknown expression of type {{0}}`,
+  [ErrorNames.validation_controller_unknown_expression]: '& validate requires a property path, such as person.name. Received expression type "{{0}}".',
   [ErrorNames.validation_controller_unable_to_parse_expression]: `Unable to parse binding expression: {{0}}`,
 };
 

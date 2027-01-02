@@ -55,17 +55,18 @@ describe('3-runtime-html/decorator-watch.computed.spec.ts', function () {
     assert.strictEqual(app.col, undefined);
   });
 
-  for (const methodName of [Symbol('method'), 'bla', 5]) {
-    it(`validates method "${String(methodName)}" not found when decorating on class`, async function () {
+  for (const methodName of [Symbol('method'), 'nameChanged', 5]) {
+    it(`names the missing method "${String(methodName)}" and the class in a watch error`, function () {
       assert.throws(
         () => {
-          @watch('..', methodName as any)
-          class App {}
+          @watch('name', methodName as any)
+          class App { public name = ''; }
 
           return new App();
         },
-        // /Invalid change handler config/
-        /AUR0773/
+        (error: Error) => error.message.startsWith('AUR0773:')
+          && error.message.includes(`Method "${String(methodName)}"`)
+          && error.message.includes('class App')
       );
     });
   }

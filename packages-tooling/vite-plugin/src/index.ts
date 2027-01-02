@@ -1,6 +1,7 @@
 import { preprocess, preprocessOptions } from '@aurelia/plugin-conventions';
 import type { IFileUnit, IOptionalPreprocessOptions } from '@aurelia/plugin-conventions';
 import { nodeFileUnitHost } from '@aurelia/plugin-conventions/node';
+import { hash } from 'node:crypto';
 import { createFilter, FilterPattern } from '@rollup/pluginutils';
 import type { ImportDeclaration, ImportExpression } from 'estree';
 import { walk } from 'estree-walker';
@@ -164,13 +165,21 @@ export default function au(options: AureliaPluginOptions = {}) {
       // which already preprocessed by the load hook of this plugin
       if (isVirtualTsFileFromHtml(id)) return;
 
-      const result = preprocess({
-        path: id,
-        contents: code,
-      }, {
-        // hmr: true,
+      const unit: IFileUnit = { path: id, contents: code };
+      const result = preprocess(unit, {
         hmrModule: 'import.meta',
-        getHmrCode,
+        getHmrCode(className, moduleName) {
+          // Conventions strip imports from the template, and a class edit can recreate dependencies.
+          // Compare the template source instead of their identities.
+          let template = moduleName === id ? undefined : code;
+          if (moduleName === id && unit.filePair != null) {
+            const file = `./${unit.filePair}`;
+            if (!additionalOptions.useProcessedFilePairFilename || nodeFileUnitHost.fileExists(unit, file)) {
+              template = nodeFileUnitHost.readFile(unit, file);
+            }
+          }
+          return getHmrCode(className, template, moduleName);
+        },
         transformHtmlImportSpecifier: (s) => {
           return $config.command === 'build'
             ? s.replace(/\.html$/, '.$au.ts')
@@ -259,7 +268,7 @@ export default function au(options: AureliaPluginOptions = {}) {
   ];
 }
 
-function getHmrCode(className: string, moduleNames: string = ''): string {
+function getHmrCode(className: string, template: string | undefined, moduleNames: string = ''): string {
   const moduleText = 'import.meta';
   const code = `
 import { Metadata as $$M } from '@aurelia/metadata';
@@ -274,7 +283,7 @@ import {
 } from '@aurelia/runtime-html';
 
 // @ts-ignore
-const controllers = [];
+const controllers = new Set();
 
 // @ts-ignore
 if (${moduleText}.hot) {
@@ -289,6 +298,7 @@ if (${moduleText}.hot) {
   // @ts-ignore
   document.addEventListener('au-started', (event) => {aurelia= event.detail; });
   const currentClassType = ${className};
+  const templateHash = '${template == null ? '' : hash('sha256', template, 'base64')}';
 
   // @ts-ignore
   const proto = ${className}.prototype;
@@ -298,35 +308,48 @@ if (${moduleText}.hot) {
   // @ts-ignore
   const $dispose = proto?.dispose;
 
+  let hydrating;
   if (proto) {
+    // A template error can prevent both created and au-started.
+    const $hydrating = proto.hydrating;
+    // @ts-ignore
+    proto.hydrating = function(controller) {
+      hydrating = controller;
+      $hydrating?.call(this, controller);
+    }
     // @ts-ignore
     proto.created = function(controller) {
-      // @ts-ignore
+      hydrating = undefined;
       $created?.call(this, controller);
-      controllers.push(controller);
+      controllers.add(controller);
     }
     // @ts-ignore
     proto.dispose = function() {
       // @ts-ignore
       $dispose?.call(this);
-      controllers.length = 0;
+      controllers.clear();
     }
   }
 
   // @ts-ignore
   ${moduleText}.hot.dispose(function (data) {
     // @ts-ignore
-    data.controllers = controllers;
+    data.controllers = !aurelia && hydrating ? [hydrating] : [...controllers];
     data.aurelia = aurelia;
+    data.templateHash = templateHash;
   });
 
-  if (${moduleText}.hot.data?.aurelia) {
-    const newDefinition = $$CE.getDefinition(currentClassType);
+  const previousControllers = ${moduleText}.hot.data.controllers;
+  const root = previousControllers?.find(c => !c.definition.enhance && c.container.get($$IHC).instruction?.hydrate === false);
+  const newDefinition = aurelia && $$CE.getDefinition(currentClassType);
+  // The root controller skips automatic hydration, so reactivating it would leave the old markup.
+  if (root && (!aurelia || ${moduleText}.hot.data.templateHash !== templateHash || root.definition.template !== newDefinition.template)) {
+    location.reload();
+  } else if (aurelia) {
     $$M.define(newDefinition, currentClassType, newDefinition.name);
     $$M.define(newDefinition, newDefinition, newDefinition.name);
-    ${moduleText}.hot.data.aurelia.container.res[$$CE.keyFrom(newDefinition.name)] = newDefinition;
+    aurelia.container.res[$$CE.keyFrom(newDefinition.name)] = newDefinition;
 
-    const previousControllers = ${moduleText}.hot.data.controllers;
     if (previousControllers == null || previousControllers.length === 0) {
       // @ts-ignore
       ${moduleText}.hot.invalidate();
@@ -380,11 +403,9 @@ if (${moduleText}.hot) {
         h.parentNode.replaceChild(controller.host, h);
         controller.activate(controller, controller.parent ?? null, 0);
 
-        // because we are in the previous controllers loop,
-        // we are sure that the controllers array is initialized to empty,
-        // from the HMR initialize code at the top.
-        // hence we push the controller back to the controllers array.
-        controllers.push(controller);
+        // An instance field can shadow the created hook that registers the controller.
+        // Add it here too; the Set prevents duplicate updates when both paths run.
+        controllers.add(controller);
       });
     });
   }
